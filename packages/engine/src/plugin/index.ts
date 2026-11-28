@@ -20,6 +20,7 @@ export {
   loadConfiguredPlugins,
   loadPlugin,
   loadPluginRegistry,
+  skippedPluginNote,
   standInModule,
   type ConfiguredPlugin,
   type ConfiguredPlugins,
@@ -41,6 +42,7 @@ export type {
   KeyBinding,
   PluginRefusal,
   PluginRegistryOptions,
+  SkippedPlugin,
 } from "./registry.ts";
 export { FileSecretStore, secretsDirectory, secretsPathFor } from "./secrets.ts";
 export { prepareSettings } from "./settings.ts";

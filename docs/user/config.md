@@ -85,15 +85,6 @@ nothing in this manual prints a secret.
         "bashTimeoutSecs": 1800,
         "concurrency": { "opencode-go/deepseek-v4.1-flash": 2 }
       }
-    },
-    "radian": {
-      "module": "@operad-io/harness-radian",
-      "settings": {
-        "command": "radian",
-        "wallTimeSecs": 300,
-        "stallSecs": 600,
-        "concurrency": { "anthropic/claude-sonnet-4": 1 }
-      }
     }
   },
   "store": { "backend": "sqlite", "path": "store/log.sqlite" },
@@ -110,9 +101,9 @@ nothing in this manual prints a secret.
 
 `operad init` writes a `config.json` when the home has none, with the shipped
 plugins on: `chat`, `bot`, `memory`, `cron`, `shell`, `pool`, `dev`,
-`telegram`, `terminal`, then the harnesses. Those of `claude`, `pi` and `radian` whose
-command is on `PATH` come first, followed by the rest of `pi`, `codex` and
-`radian`; `claude` is written only when it is found. When none of the three is
+`telegram`, `terminal`, then the harnesses. Those of `claude` and `pi` whose
+command is on `PATH` come first, followed by the rest of `pi` and `codex`;
+`claude` is written only when it is found. When neither `claude` nor `pi` is
 found, operad installs its own pinned pi in the home (this needs the network
 once; `operad init` run again retries it). It writes the store at
 `store/log.sqlite`, `http` on at `127.0.0.1:8765`, notifications off, the
@@ -171,7 +162,7 @@ paired again (the iOS app, the desktop remote).
 |---|---|---|---|---|---|
 | `plugins` | object or array | `[]` in a file with no `plugins` section | plugin name to a module or an options object; an array entry is a module name | When plugins load | Refused: `plugins: must be an object of plugin options or an array of module names` |
 | `plugins.<name>` | string or object | none | a non-empty module name or path, or an object with the keys below | When plugins load | Refused: `plugins.<name>: must be a module name or an object of options` |
-| `plugins.<name>.module` | string | the key `<name>` itself | a module name, a path relative to the home, or a `file:` URL; the shipped packages are `@operad-io/<name>`, or `@operad-io/harness-<name>` for `claude`, `pi` and `radian` | When plugins load | Refused: `plugins.<name>.module: must be a non-empty string` |
+| `plugins.<name>.module` | string | the key `<name>` itself | a module name, a path relative to the home, or a `file:` URL; the shipped packages are `@operad-io/<name>`, or `@operad-io/harness-<name>` for `claude`, `codex` and `pi` | When plugins load | Refused: `plugins.<name>.module: must be a non-empty string` |
 | `plugins.<name>.enabled` | boolean | `true` | `true` or `false` | When plugins load; a disabled plugin's stored objects stay | Refused: `plugins.<name>.enabled: must be a boolean` |
 | `plugins.<name>.settings` | object | `{}` | the section that plugin's own settings schema accepts; see below | When plugins load | The plugin is refused, with one line `plugin "<name>": ...` naming the field; a plugin that needs it is refused too |
 
@@ -262,7 +253,7 @@ A bot is read again at every reply, so an edit applies to the next reply. See
 | `bot.bots.<name>` | object | `{}` | the keys below | Next reply | Refused: `bot "<name>": ...` or the schema's field message |
 | `bot.bots.<name>.cwd` | string | `~/.operad/bot/<name>`, so `~/.operad/bot/default` for `default` | a directory inside `~/.operad/bot`, or outside the operad home entirely | Next reply and the next chat start | Refused: `bot "<name>": the working directory <path> is inside the operad home but outside <bot dir>` or `... is the operad home or holds it` |
 | `bot.bots.<name>.harness` | string | the first loaded agent a chat offers | a loaded agent plugin name, such as `claude` or `pi` | When a new chat starts | A name that is not an agent is refused when the chat starts |
-| `bot.bots.<name>.useOwnSettings` | boolean | `false` | `true` makes the bot's `claude` or `pi` read your own configuration of that agent; `codex` and `radian` read theirs whether it is on or off. The bot's access profile still refuses what it refuses; see [Chats and bots](chats-and-bots.md#using-your-own-agent-settings) | Next reply | Refused by the schema |
+| `bot.bots.<name>.useOwnSettings` | boolean | `false` | `true` makes the bot's `claude` or `pi` read your own configuration of that agent; `codex` reads its own whether it is on or off. The bot's access profile still refuses what it refuses; see [Chats and bots](chats-and-bots.md#using-your-own-agent-settings) | Next reply | Refused by the schema |
 | `bot.bots.<name>.skills` | array of strings | `[]` | a directory that holds a `SKILL.md`, a directory whose direct subdirectories each hold one, or a `.agents` directory whose `skills` directory is read that way; a relative path is under the working directory | Next reply | Refused: `skill "<path>": there is no SKILL.md in <path>` |
 | `bot.bots.<name>.model` | string | the agent's default | a model the chat's agent lists | When a new chat starts | Refused at chat start when the agent does not list it |
 | `bot.bots.<name>.effort` | string | the agent's default | an effort the chat's agent lists | When a new chat starts | Refused at chat start when the agent does not list it |
@@ -410,22 +401,6 @@ pi](dev.md#long-commands-under-pi).
 `authPath` and `modelsPath` are read by pi; `~` is the user's home. A change to
 `concurrency` applies to the next step that starts; steps already going keep
 their place.
-
-### `radian`
-
-The `radian` plugin runs radian. Its step is `radian/agent`.
-
-| Key | Type | Default | Allowed values | When it takes effect | Wrong value |
-|---|---|---|---|---|---|
-| `radian.command` | string | `"radian"` | the radian executable: a name on `PATH` or a path | When an agent step starts | Refused by the schema; a command that cannot be found fails the step |
-| `radian.wallTimeSecs` | number | `300` | a positive number of seconds | When an agent step starts | Refused by the schema |
-| `radian.stallSecs` | number | `600` | a positive number of seconds | When an agent step starts | Refused by the schema |
-| `radian.concurrency` | object | `{}` | model name to a count of `1` or more | With the next agent step that starts, at most the count for that model | Refused by the schema; the count's key is named |
-| `radian.concurrency.<name>` | integer | no limit for that model | `1` or more | With the next agent step for that model | Refused by the schema |
-
-Radian has no `model` setting; a step is limited by the `--provider` and
-`--model` in its own arguments. A step without `--model` is not limited by
-`concurrency`.
 
 ## `triggers.json`
 

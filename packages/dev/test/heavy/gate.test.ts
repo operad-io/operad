@@ -40,6 +40,7 @@ import { notCodeTestHooks } from "../../src/notcode.ts";
 import type { CheckCommand } from "../../src/settings.ts";
 import { listRerunCounts } from "../../src/reruns.ts";
 import { anchoredPattern, rerunCommand } from "../../src/rerun.ts";
+import { DEFAULT_DEV_SETTINGS } from "../../src/settings.ts";
 import {
   addPlan,
   addRepository,
@@ -3275,10 +3276,11 @@ describe("dev/rework after two review failures in a row", () => {
 
 describe("gate settings", () => {
   test("the defaults are the documented ones", () => {
-    const settings = validateDevSettings({});
+    // The defaults are given, so the home of the machine that runs this adds nothing.
+    const settings = validateDevSettings({}, DEFAULT_DEV_SETTINGS);
     expect(settings.gate).toEqual({ commands: [], commandTimeoutSecs: 1800 });
     expect(settings.reviewer).toEqual({
-      use: "radian/agent",
+      use: "pi/agent",
       args: [],
       timeoutSecs: 600,
       fixLevel: "major",

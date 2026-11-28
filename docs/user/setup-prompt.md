@@ -9,7 +9,7 @@ Setup Dev (配置开发流程) turns operad's dev on for one repository. A new h
 Start it in any of these ways:
 
 - Say it in a bot chat: "set up dev for ~/code/myrepo". The bot's agent knows how to propose it.
-- Type `/setup dev ~/code/myrepo` in a bot chat. Every plugin that ships a setup guide has its own Setup <name> this way: `dev`, and the harnesses `claude`, `codex`, `pi` and `radian` (such as `/setup codex` for an agent that is not set up), and `terminal` while its package is not installed.
+- Type `/setup dev ~/code/myrepo` in a bot chat. Every plugin that ships a setup guide has its own Setup <name> this way: `dev`, and the harnesses `claude`, `codex` and `pi` (such as `/setup codex` for an agent that is not set up), and `terminal` while its package is not installed.
 - Run the bot's Setup Dev action from the new-object entry, giving the repository's directory, which opens a bot chat whose first message shows only its title, `Setup Dev (<folder>)`; the agent receives the prepared prompt below with it. On the command line: `operad bot:setup-dev <bot> --path <repository directory>`.
 
 The bot reads the repository and runs its checks under the chat's access level, so it asks as any chat does (see [access](access.md)); Setup Dev gives it no extra permission. It does not write `.operad/dev.json` itself. It proposes, and you see one pending item for the repository. `Review` shows the plugins that would be turned on (`dev`, `shell` and `pool`, those that are off), the `.operad/dev.json` that would be written and, when there is one, the file it replaces. `approve` turns the plugins on, writes the file and registers the repository, so `operad dev repo list` shows it a moment later, after `serve` reloads. `reject` changes nothing.
@@ -35,7 +35,7 @@ and https://operad.io/llms.txt.
    repository with no git remote are all fine: do not run `git` in a folder that is not a
    repository, do not ask me about git, and leave `remote` out of the file. If <repository directory> is
    inside another git repository, tell me that repository's folder and stop. Check which
-   agents are on PATH: `claude`, `pi`, `radian`. When none is, operad's own pi is the agent.
+   agents are on PATH: `claude`, `pi`. When none is, operad's own pi is the agent.
 
 2. Find this repo's checks. Read CI config (.github/workflows, .gitlab-ci.yml, ...), the
    Makefile, package.json scripts, pyproject, Cargo.toml or whatever applies. Choose the
@@ -75,7 +75,7 @@ and https://operad.io/llms.txt.
 
    - Workers and reviewer: use agents that are actually installed. If two or more are
      installed, use a different one for the reviewer than for the worker. `use` is
-     `<plugin>/<step>`, such as `claude/agent`, `pi/agent`, `radian/agent`.
+     `<plugin>/<step>`, such as `claude/agent`, `pi/agent`, `codex/agent`.
    - `workIn` is `"branch"` for the first way and `"worktree"` for the second. Never write
      those two words to me; they belong only in the file. With `"branch"`, leave out
      `concurrency` (it is one at a time).

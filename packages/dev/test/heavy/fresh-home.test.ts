@@ -61,12 +61,12 @@ describe("a fresh home follows the Quickstart", () => {
     const workerPath = join(root, "fake-worker.ts");
     writeFileSync(workerPath, workerSource());
 
-    // A radian on PATH keeps a new home from installing pi from the network;
-    // the Quickstart test uses its own fake harness and does not need an agent.
+    // A pi on PATH keeps a new home from installing pi from the network; the
+    // Quickstart test uses its own fake harness and does not need an agent.
     const bin = join(root, "bin");
     mkdirSync(bin, { recursive: true });
-    writeFileSync(join(bin, "radian"), "#!/bin/sh\nexit 0\n");
-    chmodSync(join(bin, "radian"), 0o755);
+    writeFileSync(join(bin, "pi"), "#!/bin/sh\nexit 0\n");
+    chmodSync(join(bin, "pi"), 0o755);
     const previousPath = process.env.PATH;
     process.env.PATH = `${bin}${delimiter}${previousPath ?? ""}`;
     const init = await (async () => {

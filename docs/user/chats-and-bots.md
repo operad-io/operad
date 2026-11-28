@@ -43,8 +43,7 @@ operad show C-0001 --section transcript
 
 `dev:chat` offers `claude` and `pi` as agents (the first one loaded when
 `--agent` is left out): they can stop a tool call before it starts, which a
-read-only chat needs. `radian` is refused there as an agent and stays for bot
-chats. A repository chat starts at `plan`; a bot chat starts at the bot's
+read-only chat needs. A repository chat starts at `plan`; a bot chat starts at the bot's
 `bot.bots.<name>.accessLevel` (`ask` unless set), except a run of a routine,
 which starts at `full`. The
 access level is changed in the chat with `/access <level>` (see [Access
@@ -294,7 +293,7 @@ MCP servers.
 | `bot.bots.<name>.model` | string | the agent's default | A model the chat's agent lists | When a new chat starts; an unlisted model is refused by name. The chat can change it later with `chat:model`. |
 | `bot.bots.<name>.effort` | string | the agent's default | An effort the chat's agent lists | When a new chat starts; an unlisted effort is refused by name. The chat can change it later with `chat:effort`. |
 | `bot.bots.<name>.speaker` | string | `chat.speaker` | Any non-empty string | Every reply: how the transcript labels the model's messages. |
-| `bot.bots.<name>.mcpServers` | object | `{}` | One entry per local MCP server name | At every reply of a chat on an agent that takes MCP servers natively (`claude`, `radian`); a server is mounted only when its `digest` is set. `pi` does not mount them yet. |
+| `bot.bots.<name>.mcpServers` | object | `{}` | One entry per local MCP server name | At every reply of a chat on an agent that takes MCP servers natively (`claude`); a server is mounted only when its `digest` is set. `pi` does not mount them yet. |
 | `bot.bots.<name>.mcpServers.<name>` | object | none | The keys below | One local server. A name is lowercase letters, digits and `-`, with single `_` between parts; `operad` is reserved. |
 | `bot.bots.<name>.mcpServers.<name>.command` | string | required | The program that starts the server | When the server is proposed and when a chat starts it. |
 | `bot.bots.<name>.mcpServers.<name>.args` | array of strings | `[]` | The server's arguments | When the server is proposed and when a chat starts it. |
@@ -335,8 +334,6 @@ A bot has `useOwnSettings`, titled **Use my own agent settings**, off by default
 **pi.** Your pi settings and resources from your pi directory (`~/.pi/agent`, or what pi's `PI_CODING_AGENT_DIR` names): settings, context files (the global `AGENTS.md` of pi and those pi finds from the working directory), skills, prompt templates and extensions. Nothing is copied into operad's directory. The session stays operad's, under the operad home, so a chat still finds it; the model and login are yours as before. operad's inline extension and tools stay, and a skill the bot lists wins a skill of the same name in your pi. Every tool call, including one from a tool your extension added, is judged by the access profile in the `tool_call` hook before it runs; a tool the profile cannot check is refused while the profile has rules. An extension also runs its own code in the worker process: code it runs at load, its own child processes and its own network calls are not tool calls and cannot be stopped by the profile. Your pi's compaction settings stay off. A chat reply turns pi's automatic retry on, using your attempt count and delays when your pi settings name them and pi's defaults otherwise; a task keeps it off.
 
 **codex.** Codex reads your own Codex configuration whether the switch is on or off, because a bot starts your own `codex app-server`: `~/.codex/config.toml` with its model defaults, hooks, rules and MCP servers, the `AGENTS.md` instruction files Codex reads, and the project settings it applies there. operad adds its thread sandbox, approval policy and MCP servers. The switch changes nothing here. The access profile answers the approvals Codex asks operad about; a command that stays inside Codex's own sandbox is bounded by that sandbox, not by the profile.
-
-**radian.** Radian reads your own radian configuration whether the switch is on or off, because a bot runs your `radian exec`: `RADIAN_CONFIG` or `~/.radian/config/config.toml` with its model, permissions, skills, hooks and MCP servers, the global and project context files it discovers (`AGENTS.md` and the other names it reads), and trusted project resources. operad gives it a copy of that config with its `PreToolUse` hook and its own MCP config. The switch changes nothing here.
 
 ### Bot objects and proposals
 

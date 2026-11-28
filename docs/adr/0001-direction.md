@@ -23,7 +23,7 @@ operad is the next generation of the orchestration, an open layer with six requi
 
 ### D2: radian is a pure agent
 
-radian keeps sessions, journal, TUI, `radian exec`, `radian acp`, permissions and sandbox, providers, memory and skills. The orchestration subcommand, its TUI panel and the hub's task routing belong to operad, not radian.
+radian keeps sessions, journal, TUI, `radian exec`, `radian acp`, permissions and sandbox, providers, memory and skills. The orchestration subcommand, its TUI panel and the hub's task routing belong to operad, not radian. operad does not ship radian: its harness package is one a person adds (ADR 0012 D6).
 
 ### D3: The product is operad: a new repository, TypeScript, Bun
 

@@ -17,6 +17,8 @@ export interface DoctorPlugin {
   readonly loaded: boolean;
   /** Why it did not load. */
   readonly problem?: string | undefined;
+  /** The line of a plugin the load skips on purpose; it is no problem. */
+  readonly skipped?: string | undefined;
 }
 
 /** One enabled agent (harness plugin). */
@@ -85,7 +87,6 @@ const SIGN_IN: Readonly<Record<string, string>> = {
   claude: "claude auth login",
   codex: "codex login",
   pi: "pi auth login <provider>",
-  radian: "radian login",
 };
 
 /** The operad login of a bot when there is one, else the agent's own command. */
@@ -159,6 +160,10 @@ export async function runDoctor(env: DoctorEnv): Promise<DoctorReport> {
   if (loadable) {
     try {
       for (const plugin of await env.plugins()) {
+        if (plugin.skipped !== undefined) {
+          checks.push(good(`plugin:${plugin.name}`, plugin.skipped));
+          continue;
+        }
         checks.push(
           plugin.loaded
             ? good(`plugin:${plugin.name}`, `plugin ${plugin.name} is loaded`)

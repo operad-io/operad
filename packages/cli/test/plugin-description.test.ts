@@ -15,7 +15,7 @@ function manifest(directory: string, value: object): void {
 describe("plugin descriptions", () => {
   test("every shipped plugin's package says in one line what it gives", async () => {
     const home = await tempRoot();
-    const names = new Set([...OPTIONAL_PLUGINS, ...defaultPluginsFor(["radian"])]);
+    const names = new Set([...OPTIONAL_PLUGINS, ...defaultPluginsFor([])]);
     for (const name of names) {
       const description = pluginDescription(defaultPluginModule(name), home);
       expect({ name, described: description !== undefined && !description.startsWith("operad:") }).toEqual({

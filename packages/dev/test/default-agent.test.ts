@@ -139,9 +139,26 @@ describe("the agent of a repository that names no worker", () => {
     expect(defaultAgentUse(home)).toBe("claude/agent");
   });
 
-  test("keeps radian when the home enables no harness", async () => {
+  test("is pi when the home enables no harness", async () => {
     const root = await tempRoot();
-    expect(defaultAgentUse(join(root, "no-home"))).toBe(DEFAULT_WORKER_USE);
+    expect(DEFAULT_WORKER_USE).toBe("pi/agent");
+    expect(defaultAgentUse(join(root, "no-home"))).toBe("pi/agent");
+  });
+
+  test("is never radian, which operad does not ship, even with radian on PATH", async () => {
+    const root = await tempRoot();
+    const bin = join(root, "bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "radian"), "#!/bin/sh\n");
+    chmodSync(join(bin, "radian"), 0o755);
+    const home = homeWith(root, every);
+    const previous = process.env.PATH;
+    process.env.PATH = bin;
+    try {
+      expect(defaultAgentUse(home)).toBe("claude/agent");
+    } finally {
+      process.env.PATH = previous;
+    }
   });
 
   test("passes over an enabled harness whose agent is not on the machine", async () => {

@@ -196,7 +196,7 @@ export const DEV_PROJECT_SETTINGS: ProjectSettingsDeclaration = {
                 type: "string",
                 title: "Reviewer",
                 minLength: 1,
-                default: "radian/agent",
+                default: "pi/agent",
                 editable: true,
                 description:
                   "Which agent reviews a task's changes, as plugin/step, such as claude/agent.",

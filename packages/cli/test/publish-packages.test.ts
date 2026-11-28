@@ -114,6 +114,8 @@ describe("the packages a publish needs", () => {
     expect(thirdParty).toEqual([]);
     expect(manifestOf("cli").dependencies?.["@operad-io/harness-claude"]).toBeUndefined();
     expect(manifestOf("cli").dependencies?.["@operad-io/tui"]).toBeUndefined();
+    // radian is published, for a person to add, and no install of the CLI brings it.
+    expect(names.has("@operad-io/harness-radian")).toBe(false);
   });
 
   test("pi and radian have no third-party runtime dependency", () => {

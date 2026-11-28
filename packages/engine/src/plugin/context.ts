@@ -218,6 +218,9 @@ export async function openHome(options: OpenHomeOptions): Promise<OpenedHome> {
       kernelVerbs: options.kernelVerbs ?? KERNEL_VERBS,
       onLog: report,
       onHomeFlowProblem: onLog,
+      // A skipped entry is said, and is no problem of the load: new code that
+      // skips one more plugin than the old still takes over.
+      onSkipped: onLog,
       onAnswer: answer,
       onEvent: event,
       onCancelRun: cancel,

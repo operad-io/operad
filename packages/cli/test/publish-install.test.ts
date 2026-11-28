@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { ENGINE_VERSION } from "@operad-io/engine";
 import { waitForChange } from "@operad-io/engine/platform";
 import { freePort } from "@operad-io/engine/testing";
+import { fakePi } from "./fake-pi.ts";
 
 const root = dirname(dirname(dirname(dirname(fileURLToPath(import.meta.url)))));
 const roots: string[] = [];
@@ -198,15 +199,6 @@ function cliPrefix(scratchRoot: string, tarballs: ReadonlyMap<string, string>): 
   return join(prefix, "node_modules", ".bin", "operad");
 }
 
-/** A radian command: `init` only asks whether it is on PATH. */
-function fakeRadian(directory: string): string {
-  mkdirSync(directory, { recursive: true });
-  const path = join(directory, "radian");
-  writeFileSync(path, "#!/bin/sh\nexit 0\n");
-  chmodSync(path, 0o755);
-  return directory;
-}
-
 /** A claude command that only answers the two probes `plugin check` runs. */
 function fakeClaude(directory: string): string {
   mkdirSync(directory, { recursive: true });
@@ -257,7 +249,6 @@ describe("publishing and installing the packages", () => {
     );
     const bin = join(scratchRoot, "bin");
     fakeClaude(bin);
-    fakeRadian(bin);
     const path = `${bin}${delimiter}${process.env.PATH ?? ""}`;
     const env = { OPERAD_HOME: home, PATH: path };
 
@@ -271,7 +262,6 @@ describe("publishing and installing the packages", () => {
     if (init.code !== 0) throw new Error(`init exited ${init.code}:\n${init.out}${init.err}`);
     expect({ code: init.code, err: init.err }).toEqual({ code: 0, err: "" });
     expect(init.out).toContain("created");
-    expect(init.out).toContain("radian: radian is available");
     const config = JSON.parse(readFileSync(join(home, "config.json"), "utf8")) as {
       plugins: Record<string, { enabled: boolean }>;
     };
@@ -282,6 +272,7 @@ describe("publishing and installing the packages", () => {
     expect(config.plugins.dev?.enabled).toBe(true);
     expect(config.plugins.pool?.enabled).toBe(true);
     expect(config.plugins.claude?.enabled).toBe(true);
+    expect(config.plugins.radian).toBeUndefined();
 
     const check = run([binary, "plugin", "check", "claude"], scratchRoot, env);
     expect({ code: check.code, err: check.err }).toEqual({ code: 0, err: "" });
@@ -340,8 +331,8 @@ describe("publishing and installing the packages", () => {
     const binary = cliPrefix(scratchRoot, tarballs);
     const home = join(scratchRoot, "home");
     const bin = join(scratchRoot, "bin");
-    fakeRadian(bin);
-    // No claude on PATH, so the first init enables radian and installs nothing.
+    fakePi(scratchRoot, bin);
+    // No claude on PATH, and a pi that is there: the first init installs nothing.
     const env = { OPERAD_HOME: home, PATH: [bin, dirname(process.execPath), "/usr/bin", "/bin"].join(delimiter) };
 
     const first = run([binary, "init"], scratchRoot, env);
@@ -544,7 +535,7 @@ async function newTerminalHome(prefix: string) {
     );
   };
   const bin = join(scratchRoot, "bin");
-  fakeRadian(bin);
+  fakePi(scratchRoot, bin);
   const env = {
     OPERAD_HOME: home,
     HOME: scratchRoot,
@@ -588,7 +579,8 @@ describe("terminal in a new home of the packed CLI", () => {
       expect(lines[0]).toStartWith("not set up: ");
       expect(lines[0]).toContain("missing.tgz");
       const pending = run([binary, "pending"], scratchRoot, env);
-      expect({ out: pending.out, err: pending.err }).toEqual({ out: "nothing is waiting\n", err: "" });
+      // Nothing waits on the terminal's account; the bot's agent has its own login to ask for.
+      expect({ terminal: pending.out.includes("terminal"), err: pending.err }).toEqual({ terminal: false, err: "" });
       const guide = run([binary, "bot", "setup", "default", "terminal"], scratchRoot, env);
       expect({ code: guide.code, err: guide.err }).toEqual({ code: 0, err: "" });
       expect(guide.out).toContain("- install: the terminal package is not installed");

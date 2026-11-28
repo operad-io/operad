@@ -162,9 +162,7 @@ against the profile as usual, and a different call is too.
 
 A step type that cannot run again from where it left (`resumable: false` in its
 definition) cannot be asked with `"waiting"`: its questions are forced to
-`onTimeout: "reject_once"`. `pi`, `claude`, `codex` and `radian` all resume.
-`radian` cannot enforce a one-time permission (no hook sees its tool
-calls); a step type that says `grants: false` has `ctx.ask` refuse a question
-that offers one, before anyone is asked. If a run still reaches radian with one,
-it fails with `grant_unsupported`. A resumed radian run that answers with another
-session than the one it was given fails with `session_missing`.
+`onTimeout: "reject_once"`. `pi`, `claude` and `codex` all resume.
+A harness that cannot enforce a one-time permission says `grants: false` on its
+step type, and `ctx.ask` then refuses a question that offers one, before anyone
+is asked.

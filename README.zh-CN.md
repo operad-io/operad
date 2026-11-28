@@ -21,7 +21,7 @@
 
 ---
 
-operad 让编码 agent（radian、Claude Code、Codex、pi 等）走一条会检查它们工作的流程，把发生过的事记成 history，需要人的时候再来找你。你只会看到三样东西：
+operad 让编码 agent（Claude Code、Codex、pi 等）走一条会检查它们工作的流程，把发生过的事记成 history，需要人的时候再来找你。你只会看到三样东西：
 
 - **flow**：一件事要走的路。
 - **pending**：所有在等你的事，放在一个列表里，每一项带着它能做的操作。
@@ -53,7 +53,7 @@ operad --help
 
 只要 `bun` 在 `PATH` 里，`npm install -g @operad-io/cli` 也行。
 
-你还需要 `git` 和一个带 remote 的仓库。不用先装 agent：`PATH` 里没有 `claude`、`pi` 或 `radian` 时，operad 第一次运行会装一份自己的 pi，这需要联网一次。
+你还需要 `git` 和一个带 remote 的仓库。不用先装 agent：`PATH` 里没有 `claude` 也没有 `pi` 时，operad 第一次运行会装一份自己的 pi，这需要联网一次。
 
 agent 需要一个模型。还没登录模型时，`operad doctor` 和 `operad pending` 会指出来，并给出下一条要敲的命令：`operad bot:login default` 填 API key；ChatGPT 套餐用 pi 自己的 `pi auth login openai-codex` 登录。
 
@@ -130,7 +130,7 @@ operad 还在开发中，会有毛边，也会有变动。
 | [`pool`](packages/pool) | 在多次运行之间共用的 worker |
 | [`telegram`](packages/telegram) | 在 Telegram 里聊天、处理 pending |
 | [`tui`](packages/tui), [`mcp`](packages/mcp) | 终端客户端；MCP server |
-| [`harness/claude`](packages/harness/claude), [`harness/codex`](packages/harness/codex), [`harness/pi`](packages/harness/pi), [`harness/radian`](packages/harness/radian) | operad 能跑的 agent |
+| [`harness/claude`](packages/harness/claude), [`harness/codex`](packages/harness/codex), [`harness/pi`](packages/harness/pi) | operad 能跑的 agent |
 | [`harness/process`](packages/harness/process) | 各 harness 共用的辅助代码 |
 | [`access-match`](packages/access-match), [`review-grading`](packages/review-grading) | 工具调用的 access profile；评审分级 |
 

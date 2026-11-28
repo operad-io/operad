@@ -17,7 +17,7 @@ and https://operad.io/llms.txt.
    repository with no git remote are all fine: do not run `git` in a folder that is not a
    repository, do not ask me about git, and leave `remote` out of the file. If {target} is
    inside another git repository, tell me that repository's folder and stop. Check which
-   agents are on PATH: `claude`, `pi`, `radian`. When none is, operad's own pi is the agent.
+   agents are on PATH: `claude`, `pi`. When none is, operad's own pi is the agent.
 
 2. Find this repo's checks. Read CI config (.github/workflows, .gitlab-ci.yml, ...), the
    Makefile, package.json scripts, pyproject, Cargo.toml or whatever applies. Choose the
@@ -57,7 +57,7 @@ and https://operad.io/llms.txt.
 
    - Workers and reviewer: use agents that are actually installed. If two or more are
      installed, use a different one for the reviewer than for the worker. `use` is
-     `<plugin>/<step>`, such as `claude/agent`, `pi/agent`, `radian/agent`.
+     `<plugin>/<step>`, such as `claude/agent`, `pi/agent`, `codex/agent`.
    - `workIn` is `"branch"` for the first way and `"worktree"` for the second. Never write
      those two words to me; they belong only in the file. With `"branch"`, leave out
      `concurrency` (it is one at a time).

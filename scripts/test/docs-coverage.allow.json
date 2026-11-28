@@ -1,5 +1,11 @@
 {
- "schemaKeys": {},
+ "schemaKeys": {
+    "plugin radian command": "radian is not shipped; no user page lists it",
+    "plugin radian concurrency": "radian is not shipped; no user page lists it",
+    "plugin radian concurrency.<name>": "radian is not shipped; no user page lists it",
+    "plugin radian stallSecs": "radian is not shipped; no user page lists it",
+    "plugin radian wallTimeSecs": "radian is not shipped; no user page lists it"
+  },
  "envVars": {},
  "cliEntries": {}
 }

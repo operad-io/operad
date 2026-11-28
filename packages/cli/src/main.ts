@@ -93,6 +93,7 @@ import {
   setPluginEnabled,
   shareOptionalPlugins,
   shareStandInPlugins,
+  skippedPluginNote,
   splitActionName,
   startHttpServer,
   storeRootOf,
@@ -915,9 +916,11 @@ async function commandInit(home: string, io: CliIo, installRun?: InstallRunner):
   });
 
   // The load has said why on stderr; a plugin the home enables and does not
-  // load is a failure of the whole command. Each enabled entry loads one
-  // plugin, and an entry of a `plugins` list has no name to look for.
-  let failed = registry.names().length < config.plugins.filter((entry) => entry.enabled).length;
+  // load is a failure of the whole command, except one the load skips on
+  // purpose. Each enabled entry loads one plugin, and an entry of a `plugins`
+  // list has no name to look for.
+  const enabled = config.plugins.filter((entry) => entry.enabled).length;
+  let failed = registry.names().length + registry.skipped().length < enabled;
   const checks = await registry.checks();
   if (checks.length === 0) {
     io.write("no plugins loaded\n");
@@ -958,6 +961,8 @@ function systemDoctorEnv(home: string, io: CliIo): DoctorEnv & { close(): Promis
         .map((entry) => {
           const name = entry.name ?? entry.module;
           if (names.has(name)) return { name, loaded: true };
+          const skipped = registry.skipped().find((item) => item.plugin === name);
+          if (skipped !== undefined) return { name, loaded: false, skipped: skipped.message };
           const refusal = registry.refusals().find((item) => item.plugin === name);
           const logged = problems.find((line) => line.includes(`"${name}"`) || line.includes(entry.module));
           return {
@@ -2938,7 +2943,18 @@ async function addPlugin(
         .map((entry) => entry.name)
         .filter((name): name is string => name !== undefined),
     );
-    if (configured.has(declaredName) || context.registry.names().includes(declaredName)) {
+    // An entry the load skips for want of this very package is not a clash: the
+    // package is what it lacks.
+    const lacking = fresh.plugins.find(
+      (entry) =>
+        entry.name === declaredName &&
+        entry.module === added.name &&
+        context.registry.skipped().some((item) => item.plugin === declaredName),
+    );
+    if (
+      lacking === undefined &&
+      (configured.has(declaredName) || context.registry.names().includes(declaredName))
+    ) {
       throw refusals.refused(
         `plugin "${declaredName}": already configured; the package's declared plugin name clashes with it`,
       );
@@ -2949,7 +2965,13 @@ async function addPlugin(
       throw refusals.refused(withInstallScriptHint(checked.message, added.hasInstallScript));
     }
 
-    await addPluginEntry(context.home, declaredName, added.name);
+    if (lacking === undefined) {
+      await addPluginEntry(context.home, declaredName, added.name);
+    } else {
+      // Off like any added plugin. The file has to change here: a running
+      // `serve` does not watch the home's project, and reloads on this.
+      await setPluginEnabled(context.home, declaredName, false);
+    }
     return {
       packageName: added.name,
       packageVersion: added.version,
@@ -3209,6 +3231,11 @@ async function commandPluginAdmin(
       configured?.module ??
       (OPTIONAL_PLUGINS.includes(asked) ? defaultPluginModule(asked) : undefined);
     if (module !== undefined) {
+      const note = skippedPluginNote(context.home, module, standInPlugins());
+      if (note !== undefined) {
+        io.write(`${note}\n`);
+        return 1;
+      }
       const installed = installedPackageFile(context.home, module);
       if (
         installed === undefined &&

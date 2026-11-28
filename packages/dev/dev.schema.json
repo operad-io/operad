@@ -71,7 +71,7 @@
                 { "const": "work", "description": "Older name of code; still loads.", "deprecated": true }
               ]
             },
-            "use": { "description": "The harness step, such as radian/agent; unset uses the repository's worker.", "type": "string", "minLength": 1 },
+            "use": { "description": "The harness step, such as claude/agent; unset uses the repository's worker.", "type": "string", "minLength": 1 },
             "args": { "description": "Arguments for the harness step; unset uses the worker's own.", "type": "array", "items": { "type": "string" } },
             "pool": { "description": "The pool this stage takes its workers from; unset is default. The name must be in pools.", "type": "string", "minLength": 1 },
             "workerBrief": { "description": "A file, relative to the repository, whose text replaces the repository's workerBrief for this stage. The file must exist.", "type": "string", "minLength": 1 },
@@ -193,7 +193,7 @@
       "type": "object",
       "properties": {
         "use": {
-          "description": "The harness step, such as claude/agent; unset uses the first enabled harness in the home (radian, claude, pi, codex), or radian/agent when none is enabled.",
+          "description": "The harness step, such as claude/agent; unset uses the first enabled harness in the home (claude, pi, codex), or pi/agent when none is enabled.",
           "type": "string",
           "minLength": 1
         },
@@ -405,7 +405,7 @@
       "properties": {
         "use": {
           "title": "Reviewer",
-          "description": "The harness step, such as claude/agent; unset uses the first enabled harness in the home (radian, claude, pi, codex), or radian/agent when none is enabled.",
+          "description": "The harness step, such as claude/agent; unset uses the first enabled harness in the home (claude, pi, codex), or pi/agent when none is enabled.",
           "type": "string",
           "minLength": 1
         },

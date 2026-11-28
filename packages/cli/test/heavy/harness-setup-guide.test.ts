@@ -11,7 +11,7 @@ import { operad } from "@operad-io/test-support";
 import { cleanupTempRoots, tempRoot } from "../../../engine/test/plugin/support.ts";
 import { openContext, pluginAdminFor } from "../../src/main.ts";
 
-const HARNESSES = ["claude", "codex", "pi", "radian"] as const;
+const HARNESSES = ["claude", "codex", "pi"] as const;
 
 // No agent of the machine that runs the tests is found.
 const machinePath = process.env.PATH;

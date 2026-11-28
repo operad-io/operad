@@ -31,14 +31,16 @@ export const INSTALL_ON_ENABLE: readonly string[] = ["claude", "terminal"];
 export const INSTALL_AFTER_START: readonly string[] = ["terminal"];
 
 /**
- * What stands in for each of those packages until it is installed, by module
- * name: a plugin for `terminal`, and for `claude` its setup guide alone, a copy
- * of the package's own.
+ * What stands in for a package that is not installed, by module name: for
+ * those of `INSTALL_ON_ENABLE`, a plugin for `terminal` and for `claude` its
+ * setup guide alone, a copy of the package's own; for radian, which operad no
+ * longer ships, the line a home that still names it gets (ADR 0012 D6).
  */
 export function standInPlugins(): Readonly<Record<string, string>> {
   return {
     "@operad-io/terminal": join(import.meta.dir, "stand-in", "terminal", "plugin.ts"),
     "@operad-io/harness-claude": join(import.meta.dir, "stand-in", "claude", "SKILL.md"),
+    "@operad-io/harness-radian": join(import.meta.dir, "stand-in", "radian", "skipped.txt"),
   };
 }
 
@@ -50,13 +52,12 @@ export const PI_CODING_AGENT_VERSION = "1.7.0";
 
 /**
  * The agent commands `operad init` looks for, in this order. The first one is
- * a new chat's default agent, so agents that carry every access level come
- * before radian, which cannot carry `plan` or `ask` (ADR 0028 D2).
+ * a new chat's default agent.
  */
-export const INIT_HARNESS_PLUGINS: readonly string[] = ["claude", "pi", "radian"];
+export const INIT_HARNESS_PLUGINS: readonly string[] = ["claude", "pi"];
 
 /** Harness plugins are named after their agent; their npm packages are `harness-<agent>`. */
-const HARNESS_PLUGINS: readonly string[] = ["claude", "codex", "pi", "radian"];
+const HARNESS_PLUGINS: readonly string[] = ["claude", "codex", "pi"];
 
 /** The package name of a plugin shipped with operad. */
 export function defaultPluginModule(name: string): string {
@@ -88,7 +89,7 @@ const NEW_HOME_PLUGINS: readonly string[] = [
  * is not one: without a `claude` on the machine its download would serve nothing
  * (ADR 0012 D2).
  */
-const NEW_HOME_HARNESSES: readonly string[] = ["pi", "codex", "radian"];
+const NEW_HOME_HARNESSES: readonly string[] = ["pi", "codex"];
 
 /**
  * The plugins of a new home. `found` names the agents on this machine: their

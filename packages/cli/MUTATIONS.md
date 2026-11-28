@@ -661,3 +661,18 @@ Survived: replacing the `resolveCommand(...) === undefined` guard alone with `tr
 | --- | --- | --- | --- |
 | T-0851-M8 | packages/cli/src/doctor.ts | doctor named the bare `pi` sign-in command for an agent with a command line of its own | `operad doctor > an agent with a command line of its own signs in with it` |
 | T-0851-M9 | packages/cli/src/main.ts | doctor was not given the agent's command line | `operad doctor > a real home with only operad's own pi and no bot names the command that runs it` |
+## T-0849: operad no longer ships radian
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0849-M3 | packages/cli/src/main.ts | `init` counted a skipped plugin as one that did not load | `an installed operad over a home that has radian on > init passes, doctor lists no problem for it, and a load check finds nothing` |
+| T-0849-M4 | packages/cli/src/main.ts | `doctor` was not told a plugin was skipped | `an installed operad over a home that has radian on > init passes, doctor lists no problem for it, and a load check finds nothing` |
+| T-0849-M5 | packages/cli/src/doctor.ts | `doctor` listed a skipped plugin as one that did not load | `operad doctor > a plugin the load skips is an ok line that says why` |
+| T-0849-M6 | packages/cli/src/main.ts | `plugin check` did not say the line of a skipped plugin | `an installed operad over a home that has radian on > plugin check says the line, and plugin add installs the package for the entry the file has` |
+| T-0849-M7 | packages/cli/src/main.ts | `plugin add` refused the package of a skipped entry as a name already configured | `an installed operad over a home that has radian on > plugin check says the line, and plugin add installs the package for the entry the file has` |
+| T-0849-M8 | packages/cli/src/main.ts | `plugin add` told the person to enable an entry that was already on | `an installed operad over a home that has radian on > plugin check says the line, and plugin add installs the package for the entry the file has` |
+| T-0849-M9 | packages/cli/src/defaults.ts | radian had no stand-in, so a home naming it got an import failure | `an installed operad over a home that has radian on > init passes, doctor lists no problem for it, and a load check finds nothing` |
+| T-0849-M10 | packages/cli/src/defaults.ts | a new home turned radian on | `the distribution's defaults > a fresh home turns every shipped plugin on, and lists the lead actions explicitly` |
+| T-0849-M11 | packages/cli/src/defaults.ts | `init` counted a radian on `PATH` as an agent | ``` `operad init` finds the agent on PATH > a radian on PATH is no agent of a new home: init installs its own pi ``` |
+| T-0849-M12 | packages/cli/package.json | the CLI depended on the radian harness again | `the packages a publish needs > the CLI depends on no package whose runtime code imports a third-party package` |
+| T-0849-M16 | packages/cli/src/main.ts | `plugin add` of a skipped entry left `config.json` unwritten, so a running `serve` did not reload and no next step was printed | `an installed operad over a home that has radian on > a running serve takes up plugin add and then plugin enable, without a restart` |
