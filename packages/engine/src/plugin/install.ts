@@ -289,12 +289,25 @@ export class DownloadError extends Error {
   override readonly name = "DownloadError";
 }
 
-/** A fault of this machine that a download's output may carry too. */
-const LOCAL_FAULT = /EACCES|EPERM|EROFS|ENOSPC|AccessDenied|PermissionDenied|permission denied|no space left/i;
+/** An install whose command ended well without leaving the wanted package whole. */
+export class IncompleteInstallError extends Error {
+  override readonly name = "IncompleteInstallError";
+}
+
+/**
+ * A fault of this machine that a download's output may carry too. A code counts
+ * only as a word of its own in its own case: a package name, a URL or a path
+ * may spell it.
+ */
+const LOCAL_FAULT =
+  /(?<![\w@/.-])(?:EACCES|EPERM|EROFS|ENOSPC|AccessDenied|PermissionDenied)(?![\w@/-]|\.\w)|[Pp]ermission denied|[Nn]o space left/;
 
 /** The network, or a registry that answered with an error, as Bun says it. */
 const DOWNLOAD_FAILURE =
   /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|getaddrinfo|fetch failed|network is unreachable|could not resolve|\bdownloading (package manifest|tarball)\b|\bGET https?:\/\/\S+ - [45]\d\d\b/i;
+
+/** A registry's answer for a package or a version it does not give out. */
+const NOT_IN_REGISTRY = /\bGET https?:\/\/\S+ - 404\b/i;
 
 /** True when the output says a package could not be downloaded. */
 function looksLikeDownloadFailure(text: string): boolean {
@@ -310,9 +323,12 @@ function failedInstall(
 ): Error {
   const text = `${run.stdout}\n${run.stderr}`;
   const download = looksLikeDownloadFailure(text);
-  const retry = download
-    ? "; the package could not be downloaded, so check the network and run the command again"
-    : "; run the command again to retry";
+  let retry = "; run the command again to retry";
+  if (download) {
+    retry = NOT_IN_REGISTRY.test(text)
+      ? "; the registry answered that it has no such package or version, so check the name, the version and the registry"
+      : "; the package could not be downloaded, so check the network and run the command again";
+  }
   const message = `${specifier}: \`bun ${args.join(" ")}\` in ${directory} failed with exit code ${String(run.exitCode)}; ${outputTail(run)}${retry}`;
   return download ? new DownloadError(message) : new Error(message);
 }
@@ -467,13 +483,13 @@ async function installPackage(options: EnsureInstalledOptions): Promise<string> 
     }
     const installed = installedPackageFile(home, specifier);
     if (installed === undefined) {
-      throw new Error(
+      throw new IncompleteInstallError(
         `${specifier}: was installed into ${directory}, but its entry does not resolve or a dependency is missing`,
       );
     }
     // `serve` reloads after an install, so one that changed nothing must not count.
     if (!holdsWanted(home, specifier, wanted)) {
-      throw new Error(`${specifier}: was installed into ${directory}, but it is not version ${wanted}`);
+      throw new IncompleteInstallError(`${specifier}: was installed into ${directory}, but it is not version ${wanted}`);
     }
     return installed;
   } catch (error) {

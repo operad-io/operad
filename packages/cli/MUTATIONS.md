@@ -725,6 +725,19 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 | T-0856-M15 | packages/cli/src/plugin-installs.ts | a failure was taken over although the home had changed for it | ``` serve while it runs an install a client asked for > drops a failed install over a reload when the configuration of its package changed ``` |
 | T-0856-M16 | packages/cli/src/main.ts | what the home holds for an install left out the package | ``` serve while it runs an install a client asked for > drops a failed install over a reload when its package has arrived ``` |
 
+## T-0857 — follow-ups of the first-login reviews
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0857-M4 | packages/cli/src/main.ts | `init` failed on a pi install that ended without the library or waited too long for another | ``` `operad init` finds the agent on PATH > a pi install that ends well without the library does not fail init ```, `> a pi install that waits too long for another install does not fail init` |
+| T-0857-M5 | packages/cli/src/main.ts | turning a plugin off did not end the install that would turn it on | ``` plugins over HTTP > turning off a plugin the file names ends its install, and it stays off ``` |
+| T-0857-M6 | packages/cli/src/main.ts | turning off a shipped plugin the file does not name was refused while it was being installed | ``` plugins over HTTP > turning off a plugin the file does not name yet ends its install, and it stays off ``` |
+| T-0857-M7 | packages/cli/src/main.ts | an install that was ended still turned its plugin on | ``` plugins over HTTP > an install that ends well after its plugin was turned off turns nothing on ``` |
+| T-0857-M8 | packages/cli/src/plugin-installs.ts | a request that joined a running install was not told how it ended | ``` plugins over HTTP > each request that joins an install is recorded and logged with its caller ``` |
+| T-0857-M9 | packages/cli/src/main.ts | a successful install from npm was not handed over a reload | ``` serve while it runs an install a client asked for > lists an install from npm that succeeded after the reload it causes ``` |
+| T-0857-M10 | packages/cli/src/plugin-installs.ts | the file of handed-on installs stayed after it was read | ``` serve while it runs an install a client asked for > removes the file of the failed installs once it has read it ``` |
+| T-0857-M13 | packages/cli/src/main.ts | the install of a switch was not given the signal that a stop aborts | ``` serve while it runs an install a client asked for > ends the install of a switch when it is stopped ``` |
+
 ## T-0858 — lookups pass over the desktop app's pi wrapper
 
 | id | file | mutation | failing test |

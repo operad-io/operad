@@ -4,6 +4,7 @@ import { join } from "node:path";
 import {
   addPackage,
   DownloadError,
+  IncompleteInstallError,
   ensureInstalledPackage,
   INSTALL_WAITING_LINE,
   installedPackageFile,
@@ -263,7 +264,34 @@ describe("ensuring a package is installed in the home", () => {
   });
 
   test.each([
+    "error: GET http://127.0.0.1:4873/fixture - 404",
+    "error: GET http://127.0.0.1:4873/fixture/-/fixture-0.0.1.tgz - 404",
+  ])("a registry that does not have it says to check the name, not the network: %s", async (line) => {
+    const error = String(await failureOf(printing(line)));
+    expect(error).toContain("no such package or version, so check the name, the version and the registry");
+    expect(error).not.toContain("check the network");
+  });
+
+  // A package name, a URL or a path may spell the code of a local fault.
+  test.each([
+    "error: ConnectionRefused downloading package manifest eperm",
+    "error: ConnectionRefused downloading tarball erofs@0.0.1",
+    "error: GET http://127.0.0.1:4873/enospc-utils - 503",
+    "error: GET http://127.0.0.1:4873/EACCES/fixture - 503",
+    "error: getaddrinfo ENOTFOUND registry.npmjs.org\nwarn: in /home/EPERM.d/plugins",
+    "error: ConnectionClosed downloading tarball accessdenied@0.0.1",
+  ])("is a failed download though it spells a local fault: %s", async (line) => {
+    expect(await failureOf(printing(line))).toBeInstanceOf(DownloadError);
+  });
+
+  test("a command that ends well without the package is an incomplete install", async () => {
+    expect(await failureOf(() => ({ exitCode: 0, stdout: "", stderr: "" }))).toBeInstanceOf(IncompleteInstallError);
+  });
+
+  test.each([
     "error: EACCES: permission denied, mkdir '/home/plugins/node_modules'",
+    "error: ConnectionClosed downloading tarball fixture@0.0.1\nerror: EPERM.",
+    "error: ConnectionClosed downloading tarball fixture@0.0.1: Permission denied",
     "error: AccessDenied downloading tarball fixture@0.0.1",
     "error: ENOSPC: no space left on device",
     "error: lockfile had changes, but lockfile is frozen",

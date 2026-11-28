@@ -12,7 +12,7 @@ import {
   standInPlugins,
 } from "./defaults.ts";
 import { awaitedPlugins, installAfterStart } from "./after-start.ts";
-import { handOnFailures, PluginInstalls, takeFailures, type InstallReport } from "./plugin-installs.ts";
+import { handOnEnded, PluginInstalls, takeEnded, type InstallReport } from "./plugin-installs.ts";
 import { pluginDescription } from "./plugin-description.ts";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeSync } from "node:fs";
 import { userInfo } from "node:os";
@@ -38,6 +38,7 @@ import {
   defaultOperadHome,
   ensureConfig,
   DownloadError,
+  IncompleteInstallError,
   ensureInstalledPackage,
   standInModule,
   pluginProjectManifestPath,
@@ -124,7 +125,7 @@ import {
 } from "@operad-io/engine";
 import { flowStarterFor } from "./start-flow.ts";
 import { loginAction, loginBotFor } from "@operad-io/bot";
-import { findGit, findOnPath, stopAllKeptWorkers } from "@operad-io/engine/platform";
+import { findGit, findOnPath, LockTimeoutError, stopAllKeptWorkers } from "@operad-io/engine/platform";
 import { ChannelTypeError, runMcpServer } from "@operad-io/mcp";
 import {
   guardBackgroundBusy,
@@ -894,9 +895,15 @@ async function ensureHomeConfig(
         ...(options.onProgress === undefined ? {} : { onProgress: options.onProgress }),
       });
     } catch (error) {
-      // A download of pi that fails, as with no network, fails no start: the
-      // next one tries again. A fault of this machine or home fails it.
-      if (entry.name !== "pi" || !(error instanceof DownloadError)) throw error;
+      // A download of pi that fails, as with no network, fails no start, and
+      // neither does an install that waited too long for another or did not
+      // end whole: the next one tries again. A fault of this machine or home
+      // fails it.
+      const passing =
+        error instanceof DownloadError ||
+        error instanceof IncompleteInstallError ||
+        error instanceof LockTimeoutError;
+      if (entry.name !== "pi" || !passing) throw error;
       const reason = messageOf(error).replace(/\s+/g, " ").trim();
       options.onProgress?.("pi", `${piFailureState(home)}: ${reason}`);
     }
@@ -2375,8 +2382,8 @@ async function commandServe(
   const clientInstalls = new PluginInstalls(installStop.signal, (key, install) =>
     installHomeState(context.home, key, install.package),
   );
-  // The failures a reloading serve leaves for the one that follows it.
-  const failuresFile = join(context.storeRoot, "failed-installs.json");
+  // The ended installs a reloading serve leaves for the one that follows it.
+  const endedFile = join(context.storeRoot, "ended-installs.json");
   const plugins = pluginAdminFor(context, loadPlugin, installRun, {}, clientInstalls);
   const olderNotice = olderCodeNotice(context.home);
   olderNotice.clear();
@@ -2386,7 +2393,7 @@ async function commandServe(
     afterStart.flatMap(({ name }) => (name !== undefined && context.standingIn.has(name) ? [name] : [])),
   );
   try {
-    await clientInstalls.takeOver(takeFailures(failuresFile));
+    await clientInstalls.takeOver(takeEnded(endedFile));
     serveStage("starting the http server");
     if (context.config.http.enabled) {
       const startHttp = (): Promise<HttpServerHandle> =>
@@ -2548,7 +2555,7 @@ async function commandServe(
     await clientInstalls.settled();
     if (outcome === "reload") {
       try {
-        handOnFailures(failuresFile, clientInstalls.failures());
+        handOnEnded(endedFile, clientInstalls.ended());
       } catch (error) {
         io.error(`operad: ${messageOf(error)}\n`);
       }
@@ -3091,7 +3098,8 @@ async function changePlugin(
   name: string,
   enable: boolean,
   refusals: PluginRefusals = COMMAND_REFUSALS,
-  beforeWrite?: () => void,
+  /** Runs once the change is allowed, before anything is installed or written. */
+  beforeWrite?: () => void | Promise<void>,
   options: {
     readonly run?: InstallRunner | undefined;
     readonly onProgress?: ((name: string, line: string) => void) | undefined;
@@ -3102,7 +3110,7 @@ async function changePlugin(
   } = {},
 ): Promise<readonly string[]> {
   await checkPluginChange(context, name, enable, refusals);
-  beforeWrite?.();
+  await beforeWrite?.();
   const turnedOn: string[] = [];
   if (enable) {
     for (const needed of PLUGIN_NEEDS[name] ?? []) {
@@ -3127,6 +3135,8 @@ async function changePlugin(
       signal: options.signal,
     });
   }
+  // An install that was ended meanwhile turns nothing on.
+  options.signal?.throwIfAborted();
   await setPluginEnabled(context.home, name, enable, pluginOffer(context.home));
   return [...turnedOn, name];
 }
@@ -3207,6 +3217,8 @@ export function pluginAdminFor(
       const answer = await installs.run({
         key: `add:${specifier}`,
         later: options.onLater,
+        // No row names the package, so only the install says it succeeded.
+        handOnSuccess: true,
         work: async (report) => {
           report.package(specifier);
           report.started();
@@ -3235,21 +3247,32 @@ export function pluginAdminFor(
         unknown: (message) => new ViewError("not-found", message),
         active: (message) => new ViewError("unavailable", message),
       };
+      const confirmOff = (): void => {
+        // Turning a plugin off takes its commands, actions and automatic work
+        // away for every client at the next load, so a client says it meant it.
+        if (!options.confirmed) {
+          throw new ViewError(
+            "confirm",
+            `turning off "${name}" removes its commands, actions and automatic work at the next load; send "confirmed": true to turn it off`,
+          );
+        }
+      };
+      /** Ends an install that would turn the plugin on after it was turned off. */
+      const endInstall = (): Promise<void> =>
+        installs.cancel(
+          switchKey(key),
+          new ViewError("unavailable", `"${name}" was turned off while it was being installed`),
+        );
       const change = async (report?: InstallReport): Promise<PluginInfo> => {
         await changePlugin(
           fresh,
           key,
           enabled,
           refusals,
-          () => {
-            // Turning a plugin off takes its commands, actions and automatic work
-            // away for every client at the next load, so a client says it meant it.
-            if (!enabled && !options.confirmed) {
-              throw new ViewError(
-                "confirm",
-                `turning off "${name}" removes its commands, actions and automatic work at the next load; send "confirmed": true to turn it off`,
-              );
-            }
+          async () => {
+            if (enabled) return;
+            confirmOff();
+            await endInstall();
           },
           {
             ...(installRun === undefined ? {} : { run: installRun }),
@@ -3269,7 +3292,18 @@ export function pluginAdminFor(
         return withHarness(publicRow(row));
       };
       if (!enabled) {
-        const plugin = await change();
+        // A shipped plugin the file does not name yet has nothing to write.
+        const unwritten =
+          target !== undefined &&
+          installs.running(switchKey(key)) &&
+          !fresh.config.plugins.some((entry) => entry.name === key)
+            ? target
+            : undefined;
+        if (unwritten !== undefined) {
+          confirmOff();
+          await endInstall();
+        }
+        const plugin = unwritten === undefined ? await change() : publicRow(unwritten);
         installs.forget(switchKey(key));
         return { plugin };
       }

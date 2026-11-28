@@ -7,6 +7,7 @@ export {
   addPackage,
   DownloadError,
   ensureInstalledPackage,
+  IncompleteInstallError,
   INSTALL_WAITING_LINE,
   installedPackageFile,
   installedPackageVersion,

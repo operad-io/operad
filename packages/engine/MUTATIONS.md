@@ -1740,6 +1740,16 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | T-0856-M9 | packages/engine/src/loop/code-watch.ts | `offerAgain` did not offer the kept change | ``` serve while it runs an install a client asked for > keeps a change until the install has ended, and then reloads ``` |
 | T-0856-M11 | packages/engine/src/plugin/install.ts | `addPackage` did not pass its signal to the command | ``` serve while it runs an install a client asked for > ends the install when it is stopped ``` |
 
+## T-0857 — follow-ups of the first-login reviews
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0857-M1 | packages/engine/src/plugin/install.ts | a package name, URL or path that spells a local fault's code made a download a local fault | `ensuring a package is installed in the home > is a failed download though it spells a local fault: error: ConnectionRefused downloading package manifest eperm` (packages/engine/test/plugin/install.test.ts) |
+| T-0857-M2 | packages/engine/src/plugin/install.ts | a registry's 404 told the person to check the network | `ensuring a package is installed in the home > a registry that does not have it says to check the name, not the network: error: GET http://127.0.0.1:4873/fixture - 404` (packages/engine/test/plugin/install.test.ts) |
+| T-0857-M3 | packages/engine/src/plugin/install.ts | a command that ended well without the package threw a plain error | `ensuring a package is installed in the home > a command that ends well without the package is an incomplete install` (packages/engine/test/plugin/install.test.ts) |
+| T-0857-M11 | packages/engine/src/http/server.ts | the refusal of a background install from npm was not logged | ``` plugins over HTTP > a package that is not an operad plugin fails in the list with its reason ``` |
+| T-0857-M12 | packages/engine/src/http/server.ts | a background install from npm that succeeded was not logged as installed | ``` plugins over HTTP > an installed package is listed turned off, and stays off until enabled ``` |
+
 ## T-0858 — lookups pass over the desktop app's pi wrapper
 
 | id | file | mutation | failing test |

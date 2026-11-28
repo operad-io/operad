@@ -409,15 +409,17 @@ The `202` answer is `{ "install": { ... } }`, and for a switch also `"plugin"`, 
 | `name` | The plugin: for a switch its name in the list, from the start; for an install from npm the name the package declares, once it is `installed`. |
 | `state` | `installing`, `installed` or `failed`. |
 | `progress` | The latest line the install printed, while it is `installing` and has printed one. |
-| `reason` | Why it `failed`. A reason that says the package could not be downloaded means the network. |
+| `reason` | Why it `failed`. A reason that says the package could not be downloaded means the network; one that says the registry has no such package or version means the name, the version or the registry. |
 
 A switch is found by `name`, an install from npm by `package`. Sending the same request while its install runs starts no other one: it is answered `202` with the running one. Sending it after a failure tries again.
 
-`serve` keeps the installs in memory. It does not reload while one is running, and a successful one writes `config.json`, so a reload usually follows. The new process still lists the failed installs, apart from one whose entry in `config.json` or whose package in the home has changed since it failed; it does not list the successful ones. A client that finds its install gone reads the row: a switch succeeded when the row is `"enabled": true`, an install from npm when the entry is listed; otherwise it did not finish, and sending the request again tries it. An ended install also leaves the list when its plugin is switched without an install, and when `serve` stops.
+`serve` keeps the installs in memory. It does not reload while one is running, and a successful one writes `config.json`, so a reload usually follows. The new process still lists the failed installs and the successful installs from npm, apart from one whose entry in `config.json` or whose package in the home has changed since it ended; it does not list the successful switches. A client that finds its switch gone reads the row: it succeeded when the row is `"enabled": true`. Otherwise, and for an install from npm that is gone though its entry did not change, it did not finish, and sending the request again tries it. An ended install also leaves the list when its plugin is switched without an install, and when `serve` stops.
+
+Turning a plugin off, with `"confirmed": true`, while the install that would turn it on is running ends that install: the plugin stays off, the install leaves the list, and the earlier request is logged as refused because the plugin was turned off.
 
 A change takes effect at the next load, as on the command line: the next `operad` command, or the next `serve` load. A `200` answer shows the new `enabled` at once, but the running `serve` still has the plugin as it loaded it. `serve` watches `config.json`, and after the file has been quiet for a moment it reloads by itself and says so on its own output (`reloading: ...`). There is no field or event that says a reload is due; a client sees the reload as its event stream ending and reconnecting, and then refetches its lists (see [Events](#events)).
 
-Like `POST /v1/act`, a switch is recorded with the caller as `{ "via": "<client>", "id": "<token label>" }`: as an event in the run log, and as a line in `serve`'s log: `http: plugin "dev" disabled via tui as operad app`. A refusal is logged with its status. A switch that installs first is recorded when its install has ended well, and an install that fails is logged as a refusal. The bearer token is required, as on every endpoint.
+Like `POST /v1/act`, a switch is recorded with the caller as `{ "via": "<client>", "id": "<token label>" }`: as an event in the run log, and as a line in `serve`'s log: `http: plugin "dev" disabled via tui as operad app`. A refusal is logged with its status. A switch that installs first is recorded when its install has ended well, and an install that fails is logged as a refusal; each request that joined the install is recorded or logged the same way, with its own caller. The bearer token is required, as on every endpoint.
 
 ## Flows
 
