@@ -17,7 +17,7 @@ Creating is an action on the parent object whose parameters are the agent (an en
 
 ### D2: A repository chat only offers agents that can stop a call before it starts
 
-A repository chat offers only agents that can stop a tool call before it begins (claude and pi), and defaults to the first of them. radian sees a call only after it started, from its journal, and cannot stop it, so it cannot keep the main clone read-only: it is not among the agents of `dev:chat` and is used only for a bot chat.
+A repository chat offers only agents that can stop a tool call before it begins (claude and pi), and defaults to the first of them. radian (not shipped, ADR 0012 D6), when a person adds it, sees a call only after it started, from its journal, and cannot stop it, so it cannot keep the main clone read-only: it is not among the agents of `dev:chat` and is used only for a bot chat.
 
 ### D3: A repository chat that works in a worktree is read-only in the main clone
 
@@ -29,7 +29,7 @@ A repository chat starts at the access level `plan`; a bot chat starts at the le
 
 ### D4: A chat reaches operad through MCP tools, not the shell
 
-A chat calls plugins through operad's MCP tools, not by typing `operad` commands in a shell: the read tools of `operad mcp`, the plugins' verbs, and the actions on the allowed list are attached to the harness (claude and radian over stdio MCP; pi as `customTools`). A bot chat looks at tasks, opens a task and asks why a task is stuck through them, and never edits a repository's files itself; a repository chat is the same.
+A chat calls plugins through operad's MCP tools, not by typing `operad` commands in a shell: the read tools of `operad mcp`, the plugins' verbs, and the actions on the allowed list are attached to the harness (claude over stdio MCP, as radian is when added; pi as `customTools`). A bot chat looks at tasks, opens a task and asks why a task is stuck through them, and never edits a repository's files itself; a repository chat is the same.
 
 ### D5: A chat is created by its first message
 

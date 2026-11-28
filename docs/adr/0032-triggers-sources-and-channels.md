@@ -30,7 +30,7 @@ Work enters operad from people, from time and from the outside world, and a pers
 
 ### D6: A single prompt is also a flow
 
-Every harness plugin brings a `<harness>:prompt` flow with parameters `{ prompt, cwd, args? }` and one step that runs the agent once. A rule that wants a prompt run when an event arrives writes `start: { flow: "radian:prompt", params: { prompt, cwd } }`; the kernel has no separate path for prompts.
+Every harness plugin brings a `<harness>:prompt` flow with parameters `{ prompt, cwd, args? }` and one step that runs the agent once. A rule that wants a prompt run when an event arrives writes `start: { flow: "claude:prompt", params: { prompt, cwd } }`; the kernel has no separate path for prompts.
 
 ### D7: The result of a run is an event
 

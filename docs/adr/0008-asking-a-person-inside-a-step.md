@@ -27,7 +27,7 @@ The shape:
 - The answer stays in the run state until the step that asked runs again, and is delivered even if several steps lie between. When the flow comes back, the parameters gain `resumeSession` and `askAnswer: { prompt, choice, note, actor? }`, and the access profile gains `grants: [{ waitId, kind, value }]`. The actor is who answered, so a grant a late answer records can name the same person as an answer within the grace.
 - The grant is used up by a `grant_used` fact (carrying the wait id). The fact is written before the call is let through. So a grant is used at most once: if the process dies after writing the fact and before the call, that call is not let through again, and a person is asked again.
 - A step definition's `resumable` is the bit the descriptor file decides. A step that writes `false` has its `ctx.ask` forced to `reject_once`.
-- The radian harness has no hook that sees tool calls, so it cannot enforce a one-time grant, and a run that carries a grant is refused by it. The pi harness enforces in its `tool_call` handler.
+- The radian harness (a package operad does not ship, ADR 0012 D6) has no hook that sees tool calls, so it cannot enforce a one-time grant, and a run that carries a grant is refused by it. The pi harness enforces in its `tool_call` handler.
 
 ### D4: What the kernel records, and the flow-level wait
 

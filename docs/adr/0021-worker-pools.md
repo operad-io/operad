@@ -4,7 +4,7 @@ Status: accepted
 
 ## Background
 
-A repository may use several kinds of worker at once, for example a `pi`, a `radian` and a `claude`, and a design or image flow may use only `codex`. Quotas belong to accounts, not repositories: a Claude or Codex subscription is shared by the whole machine, so two repositories that each run three Claude workers have no layer limiting the total. The per-model `concurrency` setting of a harness plugin limits one model against rate errors; it does not say how many `pi` runs the machine may host.
+A repository may use several kinds of worker at once, for example two `pi` and a `claude`, and a design or image flow may use only `codex`. Quotas belong to accounts, not repositories: a Claude or Codex subscription is shared by the whole machine, so two repositories that each run three Claude workers have no layer limiting the total. The per-model `concurrency` setting of a harness plugin limits one model against rate errors; it does not say how many `pi` runs the machine may host.
 
 ## Decisions
 
@@ -19,7 +19,7 @@ The `pool` plugin section of `~/.operad/config.json` has `settings.harnesses`: t
 ```json
 "pool": {
   "module": "@operad-io/pool",
-  "settings": { "harnesses": { "pi": 2, "claude": 1, "radian": 1, "codex": 1 } }
+  "settings": { "harnesses": { "pi": 2, "claude": 1, "codex": 1 } }
 }
 ```
 
