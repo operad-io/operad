@@ -1,7 +1,7 @@
 /**
- * The two things operad says about pi's providers (ADR 0023 D11): which come
- * first in the login, and where each one's key is made. The providers
- * themselves are pi's own list.
+ * What operad says about pi's providers (ADR 0023 D11): which come first in the
+ * login, where each one's key is made, and whose secret is a plan's token. The
+ * providers themselves are pi's own list.
  */
 
 import type { LoginProvider } from "./login-protocol.ts";
@@ -10,9 +10,29 @@ import type { LoginProvider } from "./login-protocol.ts";
 const COMMON_PROVIDERS: readonly string[] = ["anthropic", "openai", "google", "openrouter"];
 
 /**
+ * The providers of pi 1.7.0 whose secret is the token of a subscription or plan,
+ * not an API key billed by use.
+ */
+export const PLAN_TOKEN_PROVIDERS: ReadonlySet<string> = new Set([
+  "github-copilot",
+  "kimi-coding",
+  "opencode-go",
+  "qwen-token-plan",
+  "qwen-token-plan-cn",
+  "qwen-token-plan-individual",
+  "qwen-token-plan-individual-cn",
+  "xiaomi-token-plan-ams",
+  "xiaomi-token-plan-cn",
+  "xiaomi-token-plan-sgp",
+  "zai",
+  "zai-coding-cn",
+]);
+
+/**
  * The page where a provider's key is made, by provider id. pi 1.7.0 also lists
  * `azure`, whose key belongs to one resource in the Azure portal, and `radius`,
  * whose keys page belongs to one organization; neither has an address here.
+ * The `cerebras` entry is the console root, whose menu leads to the keys.
  */
 export const KEY_PAGES: ReadonlyMap<string, string> = new Map([
   ["amazon-bedrock", "https://console.aws.amazon.com/bedrock/home#/api-keys"],
@@ -51,7 +71,7 @@ export const KEY_PAGES: ReadonlyMap<string, string> = new Map([
     "vercel-ai-gateway",
     "https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai-gateway%2Fapi-keys&title=AI+Gateway+API+Keys",
   ],
-  ["xai", "https://console.x.ai/"],
+  ["xai", "https://console.x.ai/team/default/api-keys"],
   ["xiaomi", "https://platform.xiaomimimo.com/#/console/api-keys"],
   ["xiaomi-token-plan-ams", "https://platform.xiaomimimo.com/#/console/plan-manage"],
   ["xiaomi-token-plan-cn", "https://platform.xiaomimimo.com/#/console/plan-manage"],

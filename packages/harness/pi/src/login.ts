@@ -28,7 +28,7 @@ import {
   type LoginProvider,
   type LoginStart,
 } from "./login-protocol.ts";
-import { KEY_PAGES, orderProviders, providerLabels } from "./login-providers.ts";
+import { KEY_PAGES, PLAN_TOKEN_PROVIDERS, orderProviders, providerLabels } from "./login-providers.ts";
 
 /** The child program a login starts. */
 export const LOGIN_WORKER_PATH = fileURLToPath(new URL("./login-worker.ts", import.meta.url));
@@ -39,7 +39,7 @@ export const LOGIN_TIMEOUT_MS = 300_000;
 /** How long the model choice after a finished login may take. */
 export const MODEL_CHOICE_SECS = 300;
 
-/** What a question for a key says after pi's own words (ADR 0023 D11). */
+/** What a question for a billed key says after pi's own words (ADR 0023 D11). */
 const KEY_HINT =
   "The provider bills an API key separately from a Claude or ChatGPT subscription; for a ChatGPT plan, run the command below instead.";
 
@@ -263,8 +263,8 @@ function answerText(answer: AskAnswer): string | undefined {
   return typeof found.text === "string" && found.text.trim().length > 0 ? found.text : undefined;
 }
 
-/** pi's words with the sentence about keys after them. */
-function keyText(message: string): string {
+/** pi's words with the sentence about billing after them. */
+function billedKeyPrompt(message: string): string {
   const said = message.trim();
   return `${/[.?!:]$/.test(said) ? said : `${said}.`} ${KEY_HINT}`;
 }
@@ -279,8 +279,9 @@ interface PromptContext {
 
 /**
  * The answer for one prompt, or undefined when the person gave none. A secret
- * prompt is a question for a key: it starts the time limit again, and carries
- * the provider's key page and the command.
+ * prompt is a question for a key: it starts the time limit again and carries the
+ * provider's key page. When the key is billed by use, its prompt also says so,
+ * and it carries the command.
  */
 async function answerPrompt(
   ctx: StepContext,
@@ -313,15 +314,15 @@ async function answerPrompt(
   }
   if (prompt.type === "secret" || prompt.type === "text") {
     const secret = prompt.type === "secret";
-    const text = secret ? keyText(prompt.message) : prompt.message;
+    const billed = secret && !PLAN_TOKEN_PROVIDERS.has(asked.provider);
     const url = secret ? KEY_PAGES.get(asked.provider) : undefined;
     const answer = await ctx.ask({
-      prompt: text,
-      ...(secret ? { command: asked.command } : {}),
+      prompt: billed ? billedKeyPrompt(prompt.message) : prompt.message,
+      ...(billed ? { command: asked.command } : {}),
       questions: [
         {
           id: "value",
-          text,
+          text: prompt.message,
           freeText: true,
           ...(secret ? { secret: true as const } : {}),
           ...(url === undefined ? {} : { url }),

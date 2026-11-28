@@ -224,6 +224,7 @@ describe("pi/login", () => {
         "azure",
         "cloudflare-ai-gateway",
         "cloudflare-workers-ai",
+        "github-copilot",
         "groq",
       ]);
       expect(first.choiceInfo?.["cloudflare-ai-gateway"]?.label).toBe("Cloudflare API key (cloudflare-ai-gateway)");
@@ -241,12 +242,41 @@ describe("pi/login", () => {
     try {
       await login.choose((await login.question()).waitId, "anthropic");
       const key = await login.question();
-      const text = `Enter anthropic API key. ${HINT}`;
-      expect(key.prompt).toBe(text);
+      expect(key.prompt).toBe(`Enter anthropic API key. ${HINT}`);
+      // The sentence is said once: the question's text is pi's words alone.
       expect(key.questions).toEqual([
-        { id: "value", text, freeText: true, secret: true, url: "https://platform.claude.com/settings/keys" },
+        {
+          id: "value",
+          text: "Enter anthropic API key",
+          freeText: true,
+          secret: true,
+          url: "https://platform.claude.com/settings/keys",
+        },
       ]);
       expect(key.command).toBe(chatgptLoginCommand("pi", { home: login.env.root, cwd: login.env.root }));
+      login.timer.fire();
+      await login.result();
+    } finally {
+      await login.env.log.close();
+    }
+  }, 30_000);
+
+  test("a plan's token is asked for with no word of billing and no command", async () => {
+    const login = await drive();
+    try {
+      await login.choose((await login.question()).waitId, "github-copilot");
+      const key = await login.question();
+      expect(key.prompt).toBe("Enter github-copilot API key");
+      expect(key.command).toBeUndefined();
+      expect(key.questions).toEqual([
+        {
+          id: "value",
+          text: "Enter github-copilot API key",
+          freeText: true,
+          secret: true,
+          url: "https://github.com/settings/personal-access-tokens/new",
+        },
+      ]);
       login.timer.fire();
       await login.result();
     } finally {
@@ -457,7 +487,7 @@ describe("pi/login", () => {
       const pending = await listPending(env.log, env.registry);
       expect(pending[0]?.questions?.[0]).toMatchObject({
         id: "value",
-        text: `Enter openai API key. ${HINT}`,
+        text: "Enter openai API key",
         secret: true,
         freeText: true,
       });

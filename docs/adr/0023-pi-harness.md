@@ -121,10 +121,15 @@ cannot tell dozens of ids apart:
   page, or one the table does not have, gets no `url`. The address is a constant
   of operad's and never text from pi or a models file.
 
-A question for a key also says in one sentence that the provider bills a key
-separately from a Claude or ChatGPT subscription and that a ChatGPT plan logs in
-with the command instead, which it carries in `command` as the first question
-does.
+A question for a billed API key also says in one sentence, in the question's
+`prompt` and not again in its text, that the provider bills a key separately
+from a Claude or ChatGPT subscription and that a ChatGPT plan logs in with the
+command instead, which it carries in `command` as the first question does. The
+secret of some providers is the token of a subscription or plan: GitHub Copilot,
+Kimi For Coding, OpenCode Go, the Qwen and Xiaomi token plans and Z.AI's two
+coding providers. Their question has pi's words and the key page, and neither
+the sentence nor the command. operad lists those ids; any other provider, one
+operad does not know included, is taken to bill its key.
 
 When the
 `models` setting names no list, the step asks `pi --list-models` again once the

@@ -22,6 +22,7 @@ const providers = [
   keyed("azure", "Azure", "Azure OpenAI API key"),
   keyed("cloudflare-ai-gateway", "Cloudflare AI Gateway", "Cloudflare API key"),
   keyed("cloudflare-workers-ai", "Cloudflare Workers AI", "Cloudflare API key"),
+  keyed("github-copilot", "GitHub Copilot", "GitHub Copilot token"),
   keyed("google", "Google", "Gemini API key"),
   keyed("groq", "Groq"),
   keyed("openrouter", "OpenRouter"),

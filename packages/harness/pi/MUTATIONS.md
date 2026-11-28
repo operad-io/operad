@@ -439,3 +439,12 @@ _The second "## T-0766" section above repeats the rows of the first; the rows of
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0843-M1 | packages/harness/pi/src/worker.ts | a missing key no longer named a sign-in command | `a pi with no key for the model fails with its sign-in command, the reason unchanged` |
+
+## T-0848 — which key questions say how a key is billed, the child's limit, xAI's key page
+
+| id | file | mutation | test that fails |
+| --- | --- | --- | --- |
+| T-0848-M1 | packages/harness/pi/src/login.ts | every key question took the sentence about billing, a plan's token too | `pi/login > a plan's token is asked for with no word of billing and no command` |
+| T-0848-M2 | packages/harness/pi/src/login.ts | the question's text repeated the prompt's sentence | `pi/login > the key question has the provider's key page, the sentence about billing and the command` |
+| T-0848-M3 | packages/harness/pi/src/login-worker.ts | the child armed its timer with half of `CHILD_TIMEOUT_MS` | `the login child arms its own limit with the whole of CHILD_TIMEOUT_MS` |
+| T-0848-M4 | packages/harness/pi/src/login-providers.ts | xAI's key page was the console root | `the login's providers > xAI's key page is its keys page, not the console root` |
