@@ -223,3 +223,14 @@ A plugin that runs git asks the platform for the program and spawns the path it 
 | `GIT_NOT_INSTALLED` | `"git is not installed"` | The error text a caller returns when `findGit` finds nothing |
 | `realGitFinderHost()` | function | The machine the process runs on, as a `GitFinderHost` |
 | `GitFinderHost` | type | The platform, environment, PATH lookup, file check and program run the finder uses; a test passes its own |
+
+## Programs on PATH
+
+The operad desktop app puts scripts on a person's PATH that run operad's own copy of a program, such as `pi`. Such a script is not a program the person installed (ADR 0023 D9). A plugin that looks an agent's program up on PATH uses these, so that it passes over the app's scripts.
+
+| Export | Type | What it does |
+|---|---|---|
+| `findOnPath(command, path, cwd?)` | function | The first program named `command` on `path` that is not a wrapper of the desktop app's, as a `PathProgram`, or `undefined`. `cwd` is the folder a relative directory of `path` is read from |
+| `PathProgram` | type | `path`, the program found, and `pastWrapper`: `true` when a wrapper comes before it. Then `path` is absolute, and the caller runs it, because the bare name would start the wrapper |
+| `isDesktopWrapper(path)` | function | `true` for a file that begins with exactly the two lines of `DESKTOP_WRAPPER_HEAD`, also through a symlink. A file that cannot be read is not one |
+| `DESKTOP_WRAPPER_HEAD` | `"#!/bin/sh\n# operad-desktop wrapper"` | The first two lines of a wrapper of the desktop app's |
