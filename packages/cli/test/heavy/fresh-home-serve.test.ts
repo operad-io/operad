@@ -52,7 +52,8 @@ async function freshHome(agents: Readonly<Record<string, string>>, prepare: (hom
   for (const [name, script] of Object.entries(agents)) executable(join(bin, name), script);
   prepare(home);
   const env = {
-    ...testEnv({ PATH: `${bin}:/usr/bin:/bin`, HOME: root }),
+    // A registry that cannot answer: a home with no pi downloads nothing, as offline.
+    ...testEnv({ PATH: `${bin}:/usr/bin:/bin`, HOME: root, BUN_CONFIG_REGISTRY: "http://127.0.0.1:9/" }),
     OPERAD_HOME: home,
     OPERAD_SERVE_INTERVAL_MS: "200",
   };

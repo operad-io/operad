@@ -144,7 +144,8 @@ describe("a fresh home follows the Quickstart", () => {
     const serve = Bun.spawn({
       cmd: [process.execPath, CLI_ENTRY, "serve"],
       cwd: repository,
-      env: { ...process.env, OPERAD_HOME: home },
+      // The fake pi again, so `serve` installs none from the network.
+      env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH ?? ""}`, OPERAD_HOME: home },
       stdin: "ignore",
       stdout: "pipe",
       stderr: "pipe",

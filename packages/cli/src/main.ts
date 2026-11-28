@@ -792,12 +792,18 @@ function homeHoldsPi(home: string): boolean {
 
 /**
  * True for an entry whose install `serve` runs once it is serving: those of
- * `INSTALL_AFTER_START`, and a pi the home already holds, which may be older
- * than the pin (ADR 0023 D9).
+ * `INSTALL_AFTER_START`, and pi, whose copy in the home may be missing or older
+ * than the pin (ADR 0023 D9). An entry that is off, or a pi on `PATH`, installs
+ * nothing.
  */
-function installsAfterStart(home: string, entry: OperadConfig["plugins"][number]): boolean {
+function installsAfterStart(entry: OperadConfig["plugins"][number]): boolean {
   if (entry.name === undefined) return false;
-  return INSTALL_AFTER_START.includes(entry.name) || (entry.name === "pi" && homeHoldsPi(home));
+  return INSTALL_AFTER_START.includes(entry.name) || entry.name === "pi";
+}
+
+/** What became of a pi whose install failed: a copy the home holds stays in use. */
+function piFailureState(home: string): string {
+  return homeHoldsPi(home) ? `not moved to ${PI_CODING_AGENT_VERSION}` : "not set up";
 }
 
 /** True when the home's plugin project names `name` as a dependency. */
@@ -857,8 +863,8 @@ async function ensureHomeConfig(
   // to the pinned version or tried again.
   const namesPi = pluginProjectDependsOn(home, PI_CODING_AGENT_PACKAGE);
   for (const entry of ensured.config.plugins) {
-    // A home with another agent does not wait for pi's library: pi stays not
-    // set up until `plugin enable pi` installs it (ADR 0023 D9).
+    // A home with another agent does not wait for pi's library: `serve`
+    // installs it once it is serving (ADR 0023 D9).
     if (entry.name === "pi" && hasOtherAgent && !namesPi) continue;
     // `serve` installs these once it is serving, so no start waits for them.
     if (entry.name !== undefined && INSTALL_AFTER_START.includes(entry.name)) continue;
@@ -869,12 +875,20 @@ async function ensureHomeConfig(
     ) {
       continue;
     }
-    await installPluginPackage({
-      home,
-      entry,
-      ...(options.run === undefined ? {} : { run: options.run }),
-      ...(options.onProgress === undefined ? {} : { onProgress: options.onProgress }),
-    });
+    try {
+      await installPluginPackage({
+        home,
+        entry,
+        ...(options.run === undefined ? {} : { run: options.run }),
+        ...(options.onProgress === undefined ? {} : { onProgress: options.onProgress }),
+      });
+    } catch (error) {
+      // A download of pi that fails, as with no network, fails no start: the
+      // next one tries again.
+      if (entry.name !== "pi") throw error;
+      const reason = messageOf(error).replace(/\s+/g, " ").trim();
+      options.onProgress?.("pi", `${piFailureState(home)}: ${reason}`);
+    }
   }
   return {
     created: ensured.created,
@@ -2348,7 +2362,7 @@ async function commandServe(
   let installing: Promise<void> | undefined;
   const olderNotice = olderCodeNotice(context.home);
   olderNotice.clear();
-  const afterStart = context.config.plugins.filter((entry) => installsAfterStart(context.home, entry));
+  const afterStart = context.config.plugins.filter(installsAfterStart);
   // Their routes say they are starting until the install here is done with them.
   const awaited = new Set(
     afterStart.flatMap(({ name }) => (name !== undefined && context.standingIn.has(name) ? [name] : [])),
@@ -2450,8 +2464,7 @@ async function commandServe(
         return installed;
       },
       onFailure: async (name, reason) => {
-        // A pi here is one the home holds, and it stays in use.
-        const state = name === "pi" ? `not moved to ${PI_CODING_AGENT_VERSION}` : "not set up";
+        const state = name === "pi" ? piFailureState(context.home) : "not set up";
         await createPluginLogger(context.storeRoot, name, "install").write(`${state}: ${reason}`);
       },
     }).then((installed) => {

@@ -503,7 +503,7 @@ is shown as `wrote an invalid report`.
 
 ### Why they exist
 
-operad does not bring its own agents. It drives the ones you have installed: your `claude`, `codex` and `pi`. The login, the updates and the quota of each stay with your installation: operad downloads no agent and signs in to none. A harness plugin lets a flow start any of them the same way, with a step named `<plugin>/agent`, and read one kind of result, whichever agent ran. Which agent a task gets is not the harness's choice; the flow's workers and pools make it.
+operad does not bring its own agents. It drives the ones you have installed: your `claude`, `codex` and `pi`. The login, the updates and the quota of each stay with your installation: operad signs in to none, and the only agent it downloads is pi, when you have no `pi` of your own. A harness plugin lets a flow start any of them the same way, with a step named `<plugin>/agent`, and read one kind of result, whichever agent ran. Which agent a task gets is not the harness's choice; the flow's workers and pools make it.
 
 ### How they work
 
@@ -602,18 +602,22 @@ bound there.
 
 ### The `pi` settings
 
-`pi` runs the pi coding agent. A new home enables it; with neither a `claude`
-nor a `pi` command on `PATH`, `operad init` also installs operad's own pi. In a home with another agent and no pi, it is not set up until
-`operad plugin enable pi` installs it. Where operad's own pi was installed, or an
-install of it failed, `operad init` brings it to the version this operad pins
-(or tries again), whatever other agent the home has.
+`pi` runs the pi coding agent. A new home enables it. With no `pi` command on
+`PATH`, operad installs its own pi, whatever other agents you have. With no
+`claude` either, `operad init` (and `operad` with no command) installs it at
+once. With a `claude`, `operad serve` installs it once it is serving and
+reloads, so your first start does not wait. A home where you turned `pi` off
+stays that way and downloads nothing. Where an install of operad's own pi was
+made or failed, `operad init` brings it to the version this operad pins (or
+tries again).
 
 **Install pi.** operad uses the pi you installed when `pi` is on `PATH`, with
 bun (`bun add -g @earendil-works/pi-coding-agent`) or npm
 (`npm i -g @earendil-works/pi-coding-agent`). When there is none, operad
 installs `@earendil-works/pi-coding-agent` `1.7.0` into the home's plugin
-project on first use; that needs the network once, and a failed download says so
-and is retried by running the enable or `operad init` again. The oldest pi it
+project as above; that needs the network once. A failed download says why
+(`operad serve` writes it to pi's install log) and does not stop `operad init`
+or `serve`; the next start tries again, and so does `operad plugin enable pi`. The oldest pi it
 accepts is `1.5.0`. With neither a `pi` on `PATH` nor the one operad installed
 in the home, `pi` is not set up: it is not offered as an agent, and its check
 says to run `operad plugin enable pi`. When your pi is older, the check prints

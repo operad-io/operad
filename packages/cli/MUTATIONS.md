@@ -689,3 +689,13 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 | T-0853-M4 | packages/cli/src/main.ts | `plugin check` did not say the line of a skipped plugin | `an installed operad over a home that has radian on > plugin check says the line, and plugin add installs the package for the entry the file has, turned off` |
 | T-0853-M5 | packages/cli/src/main.ts | `plugin add` took the package of a skipped entry only when the home did not lack it | `an installed operad over a home that has radian on > plugin check says the line, and plugin add installs the package for the entry the file has, turned off` |
 | T-0853-M7 | packages/cli/src/main.ts | the plugin list loaded a skipped entry, so the failed load was cached and a package that arrived later stayed without a version | `plugins over HTTP > a skipped entry is not loaded by a list, so the next list reads a package that has arrived` |
+## T-0854 — operad installs its own pi whenever none is on PATH
+
+| id | file | mutation | caught by |
+|---|---|---|---|
+| T-0854-M1 | packages/cli/src/main.ts | serve ran the pi install only for the `INSTALL_AFTER_START` entries, so a home with a claude and no pi got none | ``` serve on a home with no pi of operad's own > installs it beside a claude on PATH once it is serving, and reloads ``` |
+| T-0854-M2 | packages/cli/src/main.ts | the install ignored a `pi` on `PATH` | ``` serve on a home with no pi of operad's own > installs nothing when pi is on PATH ``` |
+| T-0854-M3 | packages/cli/src/main.ts | `init` and a bare `operad` failed when the pi download failed | ``` `operad init` finds the agent on PATH > a pi download that fails says why and does not fail init, and init again installs it ``` |
+| T-0854-M4 | packages/cli/src/main.ts | a `pi` turned off in `config.json` was installed all the same | ``` `operad init` finds the agent on PATH > a home where pi is off stays off, and nothing is installed ``` |
+| T-0854-M5 | packages/cli/src/main.ts | `init` waited for the pi download in a new home with a claude | ``` `operad init` finds the agent on PATH > init does not wait for pi in a new home with another agent ``` |
+| T-0854-M6 | packages/cli/src/main.ts | a failed first install of pi was reported as a copy not moved to the pin | ``` serve on a home with no pi of operad's own > goes on when the download fails, says why, and the next start installs it ``` |

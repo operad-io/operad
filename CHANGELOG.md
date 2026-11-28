@@ -9,9 +9,11 @@ the same version.
 
 ### Changed
 
+- With no `pi` on your `PATH`, operad now installs its own pi also when you have another agent, such as Claude Code. With no Claude Code either, `operad init` and `operad` do it at once; otherwise `operad serve` does it once it is serving, so your first start does not wait. A home you already have gets it the same way, unless you turned pi off. A `pi` on your `PATH` is used as before.
+- A download of pi that fails, as with no network, no longer fails `operad init` or `operad`: they say why on a `pi:` line, pi is not set up, and the next start tries again.
 - operad no longer ships radian. A new home does not turn it on, `operad init` does not look for it, and installing `@operad-io/cli` no longer installs `@operad-io/harness-radian`.
 - A home that has radian on keeps starting. operad skips the plugin and says so in one line: ``radian is no longer shipped with operad, so it is skipped; to use it, run `operad plugin add @operad-io/harness-radian`, or turn it off with `operad plugin disable radian` ``. `operad init` and `operad doctor` do not fail for it. `plugin add` installs the package and turns the entry off, keeping its settings; `operad plugin enable radian` turns it on. A running `operad serve` takes up both without a restart.
-- radian is no longer an agent operad picks by itself. With neither `claude` nor `pi` on your `PATH`, `operad init` installs operad's own pi, which needs the network once. A repository that names no worker takes `claude`, `pi` or `codex`, and `pi` when none is enabled; to keep radian for it, write `radian/agent` as the `use` of its worker and reviewer in `.operad/dev.json`.
+- radian is no longer an agent operad picks by itself. A repository that names no worker takes `claude`, `pi` or `codex`, and `pi` when none is enabled; to keep radian for it, write `radian/agent` as the `use` of its worker and reviewer in `.operad/dev.json`.
 
 ## [0.5.0] - 2026-11-27
 

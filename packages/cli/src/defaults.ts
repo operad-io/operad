@@ -25,8 +25,8 @@ export const INSTALL_ON_ENABLE: readonly string[] = ["claude", "terminal"];
 
 /**
  * The installed plugins no start waits for (ADR 0012 D4): `operad init` leaves
- * them, and `operad serve` installs them once it is serving. `serve` also moves
- * a pi the home holds (ADR 0023 D9).
+ * them, and `operad serve` installs them once it is serving. `serve` also
+ * installs or moves operad's own pi (ADR 0023 D9).
  */
 export const INSTALL_AFTER_START: readonly string[] = ["terminal"];
 
@@ -44,7 +44,7 @@ export function standInPlugins(): Readonly<Record<string, string>> {
   };
 }
 
-/** The pi library operad installs into the home when no agent is on `PATH` (ADR 0023 D9). */
+/** The pi library operad installs into the home when no pi is on `PATH` (ADR 0023 D9). */
 export const PI_CODING_AGENT_PACKAGE = "@earendil-works/pi-coding-agent";
 
 /** The exact pi version operad installs; it moves with an operad release. */
