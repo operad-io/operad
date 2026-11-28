@@ -34,8 +34,10 @@ installs the pinned version (`1.7.0`) into the home's plugin project
 the `pi` command, walks up to the directory whose `package.json` is
 `@earendil-works/pi-coding-agent`, and imports the file its `exports["."]`
 names; for the home copy it reads
-`<home>/plugins/node_modules/@earendil-works/pi-coding-agent` and uses that
-package's `pi` command for `--list-models`. It logs
+`<home>/plugins/node_modules/@earendil-works/pi-coding-agent`. That copy needs
+no Node: for `--list-models`, and in every command line operad shows for it,
+the file the package's `bin` names is run by the Bun operad runs on
+(`<bun> --no-env-file --config=/dev/null <cli.js>`). It logs
 `pi <version> loaded from <dir>` on stderr. The oldest version it accepts (the
 floor) is `1.5.0`; a prerelease of `1.5.0` is below it. `operad plugin check`
 reads the same `package.json` and fails, naming both versions, when pi is older
@@ -124,7 +126,7 @@ when the run stops, what is still held is written before the Result.
 | `finalMessage` | string or null | yes | `getLastAssistantText()` |
 | `reason` | string | on `failed` | a short condition name: `invalid_input`, `session_missing`, `model_missing`, `model_error` (also used for an unexpected error) |
 | `message` | string | on `failed` | human text; names the field or path at fault |
-| `signInCommand` | string | no | on `failed`, when pi's message starts `No API key found for`: `pi auth login <provider>`. A chat words such a failure itself (ADR 0027 D7) |
+| `signInCommand` | string | no | on `failed`, when pi's message starts `No API key found for`: `pi auth login <provider>`, with the whole command in place of `pi` for the home copy. A chat words such a failure itself (ADR 0027 D7) |
 
 ## Exit codes
 

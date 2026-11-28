@@ -44,7 +44,7 @@ import {
   type WorkerIo as SharedWorkerIo,
   type WorkerPorts,
 } from "@operad-io/harness-process";
-import { findPi, loadPi } from "./pi-install.ts";
+import { findPi, loadPi, signInCommandOf } from "./pi-install.ts";
 import {
   DEFAULT_CACHE_TTL_MS,
   DEFAULT_KEEP_TURNS,
@@ -193,7 +193,7 @@ class Tally {
 /** How pi words a model it has no key for: nobody signed in to its provider. */
 const NO_API_KEY = /^No API key found for /;
 
-function failure(reason: FailureReason, message: string): WorkerResult {
+function failure(reason: FailureReason, message: string, signIn: string = "pi auth login <provider>"): WorkerResult {
   return {
     type: "result",
     result: "failed",
@@ -203,7 +203,7 @@ function failure(reason: FailureReason, message: string): WorkerResult {
     finalMessage: null,
     reason,
     message,
-    ...(NO_API_KEY.test(message) ? { signInCommand: "pi auth login <provider>" } : {}),
+    ...(NO_API_KEY.test(message) ? { signInCommand: signIn } : {}),
   };
 }
 
@@ -234,12 +234,14 @@ export async function runWorker(
   // pi is the user's own install, or the one operad put in the home: found at
   // start, never imported into the hub.
   let pi: Awaited<ReturnType<typeof loadPi>>;
+  let signIn: string;
   try {
     const install = findPi(input.piCommand, {
       ...(input.piHome === undefined ? {} : { home: input.piHome }),
     });
     io.log(`pi ${install.version} loaded from ${install.dir}`);
     pi = await loadPi(install);
+    signIn = signInCommandOf(install);
   } catch (error) {
     const message = messageOf(error);
     io.line(failure("model_error", message));
@@ -788,7 +790,7 @@ export async function runWorker(
         if (!cancelled) {
           return finish(
             {
-              ...failure("model_error", messageOf(error)),
+              ...failure("model_error", messageOf(error), signIn),
               sessionId: session.sessionFile ?? null,
               usage: tally.usage,
               cost: tally.cost,
@@ -809,7 +811,7 @@ export async function runWorker(
     if (tally.lastError !== undefined) {
       return finish(
         {
-          ...failure("model_error", tally.lastError),
+          ...failure("model_error", tally.lastError, signIn),
           sessionId: session.sessionFile ?? null,
           usage: tally.usage,
           cost: tally.cost,

@@ -9,8 +9,9 @@
  */
 
 import { messageOf, readVersionText } from "@operad-io/engine";
-import { strictVersionCompare } from "@operad-io/harness-process";
+import { shellWord, strictVersionCompare } from "@operad-io/harness-process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { devNull } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { isRecord } from "@operad-io/engine";
@@ -45,8 +46,10 @@ export class PiTooOldError extends PiInstallError {
 
 /** Where a pi lives and what it is. */
 export interface PiInstall {
-  /** The command as given. */
+  /** The command as given; for the home's pi, the Bun operad runs on. */
   readonly command: string;
+  /** What goes before pi's own arguments: none, or Bun's flags and the home pi's program. */
+  readonly args: readonly string[];
   /** The real path the command resolved to. */
   readonly realPath: string;
   /** The package directory. */
@@ -142,17 +145,25 @@ export function piPresent(home: string, path: string = process.env.PATH ?? ""): 
   );
 }
 
-/** The `pi` command of an installed package, for `pi --list-models`. */
-function packageCommand(packageDir: string, manifest: Record<string, unknown>): string {
-  const bin = join(dirname(dirname(packageDir)), ".bin", "pi");
-  if (existsSync(bin)) return bin;
-  const declared = manifest.bin;
+/**
+ * Keeps Bun from reading the `.env` and `bunfig.toml` of the folder pi runs in,
+ * which pi under node never reads.
+ */
+const BUN_FLAGS: readonly string[] = ["--no-env-file", `--config=${devNull}`];
+
+/** The program an installed package's `bin` names for `pi`. */
+function programOf(packageDir: string): string {
+  const path = join(packageDir, "package.json");
+  const declared = readJson(path)?.bin;
   const relative = typeof declared === "string" ? declared : isRecord(declared) ? declared.pi : undefined;
-  return typeof relative === "string" ? join(packageDir, relative) : packageDir;
+  if (typeof relative !== "string" || !existsSync(join(packageDir, relative))) {
+    throw new PiInstallError(`${path}: bin names no pi program in the package`);
+  }
+  return join(packageDir, relative);
 }
 
 /** Checks a package directory and describes it. */
-function installAt(packageDir: string, command: string, realPath: string, floor: string): PiInstall {
+function installAt(packageDir: string, floor: string): Pick<PiInstall, "dir" | "version" | "entry"> {
   const manifest = readJson(join(packageDir, "package.json"));
   if (manifest === undefined || manifest.name !== PI_PACKAGE) {
     throw new PiInstallError(`${packageDir} is not a ${PI_PACKAGE} package`);
@@ -175,7 +186,7 @@ function installAt(packageDir: string, command: string, realPath: string, floor:
   if (!entry.startsWith(packageDir + sep) || !existsSync(entry)) {
     throw new PiInstallError(`${join(packageDir, "package.json")}: exports["."] names ${relative}, which is not a file in the package`);
   }
-  return { command, realPath, dir: packageDir, version, entry };
+  return { dir: packageDir, version, entry };
 }
 
 /** Finds the installed pi and checks its version against the floor. */
@@ -219,37 +230,51 @@ export function findPi(command: string = DEFAULT_PI_COMMAND, options: FindPiOpti
         `(a shell wrapper cannot be followed); set the pi "command" setting to the package's bin`,
     );
   }
-  return installAt(packageDir, command, real, floor);
+  return { command, args: [], realPath: real, ...installAt(packageDir, floor) };
 }
 
-/** The pi operad installed in the home, or undefined when the home has none. */
+/**
+ * The pi operad installed in the home, or undefined when the home has none. It
+ * runs on the Bun operad runs on, not through its `node` shebang: the person it
+ * is installed for may have no Node.
+ */
 export function findHomePi(home: string, floor: string = PI_FLOOR): PiInstall | undefined {
   const dir = homePiPackageDir(home);
   const manifest = readJson(join(dir, "package.json"));
   if (manifest === undefined || manifest.name !== PI_PACKAGE) return undefined;
-  return installAt(dir, packageCommand(dir, manifest), dir, floor);
+  const install = installAt(dir, floor);
+  return { command: process.execPath, args: [...BUN_FLAGS, programOf(dir)], realPath: dir, ...install };
 }
 
 /** The arguments of pi's own ChatGPT login, the `openai-codex` provider. */
 const CHATGPT_LOGIN_ARGS = "auth login openai-codex";
 
-/** A command as a shell takes it: quoted only when it has a character a shell splits on. */
-function shellWord(word: string): string {
-  return /^[A-Za-z0-9_.:@%+=,\/-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`;
+/** A command and what goes before its arguments, as a person types them in a shell. */
+export function commandLine(pi: Pick<PiInstall, "command" | "args">): string {
+  return [pi.command, ...pi.args].map(shellWord).join(" ");
+}
+
+/**
+ * The command a failed reply names for signing in to a provider: `pi` by name,
+ * or the whole command of the pi operad installed in the home.
+ */
+export function signInCommandOf(pi: Pick<PiInstall, "command" | "args">): string {
+  const name = pi.args.length === 0 ? DEFAULT_PI_COMMAND : commandLine(pi);
+  return `${name} auth login <provider>`;
 }
 
 /**
  * The command a person runs to log in to their ChatGPT plan with pi itself:
  * `pi auth login openai-codex` when `pi` is on PATH (or the `command` setting
- * names a command), else the full command of the pi operad installed in the
- * home. operad never starts that login (ADR 0023 D11); it only reads pi's
+ * names a command), else the full command that runs the pi operad installed in
+ * the home on operad's Bun. operad never starts that login (ADR 0023 D11); it only reads pi's
  * auth file afterwards.
  */
 export function chatgptLoginCommand(command: string = DEFAULT_PI_COMMAND, options: FindPiOptions = {}): string {
   if (locate(command, options) === undefined && command === DEFAULT_PI_COMMAND && options.home !== undefined) {
     try {
       const own = findHomePi(options.home);
-      if (own !== undefined) return `${shellWord(own.command)} ${CHATGPT_LOGIN_ARGS}`;
+      if (own !== undefined) return `${commandLine(own)} ${CHATGPT_LOGIN_ARGS}`;
     } catch {
       // A home pi that cannot be used is not one to name.
     }

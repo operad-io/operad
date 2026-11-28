@@ -169,7 +169,8 @@ describe("findPi", () => {
     const found = findPi("pi", { path: "", home: home.home });
     expect(found.dir).toBe(home.dir);
     expect(found.version).toBe(PI_VERSION);
-    expect(found.command.endsWith(join("node_modules", ".bin", "pi"))).toBe(true);
+    expect(found.command).toBe(process.execPath);
+    expect(found.args.at(-1)).toBe(join(home.dir, "dist", "bundle", "cli.js"));
     expect(((await loadPi(found)) as unknown as { marker: string }).marker).toBe("home-pi");
   });
 
@@ -362,7 +363,9 @@ describe("pi's command for a person", () => {
     const path = process.env.PATH;
     try {
       process.env.PATH = join(root, "empty");
-      expect(await plugin.interactiveCommand?.({}, { home })).toBe(join(home, "plugins", "node_modules", ".bin", "pi"));
+      expect(await plugin.interactiveCommand?.({}, { home })).toBe(
+        `${process.execPath} --no-env-file --config=/dev/null ${join(homePiPackageDir(home), "dist", "bundle", "cli.js")}`,
+      );
       expect(await plugin.interactiveCommand?.({ command: "/opt/my tools/pi" }, { home })).toBe("'/opt/my tools/pi'");
       const onPath = join(root, "bin");
       mkdirSync(onPath);

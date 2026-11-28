@@ -50,7 +50,6 @@ import {
   type Clock,
   type KeptRunOptions,
   type StepFlagSpec,
-  shellWord,
 } from "@operad-io/harness-process";
 import { authFileHasCredential } from "./auth-file.ts";
 import {
@@ -64,6 +63,7 @@ import {
   refreshPiModelList,
 } from "./model-list.ts";
 import {
+  commandLine,
   DEFAULT_PI_COMMAND,
   findPi,
   PI_FLOOR,
@@ -318,9 +318,11 @@ export function createPiHarnessPlugin(options: PiHarnessOptions = {}) {
   }
 
   function listOptions(settings: Readonly<Record<string, unknown>>, context: HarnessModelContext) {
+    const pi = piCommandFor(settings, context.home);
     return {
       home: context.home,
-      command: piCommandFor(settings, context.home),
+      command: pi.command,
+      commandArgs: pi.args,
       files: listFilesOf(settings),
       now,
       timeoutMs: listTimeoutMs,
@@ -346,13 +348,16 @@ export function createPiHarnessPlugin(options: PiHarnessOptions = {}) {
    * The command an install is reached by: the setting as it is; when it is the
    * default `pi`, the pi operad installed in the home is used if PATH has none.
    */
-  function piCommandFor(settings: Readonly<Record<string, unknown>>, home: string): string {
+  function piCommandFor(
+    settings: Readonly<Record<string, unknown>>,
+    home: string,
+  ): { readonly command: string; readonly args: readonly string[] } {
     const command = piCommandOf(settings);
-    if (command !== DEFAULT_PI_COMMAND) return command;
+    if (command !== DEFAULT_PI_COMMAND) return { command, args: [] };
     try {
-      return findPi(command, { home }).command;
+      return findPi(command, { home });
     } catch {
-      return command;
+      return { command, args: [] };
     }
   }
 
@@ -456,8 +461,8 @@ export function createPiHarnessPlugin(options: PiHarnessOptions = {}) {
     efforts: piEfforts,
     // The setting's pi, or the one operad installed when PATH has none.
     interactiveCommand: (settings, context) => {
-      const command = piCommandFor(settings, context.home);
-      return command === DEFAULT_PI_COMMAND ? undefined : shellWord(command);
+      const pi = piCommandFor(settings, context.home);
+      return pi.command === DEFAULT_PI_COMMAND ? undefined : commandLine(pi);
     },
     capabilities: { loadsSkills: true, takesMessagesMidRun: true, accessLevels: ["plan", "ask", "edits", "full"] },
     // A command the owner set, or a replaced worker, is the check's to judge.

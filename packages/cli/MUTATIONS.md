@@ -654,3 +654,10 @@ Survived: replacing the `resolveCommand(...) === undefined` guard alone with `tr
 | T-0846-M3 | packages/cli/src/code-reload.ts | a process that waits in place ignored the retry period it was given | `a reload whose runtime is missing > a process that waits in place fails after the retry period it was given` (packages/cli/test/code-reload.test.ts) |
 | T-0846-M4 | packages/cli/src/main.ts | a run's process was not given `OPERAD_RELOAD_RETRY_MS` | `the serve command's code watch > and a run's process waits for a missing runtime as long as serve does` (packages/cli/test/code-reload.test.ts) |
 | T-0846-M5 | packages/cli/src/code-reload.ts | the timer of the retry period was left when the wait ended on a reverted change | `a reload whose runtime is missing > a process that waits in place goes on when the change is reverted, runtime or not` (packages/cli/test/code-reload.test.ts) |
+
+## T-0851 — operad's own pi runs without Node
+
+| id | file | mutation | test that fails |
+| --- | --- | --- | --- |
+| T-0851-M8 | packages/cli/src/doctor.ts | doctor named the bare `pi` sign-in command for an agent with a command line of its own | `operad doctor > an agent with a command line of its own signs in with it` |
+| T-0851-M9 | packages/cli/src/main.ts | doctor was not given the agent's command line | `operad doctor > a real home with only operad's own pi and no bot names the command that runs it` |
