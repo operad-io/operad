@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { access } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -9,7 +10,7 @@ import { installedPackageFile, runningFromWorkspace } from "./install.ts";
 import { keysPathFor, readKeysFile } from "./keys.ts";
 import { definitionGuide, definitionName, isMissingFile } from "../util.ts";
 import { PluginRegistry } from "./registry.ts";
-import type { PluginRegistryOptions } from "./registry.ts";
+import type { PluginRegistryOptions, SkippedPlugin } from "./registry.ts";
 
 /** Options for loading the registry from the operad home. */
 export interface LoadPluginRegistryOptions extends PluginRegistryOptions {
@@ -36,14 +37,18 @@ export interface LoadPluginRegistryOptions extends PluginRegistryOptions {
   readonly optional?: Readonly<Record<string, string>> | undefined;
   /**
    * What loads in place of a package the distribution has not installed yet,
-   * by the package's module name, each the path of a plugin module, or of a
+   * by the package's module name, each the path of a plugin module, of a
    * `SKILL.md` for a plugin whose guide alone is readable while it is off and
-   * not installed. It stands
+   * not installed, or of a `.txt` file for a package the distribution does not
+   * provide: its entry is skipped, which is no load failure, and the file's
+   * text is the one line that says so. It stands
    * only for a package that neither resolves nor is in the home's project, so
    * an installed package that fails to load is still reported. Empty by
    * default: the engine names no plugin.
    */
   readonly standIns?: Readonly<Record<string, string>> | undefined;
+  /** Where the line of a skipped entry goes; defaults to `onLog`. */
+  readonly onSkipped?: ((message: string) => void) | undefined;
 }
 
 let loadCount = 0;
@@ -169,6 +174,11 @@ function guideOnly(standIn: string): boolean {
   return standIn.endsWith(".md");
 }
 
+/** True for a stand-in that only says why its package's entry is skipped. */
+function noteOnly(standIn: string): boolean {
+  return standIn.endsWith(".txt");
+}
+
 /**
  * The plugin module that loads in place of `specifier` while its package is not
  * installed in the home; undefined when `specifier` itself is what loads.
@@ -179,7 +189,20 @@ export function standInModule(
   standIns: Readonly<Record<string, string>>,
 ): string | undefined {
   const standIn = standInFor(specifier, installedPackageFile(home, specifier), standIns);
-  return standIn === undefined || guideOnly(standIn) ? undefined : standIn;
+  return standIn === undefined || guideOnly(standIn) || noteOnly(standIn) ? undefined : standIn;
+}
+
+/**
+ * The line that says why an entry of `specifier` is skipped; undefined when it
+ * is not: the package is there, or no `.txt` stand-in names it.
+ */
+export function skippedPluginNote(
+  home: string,
+  specifier: string,
+  standIns: Readonly<Record<string, string>>,
+): string | undefined {
+  const standIn = standInFor(specifier, installedPackageFile(home, specifier), standIns);
+  return standIn !== undefined && noteOnly(standIn) ? readFileSync(standIn, "utf8").trim() : undefined;
 }
 
 /** One configured plugin and the definition it resolved to, if any. */
@@ -198,6 +221,8 @@ export interface ConfiguredPlugins {
   readonly disabled: readonly string[];
   /** Everything that did not load, one line each. */
   readonly errors: readonly string[];
+  /** The enabled entries skipped for a `.txt` stand-in; they are not errors. */
+  readonly skipped: readonly SkippedPlugin[];
 }
 
 export interface DefinitelyLoadedPlugin {
@@ -235,16 +260,22 @@ export async function loadConfiguredPlugins(
   const home = options.home ?? defaultOperadHome();
   const configFile = options.configPath ?? join(home, "config.json");
   if (!(await configFileExists(configFile))) {
-    return { entries: [], loaded: [], disabled: [], errors: [] };
+    return { entries: [], loaded: [], disabled: [], errors: [], skipped: [] };
   }
   const config = await readConfig(home, configFile);
   const loaded: DefinitelyLoadedPlugin[] = [];
   const disabled: string[] = [];
   const errors: string[] = [];
+  const skipped: SkippedPlugin[] = [];
 
   for (const entry of config.plugins) {
     if (!entry.enabled) {
       if (entry.name !== undefined) disabled.push(entry.name);
+      continue;
+    }
+    const note = skippedPluginNote(home, entry.module, options.standIns ?? {});
+    if (note !== undefined) {
+      skipped.push({ plugin: entry.name ?? entry.module, message: note });
       continue;
     }
     const installed = installedPackageFile(home, entry.module);
@@ -283,7 +314,7 @@ export async function loadConfiguredPlugins(
     loaded.push({ entry, ...imported });
   }
 
-  return { entries: config.plugins, loaded, disabled, errors };
+  return { entries: config.plugins, loaded, disabled, errors, skipped };
 }
 
 /** The plugins that are off: switched off in the file, or offered and not in it. */
@@ -336,6 +367,7 @@ export async function loadPluginRegistry(
   const config = await loadConfiguredPlugins({ ...options, home, onLog });
 
   for (const error of config.errors) onLog(error);
+  for (const { message } of config.skipped) (options.onSkipped ?? onLog)(message);
 
   const definitions: unknown[] = [];
   const sources: string[] = [];
@@ -360,6 +392,7 @@ export async function loadPluginRegistry(
     modules,
     settings: options.settings ?? settings,
     disabled: options.disabled ?? config.disabled,
+    skipped: config.skipped,
     off: offNames(config.entries, options.optional ?? {}),
     disabledGuide: options.disabledGuide ?? offGuideReader(config.entries, options.optional ?? {}, home, options.standIns ?? {}),
   });

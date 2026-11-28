@@ -1716,3 +1716,10 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | T-0847-M3 | packages/engine/src/runner/runner.ts | the time limit of `onNoResult` aborted nothing | `a step that gave no result > a hook that never settles is left at its time limit, and the run records the failure` |
 | T-0847-M4 | packages/engine/src/runner/runner.ts | a cancel did not reach a running `onNoResult` | `a step that gave no result > a hook that never settles is left when the run is cancelled` |
 | T-0847-M5 | packages/engine/src/plugin/registry.ts | the hook's context got a signal that never aborts | `a step that gave no result > a hook that never settles is left at its time limit, and the run records the failure` |
+
+## T-0849: operad no longer ships radian
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0849-M1 | packages/engine/src/plugin/load.ts | an entry with a `.txt` stand-in was imported instead of skipped | ``an entry whose package has a `.txt` stand-in > is skipped with the file's line while the package is absent, and is no load problem`` (packages/engine/test/plugin/skipped.test.ts) |
+| T-0849-M2 | packages/engine/src/plugin/context.ts | the line of a skipped entry counted as a load problem | ``an entry whose package has a `.txt` stand-in > is skipped with the file's line while the package is absent, and is no load problem`` (packages/engine/test/plugin/skipped.test.ts) |

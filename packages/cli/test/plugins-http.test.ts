@@ -376,12 +376,12 @@ describe("plugins over HTTP", () => {
       await withRig(
         async (rig) => {
           const rows = ((await (await call(rig, "GET")).json()) as { plugins: Row[] }).plugins;
-          const radian = rows.find((row) => row.name === "radian");
-          expect(radian?.enabled).toBe(true);
-          expect(radian).not.toHaveProperty("accessLevels");
+          const claude = rows.find((row) => row.name === "claude");
+          expect(claude?.enabled).toBe(true);
+          expect(claude).not.toHaveProperty("accessLevels");
         },
         undefined,
-        { radian: { module: "@operad-io/harness-radian", enabled: true } },
+        { claude: { module: "@operad-io/harness-claude", enabled: true } },
       );
     } finally {
       if (previous === undefined) delete process.env.PATH;

@@ -7,6 +7,12 @@ the same version.
 
 ## [Unreleased]
 
+### Changed
+
+- operad no longer ships radian. A new home does not turn it on, `operad init` does not look for it, and installing `@operad-io/cli` no longer installs `@operad-io/harness-radian`.
+- A home that has radian on keeps starting. operad skips the plugin and says so in one line: ``radian is no longer shipped with operad, so it is skipped; to use it, run `operad plugin add @operad-io/harness-radian`, or turn it off with `operad plugin disable radian` ``. `operad init` and `operad doctor` do not fail for it. `plugin add` installs the package and leaves your `config.json` as it is.
+- radian is no longer an agent operad picks by itself. With neither `claude` nor `pi` on your `PATH`, `operad init` installs operad's own pi, which needs the network once. A repository that names no worker takes `claude`, `pi` or `codex`, and `pi` when none is enabled; to keep radian for it, write `radian/agent` as the `use` of its worker and reviewer in `.operad/dev.json`.
+
 ## [0.5.0] - 2026-11-27
 
 The release adds terminals that `operad serve` keeps, turns every shipped plugin

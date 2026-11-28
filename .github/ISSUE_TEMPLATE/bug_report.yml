@@ -27,7 +27,7 @@ body:
     id: agent
     attributes:
       label: Agent
-      description: Which agent operad was running, for example claude, codex, pi or radian.
+      description: Which agent operad was running, for example claude, codex or pi.
     validations:
       required: true
   - type: textarea

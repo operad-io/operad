@@ -148,11 +148,10 @@ and leaving without a message leaves no empty chat. The app calls the parent's
 creating action (`dev:chat` for a repository, `bot:chat` for a bot) with those
 arguments and the first message in one step, then opens the returned chat.
 
-- **Agent**: `claude`, `pi` or `radian` when loaded. A repository chat offers
-  only the agents that can stop a tool call before it starts (`claude` and
-  `pi`), because it is read-only by default; `radian` is offered to a bot chat
-  only. The agent cannot change after the chat starts; make a new chat to change
-  it.
+- **Agent**: `claude`, `codex` or `pi` when loaded. A repository chat offers
+  only `claude` and `pi`: they can stop a tool call before it starts, and the
+  chat is read-only by default. The agent cannot change after the chat starts;
+  make a new chat to change it.
 - **Model** and **effort**: the lists and defaults come from the chosen agent.
   An agent that lists none has no model or effort to pick, and the field is not
   shown. The chat can change its model or effort at any time; the change applies
@@ -213,7 +212,7 @@ integrate.
 A chat on a bot uses the bot's working directory, skills and access profile; the
 bot's settings are read again at every reply, so tightening access or adding a
 skill applies without a new chat. A bot chat can use the local MCP servers the
-bot lists, if its agent takes MCP servers natively (`claude` and `radian` do;
+bot lists, if its agent takes MCP servers natively (`claude` does;
 `pi` does not yet). A server whose tools changed is not mounted until a person
 approves the change in Pending.
 

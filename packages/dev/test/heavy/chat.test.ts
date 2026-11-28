@@ -309,10 +309,9 @@ describe("dev:chat", () => {
     expect(access.denyCommands).toContain("operad");
   });
 
-  test("the action lists its agent choices, keeps the field optional, says radian is not offered and has no harness alias", () => {
+  test("the action lists its agent choices, keeps the field optional, says nothing of radian and has no harness alias", () => {
     const action = chatActions[0];
-    expect(action?.args?.description).toContain(RADIAN_NOTE);
-    expect(action?.args?.description).toContain("radian is not offered as an agent here");
+    expect(JSON.stringify(action?.args?.description)).not.toContain("radian");
     expect(action?.args?.properties?.agent?.enum).toEqual([...CHAT_HARNESSES]);
     expect(action?.args?.properties?.agent?.description).toBe(
       "Which agent answers in this chat; the first loaded one when left out. It cannot change later.",

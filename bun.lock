@@ -71,7 +71,6 @@
         "@operad-io/engine": "workspace:*",
         "@operad-io/harness-codex": "workspace:*",
         "@operad-io/harness-pi": "workspace:*",
-        "@operad-io/harness-radian": "workspace:*",
         "@operad-io/mcp": "workspace:*",
         "@operad-io/memory": "workspace:*",
         "@operad-io/pool": "workspace:*",

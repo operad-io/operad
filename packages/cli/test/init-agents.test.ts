@@ -5,6 +5,7 @@ import { PI_CODING_AGENT_VERSION } from "../src/defaults.ts";
 import { main, type CliIo } from "../src/main.ts";
 import type { InstallRunner } from "@operad-io/engine";
 import { cleanupTempRoots, tempRoot } from "../../engine/test/plugin/support.ts";
+import { fakePi } from "./fake-pi.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -68,26 +69,9 @@ function fakeClaude(
   executable(join(bin, "claude"), lines.join("\n"));
 }
 
-/** A fake pi install: the check reads the package beside the command, it never runs it. */
-function fakePi(root: string, bin: string): void {
-  const dir = join(root, "pi", "@earendil-works", "pi-coding-agent");
-  mkdirSync(join(dir, "dist", "bundle"), { recursive: true });
-  writeFileSync(
-    join(dir, "package.json"),
-    JSON.stringify({
-      name: "@earendil-works/pi-coding-agent",
-      version: "1.5.0",
-      exports: { ".": "./dist/index.js" },
-      bin: { pi: "dist/bundle/cli.js" },
-    }),
-  );
-  writeFileSync(join(dir, "dist", "index.js"), "export const marker = \"fake pi\";\n");
-  executable(join(dir, "dist", "bundle", "cli.js"), "#!/bin/sh\nexit 1\n");
-  Bun.spawnSync(["ln", "-s", join(dir, "dist", "bundle", "cli.js"), join(bin, "pi")]);
-}
-
-function fakeRadian(bin: string): void {
-  executable(join(bin, "radian"), "#!/bin/sh\nexit 0\n");
+/** A command of that name; `init` only asks whether it is on PATH. */
+function fakeCommand(bin: string, name: string): void {
+  executable(join(bin, name), "#!/bin/sh\nexit 0\n");
 }
 
 /** Packs a local pi package, so an install never reaches a registry. */
@@ -147,7 +131,7 @@ async function initWith(
   for (const name of bins) {
     if (name === "claude") fakeClaude(bin, options.emptyFirstProbe);
     else if (name === "pi") fakePi(root, bin);
-    else if (name === "radian") fakeRadian(bin);
+    else fakeCommand(bin, name);
   }
   if (options.piTarball !== undefined) namePiTarball(home, options.piTarball);
   if (options.config !== undefined) {
@@ -186,7 +170,7 @@ async function initWith(
 describe("`operad init` finds the agent on PATH", () => {
   test("a fresh home loads cron from its package, so routines is a known command", async () => {
     const root = await tempRoot();
-    const { code } = await initWith(root, ["radian"]);
+    const { code } = await initWith(root, ["pi"]);
     expect(code).toBe(0);
     const home = join(root, "home");
     const config = JSON.parse(readFileSync(join(home, "config.json"), "utf8")) as {
@@ -203,9 +187,9 @@ describe("`operad init` finds the agent on PATH", () => {
     const root = await tempRoot();
     const { code, output, plugins } = await initWith(root, ["claude"]);
     expect(code).toBe(0);
-    expect(plugins).toEqual([...FIXED, "claude", "pi", "codex", "radian"]);
+    expect(plugins).toEqual([...FIXED, "claude", "pi", "codex"]);
     expect(output.text()).toContain("claude: claude 2.1.319");
-    for (const name of ["pi", "codex", "radian"]) expect(output.text()).toContain(`${name}: not set up: `);
+    for (const name of ["pi", "codex"]) expect(output.text()).toContain(`${name}: not set up: `);
   });
 
   test("an empty first probe answer is asked again, so claude still passes", async () => {
@@ -221,34 +205,26 @@ describe("`operad init` finds the agent on PATH", () => {
     const root = await tempRoot();
     const { code, output, plugins } = await initWith(root, ["pi"]);
     expect(code).toBe(0);
-    expect(plugins).toEqual([...FIXED, "pi", "codex", "radian"]);
+    expect(plugins).toEqual([...FIXED, "pi", "codex"]);
     expect(output.text()).toContain("pi: pi 1.5.0");
-    for (const name of ["codex", "radian"]) expect(output.text()).toContain(`${name}: not set up: `);
+    expect(output.text()).toContain("codex: not set up: ");
     expect(output.text()).not.toContain("claude:");
   });
 
-  test("with radian, claude and pi on PATH, radian is not the first agent", async () => {
+  test("a radian on PATH is no agent of a new home: init installs its own pi", async () => {
     const root = await tempRoot();
-    const { code, plugins } = await initWith(root, ["radian", "claude", "pi"]);
+    const { code, output, plugins } = await initWith(root, ["radian"], { piTarball: packPiFixture(root) });
     expect(code).toBe(0);
-    expect(plugins).toEqual([...FIXED, "claude", "pi", "radian", "codex"]);
-  });
-
-  test("only radian is enabled", async () => {
-    const root = await tempRoot();
-    const { code, output, plugins } = await initWith(root, ["radian"]);
-    expect(code).toBe(0);
-    expect(plugins).toEqual([...FIXED, "radian", "pi", "codex"]);
-    expect(output.text()).toContain("radian: radian is available");
-    expect(output.text()).toContain("pi: not set up: ");
-    expect(output.text()).not.toContain("claude:");
+    expect(plugins).toEqual([...FIXED, "pi", "codex"]);
+    expect(output.text()).toContain("no agent found on PATH: installing operad's own pi");
+    expect(output.text()).not.toContain("radian");
   });
 
   test("with no agent, init installs its own pi and passes", async () => {
     const root = await tempRoot();
     const { code, output, plugins } = await initWith(root, [], { piTarball: packPiFixture(root) });
     expect(code).toBe(0);
-    expect(plugins).toEqual([...FIXED, "pi", "codex", "radian"]);
+    expect(plugins).toEqual([...FIXED, "pi", "codex"]);
     expect(output.text()).toContain("telegram: not set up: ");
     expect(output.text()).toContain("no agent found on PATH: installing operad's own pi");
     expect(output.text()).toContain("pi: pi 1.7.0");
@@ -371,14 +347,14 @@ describe("`operad init` finds the agent on PATH", () => {
     const manifest = join(home, "plugins", "package.json");
     writeFileSync(manifest, JSON.stringify({ dependencies: { "@earendil-works/pi-coding-agent": "1.5.0" } }));
     const asked: string[] = [];
-    await initWith(root, ["radian"], {
+    await initWith(root, ["codex"], {
       installRun: () => {
         const read = JSON.parse(readFileSync(manifest, "utf8")) as { dependencies: Record<string, string> };
         asked.push(read.dependencies["@earendil-works/pi-coding-agent"] ?? "");
         return { exitCode: 1, stdout: "", stderr: "no network" };
       },
     });
-    await initWith(root, ["radian"], {
+    await initWith(root, ["codex"], {
       installRun: () => {
         asked.push("again");
         return { exitCode: 1, stdout: "", stderr: "no network" };
@@ -390,7 +366,7 @@ describe("`operad init` finds the agent on PATH", () => {
   test("a new home with another agent installs no pi", async () => {
     const root = await tempRoot();
     const calls: string[] = [];
-    const { code } = await initWith(root, ["radian"], {
+    const { code } = await initWith(root, ["claude"], {
       installRun: (_cwd, args) => {
         calls.push(args.join(" "));
         return { exitCode: 0, stdout: "", stderr: "" };
@@ -419,12 +395,11 @@ describe("`operad init` finds the agent on PATH", () => {
     const bin = join(root, "bin");
     mkdirSync(home, { recursive: true });
     mkdirSync(bin, { recursive: true });
-    fakeRadian(bin);
     const before = `${JSON.stringify(
       {
         plugins: {
           shell: { module: "@operad-io/shell", enabled: true },
-          radian: { module: "@operad-io/harness-radian", enabled: true },
+          codex: { module: "@operad-io/harness-codex", enabled: true },
           chat: { module: "@operad-io/chat", enabled: true },
           pool: { module: "@operad-io/pool", enabled: true },
           dev: { module: "@operad-io/dev", enabled: true },
@@ -454,7 +429,7 @@ describe("`operad init` finds the agent on PATH", () => {
       plugins: Record<string, { enabled: boolean }>;
       mcp: { actions: string[] };
     };
-    expect(Object.keys(config.plugins)).toEqual(["shell", "radian", "chat", "pool", "dev", "memory"]);
+    expect(Object.keys(config.plugins)).toEqual(["shell", "codex", "chat", "pool", "dev", "memory"]);
     expect(config.plugins.shell?.enabled).toBe(true);
     expect(config.plugins.memory?.enabled).toBe(false);
     expect(config.mcp.actions).toEqual(["dev:rework", "chat:close"]);

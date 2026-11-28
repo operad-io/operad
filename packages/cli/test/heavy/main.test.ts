@@ -19,7 +19,7 @@ import { addRepository } from "../../../dev/src/service.ts";
 import { defaultPluginsFor, distributionConfig } from "../../src/defaults.ts";
 import { main, type CliIo } from "../../src/main.ts";
 import { cleanupTempRoots, tempRoot } from "../../../engine/test/plugin/support.ts";
-import { fakeRadian } from "../../../harness/radian/test/support.ts";
+import { fakePi } from "../fake-pi.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -158,14 +158,15 @@ describe("operad command", () => {
   test("init creates the home and prints each plugin check", async () => {
     const { root, home } = await makeMainHome();
     const fresh = join(root, "fresh");
-    const bin = await fakeRadian(root);
+    const bin = join(root, "bin");
+    fakePi(root, bin);
     const previousPath = process.env.PATH;
     process.env.PATH = `${bin}${delimiter}${previousPath ?? ""}`;
     try {
       const first = capture();
       expect(await main(["init"], { home: fresh, io: first.io })).toBe(0);
       expect(first.text()).toContain("created");
-      expect(first.text()).toContain("radian: radian is available");
+      expect(first.text()).toContain("pi: pi 1.5.0");
       expect(first.text()).toContain("shell: ready");
       expect(first.text()).toContain("dev: no repositories registered");
       expect(
@@ -175,10 +176,7 @@ describe("operad command", () => {
           chat: { module: "@operad-io/chat", enabled: true },
           bot: { module: "@operad-io/bot", enabled: true },
           memory: { module: "@operad-io/memory", enabled: true },
-          "radian": {
-            module: "@operad-io/harness-radian",
-            enabled: true,
-          },
+          pi: { module: "@operad-io/harness-pi", enabled: true },
         },
         mcp: {
           actions: ["chat:close"],
@@ -270,7 +268,7 @@ describe("operad command", () => {
       store: { backend: string };
     };
     expect(config.plugins["pi"]?.enabled).toBe(true);
-    expect(config.plugins["radian"]?.enabled).toBe(true);
+    expect(config.plugins["radian"]).toBeUndefined();
     expect(config.store.backend).toBe("sqlite");
 
     const list = capture();

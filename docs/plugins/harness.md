@@ -1,10 +1,10 @@
 ---
-description: Harness plugins (claude, codex, pi, radian) and pool workers: the step contract, end results, params, resumable questions, models and efforts.
+description: Harness plugins (claude, codex, pi) and pool workers: the step contract, end results, params, resumable questions, models and efforts.
 ---
 
 # Harness plugins and pool workers
 
-A **harness plugin** runs a coding agent. Four ship with operad: `claude`, `codex`, `pi` and `radian` (modules `@operad-io/harness-<name>`). Each is a `definePlugin` with `kind: "harness"` and one step type, `agent`, so a flow written against one works with the next. The kernel never runs an agent itself.
+A **harness plugin** runs a coding agent. Three ship with operad: `claude`, `codex` and `pi` (modules `@operad-io/harness-<name>`). Each is a `definePlugin` with `kind: "harness"` and one step type, `agent`, so a flow written against one works with the next. The kernel never runs an agent itself.
 A **pool** (`pool`, kind `stage`) is a plugin whose one step, `pool/agent`, picks a worker, waits for room and runs that worker's harness step.
 The keys a person sets for each plugin are in [config.json](../user/config.md#plugin-settings); this page is for the author of a harness or of a flow that calls one.
 
@@ -18,21 +18,21 @@ A harness step may end only in the standard end results. A harness plugin that d
 | `nothing` | In the list for a harness whose run changes nothing; no shipped harness ends with it |
 | `failed` | It did not finish; `data.reason` and `data.message` say why |
 | `needs_decision` | In the list for a harness that stops for a person's decision; no shipped harness ends with it |
-| `waiting` | A question was not answered within its grace; see [Asking](asking.md). Only a harness that asks declares it (`claude`, `codex` and `pi` do; `radian` does not) |
+| `waiting` | A question was not answered within its grace; see [Asking](asking.md). Only a harness that asks declares it (`claude`, `codex` and `pi` do) |
 | `interrupted` | A crash, a timeout or a cancel stopped it |
 
-`isEndResult(value)` tests a name. The shipped harnesses declare `["done", "failed", "interrupted", "waiting"]` (`radian`: without `waiting`).
+`isEndResult(value)` tests a name. The shipped harnesses declare `["done", "failed", "interrupted", "waiting"]`.
 
 ## The step
 
-| Field | `claude`, `codex`, `pi` | `radian` | Why |
-|---|---|---|---|
-| `name` | `agent` | `agent` | A flow calls `<harness>/agent` |
-| `resumable` | `true` | `true` | A question's answer comes back as `resumeSession` and `askAnswer` in the params |
-| `grants` | not set | `false` | `radian` cannot enforce a one-time permission, so `ctx.ask` refuses a question that offers one |
-| `enforces` | `level`, `denyPaths`, `denyCommands`, `askCommands`, `askPaths`, `readPaths`, `alwaysAllow` (`codex`: without `level`) | none | The access-profile fields the harness applies in the agent's permission hook |
-| `timeoutSecs` | 28800 (eight hours) | the step default | A step that runs an agent sets its limit above its own wall time |
-| `limit` | by model: `settings.concurrency[<model>]` | | At most that many runs of one model at once in the operad home (`modelLimit(harness, modelOf)` of `@operad-io/harness-process` builds it) |
+| Field | `claude`, `codex`, `pi` | Why |
+|---|---|---|
+| `name` | `agent` | A flow calls `<harness>/agent` |
+| `resumable` | `true` | A question's answer comes back as `resumeSession` and `askAnswer` in the params |
+| `grants` | not set | A harness that cannot enforce a one-time permission sets `false`, so `ctx.ask` refuses a question that offers one |
+| `enforces` | `level`, `denyPaths`, `denyCommands`, `askCommands`, `askPaths`, `readPaths`, `alwaysAllow` (`codex`: without `level`) | The access-profile fields the harness applies in the agent's permission hook |
+| `timeoutSecs` | 28800 (eight hours) | A step that runs an agent sets its limit above its own wall time |
+| `limit` | by model: `settings.concurrency[<model>]` | At most that many runs of one model at once in the operad home (`modelLimit(harness, modelOf)` of `@operad-io/harness-process` builds it) |
 
 The params of every `agent` step (`AgentStepParams`):
 
@@ -74,11 +74,11 @@ Actions read them from `ctx.models[<plugin>]` and `ctx.efforts[<plugin>]`; `args
 
 A model's `capabilities` is a list of `vision` (accepts images), `reasoning`, `tools` and `web` (has its own web search). A harness declares only what it truly knows; a field or capability it cannot tell is absent, never guessed. `claude` declares anthropic models with vision, reasoning and tools; `pi` takes the provider, name, vision and reasoning from its registry; `codex` passes on what its app-server reports.
 
-A chat reads `capabilities.takesMessagesMidRun` through `ctx.harnessCapabilities`; a step reads the inbox the chat passes in its params with `inboxOf(params)` from `@operad-io/harness-process`. The listener answers false when the run can no longer take a message, so the host does not count it as taken. `claude`, `pi` and `codex` declare it; `radian` does not.
+A chat reads `capabilities.takesMessagesMidRun` through `ctx.harnessCapabilities`; a step reads the inbox the chat passes in its params with `inboxOf(params)` from `@operad-io/harness-process`. The listener answers false when the run can no longer take a message, so the host does not count it as taken. `claude`, `pi` and `codex` declare it.
 
-A source reads `capabilities.backgroundModel` through `ctx.harnessCapabilities`, beside `ctx.harnesses`; a bot's memory tidy uses it when the bot sets no `backgroundModel` of its own. `claude` declares `haiku`; `pi`, `codex` and `radian` leave it unset.
+A source reads `capabilities.backgroundModel` through `ctx.harnessCapabilities`, beside `ctx.harnesses`; a bot's memory tidy uses it when the bot sets no `backgroundModel` of its own. `claude` declares `haiku`; `pi` and `codex` leave it unset.
 
-A chat reads `capabilities.accessLevels` the same way. `claude` and `pi` list `plan`, `ask`, `edits` and `full`; `codex` and `radian` list none, so a chat at any level refuses the reply at its start with a message naming the level.
+A chat reads `capabilities.accessLevels` the same way. `claude` and `pi` list `plan`, `ask`, `edits` and `full`; `codex` lists none, so a chat at any level refuses the reply at its start with a message naming the level.
 
 ## When the agent is missing
 

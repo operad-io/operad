@@ -21,7 +21,7 @@ A desktop app and an open kernel that run agents through verified flows: plan, w
 
 ---
 
-operad runs coding agents (radian, Claude Code, Codex, pi and others) through flows that check their work, keeps what happened as history, and reaches you where a person is needed. You see three things:
+operad runs coding agents (Claude Code, Codex, pi and others) through flows that check their work, keeps what happened as history, and reaches you where a person is needed. You see three things:
 
 - **flow**: the path a piece of work follows.
 - **pending**: everything that waits for you, in one list, with the actions each item offers.
@@ -56,7 +56,7 @@ operad
 With no command, `operad` creates the home when it has none, starts `serve`,
 and opens the default bot's main chat: its chat bound to Telegram, else its latest open chat, else a new one. `operad --help` lists every command.
 
-A folder needs no git and no remote to be added and chatted with; git is needed only when you create a task, and then the bot offers [Set up git here](docs/user/chats-and-bots.md#set-up-git-here). You do not need to install an agent first: with none of `claude`, `pi` or `radian` on your `PATH`, operad installs its own pi on first use, which needs the network once.
+A folder needs no git and no remote to be added and chatted with; git is needed only when you create a task, and then the bot offers [Set up git here](docs/user/chats-and-bots.md#set-up-git-here). You do not need to install an agent first: with neither `claude` nor `pi` on your `PATH`, operad installs its own pi on first use, which needs the network once.
 
 The agent needs a model. When it is not signed in to one, `operad doctor` and `operad pending` say so and name the command to type next: `operad bot:login default` takes an API key, and a ChatGPT plan logs in with pi's own `pi auth login openai-codex`.
 
@@ -134,7 +134,7 @@ The packages are published under `@operad-io`. Most people install only `@operad
 | [`pool`](packages/pool) | workers shared by runs |
 | [`telegram`](packages/telegram) | chats and pending items in Telegram |
 | [`tui`](packages/tui), [`mcp`](packages/mcp) | the terminal client; the MCP server |
-| [`harness/claude`](packages/harness/claude), [`harness/codex`](packages/harness/codex), [`harness/pi`](packages/harness/pi), [`harness/radian`](packages/harness/radian) | the agents operad can run |
+| [`harness/claude`](packages/harness/claude), [`harness/codex`](packages/harness/codex), [`harness/pi`](packages/harness/pi) | the agents operad can run |
 | [`harness/process`](packages/harness/process) | helpers shared by the harnesses |
 | [`access-match`](packages/access-match), [`review-grading`](packages/review-grading) | access profiles for tool calls; review grading |
 

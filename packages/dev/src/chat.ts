@@ -64,7 +64,7 @@ import { isRegistered, prepareWorktree, workBranch, worktreePath } from "./steps
  */
 export const CHAT_HARNESSES = ["claude", "pi"] as const;
 
-/** Why radian is not offered; said up front in the action's description. */
+/** Why radian, installed as a plugin package, is refused here. */
 export const RADIAN_NOTE =
   "radian is not offered as an agent here: it cannot stop a tool call before it starts and cannot continue a session in another directory, so it cannot keep the main clone read-only or move to a worktree; use it for a bot chat.";
 
@@ -404,7 +404,7 @@ function chatArgs(
 ): ActionArgsSchema {
   return {
     type: "object",
-    description: `Opens a chat about this repository. ${RADIAN_NOTE}`,
+    description: "Opens a chat about this repository.",
     properties: {
       agent: {
         type: "string",

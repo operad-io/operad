@@ -138,7 +138,7 @@ for what waits, and `operad history <id>` for what a run did.
 | `task is <phase>; only proposed or ready tasks can change` | The task has started. | Change it before the first attempt. |
 | `there is no bot "<name>"` | The bot is not in `plugins.bot.settings.bots`. | Add it, then retry. |
 | `bot "<name>": a name is lowercase letters, digits, "-" and "_", and starts with a letter or digit` | The bot name is not allowed. | Rename it. |
-| `agent "<name>" is not loaded; the loaded ones are: …` | The bot's agent or `--agent` is not loaded. | `operad plugin enable <name>` (one of `claude`, `pi`, `radian`). |
+| `agent "<name>" is not loaded; the loaded ones are: …` | The bot's agent or `--agent` is not loaded. | `operad plugin enable <name>` (one of `claude`, `codex`, `pi`). |
 | `MCP server "<name>": a name is lowercase letters, digits and "-", with single "_" between parts` | The server name is not allowed. | Rename it; `operad` is reserved for operad's own server. |
 | `"<spec>" is not pinned (<why>). Pin an exact version …` | A package command names a tag or range. | Write an exact version, as `name@1.2.3`. |
 | `a remote server (an address) cannot be registered yet; only a local one, a command with arguments` | The pasted entry is a URL. | Use a local command. |

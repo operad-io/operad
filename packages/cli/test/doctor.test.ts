@@ -145,10 +145,10 @@ describe("operad doctor", () => {
 
   test("an agent operad cannot log in keeps its own command", async () => {
     const report = await runDoctor(
-      healthy({ agents: async () => [{ name: "radian", signedIn: false }] }),
+      healthy({ agents: async () => [{ name: "codex", signedIn: false }] }),
     );
     expect(formatDoctor(report)).toContain(
-      "problem  agent radian is not signed in -> radian login",
+      "problem  agent codex is not signed in -> codex login",
     );
   });
 
@@ -160,7 +160,7 @@ describe("operad doctor", () => {
           { name: "codex", notReady: true, loginBot: "work", problem: "not logged in; run `codex login` first" },
           { name: "claude", notReady: true, loginBot: "work", problem: "too old; update claude (`claude update`)" },
           { name: "pi", notReady: true, loginBot: "work", problem: "pi 1.2.0 is too old; upgrade pi" },
-          { name: "radian", problem: "`radian --help` did not run" },
+          { name: "codex", problem: "`codex --help` did not run" },
         ],
       }),
     );
@@ -171,6 +171,15 @@ describe("operad doctor", () => {
       "set up pi, then operad doctor",
       "operad init",
     ]);
+  });
+
+  test("a plugin the load skips is an ok line that says why", async () => {
+    const report = await runDoctor(
+      healthy({ plugins: async () => [{ name: "old", loaded: false, skipped: "old is skipped" }] }),
+    );
+    expect(report.ok).toBe(true);
+    expect(formatDoctor(report)).toContain("ok       old is skipped\n");
+    expect(formatDoctor(report)).not.toContain("did not load");
   });
 
   test("serve not answering names operad serve", async () => {

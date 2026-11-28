@@ -93,12 +93,12 @@ stay in force and `operad pending` shows one item for the repository (see
 refused with the field path in front, such as `workers.claude.fallback: ...`.
 
 A file that writes neither `worker` nor `workers` uses one worker whose `use` is
-the first harness enabled in the home's `config.json`, in the order `radian`,
-`claude`, `pi`, `codex`, whose agent is on the machine (its command on `PATH` or
+the first harness enabled in the home's `config.json`, in the order `claude`,
+`pi`, `codex`, whose agent is on the machine (its command on `PATH` or
 set in its settings, or operad's own pi in the home; a `command` of `claude` or
 `pi` that is only the agent's own name does not count); with none there, the first
 enabled one. A file that leaves out `reviewer.use` uses the same harness. With no
-enabled harness both are `radian/agent`.
+enabled harness both are `pi/agent`.
 
 ### The repository and its workers
 
@@ -113,7 +113,7 @@ enabled harness both are `radian/agent`.
 | `dev.concurrency` | integer | unset: each pool's counts alone set its cap | `1` or more | On the next scheduler pass; running tasks are not stopped | Refused: `concurrency: must be a positive integer` |
 | `dev.sandbox` | string | unset | any string; kept so older files still validate | Never; the value is ignored | Ignored |
 | `dev.worker` | object | `{ "use": <default harness>, "args": [] }` when neither `worker` nor `workers` is written | the keys below; not allowed together with `workers` | When the file is read | Refused: `worker: cannot be set together with workers; use one or the other` |
-| `dev.worker.use` | string | the default harness above (`radian/agent` when none is enabled) | a step name `<plugin>/<step>` | When the worker step starts | Refused: `worker.use: must be a non-empty string` |
+| `dev.worker.use` | string | the default harness above (`pi/agent` when none is enabled) | a step name `<plugin>/<step>` | When the worker step starts | Refused: `worker.use: must be a non-empty string` |
 | `dev.worker.args` | array of strings | `[]` | arguments for that step | When the worker step starts | Refused: `worker.args: must be an array of strings` |
 | `dev.worker.wallTimeSecs` | number | unset | above `0` | When the worker step starts | Refused: `worker.wallTimeSecs: must be a positive number of seconds` |
 | `dev.worker.stallSecs` | number | unset | above `0` | When the worker step starts | Refused: `worker.stallSecs: must be a positive number of seconds` |
@@ -209,7 +209,7 @@ when run alone, is handled as before.
 | `dev.work` | object | `{ "wrapUpAt": 0.85 }` | the key below | When a work step starts | Refused: `work: must be an object` or `work.<key>: is not a work setting` |
 | `dev.work.wrapUpAt` | number | `0.85` | above `0` and below `1` | When the work step reaches that share of its time limit | Refused: `work.wrapUpAt: must be a number above 0 and below 1` |
 | `dev.reviewer` | object | the reviewer defaults below | the keys below | When a review step starts | Refused: `reviewer: must be an object` or `reviewer.<key>: is not a reviewer setting` |
-| `dev.reviewer.use` | string | the default harness above (`radian/agent` when none is enabled) | a step name `<plugin>/<step>` | When a review starts | Refused: `reviewer.use: must be a non-empty string` |
+| `dev.reviewer.use` | string | the default harness above (`pi/agent` when none is enabled) | a step name `<plugin>/<step>` | When a review starts | Refused: `reviewer.use: must be a non-empty string` |
 | `dev.reviewer.args` | array of strings | `[]` | arguments for that step | When a review starts | Refused: `reviewer.args: must be an array of strings` |
 | `dev.reviewer.firstArgs` | array of strings | unset | arguments for the first review of an attempt | When the first review of an attempt starts | Refused: `reviewer.firstArgs: must be an array of strings` |
 | `dev.reviewer.first` | object | unset | the keys below; a set value replaces the reviewer's own for the first review | When the first review of an attempt starts | Refused: `reviewer.first: must be an object` or `reviewer.first.<key>: is not a first review setting` |
@@ -387,7 +387,7 @@ Remove it first, move the folder, then register it again under the same name:
 
 ```sh
 operad dev repo remove operad-ios
-mv ~/Code/radian-ios ~/Code/operad-ios
+mv ~/Code/ios ~/Code/operad-ios
 operad dev repo add ~/Code/operad-ios --name operad-ios
 ```
 
@@ -485,7 +485,7 @@ names.
 
 ## Where the reviewer writes its report
 
-The reviewer runs in the task's gate worktree, and some agents (radian, for one)
+The reviewer runs in the task's gate worktree, and some agents
 cannot write outside the folder they run in. So each reviewer call is told to
 write its report to `.operad/review/<run>-attempt-<n>-review-<round>-try-<k>.json`
 inside that worktree, a path that is new for every call (`k` counts the calls
@@ -499,11 +499,11 @@ reports with it. A reviewer that finishes without writing a report is shown as
 `could not write the report` with its last message; a file that fails the check
 is shown as `wrote an invalid report`.
 
-## The harness plugins: claude, codex, pi and radian
+## The harness plugins: claude, codex and pi
 
 ### Why they exist
 
-operad does not bring its own agents. It drives the ones you have installed: your `claude`, `codex`, `pi` and `radian`. The login, the updates and the quota of each stay with your installation: operad downloads no agent and signs in to none. A harness plugin lets a flow start any of them the same way, with a step named `<plugin>/agent`, and read one kind of result, whichever agent ran. Which agent a task gets is not the harness's choice; the flow's workers and pools make it.
+operad does not bring its own agents. It drives the ones you have installed: your `claude`, `codex` and `pi`. The login, the updates and the quota of each stay with your installation: operad downloads no agent and signs in to none. A harness plugin lets a flow start any of them the same way, with a step named `<plugin>/agent`, and read one kind of result, whichever agent ran. Which agent a task gets is not the harness's choice; the flow's workers and pools make it.
 
 ### How they work
 
@@ -517,11 +517,10 @@ A `<plugin>/agent` step, in order:
 6. Reads the agent's closing result and ends `done`, `failed` or `interrupted`.
 7. Records what the run used in `usage` (see [Usage and end results](#usage-and-end-results)).
 
-The four differ in these ways:
+The three differ in these ways:
 
 - `claude`: runs your own `claude` through the Claude Agent SDK, with the login `claude` already has. A step is one foreground turn.
 - `pi`: uses the pi library you installed, found from the `pi` on `PATH`, or the pinned copy operad installs in the home when there is none, and loads it in a child process. It needs a pi of version 1.5.0 or newer.
-- `radian`: runs `radian exec` in the directory. radian cannot let through a one-time permission, so a profile that carries one is refused for it. It is the fallback default when the home enables no harness.
 - `codex`: starts your `codex app-server` and speaks Codex's own JSON-RPC, with your Codex login. A new home has it on; one made earlier needs `operad plugin enable codex`. Codex's own sandbox stays on and limits writes to the worktree, and Codex is set to ask operad about what leaves it; the access profile answers those command and file-change requests. A subscription login gives no cost, so `costMicros` is `null`.
 
 The time limits and the per-model limit are in the sections that follow.
@@ -529,7 +528,7 @@ The time limits and the per-model limit are in the sections that follow.
 ## Limiting runs of one model
 
 A provider may answer HTTP 429 when several runs use one model at once. The
-`radian`, `pi`, `claude` and `codex` plugins can limit that. Set `concurrency` in
+`pi`, `claude` and `codex` plugins can limit that. Set `concurrency` in
 the plugin's `settings`:
 
 ```json
@@ -558,7 +557,6 @@ The limit is on a key, and the plugin builds it from the step's `args`:
 | `pi` | `pi:<model>` | the `--model` argument, else the plugin's `model` setting; with neither, the step is not limited |
 | `claude` | `claude:<model>` | the `--model` argument, else the plugin's `model` setting; with neither, the step is not limited |
 | `codex` | `codex:<model>` | the `--model` argument, else the plugin's `model` setting; with neither, the step is not limited |
-| `radian` | `radian:<provider>/<model>` | the `--provider` and `--model` arguments only (the model alone when there is no `--provider`); radian has no `model` setting, and a step without `--model` is not limited |
 
 The model is read from the step's own `args`, in either `--model value` or
 `--model=value` form; when a flag is repeated the last one counts. A model that
@@ -604,9 +602,8 @@ bound there.
 
 ### The `pi` settings
 
-`pi` runs the pi coding agent instead of radian. A new home enables it; with no
-`claude`, `pi` or `radian` command on `PATH`, `operad init` also installs
-operad's own pi. In a home with another agent and no pi, it is not set up until
+`pi` runs the pi coding agent. A new home enables it; with neither a `claude`
+nor a `pi` command on `PATH`, `operad init` also installs operad's own pi. In a home with another agent and no pi, it is not set up until
 `operad plugin enable pi` installs it. Where operad's own pi was installed, or an
 install of it failed, `operad init` brings it to the version this operad pins
 (or tries again), whatever other agent the home has.
@@ -673,15 +670,15 @@ the worker on one model and the reviewer on another:
 `reviewer.fallback.args` and `reviewer.firstArgs` follow the same rules when their
 harness is pi.
 
-**Switch back.** Put `use` back to `"radian/agent"` with its `args` (`--provider`,
-`--model`). You do not need to disable `pi`; `operad plugin disable pi` removes it.
+**Switch back.** Put `use` back to the step it named before, with that step's
+`args`. You do not need to disable `pi`; `operad plugin disable pi` removes it.
 
 The step's results and the model-error rules are in
 [the pi reference](../../packages/harness/pi/REFERENCE.md).
 
 ### The `claude` settings
 
-`claude` runs `claude`, Anthropic's coding agent, instead of radian. A new home
+`claude` runs `claude`, Anthropic's coding agent. A new home
 enables it only when `claude` is on `PATH`; enable it later with
 `operad plugin enable claude`.
 
@@ -778,8 +775,8 @@ worker (or of `reviewer`) to `claude/agent`. claude reads only `--model <name>` 
 }
 ```
 
-**Switch back.** Put `use` back to `"radian/agent"` with its `args`. You do not
-need to disable `claude`; `operad plugin disable claude` removes it.
+**Switch back.** Put `use` back to the step it named before, with that step's
+`args`. You do not need to disable `claude`; `operad plugin disable claude` removes it.
 
 ### Long commands under claude
 
@@ -822,7 +819,6 @@ An alias or function from the user's own shell setup, such as `ls` defined as
   no rc files, so no aliases or functions). The worker also removes `BASH_ENV`
   and `ENV` from its environment, the two variables that make a non-interactive
   shell read a file.
-- `radian`: radian runs `/bin/sh -c`, which reads no user setup.
 - `claude`: claude's Bash tool sources a snapshot of the user's
   `~/.zshrc` or `~/.bashrc` before each command, and claude has no
   supported switch (environment variable or setting) that turns the snapshot
@@ -977,7 +973,7 @@ which carries whatever the task's branch had when it started.
   "pools": { "default": ["claude", "pi"] },
   "gate": { "commands": ["bash scripts/verify.sh"], "commandTimeoutSecs": 1800 },
   "check": { "rerun": 1, "flakyTask": 2 },
-  "reviewer": { "use": "radian/agent", "fixLevel": "major" },
+  "reviewer": { "use": "claude/agent", "fixLevel": "major" },
   "integration": { "style": "merge", "batch": 1 },
   "maxAutoRework": 2,
   "autoDefault": "off"
@@ -989,7 +985,7 @@ Errors in `workers` and `pools` name the field path, such as
 
 **The old `worker` form.** `worker` (`use`, `args`, `wallTimeSecs`,
 `stallSecs`) still works and means one worker named after its harness plugin
-(`radian` for `radian/agent`), with `count` equal to
+(`claude` for `claude/agent`), with `count` equal to
 `concurrency`, alone in the pool `default`. Its runs count under the home cap of
 its harness like any worker's. A file that has both `worker` and `workers`, or
 `pools` without `workers`, is refused when it is read.
@@ -1159,7 +1155,7 @@ A step ends with one of these results:
 The end results apply to plugins of the `harness` kind: they run an agent, and
 a flow reads any agent the same way. `operad plugin check` refuses a harness
 step that declares another name and names it. The agent steps of
-`radian`, `pi`, `claude` and `codex` declare `done`, `failed`, `interrupted`
+`pi`, `claude` and `codex` declare `done`, `failed`, `interrupted`
 and, when the harness can resume a question, `waiting`.
 Plugins of other kinds name their own results. `shell` is a `stage`, not a
 harness: its steps run a command or a check and give a verdict, so they end in

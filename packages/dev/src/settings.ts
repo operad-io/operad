@@ -53,10 +53,10 @@ export const WORKER_BRIEF_FILE = ".operad/worker-brief.md";
 export const DEFAULT_SKILLS: readonly string[] = [".agents/skills"];
 
 /** The harness step a repository uses when it names none and the home enables none. */
-export const DEFAULT_WORKER_USE = "radian/agent";
+export const DEFAULT_WORKER_USE = "pi/agent";
 
 /** The harness order a repository with no worker settings chooses from. */
-export const DEFAULT_HARNESS_ORDER: readonly string[] = ["radian", "claude", "pi", "codex"];
+export const DEFAULT_HARNESS_ORDER: readonly string[] = ["claude", "pi", "codex"];
 
 /** The harness a plugin entry names, whether by its key or by its package. */
 function harnessPlugin(name: string | undefined, module: unknown): string | undefined {
@@ -94,7 +94,7 @@ function agentPresent(harness: string, entry: unknown, home: string): boolean {
 /**
  * The first enabled harness in the home's `config.json`, in `DEFAULT_HARNESS_ORDER`,
  * whose agent is on this machine; with none there, the first enabled one.
- * A missing or unreadable file keeps the old radian default.
+ * A missing or unreadable file gives `DEFAULT_WORKER_USE`.
  */
 export function defaultAgentUse(home: string = defaultOperadHome()): string {
   let raw: unknown;
@@ -444,7 +444,7 @@ export const DEFAULT_DEV_SETTINGS: DevSettings = {
   flows: {},
 };
 
-/** The defaults when the home enables `agentUse` instead of radian. */
+/** The defaults when the home's agent is `agentUse`. */
 export function defaultDevSettings(agentUse: string = defaultAgentUse()): DevSettings {
   if (agentUse === DEFAULT_WORKER_USE) return DEFAULT_DEV_SETTINGS;
   return {

@@ -146,6 +146,13 @@ export function sortByRank<T extends { readonly rank: number }>(items: readonly 
     .map(({ item }) => item);
 }
 
+/** An enabled plugin left out of the load on purpose. */
+export interface SkippedPlugin {
+  readonly plugin: string;
+  /** The one line that says why. */
+  readonly message: string;
+}
+
 /** Options for building a registry from plugin definitions. */
 export interface PluginRegistryOptions {
   readonly home?: string | undefined;
@@ -189,6 +196,8 @@ export interface PluginRegistryOptions {
   readonly settings?: Readonly<Record<string, unknown>> | undefined;
   /** Plugins the config switched off; a dependent is refused with the reason. */
   readonly disabled?: readonly string[] | undefined;
+  /** Enabled plugins the load left out on purpose, with the line that says why. */
+  readonly skipped?: readonly SkippedPlugin[] | undefined;
   /** The plugins that are off, switched off or not in the file yet; defaults to `disabled`. */
   readonly off?: readonly string[] | undefined;
   /**
@@ -329,6 +338,7 @@ export class PluginRegistry {
     string,
     Readonly<Record<string, JsonValue>>
   >;
+  private readonly skippedList: readonly SkippedPlugin[];
   private readonly disabledNames: ReadonlySet<string>;
   private readonly offNames: ReadonlySet<string>;
   private readonly disabledGuide: ((plugin: string) => Promise<string | undefined>) | undefined;
@@ -369,6 +379,7 @@ export class PluginRegistry {
     }
     this.sourceByPlugin = sourceMap;
     this.moduleByPlugin = moduleMap;
+    this.skippedList = options.skipped ?? [];
     this.disabledNames = new Set(options.disabled ?? []);
     this.disabledGuide = options.disabledGuide;
     this.offNames = new Set(options.off ?? options.disabled ?? []);
@@ -634,6 +645,11 @@ export class PluginRegistry {
   /** The plugins left out at load, with the line that says why. */
   refusals(): readonly PluginRefusal[] {
     return this.refusalList;
+  }
+
+  /** The enabled plugins the load skipped, each with its line; they did not fail. */
+  skipped(): readonly SkippedPlugin[] {
+    return this.skippedList;
   }
 
   /** What each loaded plugin declares for settings, in load order. */

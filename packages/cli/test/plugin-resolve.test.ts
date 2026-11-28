@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   INSTALL_AFTER_START,
+  INIT_HARNESS_PLUGINS,
   INSTALL_ON_ENABLE,
   OPTIONAL_PLUGINS,
   PLUGIN_NEEDS,
@@ -38,14 +39,22 @@ describe("plugins the CLI offers", () => {
   }
 });
 
+test("radian is not shipped: the CLI does not depend on it, and a home that names it gets a line", () => {
+  expect(manifest.dependencies["@operad-io/harness-radian"]).toBeUndefined();
+  expect(INIT_HARNESS_PLUGINS).toEqual(["claude", "pi"]);
+  expect(readFileSync(standInPlugins()["@operad-io/harness-radian"] ?? "", "utf8")).toStartWith(
+    "radian is no longer shipped with operad",
+  );
+});
+
 describe("the distribution's defaults", () => {
   // Every shipped plugin; `claude` joins only a home whose machine has it.
-  const shipped = [...new Set([...OPTIONAL_PLUGINS, "chat", "radian"])].filter((name) => name !== "claude");
+  const shipped = [...new Set([...OPTIONAL_PLUGINS, "chat"])].filter((name) => name !== "claude");
   const fixed = ["chat", "bot", "memory", "cron", "shell", "pool", "dev", "telegram", "terminal"];
 
   test("a fresh home turns every shipped plugin on, and lists the lead actions explicitly", () => {
     const config = distributionConfig("/h");
-    expect(config.plugins.map((entry) => entry.name)).toEqual([...fixed, "pi", "codex", "radian"]);
+    expect(config.plugins.map((entry) => entry.name)).toEqual([...fixed, "pi", "codex"]);
     expect(config.plugins.map((entry) => entry.name ?? "").sort()).toEqual([...shipped].sort());
     expect(config.plugins.every((entry) => entry.enabled)).toBe(true);
     expect(config.mcp.actions).toEqual(["chat:close"]);
@@ -61,8 +70,8 @@ describe("the distribution's defaults", () => {
   });
 
   test("a fresh home puts the agents it finds first among the harnesses", () => {
-    expect(defaultPluginsFor(["claude", "pi"])).toEqual([...fixed, "claude", "pi", "codex", "radian"]);
-    expect(defaultPluginsFor(["radian"])).toEqual([...fixed, "radian", "pi", "codex"]);
+    expect(defaultPluginsFor(["claude", "pi"])).toEqual([...fixed, "claude", "pi", "codex"]);
+    expect(defaultPluginsFor(["codex"])).toEqual([...fixed, "codex", "pi"]);
   });
 
   test("every plugin a plugin of a fresh home needs is on and listed before it", () => {

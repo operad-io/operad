@@ -52,7 +52,8 @@ describe("dev.json workers and pools", () => {
   });
 
   test("a file with neither form keeps the default worker with one place", () => {
-    const settings = validateDevSettings({});
+    // The defaults are given, so the home of the machine that runs this adds nothing.
+    const settings = validateDevSettings({}, DEFAULT_DEV_SETTINGS);
     expect(settings.workers.workers.map((worker) => worker.use)).toEqual([DEFAULT_DEV_SETTINGS.worker.use]);
     expect(runningTaskCap(settings)).toBe(1);
   });
