@@ -1686,3 +1686,10 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | T-0839-M8 | packages/engine/src/http/server.ts | the routes of a plugin about to start were not answered `503` | `the routes of a plugin that is not running > say it is starting, with when to ask again, until it runs` |
 | T-0839-M9 | packages/engine/src/trigger/kernel.ts | a plugin whose start failed or was skipped still counted as starting | `the routes of a plugin that is not running > are not found when its start failed or is not tried` |
 | T-0841-M5 | packages/engine/src/trigger/kernel.ts | a plugin skipped for want of the rules counted as starting until the start loop reached it | `the routes of a plugin that is not running > are not found when it is not tried, while an earlier plugin is still starting` |
+
+## T-0845 — a run loads the plugins installed into the home
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0845-M1 | packages/engine/src/plugin/load.ts | the registry told a step's worker each configured module name, not what was imported | `a run of an installed operad > loads the plugins installed into the home, and the reply is written` |
+| T-0845-M2 | packages/engine/src/plugin/load.ts | a package loaded from its file in the home was still reported by its module name | `the stand-in of a package that is not installed > a package found only in the home is told to another thread by its file there` |
