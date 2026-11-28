@@ -24,25 +24,33 @@ const signedOut = (command: string): PluginStepResult => ({
   data: { reason: "model_error", message: PI_TEXT, signInCommand: command },
 });
 
-/** A plugin that declares one step, standing for a login operad can run. */
-function declares(name: string, step: string) {
+// Stands for the bot plugin's step, which reads the bot settings.
+function botNames(answer: PluginStepResult, asked: unknown[]) {
   return definePlugin({
-    name,
+    name: "bot",
     kind: "domain",
     version: "0.0.0",
-    steps: [{ name: step, results: ["done"], run: () => ({ result: "done" }) }],
+    steps: [
+      {
+        name: "login-target",
+        results: ["done", "failed"],
+        run: (_ctx, params) => {
+          asked.push(params);
+          return answer;
+        },
+      },
+    ],
   });
 }
 
-/** A chat on the agent `fake`, which operad can log in when `login` says so. */
-async function signedOutRig(options: { readonly login: boolean; readonly command?: string }): Promise<Rig> {
-  const plugins = options.login ? [declares("bot", "login")] : [];
-  const answer = () => signedOut(options.command ?? "fake auth login");
-  return rig(answer, undefined, undefined, "fake", plugins, undefined, undefined, options.login);
-}
+const target = (bot?: string): PluginStepResult => ({ result: "done", data: bot === undefined ? {} : { bot } });
 
-async function bot(r: Rig, name: string, data: Record<string, unknown> = { harness: "fake" }): Promise<void> {
-  await r.store.put("bot", name, { name, removed: false, ...data }, "test");
+// A chat on the agent `fake`, and what the bot plugin answers when asked whom to log in.
+async function signedOutRig(options: { readonly answer: PluginStepResult; readonly command?: string }) {
+  const asked: unknown[] = [];
+  const reply = () => signedOut(options.command ?? "fake auth login");
+  const r = await rig(reply, undefined, undefined, "fake", [botNames(options.answer, asked)]);
+  return Object.assign(r, { asked });
 }
 
 async function failedRound(r: Rig, parent?: string) {
@@ -67,9 +75,7 @@ async function viewContext(r: Rig): Promise<ViewContext> {
 
 describe("a reply whose agent is not signed in", () => {
   test("says in operad's words that the bot is not signed in and names bot:login", async () => {
-    const r = await signedOutRig({ login: true });
-    await bot(r, "default");
-    await bot(r, "work");
+    const r = await signedOutRig({ answer: target("work") });
     const { result, entry } = await failedRound(r, "bot:work");
 
     const line = 'The reply failed: bot "work" is not signed in to a model. Log in with `operad bot:login work`.';
@@ -82,50 +88,62 @@ describe("a reply whose agent is not signed in", () => {
       bot: "work",
       login: { action: "bot:login", id: "work" },
     });
+    expect(r.asked).toEqual([{ agent: "fake", bot: "work" }]);
     expect(JSON.stringify(entry)).not.toContain("node_modules");
   });
 
   test("names the agent's own command for a bot whose agent operad cannot log in", async () => {
-    const r = await signedOutRig({ login: false, command: "claude auth login" });
-    await bot(r, "work");
+    const r = await signedOutRig({ answer: target(), command: "claude auth login" });
     const { entry } = await failedRound(r, "bot:work");
 
     expect(entry.text).toBe('The reply failed: bot "work" is not signed in to a model. Sign in with `claude auth login`.');
     expect(entry.notSignedIn).toEqual({ agent: "fake", command: "claude auth login", bot: "work" });
   });
 
-  test("a chat with no bot logs in through default, else the first bot of its agent", async () => {
-    const r = await signedOutRig({ login: true });
-    await bot(r, "alpha");
-    await bot(r, "default");
-    const first = await failedRound(r);
-    expect(first.entry.text).toBe(
+  test("a chat with no bot logs in through the bot the bot plugin names", async () => {
+    const r = await signedOutRig({ answer: target("default") });
+    const { entry } = await failedRound(r);
+
+    expect(entry.text).toBe(
       'The reply failed: the agent "fake" is not signed in to a model. Log in with `operad bot:login default`.',
     );
-    expect(first.entry.notSignedIn?.login).toEqual({ action: "bot:login", id: "default" });
-
-    await bot(r, "default", { harness: "other" });
-    await bot(r, "beta");
-    expect((await failedRound(r)).entry.notSignedIn?.bot).toBe("alpha");
+    expect(entry.notSignedIn?.bot).toBe("default");
+    expect(r.asked).toEqual([{ agent: "fake" }]);
   });
 
-  test("passes over a removed bot and one of another agent, and takes one that names none", async () => {
-    const r = await signedOutRig({ login: true });
-    await bot(r, "work", { harness: "other" });
-    await bot(r, "default", { harness: "fake", removed: true });
-    const none = await failedRound(r, "bot:work");
-    expect(none.entry.notSignedIn).toEqual({ agent: "fake", command: "fake auth login", bot: "work" });
+  test("records the failure with the agent's command when the bot plugin cannot say", async () => {
+    const r = await signedOutRig({ answer: { result: "failed", data: { message: "bad settings" } } });
+    const { entry } = await failedRound(r, "bot:work");
 
-    await bot(r, "zed", { harness: null });
-    const unnamed = await failedRound(r, "bot:work");
-    expect(unnamed.entry.text).toBe(
-      'The reply failed: bot "work" is not signed in to a model. Log in with `operad bot:login zed`.',
+    expect(entry.notSignedIn).toEqual({ agent: "fake", command: "fake auth login", bot: "work" });
+  });
+
+  test("the brief of /new says it in operad's words too", async () => {
+    const r = await rig((_ctx, call) =>
+      String(call.params.prompt).includes("Write a short brief")
+        ? signedOut("fake auth login")
+        : { result: "done", data: { finalMessage: "ok", sessionId: "s-1" } },
     );
+    const chat = await r.chat();
+    await r.say(chat, "hello");
+    await r.round(chat);
+    const object = await r.store.get("chat", chat);
+    if (object === undefined) throw new Error("no chat");
+    await r.registry.runAction("chat/send", { note: "/new ship it" }, {
+      object: { type: "chat", id: chat, data: object.data },
+      actor: { via: "cli", id: "me" },
+    });
+    await r.round(chat);
+
+    const brief = allEntries(r.store, chat).find((item) => item.toolName === "/new");
+    expect(brief?.error).toBe(
+      'The reply failed: the agent "fake" is not signed in to a model. Sign in with `fake auth login`.',
+    );
+    expect(JSON.stringify(allEntries(r.store, chat))).not.toContain("node_modules");
   });
 
   test("offers no operad login without the bot plugin", async () => {
     const r = await rig(() => signedOut("fake auth login"));
-    await bot(r, "default");
     const { entry } = await failedRound(r);
 
     expect(entry.text).toBe('The reply failed: the agent "fake" is not signed in to a model. Sign in with `fake auth login`.');
@@ -225,8 +243,7 @@ describe("a reply whose agent is not signed in", () => {
   });
 
   test("the transcript names the failure for the replies a read carries", async () => {
-    const r = await signedOutRig({ login: true });
-    await bot(r, "default");
+    const r = await signedOutRig({ answer: target("default") });
     const { chat, entry } = await failedRound(r, "bot:default");
     const object = await r.store.get("chat", chat);
     if (object === undefined) throw new Error("no chat");

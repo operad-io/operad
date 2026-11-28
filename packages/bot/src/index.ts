@@ -37,7 +37,7 @@ import {
 } from "./bot.ts";
 import { MEMORY_COMMIT_STEP, memoryNotes, wikiDirectoryOfHome } from "@operad-io/memory";
 import { createBot, knownMcpServers, knownSkills } from "./create.ts";
-import { LOGIN_EVENT, LOGIN_SOURCE, loginAction, loginFlow, loginItems, runLogin as runLoginStep } from "./login.ts";
+import { LOGIN_EVENT, LOGIN_SOURCE, loginAction, loginFlow, loginItems, runLogin as runLoginStep, runLoginTarget } from "./login.ts";
 import { chatSetupAction, runSetup, setupDevPrompt, setupPrompt, setupTitle } from "./setup.ts";
 import { ingestReports, runMcpCommand } from "./mcp-proposals.ts";
 import {
@@ -850,6 +850,8 @@ export function createBotPlugin() {
     steps: [
       { name: "settings", results: ["done", "failed"], run: runSettings },
       { name: "login", results: ["done", "failed"], callsNamedByData: true, timeoutSecs: 700, run: runLoginStep },
+      // A chat whose agent is not signed in asks which bot to log in (ADR 0027 D7).
+      { name: "login-target", results: ["done", "failed"], run: runLoginTarget },
     ],
     flows: [loginFlow],
     // A scheduled prompt opens a chat and sends its first message from the

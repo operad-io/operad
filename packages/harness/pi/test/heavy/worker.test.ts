@@ -1208,10 +1208,8 @@ test("a model error is failed with its message", async () => {
   expect(last(run)).not.toHaveProperty("signInCommand");
 });
 
-test("a pi with no key for the model fails with its sign-in command, the reason unchanged", async () => {
-  const s = setup();
-  const { model: _model, ...input } = s.input;
-  // The real worker and pi, with an environment that holds no provider's key.
+// The real worker and pi, with an environment that holds no provider's key.
+async function runKeyless(s: Setup, input: Record<string, unknown>): Promise<Record<string, unknown>> {
   const child = Bun.spawn(["bun", join(import.meta.dir, "..", "..", "src", "worker.ts")], {
     stdin: new TextEncoder().encode(`${JSON.stringify(input)}\n`),
     stdout: "pipe",
@@ -1220,10 +1218,24 @@ test("a pi with no key for the model fails with its sign-in command, the reason 
   });
   const raw = await new Response(child.stdout).text();
   await child.exited;
-  const result = JSON.parse(raw.trim().split("\n").at(-1) ?? "") as Record<string, unknown>;
+  return JSON.parse(raw.trim().split("\n").at(-1) ?? "") as Record<string, unknown>;
+}
 
-  expect(result).toMatchObject({ result: "failed", reason: "model_error", signInCommand: "pi auth login <provider>" });
+test("a pi with no key for the model fails with its sign-in command, the reason unchanged", async () => {
+  const s = setup();
+  const { model: _model, ...input } = s.input;
+  const result = await runKeyless(s, input);
+
+  expect(result).toMatchObject({ result: "failed", reason: "model_error", signInCommand: DEV_PI });
   expect(String(result["message"])).toStartWith("No API key found for the selected model.");
+});
+
+test("the sign-in command names the provider pi has no key for", async () => {
+  const s = setup();
+  const result = await runKeyless(s, { ...s.input, model: "anthropic/claude-sonnet-4-5" });
+
+  expect(String(result["message"])).toStartWith("No API key found for anthropic.");
+  expect(result).toMatchObject({ signInCommand: `${DEV_PI} auth login anthropic` });
 });
 
 // Each case names the field the Result must name.

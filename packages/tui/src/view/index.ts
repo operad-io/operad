@@ -888,11 +888,7 @@ function inputContent(state: TuiState, palette: TuiPalette): StyledText | undefi
   }
   if (input.kind === "answer") {
     const head = answerHead(state, input.answer);
-    const chunks: TextChunk[] = head.prompt.map((line) =>
-      chunk(`${line}\n`, palette.accent, TextAttributes.BOLD),
-    );
-    for (const line of head.command) chunks.push(chunk(`${line}\n`, palette.text));
-    for (const line of head.hint) chunks.push(chunk(`${line}\n`, palette.weak));
+    const chunks = headChunks(head, palette);
     const rows = choiceRows(state, head.lines + 1);
     const start = Math.max(
       0,
@@ -913,10 +909,10 @@ function inputContent(state: TuiState, palette: TuiPalette): StyledText | undefi
     return styled(chunks);
   }
   if (input.kind === "form") {
-    const chunks: TextChunk[] = [
-      chunk(`${sanitize(input.answer.prompt)}\n`, palette.accent, TextAttributes.BOLD),
-    ];
     const question = input.answer.questions?.[input.question];
+    const below = formBelow(question);
+    const head = answerHead(state, input.answer, below);
+    const chunks = headChunks(head, palette);
     if (question !== undefined) {
       if (question.header !== undefined) chunks.push(chunk(`${sanitize(question.header)}\n`, palette.weak));
       chunks.push(chunk(`${sanitize(question.text)}\n`, palette.text));
@@ -926,7 +922,7 @@ function inputContent(state: TuiState, palette: TuiPalette): StyledText | undefi
       }
       const choices = question.choices ?? [];
       if (choices.length > 0) {
-        const rows = choiceRows(state, 5);
+        const rows = choiceRows(state, head.lines + below - 1);
         const start = Math.max(0, Math.min(input.cursor - Math.floor(rows / 2), choices.length - rows));
         choices.slice(start, start + rows).forEach((choice, offset) => {
           const at = start + offset;
@@ -1077,20 +1073,37 @@ interface AnswerHead {
   readonly lines: number;
 }
 
+function headChunks(head: AnswerHead, palette: TuiPalette): TextChunk[] {
+  return [
+    ...head.prompt.map((line) => chunk(`${line}\n`, palette.accent, TextAttributes.BOLD)),
+    ...head.command.map((line) => chunk(`${line}\n`, palette.text)),
+    ...head.hint.map((line) => chunk(`${line}\n`, palette.weak)),
+  ];
+}
+
+/**
+ * The lines a form draws under its head: the question's own, one choice or the
+ * input, and the key line.
+ */
+function formBelow(question: NonNullable<TuiAnswer["questions"]>[number] | undefined): number {
+  if (question === undefined) return 0;
+  return 3 + [question.header, question.url, question.code].filter((line) => line !== undefined).length;
+}
+
 /**
  * The prompt and the command, wrapped so that all of both shows in the box
  * (ADR 0008 D9). A short terminal cuts the prompt, never the command, to keep
- * one choice and the key line in the box.
+ * the `below` lines in the box: by default one choice and the key line.
  */
-function answerHead(state: TuiState, answer: TuiAnswer): AnswerHead {
+function answerHead(state: TuiState, answer: TuiAnswer, below = 2): AnswerHead {
   const width = Math.max(1, overlayWidth(state) - 4);
   const command = answer.command === undefined ? [] : wrapText(sanitize(answer.command), width);
   const hint = command.length > 1 ? wrapText(COMMAND_BROKEN, width) : [];
   const whole = sanitize(answer.prompt)
     .split("\n")
     .flatMap((line) => wrapText(line, width));
-  // The frame takes four lines, one choice and the key line two more.
-  const room = Math.max(1, state.height - 6 - command.length - hint.length);
+  // The frame takes four lines.
+  const room = Math.max(1, state.height - 4 - below - command.length - hint.length);
   const prompt =
     whole.length <= room
       ? whole
@@ -1104,7 +1117,8 @@ function answerHead(state: TuiState, answer: TuiAnswer): AnswerHead {
  */
 function overlayWidth(state: TuiState): number {
   const usual = Math.max(10, Math.min(OVERLAY_WIDTH, state.width - 4));
-  const command = !state.keys && state.input?.kind === "answer" ? state.input.answer.command : undefined;
+  const input = state.keys ? undefined : state.input;
+  const command = input?.kind === "answer" || input?.kind === "form" ? input.answer.command : undefined;
   if (command === undefined) return usual;
   return Math.max(usual, Math.min(displayWidth(sanitize(command)) + 4, state.width));
 }
@@ -1136,8 +1150,11 @@ function inputLines(state: TuiState): number {
   if (input?.kind === "form") {
     const question = input.answer.questions?.[input.question];
     const choices = question?.choices?.length ?? 0;
-    const shown = Math.min(choices, choiceRows(state, 5));
-    return 1 + (question?.header === undefined ? 0 : 1) + 1 + (question?.url === undefined ? 0 : 1) + (question?.code === undefined ? 0 : 1) + (choices > 0 ? shown + 1 : 2);
+    const below = formBelow(question);
+    const head = answerHead(state, input.answer, below).lines;
+    // `below` counts one line for the choices or the input.
+    const shown = Math.min(choices, choiceRows(state, head + below - 1));
+    return head + below + Math.max(0, shown - 1);
   }
   if (input?.kind === "themes") return Math.max(1, state.themeNames.length) + 1;
   if (input?.kind === "pages") return Math.max(1, pageEntries(state).length) + 1;

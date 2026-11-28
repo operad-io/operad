@@ -7,7 +7,7 @@
 import { describe, expect, test } from "bun:test";
 import type { PendingItem } from "@operad-io/engine";
 import { initialState, reduce, type TuiState, type TuiStateEvent } from "../src/state.ts";
-import { drawState } from "../src/view/index.ts";
+import { drawState, overlayBox } from "../src/view/index.ts";
 
 function pending(questions: NonNullable<PendingItem["questions"]>, choices: readonly string[] = []): TuiState {
   const item: PendingItem = {
@@ -124,6 +124,35 @@ describe("a pending form with an address, a code and a secret", () => {
     const drawn = overlayText(state);
     expect(drawn).toContain("provider-35");
     expect(drawn).not.toContain("provider-0\n");
+  });
+
+  test("shows the whole of a long prompt, and the command below it", () => {
+    const prompt = `Enter the key. ${"The provider bills it apart from a subscription. ".repeat(3)}Run the command below instead.`;
+    const command = "tool auth login some-provider";
+    const item: PendingItem = {
+      runId: "run-1",
+      flow: "bot:login",
+      step: "login",
+      prompt,
+      command,
+      choices: [],
+      waitId: "wait:1",
+      actions: [],
+      questions: [{ id: "value", text: "Enter the key", url: "https://example.com/keys", freeText: true }],
+    };
+    for (const height of [30, 12]) {
+      let state = reduce(initialState({ width: 60, height, theme: "dark" }), { type: "pending", items: [item] });
+      state = press(state, "a");
+      const lines = overlayText(state).split("\n");
+      const at = lines.indexOf(command);
+      expect(at).toBeGreaterThan(0);
+      expect(lines.slice(at + 1)).toEqual(["Enter the key", "https://example.com/keys", "▏", "enter sends · esc cancels"]);
+      // Every drawn line fits the box, and the box holds every line.
+      const box = overlayBox(state);
+      expect(lines.every((line) => line.length <= (box?.width ?? 0) - 4)).toBe(true);
+      expect(box?.height).toBe(lines.length + 4);
+      if (height === 30) expect(lines.slice(0, at).join(" ")).toBe(prompt);
+    }
   });
 
   test("a form of two questions is left to a client that draws all of it", () => {
