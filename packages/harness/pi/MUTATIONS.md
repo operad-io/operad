@@ -434,3 +434,12 @@ _The second "## T-0766" section above repeats the rows of the first; the rows of
 | T-0842-M12 | packages/harness/pi/src/login.ts | a question left blank read as timed out | `pi/login > a question left blank ends the login as cancelled` |
 | T-0842-M13 | packages/harness/pi/src/login.ts | pi's failure message replaced by the cancel line | `pi/login > a key pi refuses ends the login with pi's message` |
 | T-0842-M14 | packages/harness/pi/src/login-protocol.ts | the child gave up after one key limit, before its hub | `the login's providers > the child's own limit ends after the two limits that can follow the choice` |
+
+## T-0848 — which key questions say how a key is billed, the child's limit, xAI's key page
+
+| id | file | mutation | test that fails |
+| --- | --- | --- | --- |
+| T-0848-M1 | packages/harness/pi/src/login.ts | every key question took the sentence about billing, a plan's token too | `pi/login > a plan's token is asked for with no word of billing and no command` |
+| T-0848-M2 | packages/harness/pi/src/login.ts | the question's text repeated the prompt's sentence | `pi/login > the key question has the provider's key page, the sentence about billing and the command` |
+| T-0848-M3 | packages/harness/pi/src/login-worker.ts | the child armed its timer with half of `CHILD_TIMEOUT_MS` | `the login child arms its own limit with the whole of CHILD_TIMEOUT_MS` |
+| T-0848-M4 | packages/harness/pi/src/login-providers.ts | xAI's key page was the console root | `the login's providers > xAI's key page is its keys page, not the console root` |
