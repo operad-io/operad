@@ -609,7 +609,8 @@ once. With a `claude`, `operad serve` installs it once it is serving and
 reloads, so your first start does not wait. A home where you turned `pi` off
 stays that way and downloads nothing. Where an install of operad's own pi was
 made or failed, `operad init` brings it to the version this operad pins (or
-tries again).
+tries again); with a `claude`, `operad` with no command leaves that to
+`operad serve`.
 
 **Install pi.** operad uses the pi you installed when `pi` is on `PATH`, with
 bun (`bun add -g @earendil-works/pi-coding-agent`) or npm
@@ -617,10 +618,13 @@ bun (`bun add -g @earendil-works/pi-coding-agent`) or npm
 installs `@earendil-works/pi-coding-agent` `1.7.0` into the home's plugin
 project as above; that needs the network once. A failed download says why
 (`operad serve` writes it to pi's install log) and does not stop `operad init`
-or `serve`; the next start tries again, and so does `operad plugin enable pi`. The oldest pi it
+or `serve`; the next start tries again, and so does `operad plugin enable pi`. A
+fault on your machine, such as a `plugins/package.json` that is not valid or a
+refused permission, does fail `operad init`. The oldest pi it
 accepts is `1.5.0`. With neither a `pi` on `PATH` nor the one operad installed
 in the home, `pi` is not set up: it is not offered as an agent, and its check
-says to run `operad plugin enable pi`. When your pi is older, the check prints
+says that `operad serve` installs it when it starts, or to run
+`operad plugin enable pi`. When your pi is older, the check prints
 `not set up:` and names both versions. To use another pi, set `command` in the
 `pi` section of `config.json` to its path. A `pi` that is a shell wrapper script
 is refused with its path; point `command` at the package's bin instead

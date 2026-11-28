@@ -276,11 +276,21 @@ function outputTail(run: InstallRun): string {
   return lines.length > 2000 ? lines.slice(-2000) : lines;
 }
 
-/** True when the output says the package could not be downloaded. */
-function looksLikeNetworkFailure(text: string): boolean {
-  return /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|getaddrinfo|fetch failed|network is unreachable|could not resolve/i.test(
-    text,
-  );
+/** An install that failed because a package could not be downloaded. */
+export class DownloadError extends Error {
+  override readonly name = "DownloadError";
+}
+
+/** A fault of this machine that a download's output may carry too. */
+const LOCAL_FAULT = /EACCES|EPERM|EROFS|ENOSPC|AccessDenied|PermissionDenied|permission denied|no space left/i;
+
+/** The network, or a registry that answered with an error, as Bun says it. */
+const DOWNLOAD_FAILURE =
+  /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|getaddrinfo|fetch failed|network is unreachable|could not resolve|\bdownloading (package manifest|tarball)\b|\bGET https?:\/\/\S+ - [45]\d\d\b/i;
+
+/** True when the output says a package could not be downloaded. */
+function looksLikeDownloadFailure(text: string): boolean {
+  return !LOCAL_FAULT.test(text) && DOWNLOAD_FAILURE.test(text);
 }
 
 /** The refusal of a failed install, with how to retry a download that did not happen. */
@@ -291,12 +301,12 @@ function failedInstall(
   run: InstallRun,
 ): Error {
   const text = `${run.stdout}\n${run.stderr}`;
-  const retry = looksLikeNetworkFailure(text)
+  const download = looksLikeDownloadFailure(text);
+  const retry = download
     ? "; the package could not be downloaded, so check the network and run the command again"
     : "; run the command again to retry";
-  return new Error(
-    `${specifier}: \`bun ${args.join(" ")}\` in ${directory} failed with exit code ${String(run.exitCode)}; ${outputTail(run)}${retry}`,
-  );
+  const message = `${specifier}: \`bun ${args.join(" ")}\` in ${directory} failed with exit code ${String(run.exitCode)}; ${outputTail(run)}${retry}`;
+  return download ? new DownloadError(message) : new Error(message);
 }
 
 /** Options for installing one package into the home project. */

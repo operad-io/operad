@@ -13,8 +13,9 @@ Take the steps for the missing items listed above, in this order.
 - `enable` (the plugin is off): ask me to run `operad plugin enable pi`, or to turn it on
   where I see operad's plugins. With no `pi` on my `PATH`, this also installs operad's own pi
   and needs the network once.
-- `agent` (pi is not installed): ask me to run `operad plugin enable pi`, which installs
-  operad's own pi even when the plugin is already on. I may instead install pi myself, with
+- `agent` (pi is not installed): `operad serve` installs operad's own pi when it starts,
+  with no `pi` on its `PATH`; or ask me to run `operad plugin enable pi`, which installs
+  it even when the plugin is already on. I may instead install pi myself, with
   `bun add -g @earendil-works/pi-coding-agent`. If `pi` works in my terminal and is still
   reported missing, `operad serve` has an older `PATH`: ask me to stop it
   (`operad serve stop`) and start it again from that terminal.

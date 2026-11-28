@@ -179,6 +179,10 @@ function localTarball(root: string, name: string, extra: Record<string, unknown>
   return packed.out.trim();
 }
 
+// For the commands here that download the CLI's and claude's dependencies: the
+// test preload names a registry that cannot answer (ADR 0036 D6).
+const realRegistry = { BUN_CONFIG_REGISTRY: "https://registry.npmjs.org/", TEST_REAL_REGISTRY: "1" };
+
 /** Installs the CLI from the tarballs into a prefix of its own. */
 function cliPrefix(scratchRoot: string, tarballs: ReadonlyMap<string, string>): string {
   const prefix = join(scratchRoot, "prefix");
@@ -194,7 +198,7 @@ function cliPrefix(scratchRoot: string, tarballs: ReadonlyMap<string, string>): 
       overrides: overridesOf(tarballs, ["@operad-io/cli"]),
     }),
   );
-  const installed = run(["bun", "install", "--omit=optional", "--no-summary"], prefix);
+  const installed = run(["bun", "install", "--omit=optional", "--no-summary"], prefix, realRegistry);
   expect({ code: installed.code, err: installed.err.includes("error:") }).toEqual({ code: 0, err: false });
   return join(prefix, "node_modules", ".bin", "operad");
 }
@@ -250,7 +254,7 @@ describe("publishing and installing the packages", () => {
     const bin = join(scratchRoot, "bin");
     fakeClaude(bin);
     const path = `${bin}${delimiter}${process.env.PATH ?? ""}`;
-    const env = { OPERAD_HOME: home, PATH: path };
+    const env = { ...realRegistry, OPERAD_HOME: home, PATH: path };
 
     const help = run([binary, "--help"], scratchRoot, env);
     expect({ code: help.code, err: help.err }).toEqual({ code: 0, err: "" });
@@ -308,7 +312,7 @@ describe("publishing and installing the packages", () => {
     const bin = join(scratchRoot, "bin");
     fakeClaude(bin);
     const path = `${bin}${delimiter}${process.env.PATH ?? ""}`;
-    const env = { OPERAD_HOME: home, PATH: path };
+    const env = { ...realRegistry, OPERAD_HOME: home, PATH: path };
 
     const first = run([binary, "init"], scratchRoot, env);
     expect({ code: first.code, err: first.err.includes("missing.tgz") }).toEqual({ code: 1, err: true });
@@ -440,7 +444,7 @@ describe("publishing and installing the packages", () => {
         }),
       );
 
-      const enabled = run([binary, "plugin", "enable", "claude"], scratchRoot, { OPERAD_HOME: home });
+      const enabled = run([binary, "plugin", "enable", "claude"], scratchRoot, { ...realRegistry, OPERAD_HOME: home });
       expect({ code: enabled.code, err: enabled.err }).toEqual({ code: 0, err: "" });
       expect(enabled.out).toContain("claude: enabled");
 

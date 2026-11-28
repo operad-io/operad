@@ -65,7 +65,7 @@ async function until(
 }
 
 function spawnReady(cmd: string[]): Bun.Subprocess<"ignore", "pipe", "pipe"> {
-  return Bun.spawn({ cmd, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  return Bun.spawn({ cmd, env: testEnv(), stdin: "ignore", stdout: "pipe", stderr: "pipe" });
 }
 
 interface IdleWorker {

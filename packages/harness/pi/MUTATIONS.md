@@ -473,3 +473,4 @@ _The second "## T-0766" section above repeats the rows of the first; the rows of
 | id | file | mutation | test that fails |
 | --- | --- | --- | --- |
 | T-0851-M10 | packages/harness/pi/src/pi-install.ts | the typed home pi was the Bun alone, without the program | `the command that signs pi in > logs the provider in with operad's own pi, and is that pi alone when no provider is known` |
+| T-0855-M3 | packages/harness/pi/src/index.ts | pi's missing agent said only to run `plugin enable pi` | `whether pi's agent is on this machine > with no pi on PATH it says serve installs it, or how to install it now` |

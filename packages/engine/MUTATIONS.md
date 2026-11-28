@@ -1729,6 +1729,8 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0853-M6 | packages/engine/src/config/config.ts | `setPluginEnabled` did not share the config lock with other writers | `writing config.json whole > a second writer waits for the first, and both changes are kept` (packages/engine/test/heavy/config.test.ts) |
+| T-0855-M6 | packages/engine/src/plugin/install.ts | Bun's own `downloading package manifest` and `GET <url> - <status>` errors were not a failed download | `ensuring a package is installed in the home > Bun's own words for a registry that refuses are a failed download` (packages/engine/test/plugin/install.test.ts) |
+| T-0855-M7 | packages/engine/src/plugin/install.ts | a refused permission during a download counted as a failed download | `ensuring a package is installed in the home > is not a failed download: error: AccessDenied downloading tarball fixture@0.0.1` (packages/engine/test/plugin/install.test.ts) |
 
 ## T-0856 — a client install is answered at once
 
