@@ -323,6 +323,12 @@ export function waitForCodeChange(options: {
   });
 }
 
+/**
+ * A check could not start because the program it runs is not there, as while an
+ * app that holds it is being replaced. The code was not judged.
+ */
+export class RuntimeMissingError extends Error {}
+
 /** What `CodeWatch` calls when the code on disk differs from what it loaded. */
 export type CodeChangeHandler = (change: CodeChange) => Promise<"reload" | "keep">;
 
@@ -363,7 +369,9 @@ export interface CodeWatchOptions {
   /**
    * How often a kept change is offered again when no file changed: one bad
    * moment must not leave the process on old code for good. Zero retries only
-   * at the next change. Default 5 min.
+   * at the next change. Default 5 min. It is also how long a check that throws
+   * `RuntimeMissingError` is tried again, after each quiet period, before it
+   * counts as failed.
    */
   readonly retryMs?: number | undefined;
   /**
@@ -406,6 +414,8 @@ export class CodeWatch {
   /** Set by the retry timer, so the next check offers the kept change again. */
   private retryWanted = false;
   private busy = false;
+  /** Set from a check that found no runtime until a check finds one. */
+  private missing: { timer: unknown; expired: boolean; reported: boolean } | undefined;
   private closed = false;
   private older = false;
   /** The change the handler last kept, so the same files are not offered twice. */
@@ -446,6 +456,7 @@ export class CodeWatch {
     if (this.checkTimer !== undefined) this.clock.clearTimeout(this.checkTimer);
     this.checkTimer = undefined;
     this.cancelRetry();
+    this.runtimeAnswered();
     for (const close of this.watchers.values()) close();
     this.watchers.clear();
   }
@@ -463,6 +474,33 @@ export class CodeWatch {
   private cancelRetry(): void {
     if (this.retry !== undefined) this.clock.clearTimeout(this.retry);
     this.retry = undefined;
+  }
+
+  /**
+   * What to do about a check that found no runtime: "wait" says nothing and
+   * tries again; once the retry period is over, "report" once, then "quiet".
+   */
+  private runtimeAbsent(): "wait" | "report" | "quiet" {
+    if (this.missing === undefined) {
+      const retryMs = this.options.retryMs ?? DEFAULT_RETRY_MS;
+      const missing = { timer: undefined as unknown, expired: retryMs <= 0, reported: false };
+      if (!missing.expired) {
+        missing.timer = this.clock.setTimeout(() => {
+          missing.expired = true;
+          this.schedule();
+        }, retryMs);
+      }
+      this.missing = missing;
+    }
+    if (!this.missing.expired) return "wait";
+    if (this.missing.reported) return "quiet";
+    this.missing.reported = true;
+    return "report";
+  }
+
+  private runtimeAnswered(): void {
+    if (this.missing?.timer !== undefined) this.clock.clearTimeout(this.missing.timer);
+    this.missing = undefined;
   }
 
   private setOlder(older: boolean): void {
@@ -516,11 +554,19 @@ export class CodeWatch {
    */
   private answerWithin(
     change: CodeChange,
-  ): Promise<{ readonly answer: "reload" | "keep"; readonly reason?: string | undefined }> {
+  ): Promise<{
+    readonly answer: "reload" | "keep";
+    readonly reason?: string | undefined;
+    readonly runtimeMissing?: boolean | undefined;
+  }> {
     const timeoutMs = this.options.checkTimeoutMs ?? DEFAULT_CHECK_TIMEOUT_MS;
     return new Promise((resolve) => {
       let settled = false;
-      const finish = (value: { answer: "reload" | "keep"; reason?: string }): void => {
+      const finish = (value: {
+        answer: "reload" | "keep";
+        reason?: string;
+        runtimeMissing?: boolean;
+      }): void => {
         if (settled) return;
         settled = true;
         if (this.checkTimer !== undefined) this.clock.clearTimeout(this.checkTimer);
@@ -535,18 +581,20 @@ export class CodeWatch {
           });
         }, timeoutMs);
       }
+      const failed = (error: unknown): void =>
+        finish({
+          answer: "keep",
+          reason: `the check failed: ${messageOf(error)}`,
+          runtimeMissing: error instanceof RuntimeMissingError,
+        });
       let running: Promise<"reload" | "keep">;
       try {
         running = Promise.resolve(this.options.onChange(change));
       } catch (error) {
-        finish({ answer: "keep", reason: `the check failed: ${messageOf(error)}` });
+        failed(error);
         return;
       }
-      running.then(
-        (answer) => finish({ answer }),
-        (error: unknown) =>
-          finish({ answer: "keep", reason: `the check failed: ${messageOf(error)}` }),
-      );
+      running.then((answer) => finish({ answer }), failed);
     });
   }
 
@@ -557,6 +605,7 @@ export class CodeWatch {
     this.sync(current, settings);
     const change = diffFingerprints(this.baseline, current);
     if (change === undefined) {
+      this.runtimeAnswered();
       this.retryWanted = false;
       this.cancelRetry();
       this.setOlder(false);
@@ -577,15 +626,30 @@ export class CodeWatch {
     this.cancelRetry();
     this.busy = true;
     let answer: "reload" | "keep" = "keep";
+    let waiting = false;
     try {
       const outcome = await this.answerWithin(change);
       answer = outcome.answer;
-      if (outcome.reason !== undefined) this.options.onKept?.(change, outcome.reason);
+      let say = true;
+      if (outcome.runtimeMissing !== true) {
+        this.runtimeAnswered();
+      } else {
+        // A watch stopped during the check starts no timer and says nothing.
+        const next = this.closed ? "quiet" : this.runtimeAbsent();
+        waiting = next === "wait";
+        say = next === "report";
+      }
+      if (say && outcome.reason !== undefined) this.options.onKept?.(change, outcome.reason);
     } finally {
       if (answer === "reload") {
         this.stop();
       } else if (this.closed) {
         this.busy = false;
+      } else if (waiting) {
+        // Not judged: the same files are offered again after a quiet period.
+        this.declined = undefined;
+        this.busy = false;
+        this.schedule();
       } else {
         this.declined = { code: current, settings };
         this.busy = false;

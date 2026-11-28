@@ -9,6 +9,8 @@
 
 import { messageOf } from "@operad-io/engine";
 import {
+  DEFAULT_RETRY_MS,
+  RuntimeMissingError,
   describeChange,
   diffFingerprints,
   fingerprintCode,
@@ -21,7 +23,8 @@ import {
 import type { CodeFingerprint, CodeRoot } from "@operad-io/engine";
 import { systemClock } from "@operad-io/engine/platform";
 import type { Clock } from "@operad-io/engine/platform";
-import { basename, extname, join } from "node:path";
+import { existsSync } from "node:fs";
+import { basename, extname, join, resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const CLI_ENTRY = fileURLToPath(new URL("../bin/operad.ts", import.meta.url));
@@ -186,9 +189,16 @@ export interface ProbeLoadOptions {
   readonly clock?: Clock | undefined;
 }
 
+/** Whether the file a command runs is there: a path from `cwd`, or a name on PATH. */
+function programExists(program: string | undefined, cwd: string): boolean {
+  if (program === undefined) return true;
+  return program.includes("/") ? existsSync(resolvePath(cwd, program)) : Bun.which(program) !== null;
+}
+
 /**
  * Starts a fresh process that loads the code on disk and reports what did not
- * load, one line each. A process that cannot start reports that as the problem.
+ * load, one line each. It throws when the process cannot start, and
+ * `RuntimeMissingError` when that is because its program is not there.
  * A process that does not end is ended: a check that hangs has no verdict, and
  * the watch that waits for it must not wait for good.
  */
@@ -198,14 +208,24 @@ export async function probeLoad(
 ): Promise<LoadProbe> {
   const clock = options.clock ?? systemClock;
   const timeoutMs = options.timeoutMs ?? PROBE_TIMEOUT_MS;
-  const child = Bun.spawn({
-    cmd: options.command === undefined ? [process.execPath, CLI_ENTRY, "check-load"] : [...options.command],
-    cwd: home,
-    env: { ...process.env, OPERAD_HOME: home },
-    stdin: "ignore",
-    stdout: "pipe",
-    stderr: "pipe",
-  });
+  const cmd =
+    options.command === undefined ? [process.execPath, CLI_ENTRY, "check-load"] : [...options.command];
+  const spawn = () => {
+    try {
+      return Bun.spawn({
+        cmd,
+        cwd: home,
+        env: { ...process.env, OPERAD_HOME: home },
+        stdin: "ignore",
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+    } catch (error) {
+      if (programExists(cmd[0], home)) throw error;
+      throw new RuntimeMissingError(messageOf(error), { cause: error });
+    }
+  };
+  const child = spawn();
   const read = (async (): Promise<{ code: number; out: string; err: string }> => {
     const [code, out, err] = await Promise.all([
       child.exited,
@@ -263,9 +283,43 @@ export interface CodeCheckOptions {
    * When set, a change that does not load is waited out instead of skipped:
    * the check does not return until the files load or match what the process
    * loaded again. A run's process needs this, because the next step's code is
-   * read from disk.
+   * read from disk. A check whose runtime is missing is tried again at this
+   * interval too, and throws only once `DEFAULT_RETRY_MS` has passed.
    */
   readonly waitPollMs?: number | undefined;
+  /** The command that loads the code; a test gives its own. */
+  readonly command?: readonly string[] | undefined;
+  /** The timers of the wait for a missing runtime; tests inject theirs. */
+  readonly clock?: Clock | undefined;
+}
+
+/**
+ * `probeLoad`, but a runtime that is missing is waited for, every `pollMs`, for
+ * `DEFAULT_RETRY_MS`; after that its error is thrown.
+ */
+async function probeOnceRuntimeIsThere(
+  home: string,
+  options: ProbeLoadOptions,
+  pollMs: number,
+): Promise<LoadProbe> {
+  const clock = options.clock ?? systemClock;
+  let timer: unknown;
+  let expired = false;
+  try {
+    for (;;) {
+      try {
+        return await probeLoad(home, options);
+      } catch (error) {
+        if (!(error instanceof RuntimeMissingError) || expired) throw error;
+        timer ??= clock.setTimeout(() => {
+          expired = true;
+        }, DEFAULT_RETRY_MS);
+        await clock.sleep(pollMs);
+      }
+    }
+  } finally {
+    if (timer !== undefined) clock.clearTimeout(timer);
+  }
 }
 
 /**
@@ -285,9 +339,17 @@ export function codeChecker(
       const seen = fingerprintCode(watched, options.snapshot.cache);
       const change = diffFingerprints(options.snapshot.baseline, current);
       if (change === undefined) return undefined;
-      const probe = await probeLoad(options.home, {
+      const probing: ProbeLoadOptions = {
+        command: options.command,
         timeoutMs: options.probeTimeoutMs,
-      });
+        clock: options.clock,
+      };
+      // The watch of a serve waits for a missing runtime itself; a process that
+      // waits in place has to do it here.
+      const probe =
+        options.waitPollMs === undefined
+          ? await probeLoad(options.home, probing)
+          : await probeOnceRuntimeIsThere(options.home, probing, options.waitPollMs);
       if (probe.finished && loadsAsWellAs(probe.problems, options.known)) {
         return describeChange(change);
       }

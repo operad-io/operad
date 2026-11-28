@@ -1,9 +1,10 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   acquireLock,
   CodeWatch,
+  DEFAULT_RETRY_MS,
   describeChange,
   diffFingerprints,
   fingerprintCode,
@@ -19,6 +20,7 @@ import {
 import { fakeClock } from "../../engine/src/testing/index.ts";
 import { cleanupTempRoots, tempRoot } from "../../engine/test/plugin/support.ts";
 import {
+  codeChecker,
   probeLoad,
   serveSnapshots,
   listenForStop,
@@ -364,4 +366,228 @@ describe("the stop signal handlers of a serve", () => {
     expect(process.listenerCount("SIGINT")).toBe(intBefore);
     expect(process.listenerCount("SIGTERM")).toBe(termBefore);
   });
+});
+
+/** Lets everything but a real process and a fake timer run. */
+const drain = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+/** Puts a runtime that passes every check at `path`. */
+function putRuntime(path: string, script = "#!/bin/sh\nexit 0\n"): void {
+  writeFileSync(path, script);
+  chmodSync(path, 0o755);
+}
+
+/** A loaded file, and what a check of it needs; the runtime is not there yet. */
+async function loadedCode(): Promise<{
+  home: string;
+  runtime: string;
+  file: string;
+  snapshot: CodeSnapshot;
+}> {
+  const home = await tempRoot();
+  const plugin = pluginPackage(home, "pkg");
+  const roots = [{ label: "pkg", path: plugin.directory }];
+  const cache = newHashCache();
+  const snapshot = { roots, baseline: fingerprintCode(roots, cache), cache };
+  return { home, runtime: join(home, "runtime"), file: plugin.file, snapshot };
+}
+
+describe("a reload whose runtime is missing", () => {
+  /** A serve's watch and check, wired as `serve` wires them, on a fake clock. */
+  async function serving() {
+    const code = await loadedCode();
+    const clock = fakeClock();
+    const events = fakeWatch();
+    const lines: string[] = [];
+    const older: boolean[] = [];
+    const checks: Promise<"reload" | "keep">[] = [];
+    const check = codeChecker({
+      home: code.home,
+      snapshot: code.snapshot,
+      known: [],
+      onProblem: (message) => lines.push(message),
+      command: [code.runtime],
+      clock,
+    });
+    const watch = new CodeWatch({
+      roots: code.snapshot.roots,
+      baseline: code.snapshot.baseline,
+      quietMs: 100,
+      pollMs: 1_000_000,
+      retryMs: 1_000,
+      clock,
+      watch: events.watch,
+      onOlder: (value) => older.push(value),
+      onKept: (_change, reason) => lines.push(reason),
+      onChange: () => {
+        const answer = check().then((what) => (what === undefined ? "keep" : "reload"));
+        checks.push(answer);
+        return answer;
+      },
+    });
+    watch.start();
+    writeFileSync(code.file, "export default 2;\n");
+    /** Moves the clock one quiet period at a time. */
+    const pass = async (periods: number): Promise<void> => {
+      for (let turn = 0; turn < periods; turn += 1) {
+        clock.advance(100);
+        await drain();
+      }
+    };
+    events.fire();
+    return { ...code, clock, events, lines, older, checks, watch, pass };
+  }
+
+  test("says nothing, tries again after each quiet period, and reloads once it is there", async () => {
+    const s = await serving();
+    try {
+      await s.pass(3);
+      expect(s.checks).toHaveLength(3);
+      expect(s.lines).toEqual([]);
+      expect(s.older).toEqual([]);
+
+      putRuntime(s.runtime);
+      await s.pass(1);
+      expect(await s.checks[3]).toBe("reload");
+      await drain();
+      expect(s.lines).toEqual([]);
+      expect(s.older).toEqual([]);
+      expect(s.clock.pending).toBe(0);
+    } finally {
+      s.watch.stop();
+    }
+  }, 30_000);
+
+  test("is reported once, after the retry period, when it never appears", async () => {
+    const s = await serving();
+    try {
+      // The first check, at 100 ms, starts the period of 1 s.
+      await s.pass(10);
+      expect(s.lines).toEqual([]);
+      await s.pass(2);
+      expect(s.lines).toHaveLength(1);
+      expect(s.lines[0]).toStartWith("the check failed: ENOENT");
+      expect(s.lines[0]).toContain(s.runtime);
+      expect(s.older).toEqual([true]);
+
+      // Reported: the change is offered on the slow timer only, and in silence.
+      const reported = s.checks.length;
+      await s.pass(5);
+      expect(s.checks).toHaveLength(reported);
+      await s.pass(30);
+      expect(s.checks.length).toBeGreaterThan(reported);
+      expect(s.lines).toHaveLength(1);
+
+      // A later change is taken up once the runtime is back.
+      putRuntime(s.runtime);
+      writeFileSync(s.file, "export default 3;\n");
+      s.events.fire();
+      await s.pass(1);
+      expect(await s.checks.at(-1)).toBe("reload");
+      expect(s.lines).toHaveLength(1);
+    } finally {
+      s.watch.stop();
+    }
+  }, 30_000);
+
+  test("gets a whole new period after the change it was missing for is gone", async () => {
+    const s = await serving();
+    try {
+      await s.pass(8);
+      writeFileSync(s.file, "export default 1;\n");
+      await s.pass(1);
+      expect(s.clock.pending).toBe(1);
+
+      writeFileSync(s.file, "export default 2;\n");
+      s.events.fire();
+      await s.pass(10);
+      expect(s.lines).toEqual([]);
+      await s.pass(2);
+      expect(s.lines).toHaveLength(1);
+    } finally {
+      s.watch.stop();
+      expect(s.clock.pending).toBe(0);
+    }
+  }, 30_000);
+
+  test("leaves no timer when the watch stops during the wait", async () => {
+    const s = await serving();
+    await s.pass(2);
+    s.watch.stop();
+    expect(s.clock.pending).toBe(0);
+  });
+
+  test("a runtime that is there and cannot start is reported at once", async () => {
+    // Not executable, and a script whose interpreter is missing (also ENOENT).
+    for (const spoil of [
+      (path: string) => writeFileSync(path, "#!/bin/sh\nexit 0\n", { mode: 0o644 }),
+      (path: string) => putRuntime(path, "#!/no/such/interpreter\n"),
+    ]) {
+      const s = await serving();
+      try {
+        spoil(s.runtime);
+        await s.pass(1);
+        expect(s.lines).toHaveLength(1);
+        expect(s.lines[0]).toStartWith("the check failed: ");
+      } finally {
+        s.watch.stop();
+        rmSync(s.runtime, { force: true });
+      }
+    }
+  });
+
+  test("a process that waits in place waits for it, then goes on with the change", async () => {
+    const code = await loadedCode();
+    writeFileSync(code.file, "export default 2;\n");
+    const clock = fakeClock();
+    const lines: string[] = [];
+    const checking = codeChecker({
+      home: code.home,
+      snapshot: code.snapshot,
+      known: [],
+      onProblem: (message) => lines.push(message),
+      command: [code.runtime],
+      waitPollMs: 1_000,
+      clock,
+    })();
+    for (let turn = 0; turn < 3; turn += 1) {
+      await drain();
+      clock.advance(1_000);
+    }
+    await drain();
+    putRuntime(code.runtime);
+    clock.advance(1_000);
+    expect(await checking).toStartWith("pkg: ");
+    expect(lines).toEqual([]);
+    expect(clock.pending).toBe(0);
+  }, 30_000);
+
+  test("a process that waits in place fails once the retry period has passed", async () => {
+    const code = await loadedCode();
+    writeFileSync(code.file, "export default 2;\n");
+    const clock = fakeClock();
+    let failure: unknown;
+    const checking = codeChecker({
+      home: code.home,
+      snapshot: code.snapshot,
+      known: [],
+      onProblem: () => undefined,
+      command: [code.runtime],
+      waitPollMs: 1_000,
+      clock,
+    })().catch((error: unknown) => {
+      failure = error;
+    });
+    for (let waited = 0; waited < DEFAULT_RETRY_MS - 1_000; waited += 1_000) {
+      await drain();
+      clock.advance(1_000);
+    }
+    await drain();
+    expect(failure).toBeUndefined();
+    clock.advance(1_000);
+    await drain();
+    expect(String(failure)).toContain("ENOENT");
+    await checking;
+    expect(clock.pending).toBe(0);
+  }, 30_000);
 });
