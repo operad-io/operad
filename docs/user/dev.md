@@ -635,7 +635,8 @@ once it is done, with no restart of `serve`. For an API key, answer operad's log
 question, or run `pi` and type `/login`. The question lists Anthropic, OpenAI,
 Google and OpenRouter first, then the other providers by name. The key question
 links to the page where the provider's key is made, when operad knows it. The
-provider bills an API key separately from a Claude or ChatGPT subscription. You
+provider bills an API key separately from a Claude or ChatGPT subscription; a
+subscription or plan token, such as GitHub Copilot's, uses that plan instead. You
 have five minutes to choose a provider and ten from when the key question opens
 (`ask.graceSecs` in `config.json` can shorten both). A login that fails leaves the
 bot's Log in item in Pending; the reason is in the bot's history, and a client
