@@ -82,4 +82,11 @@ describe("codex's command for a person", () => {
     );
     expect(await plugin.interactiveCommand?.({})).toBeUndefined();
   });
+
+  test("drops the server's own options after app-server", async () => {
+    const plugin = createCodexHarnessPlugin();
+    expect(
+      await plugin.interactiveCommand?.({ command: ["codex", "-c", "a=b", "app-server", "--listen", "stdio://"] }),
+    ).toBe("codex -c a=b");
+  });
 });

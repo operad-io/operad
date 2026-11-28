@@ -224,3 +224,9 @@ recorded. The root [MUTATIONS.md](../../../MUTATIONS.md) explains the format and
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0843-M5 | packages/harness/codex/src/index.ts | `unauthorized` named no sign-in command | `codex/agent: model errors > no login is not_logged_in` |
+
+## T-0852 — the command a person types for codex
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0852-M1 | packages/harness/codex/src/index.ts | `app-server` was dropped only as the last word (the old code) | `codex's command for a person > drops the server's own options after app-server` |
