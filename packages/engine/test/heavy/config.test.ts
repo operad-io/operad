@@ -104,39 +104,34 @@ describe("writing config.json whole", () => {
     expect(readFileSync(file, "utf8")).toBe(WITHOUT_PLUGINS);
   });
 
-  test("two writers at once both leave valid JSON", async () => {
+  test("a second writer waits for the first, and both changes are kept", async () => {
     const { home, file } = await homeWithConfig();
     const firstReady = join(home, "first.ready");
     const secondReady = join(home, "second.ready");
     const go = join(home, "go");
     const deadline = Date.now() + 5_000;
-    const children = [
-      Bun.spawn([process.execPath, TWO_WRITERS_CHILD, home, "dev", firstReady, go], {
+    const writer = (plugin: string, ready: string) =>
+      Bun.spawn([process.execPath, TWO_WRITERS_CHILD, home, plugin, ready, go], {
         stdin: "ignore",
         stdout: "pipe",
         stderr: "pipe",
-      }),
-      Bun.spawn([process.execPath, TWO_WRITERS_CHILD, home, "shell", secondReady, go], {
-        stdin: "ignore",
-        stdout: "pipe",
-        stderr: "pipe",
-      }),
-    ];
-    await Promise.all([
-      waitForFile(firstReady, deadline),
-      waitForFile(secondReady, deadline),
+      });
+    const first = writer("dev", firstReady);
+    await waitForFile(firstReady, deadline);
+    const second = writer("shell", secondReady);
+    // Whichever the second does first: wait for the lock, or reach its write.
+    const reached = await Promise.race([
+      waitForFile(`${secondReady}.waiting`, deadline).then(() => "waited"),
+      waitForFile(secondReady, deadline).then(() => "wrote"),
     ]);
-    const temporaries = [readFileSync(firstReady, "utf8"), readFileSync(secondReady, "utf8")];
-    expect(temporaries[0]).not.toBe(temporaries[1]);
-
     writeFileSync(go, "go\n");
-    expect(await Promise.all(children.map((child) => child.exited))).toEqual([0, 0]);
+    expect(await Promise.all([first.exited, second.exited])).toEqual([0, 0]);
+    expect(reached).toBe("waited");
 
     const parsed = JSON.parse(readFileSync(file, "utf8")) as {
       plugins: Record<string, { enabled: boolean }>;
     };
-    expect(Object.keys(parsed.plugins).sort()).toEqual(["dev", "shell"]);
-    expect([parsed.plugins.dev?.enabled, parsed.plugins.shell?.enabled].filter((enabled) => enabled === false)).toHaveLength(1);
+    expect([parsed.plugins.dev?.enabled, parsed.plugins.shell?.enabled]).toEqual([false, false]);
     expect(temporaryFiles(home)).toEqual([]);
   });
 });

@@ -369,6 +369,34 @@ describe("plugins over HTTP", () => {
     );
   });
 
+  test("an entry the load skips is not listed as shipped, and its row says why", async () => {
+    const module = "@operad-io/not-installed-anywhere";
+    const note = join(await tempRoot(), "skipped.txt");
+    writeFileSync(note, "old is not provided any more\n");
+    await withRig(
+      async (rig) => {
+        const rows = ((await (await call(rig, "GET")).json()) as { plugins: Row[] }).plugins;
+        expect(rows.find((row) => row.name === "old")).toEqual({
+          name: "old",
+          version: null,
+          enabled: true,
+          origin: "home",
+          description: "old is not provided any more",
+        });
+        // Off, it is not skipped, so it has no line; it is still not shipped.
+        expect(rows.find((row) => row.name === "off")).toEqual({
+          name: "off",
+          version: null,
+          enabled: false,
+          origin: "home",
+        });
+      },
+      undefined,
+      { old: { module, enabled: true }, off: { module, enabled: false } },
+      { standIns: { [module]: note } },
+    );
+  });
+
   test("a harness whose agent is not on the machine carries no access levels", async () => {
     const previous = process.env.PATH;
     process.env.PATH = await tempRoot();

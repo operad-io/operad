@@ -2629,7 +2629,10 @@ async function pluginRows(
   const rows: (PluginInfo & { readonly key: string })[] = [];
   for (const entry of plugins) {
     let identity: PluginIdentity | null | undefined;
-    if (entry.enabled) {
+    // An entry the load skips is not loaded here either, and nothing is cached
+    // for it: its package may arrive while `serve` runs.
+    const skipped = skippedPluginNote(home, entry.module, standIns);
+    if (entry.enabled && skipped === undefined) {
       // `serve` passes a cache: loading a path plugin again imports a new copy
       // of it each time, which a long-running process must not do per request.
       // A failed load is cached too, as null, so a broken file is not imported
@@ -2652,8 +2655,8 @@ async function pluginRows(
       name: identity?.name ?? entry.name ?? entry.module,
       version: identity?.version ?? null,
       enabled: entry.enabled,
-      origin: entry.module.startsWith("@operad-io/") ? "builtin" : "home",
-      ...describedBy(entry.module, home),
+      origin: entry.module.startsWith("@operad-io/") && skipped === undefined ? "builtin" : "home",
+      ...(entry.enabled && skipped !== undefined ? { description: skipped } : describedBy(entry.module, home)),
     });
   }
   return rows;
@@ -2895,6 +2898,8 @@ async function addPlugin(
   run?: InstallRunner,
 ): Promise<AddedPlugin> {
   const parsed = parsePluginPackageSpec(spec, refusals);
+  // Asked before the install, which is what ends the lack.
+  const wasLacking = skippedPluginNote(context.home, parsed.name, standInPlugins()) !== undefined;
   let added: AddedPackage;
   try {
     added = await addPackage({
@@ -2943,14 +2948,11 @@ async function addPlugin(
         .map((entry) => entry.name)
         .filter((name): name is string => name !== undefined),
     );
-    // An entry the load skips for want of this very package is not a clash: the
-    // package is what it lacks.
-    const lacking = fresh.plugins.find(
-      (entry) =>
-        entry.name === declaredName &&
-        entry.module === added.name &&
-        context.registry.skipped().some((item) => item.plugin === declaredName),
-    );
+    // An entry, on or off, that a load skips for want of this very package is
+    // not a clash: the package is what it lacks.
+    const lacking = wasLacking
+      ? fresh.plugins.find((entry) => entry.name === declaredName && entry.module === added.name)
+      : undefined;
     if (
       lacking === undefined &&
       (configured.has(declaredName) || context.registry.names().includes(declaredName))

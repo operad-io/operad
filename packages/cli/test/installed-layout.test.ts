@@ -221,6 +221,7 @@ describe("an installed operad over a home that has radian on", () => {
     const check = spawn("check-load");
     const [out, code] = await Promise.all([new Response(check.stdout).text(), check.exited]);
     expect({ out, code }).toEqual({ out: "", code: 0 });
+    expect(await operad("plugin", "list")).toContain(`radian  -  enabled  ${RADIAN_LINE}\n`);
     expect(await operad("plugin", "disable", "radian")).toContain("radian: disabled");
     expect(await operad("plugin", "list")).not.toContain(RADIAN_LINE);
   }, 60_000);
@@ -295,5 +296,20 @@ describe("an installed operad over a home that has radian on", () => {
     const checked = spawn("plugin", "check", "radian");
     const [text, status] = await Promise.all([new Response(checked.stdout).text(), checked.exited]);
     expect({ text, status }).toEqual({ text: "radian: ok\n", status: 0 });
+  }, 60_000);
+
+  test("plugin add installs the package for an entry that is off, which the skip line also reaches", async () => {
+    const { home, path, operad, spawn, app } = await withRadian();
+    await operad("plugin", "disable", "radian");
+    const check = spawn("plugin", "check", "radian");
+    expect(await new Response(check.stdout).text()).toBe(`${RADIAN_LINE}\n`);
+    const before: unknown = JSON.parse(readFileSync(path, "utf8"));
+    const { added, errors } = await addRadian(app, home);
+    expect({ added, errors }).toEqual({ added: 0, errors: "" });
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(before);
+    // With the package there, the name is taken as any configured one is.
+    const again = await addRadian(app, home);
+    expect(again.added).not.toBe(0);
+    expect(again.errors).toContain('plugin "radian": already configured');
   }, 60_000);
 });
