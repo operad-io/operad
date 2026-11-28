@@ -3,9 +3,11 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from "node:path";
 import {
   addPackage,
+  DownloadError,
   ensureInstalledPackage,
   INSTALL_WAITING_LINE,
   installedPackageFile,
+  type InstallRunner,
   loadPlugin,
   pluginProjectManifestPath,
   pluginProjectPath,
@@ -231,6 +233,45 @@ describe("ensuring a package is installed in the home", () => {
         }),
       }),
     ).rejects.toThrow(/could not be downloaded, so check the network and run the command again/);
+  });
+
+  /** What a failed install of the fixture throws. */
+  async function failureOf(run?: InstallRunner): Promise<unknown> {
+    const root = await tempRoot();
+    return await ensureInstalledPackage({
+      home: join(root, "home"),
+      specifier: "@operad-io/plugin-fixture",
+      version: "0.0.1",
+      ...(run === undefined ? {} : { run }),
+    }).catch((error: unknown) => error);
+  }
+  const printing = (stderr: string): InstallRunner => () => ({ exitCode: 1, stdout: "", stderr });
+
+  test("Bun's own words for a registry that refuses are a failed download", async () => {
+    const error = await failureOf();
+    expect(error).toBeInstanceOf(DownloadError);
+    expect(String(error)).toContain("could not be downloaded");
+  });
+
+  test.each([
+    "error: DNSResolveFailed downloading package manifest fixture",
+    "error: ConnectionClosed downloading tarball fixture@0.0.1",
+    "error: GET http://127.0.0.1:4873/fixture - 503",
+    "error: GET https://registry.npmjs.org/fixture - 404",
+  ])("is a failed download: %s", async (line) => {
+    expect(await failureOf(printing(line))).toBeInstanceOf(DownloadError);
+  });
+
+  test.each([
+    "error: EACCES: permission denied, mkdir '/home/plugins/node_modules'",
+    "error: AccessDenied downloading tarball fixture@0.0.1",
+    "error: ENOSPC: no space left on device",
+    "error: lockfile had changes, but lockfile is frozen",
+  ])("is not a failed download: %s", async (line) => {
+    const error = await failureOf(printing(line));
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(DownloadError);
+    expect(String(error)).toContain("run the command again to retry");
   });
 
   test("the loader falls back to the package in the home", async () => {

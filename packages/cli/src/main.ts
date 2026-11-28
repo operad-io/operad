@@ -36,6 +36,7 @@ import {
   ViewError,
   defaultOperadHome,
   ensureConfig,
+  DownloadError,
   ensureInstalledPackage,
   standInModule,
   pluginProjectManifestPath,
@@ -834,8 +835,11 @@ async function ensureHomeConfig(
   options: {
     readonly run?: InstallRunner | undefined;
     readonly onProgress?: ((name: string, line: string) => void) | undefined;
-    /** Leaves a pi the home has installed as it is, for `serve` to move. */
-    readonly leaveHomePi?: boolean | undefined;
+    /**
+     * A bare `operad`: it installs pi only when it has no other agent and no
+     * installed copy, and leaves the rest to `serve`.
+     */
+    readonly leavePiToServe?: boolean | undefined;
   } = {},
 ): Promise<{
   readonly created: boolean;
@@ -864,12 +868,13 @@ async function ensureHomeConfig(
   const namesPi = pluginProjectDependsOn(home, PI_CODING_AGENT_PACKAGE);
   for (const entry of ensured.config.plugins) {
     // A home with another agent does not wait for pi's library: `serve`
-    // installs it once it is serving (ADR 0023 D9).
-    if (entry.name === "pi" && hasOtherAgent && !namesPi) continue;
+    // installs it once it is serving (ADR 0023 D9). A bare `operad` does not
+    // wait even when the project names it, as `serve` may be installing it.
+    if (entry.name === "pi" && hasOtherAgent && (!namesPi || options.leavePiToServe === true)) continue;
     // `serve` installs these once it is serving, so no start waits for them.
     if (entry.name !== undefined && INSTALL_AFTER_START.includes(entry.name)) continue;
     if (
-      options.leaveHomePi === true &&
+      options.leavePiToServe === true &&
       entry.name === "pi" &&
       installedPackageFile(home, PI_CODING_AGENT_PACKAGE) !== undefined
     ) {
@@ -884,8 +889,8 @@ async function ensureHomeConfig(
       });
     } catch (error) {
       // A download of pi that fails, as with no network, fails no start: the
-      // next one tries again.
-      if (entry.name !== "pi") throw error;
+      // next one tries again. A fault of this machine or home fails it.
+      if (entry.name !== "pi" || !(error instanceof DownloadError)) throw error;
       const reason = messageOf(error).replace(/\s+/g, " ").trim();
       options.onProgress?.("pi", `${piFailureState(home)}: ${reason}`);
     }
@@ -3677,8 +3682,8 @@ export async function main(
         {
           ...(options.pluginInstall === undefined ? {} : { run: options.pluginInstall }),
           onProgress: (name, line) => io.write(`${name}: ${line}\n`),
-          // The old copy works, so this start does not wait for the new one.
-          leaveHomePi: true,
+          // The person's other agent, or the old copy, works meanwhile.
+          leavePiToServe: true,
         },
       );
       const startChat = ensured.config.plugins.some(
