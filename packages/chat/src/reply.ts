@@ -1314,7 +1314,7 @@ async function recordFailure(
  * Records messages an attempt took before it ended without a reply message, so
  * a later round does not give them to the agent again.
  */
-async function recordTaken(ctx: RecordContext,chat: string, runId: string, ids: readonly string[]): Promise<void> {
+async function recordTaken(ctx: RecordContext, chat: string, runId: string, ids: readonly string[]): Promise<void> {
   if (ids.length === 0) return;
   const facts = readChat(ctx.store, chat).facts;
   const seen = new Set(facts.flatMap((fact) => answeredOfFact(fact)));

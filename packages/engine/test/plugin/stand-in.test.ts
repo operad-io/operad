@@ -4,6 +4,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  listFlows,
   loadPluginRegistry,
   sharedStandInPlugins,
   shareStandInPlugins,
@@ -23,6 +24,7 @@ function pluginFile(path: string, note: string): string {
       `import { definePlugin } from ${JSON.stringify(ENGINE)};`,
       `export default definePlugin({`,
       `  name: "later", kind: "domain", version: "0.0.0",`,
+      `  flows: [{ name: "later:go", entry: "done", steps: [{ id: "done", kind: "end", params: { status: "done" }, replay: "safe" }] }],`,
       `  check: () => ${JSON.stringify(note)},`,
       `  guide: ${JSON.stringify(`${path}.md`)},`,
       `});`,
@@ -85,6 +87,11 @@ describe("the stand-in of a package that is not installed", () => {
       file = pluginFile(join(directory, "index.ts"), "the installed one");
     });
     expect(registry.pluginSources()).toEqual([file]);
+  });
+
+  test("is listed with its flows under the module that is configured, not the file loaded", async () => {
+    const { registry } = await load({ module: MODULE }, standing);
+    expect(listFlows(registry).map((flow) => [flow.name, flow.source])).toEqual([["later:go", MODULE]]);
   });
 
   test("gives its guide while the plugin is off", async () => {
