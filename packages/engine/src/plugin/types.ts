@@ -1016,6 +1016,29 @@ export interface StepTypeDefinition {
     ctx: StepContext,
     params: unknown,
   ) => MaybePromise<PluginStepResult>;
+  /**
+   * Runs in the run's own process when the step the flow runs gave no result:
+   * its worker could not load the plugins, it threw, its worker ended, or it
+   * overran its time. The run records the failure after this returns, so the
+   * step can first say what failed where its person looks. A result the step
+   * returns, a cancelled step and a call through `ctx.runStep` do not call it.
+   * It may run again for the same run.
+   */
+  readonly onNoResult?:
+    | ((ctx: NoResultContext, failure: NoResultFailure) => MaybePromise<void>)
+    | undefined;
+}
+
+/** What a step's `onNoResult` receives besides the plugin's own context. */
+export interface NoResultContext extends PluginBaseContext {
+  readonly runId: string;
+  readonly object: RunObject | undefined;
+}
+
+/** Why a step gave no result, as the run's history says it. */
+export interface NoResultFailure {
+  readonly reason: "error" | "timeout";
+  readonly message: string;
 }
 
 /** What an object type's `resolve` receives. `cwd` is where the person is. */

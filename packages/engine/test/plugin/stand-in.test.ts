@@ -64,6 +64,29 @@ describe("the stand-in of a package that is not installed", () => {
     expect((await registry.setupReader().get("later"))?.text).toContain("standing in");
   });
 
+  test("is what another thread is told to load", async () => {
+    let standIn = "";
+    const { registry } = await load({ module: MODULE }, (root) => {
+      const found = standing(root);
+      standIn = found[MODULE] ?? "";
+      return found;
+    });
+    expect(registry.pluginSources()).toEqual([standIn]);
+  });
+
+  test("a package found only in the home is told to another thread by its file there", async () => {
+    let file = "";
+    const { registry } = await load({ module: MODULE }, () => ({}), (home) => {
+      const project = join(home, "plugins");
+      const directory = join(project, "node_modules", MODULE);
+      mkdirSync(directory, { recursive: true });
+      writeFileSync(join(project, "package.json"), "{}");
+      writeFileSync(join(directory, "package.json"), JSON.stringify({ name: MODULE, exports: "./index.ts" }));
+      file = pluginFile(join(directory, "index.ts"), "the installed one");
+    });
+    expect(registry.pluginSources()).toEqual([file]);
+  });
+
   test("gives its guide while the plugin is off", async () => {
     const { registry } = await load({ module: MODULE, enabled: false }, standing);
     expect((await registry.setupReader().get("later"))?.text).toContain("standing in");

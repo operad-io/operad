@@ -8,6 +8,7 @@ import type { JsonValue, LogBackend } from "../log/types.ts";
 import type {
   AskRecheck,
   AskRequest,
+  NoResultFailure,
   PluginStepResult,
   RunObject,
   StepAsker,
@@ -340,6 +341,8 @@ export class Runner {
   private readonly askGraceSecs: number | undefined;
   private readonly askTimer: AskTimer | undefined;
   private readonly timeoutClock: TimeoutClock;
+  /** The failures the runner made itself, for steps that gave no result. */
+  private readonly noResult = new WeakMap<PluginStepResult, NoResultFailure>();
   /** The wall time of the step that is running now. */
   private activeTimeout: StepTimeout | undefined;
   private readonly cwd: string | undefined;
@@ -603,6 +606,16 @@ export class Runner {
         this.limits().limiterFor(this.runId, effect.id, effect.step, nestedBase),
         this.asks().asker(this.runId, effect.id, effect.step, effect.grants ?? []),
       );
+    }
+    // Before the result is recorded: a crash in between runs the step's
+    // recovery with what the hook wrote already there.
+    const missing = this.noResult.get(outcome);
+    if (missing !== undefined && !this.signalAborted()) {
+      await this.registry.stepGaveNoResult(effect.use, missing, {
+        runId: this.runId,
+        object: await this.runObject(),
+        cwd: this.cwd,
+      });
     }
     // The step may have opened a question, used a grant or taken a limit slot,
     // each of which appended its own facts.
@@ -1223,11 +1236,14 @@ export class Runner {
   private failure(
     use: string,
     preferInterrupted: boolean,
-    data: { readonly reason: string; readonly message: string },
+    data: { readonly reason: "aborted" | "error" | "timeout"; readonly message: string },
   ): PluginStepResult {
-    return {
+    const outcome: PluginStepResult = {
       result: chooseFailure(use, this.registry, preferInterrupted),
       data,
     };
+    const { reason, message } = data;
+    if (reason !== "aborted") this.noResult.set(outcome, { reason, message });
+    return outcome;
   }
 }

@@ -783,3 +783,11 @@ The rows above reused ids that other packages hold for T-0790 (T-0790-M1, T-0790
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0818-M1 | packages/chat/src/reply.ts | the chat's asker dropped the command of a question that ran out of grace | `a question the chat's asker gave up on > keeps the command the asker reports` |
+
+## T-0845 — a reply that gave no result says so in the chat
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0845-M10 | packages/chat/src/index.ts | the `reply` step declared no `onNoResult` | `a run of an installed operad > that cannot load a plugin for its step says so in the chat, and the message stays queued` |
+| T-0845-M11 | packages/chat/src/index.ts | the `keep` step declared no `onNoResult` | `a failed reply > of a chat/keep step that gave no result has the same line, once` |
+| T-0845-M12 | packages/chat/src/reply.ts | the failed line also marked the waiting messages taken | `a failed reply > of a chat/reply step that gave no result has the same line, once` |

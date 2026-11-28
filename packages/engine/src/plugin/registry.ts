@@ -77,6 +77,8 @@ import {
   MAX_ASK_GRACE_SECS,
   type AskAnswer,
   type AskRequest,
+  type NoResultContext,
+  type NoResultFailure,
   type StepContext,
   type StepRunOptions,
   type StepTypeDefinition,
@@ -993,6 +995,37 @@ export class PluginRegistry {
     options: StepRunOptions,
   ): Promise<PluginStepResult> {
     return this.runStepInner(use, params, options, false);
+  }
+
+  /**
+   * Tells the step type that it gave no result (its `onNoResult`). A hook that
+   * fails is reported and changes nothing: the run records the step's failure.
+   */
+  async stepGaveNoResult(
+    use: string,
+    failure: NoResultFailure,
+    options: { readonly runId: string; readonly object: RunObject | undefined; readonly cwd?: string | undefined },
+  ): Promise<void> {
+    const found = this.stepIndex.get(use);
+    if (found?.step.onNoResult === undefined) return;
+    try {
+      const ctx: NoResultContext = {
+        plugin: found.plugin.name,
+        home: this.home,
+        cwd: options.cwd ?? this.cwd,
+        store: this.store,
+        facts: this.factsFor(`step:${use}`),
+        logger: createPluginLogger(this.store.root, found.plugin.name, "runs", options.runId, found.step.name),
+        signal: new AbortController().signal,
+        settings: this.settingsFor(found.plugin.name),
+        secrets: this.secretsFor(found.plugin.name),
+        runId: options.runId,
+        object: options.object,
+      };
+      await found.step.onNoResult(ctx, failure);
+    } catch (error) {
+      this.log(`step "${use}": onNoResult: ${messageOf(error)}`);
+    }
   }
 
   /**

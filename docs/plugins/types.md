@@ -159,6 +159,8 @@ The types a plugin imports, by the page that explains them. The values these ent
 | `Fact` | A fact as it is stored and read. | [steps](steps.md) |
 | `JsonValue` | A value that JSON can represent without losing anything. | [steps](steps.md) |
 | `MaybePromise` | A synchronous value, or a promise of one. Plugin hooks may use either. | [steps](steps.md) |
+| `NoResultContext` | What a step type's `onNoResult` receives: the base context, `runId` and `object`. | [steps](steps.md#when-a-step-ends-without-a-result) |
+| `NoResultFailure` | Why a step gave no result: `reason` (`error` or `timeout`) and `message`. | [steps](steps.md#when-a-step-ends-without-a-result) |
 | `PluginStepResult` | What a step returns. `result` must be one of the step type's results. | [steps](steps.md) |
 | `RunControl` | What a plugin may ask the kernel to do with a run it owns. | [steps](steps.md) |
 | `StepContext` | The context a step run receives. | [steps](steps.md) |
