@@ -379,10 +379,17 @@ interface Turn {
   lastUsage: Required<WorkerUsage> | undefined;
   modelError: WorkerModelError | undefined;
   thrown: string | undefined;
+  /** Whether the run's own last message says claude could not authenticate. */
+  signedOut: boolean;
   continued: boolean;
   settled: boolean;
   readonly done: Promise<void>;
   readonly resolveDone: () => void;
+}
+
+/** What a failed run adds when claude could not authenticate. */
+function signInOf(turn: Turn): { readonly signInCommand?: string } {
+  return turn.signedOut ? { signInCommand: "claude auth login" } : {};
 }
 
 function newTurn(input: WorkerInput, io: WorkerIo, cancel: AbortSignal, increments: Increments): Turn {
@@ -406,6 +413,7 @@ function newTurn(input: WorkerInput, io: WorkerIo, cancel: AbortSignal, incremen
     lastUsage: undefined,
     modelError: undefined,
     thrown: undefined,
+    signedOut: false,
     continued: false,
     settled: false,
     done,
@@ -806,11 +814,18 @@ class ClaudeSession {
         this.streamEvent(turn, message.event);
         break;
       case "assistant": {
+        // A subagent's error is not the run's.
+        const refused = !message.parent_tool_use_id && message.error === "authentication_failed";
+        if (!message.parent_tool_use_id) turn.signedOut = refused;
         turn.increments.flush("text", true);
         turn.increments.flush("thinking", true);
         const texts: string[] = [];
         for (const block of message.message.content) {
-          if (block.type === "text") texts.push(block.text);
+          // A refused message's text is claude's own `Please run /login`, not
+          // a reply; the failed result still carries it.
+          if (block.type === "text") {
+            if (!refused) texts.push(block.text);
+          }
           else if (block.type === "thinking") this.writeEnd(turn, "thinking", block.thinking);
         }
         if (texts.length > 0) this.writeEnd(turn, "text", texts.join(""));
@@ -820,9 +835,9 @@ class ClaudeSession {
         this.seenMessages.add(id);
         const counts = usageOf(message.message.usage);
         turn.lastUsage = counts;
-        const said = messageSummary(
-          message.message.content.map((block) => (block.type === "text" ? block.text : "")).join(" "),
-        );
+        const said = refused
+          ? undefined
+          : messageSummary(message.message.content.map((block) => (block.type === "text" ? block.text : "")).join(" "));
         turn.io.line({
           type: "message_end",
           role: "assistant",
@@ -909,6 +924,7 @@ class ClaudeSession {
       return {
         line: {
           ...failure(isSessionMissing(message) ? "session_missing" : "model_error", message),
+          ...signInOf(turn),
           sessionId: this.sessionId,
         },
         code: EXIT_FAILED,
@@ -990,6 +1006,7 @@ class ClaudeSession {
         reason,
         message,
         ...(turn.modelError !== undefined ? { modelError: turn.modelError } : {}),
+        ...signInOf(turn),
       },
       code: EXIT_FAILED,
     };

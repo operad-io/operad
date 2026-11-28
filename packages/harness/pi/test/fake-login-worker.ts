@@ -2,14 +2,30 @@
  * A fake login child for the tests. It speaks the line protocol of
  * `src/login-protocol.ts`: the providers, a prompt or notice, and the result.
  * It lists `openai-codex` with an OAuth login only, as pi does: the hub must
- * not offer it. The only login it runs is an API key.
- */
+ * not offer it. The only login it runs is an API key. As pi does, it lists
+ * providers in id order; `amazon-bedrock` asks how to log in before the key,
+ * `cloudflare-workers-ai` asks for an account after it, and the key
+ * `sk-refused` fails the login with a message.
+*/
 
 import { writeFileSync } from "node:fs";
 import { join, sep } from "node:path";
 import { createInterface } from "node:readline";
 
+/** A provider that only has an API-key login. */
+function keyed(id: string, name: string, login = `${name} API key`) {
+  return { id, name, apiKey: { name: login } };
+}
+
 const providers = [
+  keyed("amazon-bedrock", "Amazon Bedrock", "AWS credentials or bearer token"),
+  keyed("azure", "Azure", "Azure OpenAI API key"),
+  keyed("cloudflare-ai-gateway", "Cloudflare AI Gateway", "Cloudflare API key"),
+  keyed("cloudflare-workers-ai", "Cloudflare Workers AI", "Cloudflare API key"),
+  keyed("github-copilot", "GitHub Copilot", "GitHub Copilot token"),
+  keyed("google", "Google", "Gemini API key"),
+  keyed("groq", "Groq"),
+  keyed("openrouter", "OpenRouter"),
   {
     id: "openai-codex",
     name: "OpenAI Codex",
@@ -76,6 +92,14 @@ const provider = String(first["provider"] ?? "");
 const auth = String(first["auth"] ?? "");
 
 if (auth === "api_key") {
+  if (provider === "amazon-bedrock") {
+    write({
+      type: "prompt",
+      id: 1,
+      prompt: { type: "select", message: "Select a method:", options: [{ id: "bearer-token", label: "Bearer token" }] },
+    });
+    await readAnswer(1);
+  }
   write({
     type: "prompt",
     id: 2,
@@ -85,6 +109,14 @@ if (auth === "api_key") {
   if (value.length === 0) {
     write({ type: "failed", message: "the login was cancelled" });
     process.exit(1);
+  }
+  if (value === "sk-refused") {
+    write({ type: "failed", message: "401 invalid x-api-key" });
+    process.exit(1);
+  }
+  if (provider === "cloudflare-workers-ai") {
+    write({ type: "prompt", id: 3, prompt: { type: "text", message: "Enter Cloudflare account ID" } });
+    await readAnswer(3);
   }
   // As pi does, the credential goes to its auth file; only a file inside the
   // test's home is ever written.

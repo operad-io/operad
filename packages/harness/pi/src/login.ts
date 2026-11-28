@@ -20,6 +20,7 @@ import {
   type StepContext,
 } from "@operad-io/engine";
 import {
+  KEY_TIMEOUT_MS,
   type LoginCommand,
   type LoginLine,
   type LoginNotice,
@@ -27,15 +28,20 @@ import {
   type LoginProvider,
   type LoginStart,
 } from "./login-protocol.ts";
+import { KEY_PAGES, PLAN_TOKEN_PROVIDERS, orderProviders, providerLabels } from "./login-providers.ts";
 
 /** The child program a login starts. */
 export const LOGIN_WORKER_PATH = fileURLToPath(new URL("./login-worker.ts", import.meta.url));
 
-/** How long the provider choice and the login itself may take (ADR 0023 D11). */
+/** How long the child may take to start and the provider choice to come (ADR 0023 D11). */
 export const LOGIN_TIMEOUT_MS = 300_000;
 
 /** How long the model choice after a finished login may take. */
 export const MODEL_CHOICE_SECS = 300;
+
+/** What a question for a billed key says after pi's own words (ADR 0023 D11). */
+const KEY_HINT =
+  "The provider bills an API key separately from a Claude or ChatGPT subscription; for a ChatGPT plan, run the command below instead.";
 
 /** How much of the child's stderr a failure keeps. */
 const STDERR_LINES = 20;
@@ -46,7 +52,7 @@ export interface LoginRunOptions {
   readonly command: string;
   /** Its arguments; defaults to the login worker. */
   readonly args?: readonly string[] | undefined;
-  /** Test seam: the whole login timeout in milliseconds. */
+  /** Test seam: the limit of the provider choice, in milliseconds. */
   readonly timeoutMs?: number | undefined;
   /** The time now in milliseconds; defaults to `Date.now`. */
   readonly now?: (() => number) | undefined;
@@ -67,7 +73,7 @@ class LoginChild {
   readonly #child: ChildProcessWithoutNullStreams;
   readonly #terminal: Interface;
   readonly #now: () => number;
-  readonly #deadline: number;
+  #deadline: number;
   readonly #lines: LoginLine[] = [];
   readonly #stderr: string[] = [];
   #wake: (() => void) | undefined;
@@ -112,6 +118,11 @@ class LoginChild {
 
   get deadline(): number {
     return this.#deadline;
+  }
+
+  /** Starts a new time limit now, in place of the one that runs. */
+  restart(ms: number): void {
+    this.#deadline = this.#now() + ms;
   }
 
   #take(line: string): void {
@@ -186,11 +197,6 @@ interface LoginRoute {
   readonly auth: "api_key";
 }
 
-/** The label pi gives a route, which a client shows instead of the id. */
-function routeLabel(provider: LoginProvider): string {
-  return provider.apiKey?.name ?? provider.name;
-}
-
 /**
  * The routes operad's interface offers: the API-key login of every provider.
  * No subscription (OAuth) login is offered, ChatGPT's included: a person runs
@@ -198,7 +204,7 @@ function routeLabel(provider: LoginProvider): string {
  */
 function routesOf(providers: readonly LoginProvider[]): readonly LoginRoute[] {
   const routes: LoginRoute[] = [];
-  for (const provider of providers) {
+  for (const provider of orderProviders(providers)) {
     if (provider.apiKey !== undefined) routes.push({ provider: provider.id, auth: "api_key" });
   }
   return routes;
@@ -219,7 +225,7 @@ function expandHome(path: string): string {
   return isAbsolute(path) ? path : resolve(path);
 }
 
-/** Asks which provider route to take; undefined when the person stopped. */
+/** Asks which provider route to take; undefined when the person gave none. */
 async function chooseProvider(
   ctx: StepContext,
   providers: readonly LoginProvider[],
@@ -229,13 +235,12 @@ async function chooseProvider(
 ): Promise<LoginRoute | undefined> {
   const routes = routesOf(providers);
   if (routes.length === 0) throw new LoginFailure("no provider of pi can log in");
-  const byId = new Map(providers.map((provider) => [provider.id, provider]));
+  const labels = providerLabels(providers.filter((provider) => provider.apiKey !== undefined));
   const choices = routes.map((route) => route.provider);
   const choiceInfo: Record<string, ChoiceInfo> = {};
   for (const route of routes) {
-    const provider = byId.get(route.provider);
-    if (provider === undefined) continue;
-    choiceInfo[route.provider] = { label: routeLabel(provider) };
+    const label = labels.get(route.provider);
+    if (label !== undefined) choiceInfo[route.provider] = { label };
   }
   const answer = await ctx.ask({
     prompt: "Choose a provider to log in with an API key. For a ChatGPT plan, run the command below instead; operad picks it up once it is done.",
@@ -245,7 +250,8 @@ async function chooseProvider(
     graceSecs: remainingSecs(deadline, now),
     onTimeout: "reject_once",
   });
-  if (answer.rejected === true || answer.choice === undefined) return undefined;
+  if (answer.rejected === true) throw new LoginFailure("the login timed out");
+  if (answer.choice === undefined) return undefined;
   const route = routes.find((candidate) => candidate.provider === answer.choice);
   return route;
 }
@@ -257,16 +263,35 @@ function answerText(answer: AskAnswer): string | undefined {
   return typeof found.text === "string" && found.text.trim().length > 0 ? found.text : undefined;
 }
 
-/** The answer for one prompt, or undefined when the person stopped the login. */
+/** pi's words with the sentence about billing after them. */
+function billedKeyPrompt(message: string): string {
+  const said = message.trim();
+  return `${/[.?!:]$/.test(said) ? said : `${said}.`} ${KEY_HINT}`;
+}
+
+/** What every one of pi's prompts is answered within. */
+interface PromptContext {
+  readonly provider: string;
+  /** The command a person with a ChatGPT plan runs instead. */
+  readonly command: string;
+  readonly now: () => number;
+}
+
+/**
+ * The answer for one prompt, or undefined when the person gave none. A secret
+ * prompt is a question for a key: it starts the time limit again and carries the
+ * provider's key page. When the key is billed by use, its prompt also says so,
+ * and it carries the command.
+ */
 async function answerPrompt(
   ctx: StepContext,
   child: LoginChild,
   line: Extract<LoginLine, { type: "prompt" }>,
-  deadline: number,
-  now: () => number,
+  asked: PromptContext,
 ): Promise<string | undefined> {
   const prompt: LoginPrompt = line.prompt;
-  const graceSecs = remainingSecs(deadline, now);
+  if (prompt.type === "secret") child.restart(KEY_TIMEOUT_MS);
+  const graceSecs = remainingSecs(child.deadline, asked.now);
   if (graceSecs <= 0) throw new LoginFailure("the login timed out");
   if (prompt.type === "select") {
     const choices = prompt.options.map((option) => option.id);
@@ -284,18 +309,23 @@ async function answerPrompt(
       graceSecs,
       onTimeout: "reject_once",
     });
-    if (answer.rejected === true || answer.choice === undefined) return undefined;
+    if (answer.rejected === true) throw new LoginFailure("the login timed out");
     return answer.choice;
   }
   if (prompt.type === "secret" || prompt.type === "text") {
+    const secret = prompt.type === "secret";
+    const billed = secret && !PLAN_TOKEN_PROVIDERS.has(asked.provider);
+    const url = secret ? KEY_PAGES.get(asked.provider) : undefined;
     const answer = await ctx.ask({
-      prompt: prompt.message,
+      prompt: billed ? billedKeyPrompt(prompt.message) : prompt.message,
+      ...(billed ? { command: asked.command } : {}),
       questions: [
         {
           id: "value",
           text: prompt.message,
           freeText: true,
-          ...(prompt.type === "secret" ? { secret: true as const } : {}),
+          ...(secret ? { secret: true as const } : {}),
+          ...(url === undefined ? {} : { url }),
         },
       ],
       graceSecs,
@@ -303,7 +333,7 @@ async function answerPrompt(
       recheck: () => child.recheck(),
     });
     if (answer.choice === "allow_once") return "";
-    if (answer.rejected === true) return undefined;
+    if (answer.rejected === true) throw new LoginFailure("the login timed out");
     return answerText(answer);
   }
   return undefined;
@@ -374,6 +404,9 @@ export async function runLoginStep(
     const command = chatgptLoginCommand(input.command, { home: ctx.home, cwd: ctx.cwd });
     const route = await chooseProvider(ctx, first.providers, child.deadline, now, command);
     if (route === undefined) return failed("the login was cancelled");
+    const asked: PromptContext = { provider: route.provider, command, now };
+    // The provider choice used its own limit; pi's questions have theirs.
+    child.restart(KEY_TIMEOUT_MS);
     child.send({ type: "login", provider: route.provider, auth: route.auth });
     for (;;) {
       const line = await child.next();
@@ -381,7 +414,7 @@ export async function runLoginStep(
       if (line.type === "failed") return failed(line.message);
       if (line.type === "notice") continue;
       if (line.type === "prompt") {
-        const answer = await answerPrompt(ctx, child, line, child.deadline, now);
+        const answer = await answerPrompt(ctx, child, line, asked);
         if (answer === undefined) return failed("the login was cancelled");
         if (answer !== "") child.send({ type: "answer", id: line.id, value: answer });
       }

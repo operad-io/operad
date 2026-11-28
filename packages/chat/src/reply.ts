@@ -79,6 +79,7 @@ import {
   type MessageData,
 } from "./model.ts";
 import { earlierRecordPointer, memoryUsedBy, noteBlock, noteFilesOf, noteHashesAfter, notesToAttach, notesWrittenHere, readNoteFiles, type NoteFile } from "./notes.ts";
+import { NOT_SIGNED_IN, notSignedIn, type NotSignedIn } from "./sign-in.ts";
 import { queueTestHooks, syncQueuedLocked, takeLocked, withQueueLock } from "./queue.ts";
 import { agentLogPath, foldLogTail } from "./tail.ts";
 
@@ -266,6 +267,8 @@ async function makeBrief(
   const startedAt = Date.now();
   let text = "";
   let failedWhy: string | undefined;
+  /** operad's own line for a call whose agent is not signed in (ADR 0027 D7). */
+  let signInLine: string | undefined;
   let usage: ReturnType<typeof usageOf> = {};
   const called = due.from !== undefined;
   if (due.from !== undefined) {
@@ -313,14 +316,16 @@ async function makeBrief(
         usage = usageOf(data.usage);
         const said = typeof data.finalMessage === "string" ? data.finalMessage.trim() : "";
         if (outcome.result === "done" && said.length > 0) text = maskSecrets(said, await secretValues(ctx));
-        else failedWhy = outcome.result === "done" ? "the agent gave no brief" : failureOf(outcome).message;
+        else if (outcome.result !== "done" && typeof data.signInCommand === "string") {
+          signInLine = (await notSignedIn(ctx, chat, data.signInCommand)).line;
+        } else failedWhy = outcome.result === "done" ? "the agent gave no brief" : failureOf(outcome).message;
       }
     } catch (error) {
       failedWhy = messageOf(error);
     }
   }
   const secrets = await secretValues(ctx);
-  const reason = failedWhy === undefined ? undefined : replyFailureLine(failedWhy, secrets);
+  const reason = signInLine ?? (failedWhy === undefined ? undefined : replyFailureLine(failedWhy, secrets));
   // One line in the chat, the same kind as a tool call: it opens to the brief.
   const known = readChat(ctx.store, object.id).entries.some((entry) => entry.callId === callId);
   if (!known) {
@@ -1284,8 +1289,9 @@ async function recordFailure(
   reason: string,
   message: string,
   oldest?: string | undefined,
+  signIn?: { readonly record: NotSignedIn; readonly line: string } | undefined,
 ): Promise<void> {
-  const text = replyFailureLine(message, await secretValues(ctx));
+  const text = signIn?.line ?? replyFailureLine(message, await secretValues(ctx));
   const read = readChat(ctx.store, chat);
   let lastReply = 0;
   for (const item of read.messages) {
@@ -1302,6 +1308,7 @@ async function recordFailure(
       text,
       reason,
       ...(oldest === undefined ? {} : { messageId: oldest }),
+      ...(signIn === undefined ? {} : { notSignedIn: signIn.record }),
     };
     await ctx.facts.append({ type: ENTRY_FACT, object: chatRef(chat), data });
   }
@@ -1342,6 +1349,19 @@ async function failedReply(
 ): Promise<PluginStepResult> {
   await recordFailure(ctx, chat, reason, message, oldest);
   return failed(reason, message);
+}
+
+/** Ends a reply whose agent is not signed in: operad's words and the way forward, never the agent's. */
+async function notSignedInReply(
+  ctx: StepContext,
+  id: string,
+  chat: ChatData,
+  command: string,
+  oldest: string | undefined,
+): Promise<PluginStepResult> {
+  const signIn = await notSignedIn(ctx, chat, command);
+  await recordFailure(ctx, id, NOT_SIGNED_IN, signIn.line, oldest, signIn);
+  return failed(NOT_SIGNED_IN, signIn.line);
 }
 
 /** The reason and message a failed step result carries. */
@@ -2053,8 +2073,9 @@ async function replyOnce(
   }
   const data = isRecord(outcome.data) ? outcome.data : {};
   // A harness that stopped may name the part it wrote in its result instead of
-  // sending finished increments; either way the half reply is kept.
-  if (outcome.result !== "done" && folded.text.length === 0 && typeof data.finalMessage === "string" && data.finalMessage.trim().length > 0) {
+  // sending finished increments; either way the half reply is kept. A run that
+  // was not signed in names no such part: its final message is the refusal.
+  if (outcome.result !== "done" && data.signInCommand === undefined && folded.text.length === 0 && typeof data.finalMessage === "string" && data.finalMessage.trim().length > 0) {
     folded = { ...folded, text: data.finalMessage.trim() };
   }
   if (outcome.result === "interrupted") {
@@ -2066,6 +2087,9 @@ async function replyOnce(
   if (outcome.result !== "done") {
     await recordEntries(ctx, object.id, folded, { stopped: true });
     await recordTaken(ctx, object.id, ctx.runId, midRun?.handed ?? []);
+    if (typeof data.signInCommand === "string") {
+      return notSignedInReply(ctx, object.id, chat, data.signInCommand, oldest);
+    }
     const why = failureOf(outcome);
     return failedReply(ctx, object.id, why.reason, why.message, oldest);
   }

@@ -109,7 +109,7 @@ export interface PiHarnessOptions {
   readonly loginCommand?: string | undefined;
   /** Test seam: the arguments before a login's input; defaults to `login-worker.ts`. */
   readonly loginArgs?: readonly string[] | undefined;
-  /** Test seam: how long a login may take; defaults to `LOGIN_TIMEOUT_MS`. */
+  /** Test seam: the limit of a login's provider choice; defaults to `LOGIN_TIMEOUT_MS`. */
   readonly loginTimeoutMs?: number | undefined;
   /** The time now in milliseconds; defaults to `Date.now`. It ages the cached catalogue. */
   readonly now?: (() => number) | undefined;

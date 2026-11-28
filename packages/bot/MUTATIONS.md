@@ -541,3 +541,16 @@ changes for bots, in the order they were recorded. The root
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0831-M6 | packages/bot/src/index.ts | the refusal forgot the missing agents | `bot:chat > opening a chat on a missing agent says how to set it up` |
+
+## T-0842 — why a login ended
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0842-M15 | packages/bot/src/login.ts | the login step's reason replaced by the general line | `a bot without a model login > a failed login leaves the item, and the bot's last run says why` |
+
+## T-0850 — the bot to log in comes from the settings
+
+| id | file | break | test that fails |
+|---|---|---|---|
+| T-0850-M4 | packages/bot/src/login.ts | the settings file was not read | `the bot a chat that is not signed in logs in to > is named in the chat's failure for a bot no list has read yet` |
+| T-0850-M5 | packages/bot/src/login.ts | the chat's own bot did not come first | `the bot a chat that is not signed in logs in to > is the chat's own, then default, then the first by name, as the settings name them` |

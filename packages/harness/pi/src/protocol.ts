@@ -120,6 +120,8 @@ export interface WorkerResult {
   readonly context?: { readonly used: number; readonly window?: number } | undefined;
   readonly reason?: FailureReason;
   readonly message?: string;
+  /** Set when pi found no key for the model: pi's command that signs in. */
+  readonly signInCommand?: string;
 }
 
 export type WorkerLine =

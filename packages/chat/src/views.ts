@@ -21,8 +21,9 @@ import { secretValues } from "./reply.ts";
 import { readChatSkills, skillSummaries, type ObjectReader } from "./skills.ts";
 import { foldLogTail, agentLogPath } from "./tail.ts";
 import { segmentsOf, type Segment } from "./segments.ts";
-import { PRIVATE_STATUS, agentLine, answeredOfFact, attachmentsOf, CHAT_TYPE, deliveryHeader, deliveryOf, chatData, chatRef, COMMAND_FACT, commandOfFact, ENTRY_FACT, entryOfFact, factsOf, IMAGE_TYPES, lastReplyContext, latestRunOf, MESSAGE_CHANGE_FACT, MESSAGE_FACT, memoryShownOf, memoryUsedLine, memoryWroteLine, messageChangeOfFact, messageFactsInForce, modelAndCost, queuedData, queuedMessages, queuedOf, readChat, RUN_FACT, stopOfFact, timingsOf, unanswered, ANSWER_FACT, type Attachment, type ChatContext, type ChatRead, type Command, type Entry, type Message, type MemoryShown, type MessageChange, type ToolResult } from "./model.ts";
+import { PRIVATE_STATUS, agentLine, answeredOfFact, attachmentsOf, CHAT_TYPE, deliveryHeader, deliveryOf, chatData, chatRef, COMMAND_FACT, commandOfFact, ENTRY_FACT, entryOfFact, factsOf, IMAGE_TYPES, lastReplyContext, lastReplyOutcome, latestRunOf, MESSAGE_CHANGE_FACT, MESSAGE_FACT, memoryShownOf, memoryUsedLine, memoryWroteLine, messageChangeOfFact, messageFactsInForce, modelAndCost, queuedData, queuedMessages, queuedOf, readChat, RUN_FACT, stopOfFact, timingsOf, unanswered, ANSWER_FACT, type Attachment, type ChatContext, type ChatRead, type Command, type Entry, type Message, type MemoryShown, type MessageChange, type ToolResult } from "./model.ts";
 import type { TailRead } from "./tail.ts";
+import { NOT_SIGNED_IN } from "./sign-in.ts";
 
 /** How many messages of a chat one page of the transcript holds. */
 export const TRANSCRIPT_PAGE = 50;
@@ -630,6 +631,44 @@ function deliveriesData(chunks: readonly Chunk[]): JsonValue[] {
     }
   }
   return found;
+}
+
+/** A failed reply a client can act on, as the transcript's data names it; undefined for any other entry. */
+function failureData(entry: Entry): JsonValue | undefined {
+  if (entry.kind !== "failure" || entry.notSignedIn === undefined) return undefined;
+  const { agent, command, bot, login } = entry.notSignedIn;
+  return {
+    runId: entry.runId,
+    at: entry.at,
+    reason: NOT_SIGNED_IN,
+    agent,
+    command,
+    ...(bot === undefined ? {} : { bot }),
+    ...(login === undefined ? {} : { login: { ...login } }),
+  };
+}
+
+function withFailures(base: Readonly<Record<string, JsonValue>>, chunks: readonly Chunk[]): Readonly<Record<string, JsonValue>> {
+  const failures: JsonValue[] = [];
+  for (const chunk of chunks) {
+    for (const fact of chunk.facts) {
+      const entry = entryOfFact(fact);
+      const found = entry === undefined ? undefined : failureData(entry);
+      if (found !== undefined) failures.push(found);
+    }
+  }
+  return failures.length === 0 ? base : { ...base, failures };
+}
+
+/** With no reply being written, the last attempt's failure a client can act on, to push. */
+function endedFailure(messages: readonly Message[], entries: readonly Entry[]): JsonValue | undefined {
+  const last = lastReplyOutcome(messages, entries);
+  if (last.kind !== "failed") return undefined;
+  for (const entry of entries) {
+    const found = entry.runId === last.runId ? failureData(entry) : undefined;
+    if (found !== undefined) return found;
+  }
+  return undefined;
 }
 
 function withDeliveries(base: Readonly<Record<string, JsonValue>>, chunks: readonly Chunk[]): Readonly<Record<string, JsonValue>> {
@@ -1617,7 +1656,7 @@ async function load(
     const data = replyData(
       replies.map((reply) => reply.block),
       Math.max(0, limit - Buffer.byteLength(markdown, "utf8") - Buffer.byteLength(liveContent.tail ?? "", "utf8")),
-      withDeliveries(queueData, chunks),
+      withFailures(withDeliveries(queueData, chunks), chunks),
     );
     return {
       markdown,
@@ -1672,7 +1711,7 @@ async function load(
   const data = replyData(
     pageReplies.map((reply) => reply.block),
     Math.max(0, limit - Buffer.byteLength(markdown, "utf8") - Buffer.byteLength(liveContent.tail ?? "", "utf8")),
-    withDeliveries(queueData, pageChunks),
+    withFailures(withDeliveries(queueData, pageChunks), pageChunks),
   );
 
   // The table of contents: the cursor each page starts at, the first one without.
@@ -1716,8 +1755,9 @@ async function tailPush(
     ? undefined
     : liveReply(facts, messages, { runId: live.run, items: live.items ?? [] }, ctx.home);
   const limit = ctx.sectionCapBytes ?? DEFAULT_SECTION_CAP_BYTES;
+  const ended = live.run === undefined ? endedFailure(messages, read.entries) : undefined;
   const data = liveBlock === undefined
-    ? undefined
+    ? ended === undefined ? undefined : { failures: [ended] }
     : replyData(
         [liveBlock.block],
         Math.max(0, limit - Buffer.byteLength(live.tail ?? "", "utf8")),

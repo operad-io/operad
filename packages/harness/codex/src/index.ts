@@ -189,6 +189,8 @@ export interface Failure {
   readonly reason: string;
   readonly message: string;
   readonly modelError?: NonNullable<AgentWorkerResult["modelError"]>;
+  /** Set when Codex is not signed in: its command that signs in. */
+  readonly signInCommand?: string;
 }
 
 /** A model error of one kind, carrying the status and wait its message names. */
@@ -221,7 +223,7 @@ function modelFailure(info: string | undefined, message: string): Failure | unde
     return { reason: "model_error", message, modelError: modelErrorFrom("unavailable", message) };
   }
   if (info === "unauthorized") {
-    return { reason: "not_logged_in", message: "Codex is not logged in; run `codex login` first" };
+    return { reason: "not_logged_in", message: "Codex is not logged in; run `codex login` first", signInCommand: "codex login" };
   }
   return undefined;
 }
@@ -697,6 +699,7 @@ export function createCodexHarnessPlugin(options: CodexHarnessOptions = {}) {
                   reason: failed.reason,
                   message: failed.message,
                   ...(failed.modelError === undefined ? {} : { modelError: failed.modelError }),
+                  ...(failed.signInCommand === undefined ? {} : { signInCommand: failed.signInCommand }),
                 };
               }
             } else {
@@ -712,6 +715,7 @@ export function createCodexHarnessPlugin(options: CodexHarnessOptions = {}) {
                 reason: failed.reason,
                 message: failed.message,
                 ...(failed.modelError === undefined ? {} : { modelError: failed.modelError }),
+                ...(failed.signInCommand === undefined ? {} : { signInCommand: failed.signInCommand }),
               };
             }
             writeLine(

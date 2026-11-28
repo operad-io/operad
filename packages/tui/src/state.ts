@@ -832,6 +832,7 @@ function answerOfPending(item: PendingItem): TuiAnswer | undefined {
       runId: item.runId,
       waitId: item.waitId,
       prompt: item.prompt,
+      ...(item.command === undefined ? {} : { command: item.command }),
       choices: item.choices,
       questions,
       ...(item.choiceInfo === undefined ? {} : { choiceInfo: item.choiceInfo }),

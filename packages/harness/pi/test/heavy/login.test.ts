@@ -35,10 +35,13 @@ const OBJECT = "bot:default";
 
 /** A grace timer the test fires by hand. */
 class FakeTimer {
+  /** The grace of each question, in milliseconds, in the order they opened. */
+  readonly graces: number[] = [];
   private fires: Array<() => void> = [];
   private waiters: Array<() => void> = [];
 
-  readonly timer: AskTimer = (_ms, fire) => {
+  readonly timer: AskTimer = (ms, fire) => {
+    this.graces.push(ms);
     this.fires.push(fire);
     for (const waiter of this.waiters.splice(0)) waiter();
     return () => undefined;
@@ -132,13 +135,15 @@ async function setup(
     model: "openai-codex/b",
   },
   piAgentDir?: string,
+  clock?: () => number,
 ) {
   const root = await tempRoot();
   const plugin = createPiHarnessPlugin({
     piAgentDir,
     loginCommand: process.execPath,
     loginArgs: [FAKE],
-    loginTimeoutMs: 20_000,
+    // A test with its own clock keeps the limits a person has.
+    ...(clock === undefined ? { loginTimeoutMs: 20_000 } : { now: clock }),
     piSettingsPath: join(root, "pi-settings.json"),
   });
   const registry = new PluginRegistry([plugin], {
@@ -163,7 +168,237 @@ async function setup(
   return { root, log, registry, runId: info.runId, runner, opened };
 }
 
+const HINT =
+  "The provider bills an API key separately from a Claude or ChatGPT subscription; for a ChatGPT plan, run the command below instead.";
+
+/** A login the test answers one question at a time. */
+async function drive(clock?: () => number) {
+  const env = await setup(undefined, undefined, clock);
+  const timer = new FakeTimer();
+  const run = env.runner(timer).run();
+  let asked = 0;
+  return {
+    env,
+    timer,
+    /** The next question, once it is open and its grace is counting. */
+    async question() {
+      asked += 1;
+      await env.opened(asked);
+      await timer.until(asked);
+      const item = (await listPending(env.log, env.registry))[0];
+      if (item?.waitId === undefined) throw new Error("no wait");
+      return { ...item, waitId: item.waitId };
+    },
+    async choose(waitId: string, choice: string) {
+      await recordAnswer({ log: env.log, runId: env.runId, waitId, choice, actor: ACTOR });
+    },
+    async type(waitId: string, text: string) {
+      await recordAnswer({
+        log: env.log,
+        home: env.root,
+        runId: env.runId,
+        waitId,
+        choice: undefined,
+        answers: [{ id: "value", text }],
+        actor: ACTOR,
+      });
+    },
+    async result() {
+      expect(await run).toBe("ended");
+      return (await facts(env.log, env.runId)).find((fact) => fact.kind === "step_result")?.payload;
+    },
+  };
+}
+
 describe("pi/login", () => {
+  test("offers the common providers first, then by name, and shows the id beside a shared label", async () => {
+    const login = await drive();
+    try {
+      const first = await login.question();
+      expect(first.choices).toEqual([
+        "anthropic",
+        "openai",
+        "google",
+        "openrouter",
+        "amazon-bedrock",
+        "azure",
+        "cloudflare-ai-gateway",
+        "cloudflare-workers-ai",
+        "github-copilot",
+        "groq",
+      ]);
+      expect(first.choiceInfo?.["cloudflare-ai-gateway"]?.label).toBe("Cloudflare API key (cloudflare-ai-gateway)");
+      expect(first.choiceInfo?.["cloudflare-workers-ai"]?.label).toBe("Cloudflare API key (cloudflare-workers-ai)");
+      expect(first.choiceInfo?.["groq"]?.label).toBe("Groq API key");
+      login.timer.fire();
+      await login.result();
+    } finally {
+      await login.env.log.close();
+    }
+  }, 30_000);
+
+  test("the key question has the provider's key page, the sentence about billing and the command", async () => {
+    const login = await drive();
+    try {
+      await login.choose((await login.question()).waitId, "anthropic");
+      const key = await login.question();
+      expect(key.prompt).toBe(`Enter anthropic API key. ${HINT}`);
+      // The sentence is said once: the question's text is pi's words alone.
+      expect(key.questions).toEqual([
+        {
+          id: "value",
+          text: "Enter anthropic API key",
+          freeText: true,
+          secret: true,
+          url: "https://platform.claude.com/settings/keys",
+        },
+      ]);
+      expect(key.command).toBe(chatgptLoginCommand("pi", { home: login.env.root, cwd: login.env.root }));
+      login.timer.fire();
+      await login.result();
+    } finally {
+      await login.env.log.close();
+    }
+  }, 30_000);
+
+  test("a plan's token is asked for with no word of billing and no command", async () => {
+    const login = await drive();
+    try {
+      await login.choose((await login.question()).waitId, "github-copilot");
+      const key = await login.question();
+      expect(key.prompt).toBe("Enter github-copilot API key");
+      expect(key.command).toBeUndefined();
+      expect(key.questions).toEqual([
+        {
+          id: "value",
+          text: "Enter github-copilot API key",
+          freeText: true,
+          secret: true,
+          url: "https://github.com/settings/personal-access-tokens/new",
+        },
+      ]);
+      login.timer.fire();
+      await login.result();
+    } finally {
+      await login.env.log.close();
+    }
+  }, 30_000);
+
+  test("a provider with no known key page gets no address", async () => {
+    const login = await drive();
+    try {
+      await login.choose((await login.question()).waitId, "azure");
+      const key = await login.question();
+      expect(key.questions?.[0]?.secret).toBe(true);
+      expect(key.questions?.[0]?.url).toBeUndefined();
+      login.timer.fire();
+      await login.result();
+    } finally {
+      await login.env.log.close();
+    }
+  }, 30_000);
+
+  test("a question for something other than a key says nothing of keys", async () => {
+    const login = await drive();
+    try {
+      await login.choose((await login.question()).waitId, "cloudflare-workers-ai");
+      await login.type((await login.question()).waitId, "sk-not-a-real-key");
+      const account = await login.question();
+      expect(account.prompt).toBe("Enter Cloudflare account ID");
+      expect(account.questions).toEqual([{ id: "value", text: "Enter Cloudflare account ID", freeText: true }]);
+      expect(account.command).toBeUndefined();
+      login.timer.fire();
+      await login.result();
+    } finally {
+      await login.env.log.close();
+    }
+  }, 30_000);
+
+  test("the key question has its own ten minutes, however long the provider choice took", async () => {
+    let now = 1_000_000;
+    const login = await drive(() => now);
+    try {
+      const first = await login.question();
+      now += 290_000;
+      await login.choose(first.waitId, "cloudflare-workers-ai");
+      const key = await login.question();
+      now += 100_000;
+      await login.type(key.waitId, "sk-not-a-real-key");
+      await login.question();
+      // What follows the key has what is left of its time.
+      expect(login.timer.graces).toEqual([300_000, 600_000, 500_000]);
+      login.timer.fire();
+      await login.result();
+    } finally {
+      await login.env.log.close();
+    }
+  }, 30_000);
+
+  test("a question before the key has ten minutes from the choice, and the key starts them again", async () => {
+    let now = 1_000_000;
+    const login = await drive(() => now);
+    try {
+      const first = await login.question();
+      now += 290_000;
+      await login.choose(first.waitId, "amazon-bedrock");
+      const method = await login.question();
+      now += 500_000;
+      await login.choose(method.waitId, "bearer-token");
+      await login.question();
+      expect(login.timer.graces).toEqual([300_000, 600_000, 600_000]);
+      login.timer.fire();
+      await login.result();
+    } finally {
+      await login.env.log.close();
+    }
+  }, 30_000);
+
+  test.each<[string, readonly string[]]>([
+    ["the provider question", []],
+    ["a question of pi's", ["amazon-bedrock"]],
+    ["the key question", ["anthropic"]],
+  ])("leaving %s unanswered ends the login as timed out", async (_name, choices) => {
+    const login = await drive();
+    try {
+      for (const choice of choices) await login.choose((await login.question()).waitId, choice);
+      await login.question();
+      login.timer.fire();
+      expect(await login.result()).toMatchObject({ result: "failed", data: { message: "the login timed out" } });
+    } finally {
+      await login.env.log.close();
+    }
+  }, 30_000);
+
+  test("a question left blank ends the login as cancelled", async () => {
+    const login = await drive();
+    try {
+      await login.choose((await login.question()).waitId, "cloudflare-workers-ai");
+      await login.type((await login.question()).waitId, "sk-not-a-real-key");
+      await recordAnswer({
+        log: login.env.log,
+        runId: login.env.runId,
+        waitId: (await login.question()).waitId,
+        choice: undefined,
+        answers: [{ id: "value", skipped: true }],
+        actor: ACTOR,
+      });
+      expect(await login.result()).toMatchObject({ result: "failed", data: { message: "the login was cancelled" } });
+    } finally {
+      await login.env.log.close();
+    }
+  }, 30_000);
+
+  test("a key pi refuses ends the login with pi's message", async () => {
+    const login = await drive();
+    try {
+      await login.choose((await login.question()).waitId, "anthropic");
+      await login.type((await login.question()).waitId, "sk-refused");
+      expect(await login.result()).toMatchObject({ result: "failed", data: { message: "401 invalid x-api-key" } });
+    } finally {
+      await login.env.log.close();
+    }
+  }, 30_000);
+
   test("the first question offers API-key routes only and tells where a ChatGPT plan logs in", async () => {
     const env = await setup();
     try {
@@ -175,7 +410,7 @@ describe("pi/login", () => {
       expect(pending).toHaveLength(1);
       // pi lists openai-codex with an OAuth login only; operad offers none, so
       // the route is not a choice (ADR 0023 D11). Every API-key route stays.
-      expect(pending[0]?.choices).toEqual(["openai", "anthropic"]);
+      expect(pending[0]?.choices).not.toContain("openai-codex");
       expect(pending[0]?.choiceInfo?.["openai"]?.label).toBe("OpenAI API key");
       expect(pending[0]?.choiceInfo?.["anthropic"]?.label).toBe("Anthropic API key");
       expect(JSON.stringify(pending[0]?.choiceInfo)).not.toContain("primary");

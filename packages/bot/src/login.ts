@@ -49,17 +49,20 @@ export function loginHarness(
 }
 
 /**
- * The bot whose login runs `agent`'s own login: `default` first, then the
- * others by name. Undefined when no bot would log in to that agent.
+ * The bot whose login runs `agent`'s own login: `first` when given, then
+ * `default`, then the others by name. Undefined when no bot would log in to
+ * that agent.
  */
 export function loginBotFor(
   agent: string,
   bots: Readonly<Record<string, unknown>>,
   loaded: readonly string[],
   canLogin: ((harness: string) => boolean) | undefined,
+  first?: string | undefined,
 ): string | undefined {
+  const rank = (name: string): number => (name === first ? 0 : name === "default" ? 1 : 2);
   return Object.keys(bots)
-    .sort((a, b) => (a === "default" ? -1 : b === "default" ? 1 : a.localeCompare(b)))
+    .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
     .find((name) => {
       const entry = bots[name];
       return loginHarness(isRecord(entry) ? entry.harness : undefined, loaded, canLogin) === agent;
@@ -76,6 +79,24 @@ function stepCanLogin(
 /** The one line a failed login gives. */
 function failed(message: string): PluginStepResult {
   return { result: "failed", data: { message } };
+}
+
+/**
+ * Names the bot whose login signs `params.agent` in, from the bot settings:
+ * `params.bot` first. `data.bot` is absent when operad cannot log that agent in.
+ */
+export function runLoginTarget(ctx: StepContext, params: unknown): PluginStepResult {
+  const { agent, bot: own } = isRecord(params) ? params : {};
+  if (typeof agent !== "string") return failed("the login target needs an agent");
+  let bots: Readonly<Record<string, unknown>>;
+  try {
+    bots = readBots(ctx.home, ctx.settings);
+  } catch (error) {
+    return failed(messageOf(error));
+  }
+  const first = typeof own === "string" ? own : undefined;
+  const bot = loginBotFor(agent, bots, ctx.harnesses, stepCanLogin(ctx.stepLoaded), first);
+  return { result: "done", data: bot === undefined ? {} : { bot } };
 }
 
 /** Runs `<agent>/login`, then writes the model it returns into the bot's settings. */

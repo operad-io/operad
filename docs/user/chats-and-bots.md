@@ -130,7 +130,25 @@ full the agent's context is
 finished reply; the chat's object view carries the same `context`. A new session
 leaves it out until the next reply. The clients label it with the approved words
 **Context used** and **上下文用量**. A reply that fails leaves one line saying it failed
-and why, so a failure is not mistaken for a slow reply. Tool output is cut in the
+and why, so a failure is not mistaken for a slow reply.
+
+When the agent is not signed in to a model, the line says so and names the way
+forward, in place of the agent's own text:
+
+```text
+The reply failed: bot "default" is not signed in to a model. Log in with `operad bot:login default`.
+```
+
+For an agent operad cannot log in to (`claude`, `codex`), the line names the
+agent's own command instead, such as ``Sign in with `claude auth login`.`` A
+chat with no bot names the agent (`the agent "pi"`) in place of the bot. After
+signing in, `chat:retry` answers the message again. A client reads the same from
+the transcript's data and can offer a Log in button (see
+[A chat's failed replies](http.md#a-chats-failed-replies)). `claude`, `codex`
+and `pi` are recognised; with `radian`, or when pi cannot say whether an expired
+credential or the network was at fault, the line carries the agent's text.
+
+Tool output is cut in the
 transcript; the full output is in a file in the chat's directory. A reply that is
 still being written shows its unfinished text and thinking as a `tail`; `mark`
 and `after` let a client append only the finished part (see
