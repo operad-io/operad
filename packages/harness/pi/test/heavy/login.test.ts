@@ -440,13 +440,16 @@ describe("pi/login", () => {
     mkdirSync(join(dir, "dist"), { recursive: true });
     writeFileSync(
       join(dir, "package.json"),
-      JSON.stringify({ name: PI_PACKAGE, version: PI_VERSION, exports: { ".": "./dist/index.js" } }),
+      JSON.stringify({
+        name: PI_PACKAGE,
+        version: PI_VERSION,
+        exports: { ".": "./dist/index.js" },
+        bin: { pi: "dist/cli.js" },
+      }),
     );
     writeFileSync(join(dir, "dist", "index.js"), "export {};\n");
-    const bin = join(env.root, "plugins", "node_modules", ".bin");
-    mkdirSync(bin, { recursive: true });
-    writeFileSync(join(bin, "pi"), "#!/bin/sh\n");
-    chmodSync(join(bin, "pi"), 0o755);
+    const cli = join(dir, "dist", "cli.js");
+    writeFileSync(cli, "#!/usr/bin/env node\n");
     const empty = join(env.root, "empty");
     mkdirSync(empty);
     const savedPath = process.env["PATH"];
@@ -456,7 +459,9 @@ describe("pi/login", () => {
       const run = env.runner(timer).run();
       await env.opened(1);
       const item = (await listPending(env.log, env.registry))[0];
-      expect(item?.command).toBe(`${join(bin, "pi")} auth login openai-codex`);
+      expect(item?.command).toBe(
+        `${process.execPath} --no-env-file --config=/dev/null ${cli} auth login openai-codex`,
+      );
       expect(item?.prompt).not.toContain("auth login");
       await timer.until(1);
       timer.fire();

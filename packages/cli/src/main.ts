@@ -984,6 +984,7 @@ function systemDoctorEnv(home: string, io: CliIo): DoctorEnv & { close(): Promis
         const check = checks.find((item) => item.plugin === name);
         const version = check?.message.match(/\d+\.\d+\.\d+[\w.-]*/)?.[0];
         const loginBot = loginBotOf(name);
+        const command = await registry.interactiveCommandFor(name);
         // A check that passes and reports something missing still needs the person.
         const missing = check?.missing ?? [];
         const problem =
@@ -997,6 +998,7 @@ function systemDoctorEnv(home: string, io: CliIo): DoctorEnv & { close(): Promis
           ...(version === undefined ? {} : { version }),
           signedIn: await registry.signedInFor(name),
           ...(loginBot === undefined ? {} : { loginBot }),
+          ...(command === undefined ? {} : { command }),
           ...(problem === undefined ? {} : { problem }),
           ...(check?.ok === true && problem !== undefined ? { notReady: true } : {}),
         });

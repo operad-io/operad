@@ -152,6 +152,51 @@ describe("operad doctor", () => {
     );
   });
 
+  test("an agent with a command line of its own signs in with it", async () => {
+    const report = await runDoctor(
+      healthy({ agents: async () => [{ name: "pi", signedIn: false, command: "/opt/bun /home/pi/cli.js" }] }),
+    );
+    expect(formatDoctor(report)).toContain(
+      "problem  agent pi is not signed in -> /opt/bun /home/pi/cli.js auth login <provider>",
+    );
+  });
+
+  test("a real home with only operad's own pi and no bot names the command that runs it", async () => {
+    const home = await tempRoot("doctor-pi-");
+    const dir = join(home, "plugins", "node_modules", "@earendil-works", "pi-coding-agent");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({
+        name: "@earendil-works/pi-coding-agent",
+        version: "1.7.0",
+        exports: { ".": "./cli.js" },
+        bin: { pi: "cli.js" },
+      }),
+    );
+    writeFileSync(join(dir, "cli.js"), "#!/usr/bin/env node\n");
+    writeFileSync(
+      join(home, "config.json"),
+      JSON.stringify({
+        plugins: {
+          pi: { module: "@operad-io/harness-pi", enabled: true, settings: { authPath: join(home, "auth.json") } },
+        },
+      }),
+    );
+    const path = process.env.PATH;
+    process.env.PATH = join(home, "empty");
+    try {
+      const out = capture();
+      await main(["doctor", "--json"], { io: out.io, home });
+      const json = JSON.parse(out.text()) as { checks: { id: string; next?: string }[] };
+      expect(json.checks.find((check) => check.id === "agent:pi")?.next).toBe(
+        `${process.execPath} --no-env-file --config=/dev/null ${join(dir, "cli.js")} auth login <provider>`,
+      );
+    } finally {
+      process.env.PATH = path;
+    }
+  });
+
   test("an agent that is not set up names the command its reason quotes, or says to set it up", async () => {
     const report = await runDoctor(
       healthy({

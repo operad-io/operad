@@ -298,9 +298,10 @@ describe("`operad init` finds the agent on PATH", () => {
       mkdirSync(join(dir, "dist"), { recursive: true });
       writeFileSync(
         join(dir, "package.json"),
-        JSON.stringify({ name, version, exports: { ".": "./dist/index.js" } }),
+        JSON.stringify({ name, version, exports: { ".": "./dist/index.js" }, bin: { pi: "dist/cli.js" } }),
       );
       writeFileSync(join(dir, "dist", "index.js"), "export {};\n");
+      writeFileSync(join(dir, "dist", "cli.js"), "#!/usr/bin/env node\n");
     };
     writePi("1.6.0");
     writeFileSync(

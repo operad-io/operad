@@ -27,6 +27,8 @@ export interface DoctorAgent {
   readonly signedIn?: boolean | undefined;
   /** The bot whose agent this is, when operad's own login covers the agent. */
   readonly loginBot?: string | undefined;
+  /** The command line that runs the agent by hand, when its name alone does not. */
+  readonly command?: string | undefined;
   /** Why the agent cannot be used, when it cannot. */
   readonly problem?: string | undefined;
   /** The check passed and reports `problem` as the person's next step: signed out, or too old. */
@@ -89,7 +91,10 @@ const SIGN_IN: Readonly<Record<string, string>> = {
 /** The operad login of a bot when there is one, else the agent's own command. */
 function signInNext(agent: DoctorAgent): string {
   if (agent.loginBot !== undefined) return `operad bot:login ${agent.loginBot}`;
-  return SIGN_IN[agent.name] ?? `sign in to ${agent.name}, then operad doctor`;
+  const own = SIGN_IN[agent.name];
+  if (own === undefined) return `sign in to ${agent.name}, then operad doctor`;
+  // The command starts with the agent's name; a command of its own takes its place.
+  return agent.command === undefined ? own : `${agent.command}${own.slice(own.indexOf(" "))}`;
 }
 
 /** The first command a sentence quotes in backticks. */

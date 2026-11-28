@@ -131,6 +131,8 @@ interface KeptList {
 export interface PiModelListOptions {
   readonly home: string;
   readonly command: string;
+  /** What goes before pi's own arguments, as `PiInstall.args` has it. */
+  readonly commandArgs?: readonly string[] | undefined;
   readonly now: () => number;
   readonly timeoutMs?: number | undefined;
   readonly log?: ((message: string) => void) | undefined;
@@ -326,7 +328,12 @@ const failedAt = new Map<string, number>();
 const failedLogged = new Set<string>();
 
 function keyOf(options: PiModelListOptions): string {
-  return `${options.home}\u0000${options.command}`;
+  return [options.home, ...argvOf(options)].join("\u0000");
+}
+
+/** pi's command and what goes before its own arguments. */
+function argvOf(options: PiModelListOptions): string[] {
+  return [options.command, ...(options.commandArgs ?? [])];
 }
 
 function unref(timer: unknown): void {
@@ -416,7 +423,7 @@ async function probe(options: PiModelListOptions): Promise<readonly PiCatalogueR
       options.files === undefined
         ? undefined
         : { ...process.env, PI_CODING_AGENT_DIR: listAgentDir(options.home, options.files) };
-    child = Bun.spawn([options.command, "--list-models"], {
+    child = Bun.spawn([...argvOf(options), "--list-models"], {
       ...(env === undefined ? {} : { env }),
       stdin: "ignore",
       stdout: "pipe",
@@ -496,7 +503,7 @@ export function refreshPiModelList(options: PiModelListOptions): Promise<readonl
         if (!failedLogged.has(key)) {
           failedLogged.add(key);
           options.log?.(
-            `pi: \`${options.command} --list-models\` did not answer; the kept model list is used until a later refresh`,
+            `pi: \`${argvOf(options).join(" ")} --list-models\` did not answer; the kept model list is used until a later refresh`,
           );
         }
         return readPiModelList(options)?.list ?? [];

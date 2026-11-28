@@ -14,21 +14,26 @@ import { PI_PACKAGE, PI_VERSION, chatgptLoginCommand, homePiPackageDir, signInCo
 
 afterAll(cleanupTempRoots);
 
-/** Installs a minimal pi package and its `.bin/pi` into the home's plugin project. */
+/** Installs a minimal pi package into the home's plugin project; returns its program. */
 function installHomePi(home: string): string {
   const dir = homePiPackageDir(home);
   mkdirSync(join(dir, "dist"), { recursive: true });
   writeFileSync(
     join(dir, "package.json"),
-    JSON.stringify({ name: PI_PACKAGE, version: PI_VERSION, exports: { ".": "./dist/index.js" } }),
+    JSON.stringify({
+      name: PI_PACKAGE,
+      version: PI_VERSION,
+      exports: { ".": "./dist/index.js" },
+      bin: { pi: "dist/cli.js" },
+    }),
   );
   writeFileSync(join(dir, "dist", "index.js"), "export {};\n");
-  const bin = join(home, "plugins", "node_modules", ".bin");
-  mkdirSync(bin, { recursive: true });
-  writeFileSync(join(bin, "pi"), "#!/bin/sh\n");
-  chmodSync(join(bin, "pi"), 0o755);
-  return join(bin, "pi");
+  writeFileSync(join(dir, "dist", "cli.js"), "#!/usr/bin/env node\n");
+  return join(dir, "dist", "cli.js");
 }
+
+/** How the home's pi is run: on this Bun, which reads nothing of the folder. */
+const RUN = `${process.execPath} --no-env-file --config=/dev/null`;
 
 describe("the ChatGPT login command", () => {
   test("is `pi auth login openai-codex` when pi is on PATH", async () => {
@@ -48,7 +53,7 @@ describe("the ChatGPT login command", () => {
     const own = installHomePi(home);
     const empty = join(root, "empty");
     mkdirSync(empty);
-    expect(chatgptLoginCommand("pi", { path: empty, home })).toBe(`${own} auth login openai-codex`);
+    expect(chatgptLoginCommand("pi", { path: empty, home })).toBe(`${RUN} ${own} auth login openai-codex`);
   });
 
   test("quotes a path a shell would split", async () => {
@@ -57,7 +62,7 @@ describe("the ChatGPT login command", () => {
     const own = installHomePi(home);
     const empty = join(root, "empty");
     mkdirSync(empty);
-    expect(chatgptLoginCommand("pi", { path: empty, home })).toBe(`'${own}' auth login openai-codex`);
+    expect(chatgptLoginCommand("pi", { path: empty, home })).toBe(`${RUN} '${own}' auth login openai-codex`);
   });
 
   test("names the `command` setting when it is one", async () => {
@@ -73,8 +78,8 @@ describe("the command that signs pi in", () => {
     const own = installHomePi(home);
     const empty = join(root, "empty");
     mkdirSync(empty);
-    expect(signInCommandFor("anthropic", "pi", { path: empty, home })).toBe(`${own} auth login anthropic`);
-    expect(signInCommandFor(undefined, "pi", { path: empty, home })).toBe(own);
+    expect(signInCommandFor("anthropic", "pi", { path: empty, home })).toBe(`${RUN} ${own} auth login anthropic`);
+    expect(signInCommandFor(undefined, "pi", { path: empty, home })).toBe(`${RUN} ${own}`);
   });
 });
 

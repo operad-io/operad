@@ -5,19 +5,22 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { TOOL_OUTPUT_CAP_BYTES } from "@operad-io/harness-process";
 import { withAccessLevel, type AccessLevel } from "@operad-io/access-match";
 import { SqlitePluginStore } from "@operad-io/engine";
 import { newKeptWorkerSlot, readKeptWorkers, waitForChange } from "@operad-io/engine/platform";
 import { connect } from "node:net";
 import { parseInput, THINKING_LEVELS } from "../../src/protocol.ts";
+import { homePiPackageDir } from "../../src/pi-install.ts";
 import { boundedTimeout, serveWorker } from "../../src/worker.ts";
 import { fakeHooks } from "../fake-hooks.ts";
 
@@ -1209,12 +1212,16 @@ test("a model error is failed with its message", async () => {
 });
 
 // The real worker and pi, with an environment that holds no provider's key.
-async function runKeyless(s: Setup, input: Record<string, unknown>): Promise<Record<string, unknown>> {
-  const child = Bun.spawn(["bun", join(import.meta.dir, "..", "..", "src", "worker.ts")], {
+async function runKeyless(
+  s: Setup,
+  input: Record<string, unknown>,
+  path: string = process.env["PATH"] ?? "",
+): Promise<Record<string, unknown>> {
+  const child = Bun.spawn([process.execPath, join(import.meta.dir, "..", "..", "src", "worker.ts")], {
     stdin: new TextEncoder().encode(`${JSON.stringify(input)}\n`),
     stdout: "pipe",
     stderr: "ignore",
-    env: { PATH: process.env["PATH"] ?? "", HOME: s.home },
+    env: { PATH: path, HOME: s.home },
   });
   const raw = await new Response(child.stdout).text();
   await child.exited;
@@ -1228,6 +1235,26 @@ test("a pi with no key for the model fails with its sign-in command, the reason 
 
   expect(result).toMatchObject({ result: "failed", reason: "model_error", signInCommand: DEV_PI });
   expect(String(result["message"])).toStartWith("No API key found for the selected model.");
+});
+
+test("with only the home's pi, a missing key names the command that runs it with no node", async () => {
+  const s = setup();
+  const { piCommand: _command, ...input } = s.input;
+  const home = join(s.dir, "operad");
+  const dir = homePiPackageDir(home);
+  mkdirSync(dirname(dir), { recursive: true });
+  // The package of the dev copy: its program is `dist/bundle/cli.js`.
+  symlinkSync(dirname(dirname(dirname(realpathSync(DEV_PI)))), dir);
+  const result = await runKeyless(
+    s,
+    { ...input, model: "anthropic/claude-sonnet-4-5", piHome: home },
+    join(s.dir, "empty"),
+  );
+
+  expect(result).toMatchObject({
+    result: "failed",
+    signInCommand: `${process.execPath} --no-env-file --config=/dev/null ${join(dir, "dist", "bundle", "cli.js")} auth login anthropic`,
+  });
 });
 
 test("the sign-in command names the provider pi has no key for", async () => {
