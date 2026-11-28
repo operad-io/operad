@@ -534,6 +534,9 @@ test("a claude that could not authenticate fails with its sign-in command, the r
 
   expect(run.exitCode).toBe(1);
   expect(last(run)).toMatchObject({ result: "failed", reason: "model_error", signInCommand: "claude auth login" });
+  // The refusal is no reply text; only the result carries it.
+  expect(kinds(run)).not.toContain("text_end");
+  expect(run.lines.find((line) => line["type"] === "message_end")).not.toHaveProperty("text");
 });
 
 test("a claude that could not authenticate and ended with no result names its sign-in command too", async () => {

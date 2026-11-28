@@ -2069,8 +2069,9 @@ async function replyOnce(
   }
   const data = isRecord(outcome.data) ? outcome.data : {};
   // A harness that stopped may name the part it wrote in its result instead of
-  // sending finished increments; either way the half reply is kept.
-  if (outcome.result !== "done" && folded.text.length === 0 && typeof data.finalMessage === "string" && data.finalMessage.trim().length > 0) {
+  // sending finished increments; either way the half reply is kept. A run that
+  // was not signed in names no such part: its final message is the refusal.
+  if (outcome.result !== "done" && data.signInCommand === undefined && folded.text.length === 0 && typeof data.finalMessage === "string" && data.finalMessage.trim().length > 0) {
     folded = { ...folded, text: data.finalMessage.trim() };
   }
   if (outcome.result === "interrupted") {

@@ -803,3 +803,4 @@ The rows above reused ids that other packages hold for T-0790 (T-0790-M1, T-0790
 | T-0843-M10 | packages/chat/src/sign-in.ts | a removed bot was offered for login | `a reply whose agent is not signed in > passes over a removed bot and one of another agent, and takes one that names none` |
 | T-0843-M11 | packages/chat/src/views.ts | a transcript page left out `data.failures` | `a reply whose agent is not signed in > the transcript names the failure for the replies a read carries` |
 | T-0843-M12 | packages/chat/src/views.ts | the pushed event left out the ended failure | `a reply whose agent is not signed in reaches a client > in the transcript read over HTTP and in a pushed event` |
+| T-0843-M15 | packages/chat/src/reply.ts | the final message of a run that was not signed in was kept as a half reply | `a reply whose agent is not signed in > keeps no half reply from the final message of a run that was not signed in` |

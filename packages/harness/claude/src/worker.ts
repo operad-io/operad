@@ -815,12 +815,17 @@ class ClaudeSession {
         break;
       case "assistant": {
         // A subagent's error is not the run's.
-        if (!message.parent_tool_use_id) turn.signedOut = message.error === "authentication_failed";
+        const refused = !message.parent_tool_use_id && message.error === "authentication_failed";
+        if (!message.parent_tool_use_id) turn.signedOut = refused;
         turn.increments.flush("text", true);
         turn.increments.flush("thinking", true);
         const texts: string[] = [];
         for (const block of message.message.content) {
-          if (block.type === "text") texts.push(block.text);
+          // A refused message's text is claude's own `Please run /login`, not
+          // a reply; the failed result still carries it.
+          if (block.type === "text") {
+            if (!refused) texts.push(block.text);
+          }
           else if (block.type === "thinking") this.writeEnd(turn, "thinking", block.thinking);
         }
         if (texts.length > 0) this.writeEnd(turn, "text", texts.join(""));
@@ -830,9 +835,9 @@ class ClaudeSession {
         this.seenMessages.add(id);
         const counts = usageOf(message.message.usage);
         turn.lastUsage = counts;
-        const said = messageSummary(
-          message.message.content.map((block) => (block.type === "text" ? block.text : "")).join(" "),
-        );
+        const said = refused
+          ? undefined
+          : messageSummary(message.message.content.map((block) => (block.type === "text" ? block.text : "")).join(" "));
         turn.io.line({
           type: "message_end",
           role: "assistant",

@@ -1,10 +1,19 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { definePlugin, type PluginStepResult, type ViewContext } from "@operad-io/engine";
-import { allEntries, chatViews } from "../src/index.ts";
+import { fileURLToPath } from "node:url";
+import { definePlugin, MemoryPluginStore, PluginRegistry, type PluginStepResult, type ViewContext } from "@operad-io/engine";
+import { stopAllKeptWorkers } from "@operad-io/engine/platform";
+import { createClaudeHarnessPlugin } from "@operad-io/harness-claude";
+import { assistant, result as claudeResult, systemInit } from "../../harness/claude/test/fake-claude.ts";
+import { allEntries, chatRef, chatViews, createChat, createChatPlugin, MESSAGE_FACT, newMessageId } from "../src/index.ts";
 import { cleanupRoots, rig, type Rig } from "./support.ts";
 
 afterAll(cleanupRoots);
+
+// The real claude worker, with a fake `claude` behind the SDK.
+const CLAUDE_FAKE = fileURLToPath(new URL("../../harness/claude/test/fake-worker.ts", import.meta.url));
 
 /** pi's own words, which name a command of its terminal program and files of its installation. */
 const PI_TEXT =
@@ -121,6 +130,84 @@ describe("a reply whose agent is not signed in", () => {
 
     expect(entry.text).toBe('The reply failed: the agent "fake" is not signed in to a model. Sign in with `fake auth login`.');
     expect(entry.notSignedIn).toEqual({ agent: "fake", command: "fake auth login" });
+  });
+
+  test("keeps no half reply from the final message of a run that was not signed in", async () => {
+    const r = await rig(() => ({
+      result: "failed",
+      data: { reason: "model_error", message: PI_TEXT, finalMessage: "Please run /login", signInCommand: "fake auth login" },
+    }));
+    const { chat } = await failedRound(r);
+
+    expect(allEntries(r.store, chat).map((entry) => entry.kind)).toEqual(["failure"]);
+  });
+
+  test("a signed-out claude chat shows only operad's line, and keeps what was said before it", async () => {
+    const home = mkdtempSync(join(tmpdir(), "chat-signed-out-"));
+    const refusal = "Not logged in · Please run /login";
+    const script = {
+      steps: [
+        { say: systemInit() },
+        { say: assistant("m1", "I will look.") },
+        { say: { ...assistant("m2", refusal), error: "authentication_failed" } },
+        { say: claudeResult({ is_error: true, result: refusal }) },
+      ],
+    };
+    const before = { script: process.env["FAKE_SCRIPT"], record: process.env["FAKE_RECORD"] };
+    process.env["FAKE_SCRIPT"] = JSON.stringify(script);
+    // Another file's record path may be left over, in a directory that is gone.
+    delete process.env["FAKE_RECORD"];
+    try {
+      const store = new MemoryPluginStore({ root: join(home, "store") });
+      const registry = new PluginRegistry(
+        [createChatPlugin(), createClaudeHarnessPlugin({ command: process.execPath, args: [CLAUDE_FAKE] })],
+        { home, cwd: home, store, onLog: () => undefined },
+      );
+      const chat = await createChat(store, { harness: "claude", cwd: home, title: "Signed out" }, "test");
+      await store.append({
+        type: MESSAGE_FACT,
+        object: chatRef(chat),
+        cause: "test",
+        data: {
+          id: newMessageId(),
+          role: "user",
+          from: { via: "cli", id: "tester" },
+          text: "hello",
+          attachments: [],
+          source: { kind: "cli", ref: null },
+        },
+      });
+      const object = await store.get("chat", chat);
+      if (object === undefined) throw new Error("no chat");
+      await registry.runStep("chat/reply", {}, {
+        runId: "run-1",
+        object: { type: "chat", id: chat, data: object.data },
+        params: null,
+        signal: new AbortController().signal,
+      });
+
+      expect(allEntries(store, chat).map((entry) => [entry.kind, entry.text])).toEqual([
+        ["text", "I will look."],
+        ["failure", 'The reply failed: the agent "claude" is not signed in to a model. Sign in with `claude auth login`.'],
+      ]);
+      const ctx = {
+        plugin: "chat",
+        home,
+        cwd: home,
+        store,
+        settings: {},
+        secrets: { names: async () => [], get: async () => undefined, values: async () => [] },
+      } as unknown as ViewContext;
+      const section = await chatViews.load(ctx, object, "transcript", {});
+      expect(section.markdown).toContain("I will look.");
+      expect(JSON.stringify(section)).not.toContain("/login");
+    } finally {
+      if (before.script === undefined) delete process.env["FAKE_SCRIPT"];
+      else process.env["FAKE_SCRIPT"] = before.script;
+      if (before.record !== undefined) process.env["FAKE_RECORD"] = before.record;
+      await stopAllKeptWorkers({ home }).catch(() => undefined);
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 
   test("another failure keeps the agent's text and carries no sign-in record", async () => {
