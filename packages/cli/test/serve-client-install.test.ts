@@ -1,11 +1,12 @@
 // A real `operad serve` process running an install a client asked for over HTTP
-// (ADR 0012 D7): its reloads wait for the install, and a stop ends it.
+// (ADR 0012 D7): its reloads wait for the install and keep how it failed, and a
+// stop ends it.
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readHttpToken, servesOlderCode } from "@operad-io/engine";
+import { readHttpToken, servesOlderCode, type PluginInstall } from "@operad-io/engine";
 import { waitUntil } from "@operad-io/engine/testing";
 import { cleanupTempRoots, tempRoot } from "../../engine/test/plugin/support.ts";
 import { SUPERVISED_ENV } from "../src/code-reload.ts";
@@ -44,11 +45,17 @@ async function startServe(plugins: Readonly<Record<string, unknown>>) {
       }),
     );
   configure();
+  return { ...(await launch(root)), configure };
+}
+
+/** A `serve` process on the home under `root`, once it is serving. */
+async function launch(root: string) {
+  const home = join(root, "home");
   const serve = Bun.spawn({
     cmd: [process.execPath, SERVE],
     // Supervised, so a reload ends the process with its code and starts no other.
     env: testEnv({
-      PATH: bin,
+      PATH: join(root, "bin"),
       HOME: root,
       OPERAD_HOME: home,
       [SUPERVISED_ENV]: "1",
@@ -59,7 +66,7 @@ async function startServe(plugins: Readonly<Record<string, unknown>>) {
     }),
     stdin: "ignore",
     stdout: "pipe",
-    stderr: "inherit",
+    stderr: "pipe",
   });
   started.push(serve);
   const reader = serve.stdout.getReader();
@@ -83,6 +90,20 @@ async function startServe(plugins: Readonly<Record<string, unknown>>) {
         body: JSON.stringify({ install: "client-package@1.0.0", confirmed: true }),
       })
     ).status;
+  const installs = async (): Promise<PluginInstall[]> => {
+    const response = await fetch(`${url}/v1/plugins`, { headers: { authorization: `Bearer ${token}` } });
+    return ((await response.json()) as { installs: PluginInstall[] }).installs;
+  };
+  const errors = serve.stderr.getReader();
+  /** Waits for serve to log that it refused an install. */
+  const refused = async (): Promise<void> => {
+    let said = "";
+    while (!/refused \(422\)/.test(said)) {
+      const chunk = await errors.read();
+      if (chunk.done) throw new Error(`serve ended without a refusal: ${said}`);
+      said += new TextDecoder().decode(chunk.value);
+    }
+  };
   const end = (kind: "add" | "pi"): void => writeFileSync(join(home, `end-${kind}`), "");
   /** Everything serve said, once it has ended. */
   const rest = async (): Promise<string> => {
@@ -92,8 +113,22 @@ async function startServe(plugins: Readonly<Record<string, unknown>>) {
       out += decoder.decode(chunk.value, { stream: true });
     }
   };
-  return { home, serve, read, add, end, rest, configure };
+  return { root, home, serve, read, add, installs, refused, end, rest };
 }
+
+/** A serve whose install failed while a change waited, once it has ended to reload. */
+async function reloadedAfterFailure() {
+  const first = await startServe({});
+  expect(await first.add()).toBe(202);
+  await first.read(/^add started\n/m);
+  first.configure({ ask: { graceSecs: 7 } });
+  await waitUntil(() => servesOlderCode(first.home) || first.serve.exitCode !== null, 20_000);
+  first.end("add");
+  expect(await first.serve.exited).toBe(75);
+  return first;
+}
+
+const FAILED = { package: "client-package@1.0.0", state: "failed" as const };
 
 describe("serve while it runs an install a client asked for", () => {
   test("keeps a change until the install has ended, and then reloads", async () => {
@@ -125,6 +160,48 @@ describe("serve while it runs an install a client asked for", () => {
     expect(await serve.exited).toBe(75);
     expect(out).not.toContain("add aborted");
     expect(out.indexOf("reloading: installed pi")).toBeGreaterThan(out.indexOf("add ended"));
+  });
+
+  test("lists a failed install again after each reload", async () => {
+    const { root, configure } = await reloadedAfterFailure();
+    const second = await launch(root);
+    const listed = await second.installs();
+    expect(listed).toMatchObject([FAILED]);
+    expect(listed[0]?.reason).toContain("no such package");
+    configure({ ask: { graceSecs: 8 } });
+    expect(await second.serve.exited).toBe(75);
+    expect(await (await launch(root)).installs()).toEqual(listed);
+  });
+
+  test("drops a failed install over a reload when the configuration of its package changed", async () => {
+    const { root, configure } = await reloadedAfterFailure();
+    // As `plugin add` from the command line leaves it.
+    configure({ plugins: { added: { module: "client-package", enabled: false } } });
+    expect(await (await launch(root)).installs()).toEqual([]);
+  });
+
+  test("drops a failed install over a reload when its package has arrived", async () => {
+    const { root, home } = await reloadedAfterFailure();
+    const project = join(home, "plugins");
+    const directory = join(project, "node_modules", "client-package");
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(join(project, "package.json"), "{}");
+    writeFileSync(
+      join(directory, "package.json"),
+      JSON.stringify({ name: "client-package", version: "1.0.0", exports: "./index.js" }),
+    );
+    writeFileSync(join(directory, "index.js"), "export default {};\n");
+    expect(await (await launch(root)).installs()).toEqual([]);
+  });
+
+  test("lists no failed install after a stop", async () => {
+    const first = await startServe({});
+    expect(await first.add()).toBe(202);
+    first.end("add");
+    await first.refused();
+    first.serve.kill("SIGTERM");
+    expect(await first.serve.exited).toBe(0);
+    expect(await (await launch(first.root)).installs()).toEqual([]);
   });
 
   test("ends the install when it is stopped", async () => {

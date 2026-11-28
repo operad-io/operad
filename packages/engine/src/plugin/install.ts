@@ -165,6 +165,14 @@ export function installedPackageFile(home: string, specifier: string): string | 
   return entry !== undefined && dependenciesPresent(packageDirectory) ? entry : undefined;
 }
 
+/** The version of a package the home's plugin project holds whole, else undefined. */
+export function installedPackageVersion(home: string, specifier: string): string | undefined {
+  if (installedPackageFile(home, specifier) === undefined) return undefined;
+  const directory = join(pluginProjectPath(home), "node_modules", packageNameOf(specifier));
+  const version = packageManifest(directory)?.version;
+  return typeof version === "string" ? version : undefined;
+}
+
 /** What a command a test replaces returned. */
 export interface InstallRun {
   readonly exitCode: number | null;

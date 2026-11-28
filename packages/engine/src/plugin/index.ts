@@ -9,6 +9,7 @@ export {
   ensureInstalledPackage,
   INSTALL_WAITING_LINE,
   installedPackageFile,
+  installedPackageVersion,
   pluginProjectManifestPath,
   pluginProjectPath,
   PLUGIN_PROJECT_DIRECTORY,

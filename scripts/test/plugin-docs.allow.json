@@ -282,6 +282,7 @@
   "@operad-io/engine:PLUGIN_PROJECT_DIRECTORY": "installs a plugin package into the operad home: the CLI host uses it, a plugin never calls it",
   "@operad-io/engine:ensureInstalledPackage": "installs a plugin package into the operad home: the CLI host uses it, a plugin never calls it",
   "@operad-io/engine:installedPackageFile": "installs a plugin package into the operad home: the CLI host uses it, a plugin never calls it",
+  "@operad-io/engine:installedPackageVersion": "reads a plugin package the operad home holds: the CLI host uses it, a plugin never calls it",
   "@operad-io/engine:INSTALL_WAITING_LINE": "installs a plugin package into the operad home: the CLI host uses it, a plugin never calls it",
   "@operad-io/engine:SkippedPlugin": "an entry the load left out: the CLI host reads it, a plugin never does",
   "@operad-io/engine:skippedPluginNote": "reads why a plugin entry is skipped: the CLI host uses it, a plugin never calls it",

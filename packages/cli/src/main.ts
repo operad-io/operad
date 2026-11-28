@@ -12,7 +12,7 @@ import {
   standInPlugins,
 } from "./defaults.ts";
 import { awaitedPlugins, installAfterStart } from "./after-start.ts";
-import { PluginInstalls, type InstallReport } from "./plugin-installs.ts";
+import { handOnFailures, PluginInstalls, takeFailures, type InstallReport } from "./plugin-installs.ts";
 import { pluginDescription } from "./plugin-description.ts";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeSync } from "node:fs";
 import { userInfo } from "node:os";
@@ -50,6 +50,7 @@ import {
   type HistoryFact,
   type SpawnRun,
   installedPackageFile,
+  installedPackageVersion,
   listPending,
   listFlows,
   type AskTimer,
@@ -2371,7 +2372,11 @@ async function commandServe(
   const installStop = new AbortController();
   let installing: Promise<void> | undefined;
   // What clients asked to install. A reload would end it, so a reload waits.
-  const clientInstalls = new PluginInstalls(installStop.signal);
+  const clientInstalls = new PluginInstalls(installStop.signal, (key, install) =>
+    installHomeState(context.home, key, install.package),
+  );
+  // The failures a reloading serve leaves for the one that follows it.
+  const failuresFile = join(context.storeRoot, "failed-installs.json");
   const plugins = pluginAdminFor(context, loadPlugin, installRun, {}, clientInstalls);
   const olderNotice = olderCodeNotice(context.home);
   olderNotice.clear();
@@ -2381,6 +2386,7 @@ async function commandServe(
     afterStart.flatMap(({ name }) => (name !== undefined && context.standingIn.has(name) ? [name] : [])),
   );
   try {
+    await clientInstalls.takeOver(takeFailures(failuresFile));
     serveStage("starting the http server");
     if (context.config.http.enabled) {
       const startHttp = (): Promise<HttpServerHandle> =>
@@ -2536,6 +2542,15 @@ async function commandServe(
         // process may not go on serving only some of its addresses.
         if (!(error instanceof HttpStopError)) throw error;
         unreleased = error;
+      }
+    }
+    // No request reaches an install from here on.
+    await clientInstalls.settled();
+    if (outcome === "reload") {
+      try {
+        handOnFailures(failuresFile, clientInstalls.failures());
+      } catch (error) {
+        io.error(`operad: ${messageOf(error)}\n`);
       }
     }
     await kernel.stopSources();
@@ -3274,6 +3289,19 @@ export function pluginAdminFor(
 /** The key the install of turning one plugin on is held under; `key` is its name in `config.json`. */
 function switchKey(key: string): string {
   return `switch:${key}`;
+}
+
+/**
+ * What the home holds for one install of `specifier`: the entries in
+ * `config.json` it is for, and the version of the package when it is there.
+ */
+async function installHomeState(home: string, key: string, specifier: string): Promise<string> {
+  const at = specifier.lastIndexOf("@");
+  const name = at > 0 ? specifier.slice(0, at) : specifier;
+  const entries = (await readConfig(home)).plugins.filter(
+    (entry) => switchKey(entry.name ?? entry.module) === key || entry.module === name,
+  );
+  return JSON.stringify([entries, installedPackageVersion(home, name) ?? null]);
 }
 
 async function commandPluginAdmin(
