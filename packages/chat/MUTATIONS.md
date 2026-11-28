@@ -804,3 +804,11 @@ The rows above reused ids that other packages hold for T-0790 (T-0790-M1, T-0790
 | T-0843-M11 | packages/chat/src/views.ts | a transcript page left out `data.failures` | `a reply whose agent is not signed in > the transcript names the failure for the replies a read carries` |
 | T-0843-M12 | packages/chat/src/views.ts | the pushed event left out the ended failure | `a reply whose agent is not signed in reaches a client > in the transcript read over HTTP and in a pushed event` |
 | T-0843-M15 | packages/chat/src/reply.ts | the final message of a run that was not signed in was kept as a half reply | `a reply whose agent is not signed in > keeps no half reply from the final message of a run that was not signed in` |
+
+## T-0850 — the sign-in line of `/new`, and whom the chat asks
+
+| id | file | break | test that fails |
+|---|---|---|---|
+| T-0850-M3 | packages/chat/src/reply.ts | the brief of `/new` kept the agent's own not-signed-in text | `a reply whose agent is not signed in > the brief of /new says it in operad's words too` |
+| T-0850-M6 | packages/chat/src/sign-in.ts | the chat did not name its own bot | `a reply whose agent is not signed in > says in operad's words that the bot is not signed in and names bot:login` |
+| T-0850-M7 | packages/chat/src/sign-in.ts | `default` was offered when the bot plugin named no bot | `a reply whose agent is not signed in > names the agent's own command for a bot whose agent operad cannot log in` |

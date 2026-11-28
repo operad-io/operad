@@ -615,3 +615,10 @@ The rows above reused ids that other packages hold for T-0790 (T-0790-M1); they 
 | T-0821-M9 | packages/tui/src/view/index.ts | a wrapped command came with no word of `operad pending` | `a command wider than the terminal is wrapped whole, and the box says where it is on one line` |
 | T-0821-M10 | packages/tui/src/view/index.ts | the prompt was not wrapped | `a long question is wrapped to the box, not clipped` |
 | T-0821-M11 | packages/tui/src/view/index.ts | a short terminal did not cut the prompt | `a short terminal cuts the question, and keeps the command, a choice and the keys in the box` |
+
+## T-0850 — a form shows its whole prompt and its command
+
+| id | file | break | test that fails |
+|---|---|---|---|
+| T-0850-M8 | packages/tui/src/state.ts | a form's answer dropped the command | `a pending form with an address, a code and a secret > shows the whole of a long prompt, and the command below it` |
+| T-0850-M9 | packages/tui/src/view/index.ts | the form drew its prompt unwrapped | `a pending form with an address, a code and a secret > shows the whole of a long prompt, and the command below it` |
