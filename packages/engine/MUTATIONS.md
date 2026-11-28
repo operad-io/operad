@@ -1729,3 +1729,11 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0853-M6 | packages/engine/src/config/config.ts | `setPluginEnabled` did not share the config lock with other writers | `writing config.json whole > a second writer waits for the first, and both changes are kept` (packages/engine/test/heavy/config.test.ts) |
+
+## T-0856 — a client install is answered at once
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0856-M5 | packages/engine/src/http/server.ts | a switch that ended after its answer was not recorded | ``` plugins over HTTP > turning on claude answers before its install ends, and the list shows the line and then the end ``` |
+| T-0856-M9 | packages/engine/src/loop/code-watch.ts | `offerAgain` did not offer the kept change | ``` serve while it runs an install a client asked for > keeps a change until the install has ended, and then reloads ``` |
+| T-0856-M11 | packages/engine/src/plugin/install.ts | `addPackage` did not pass its signal to the command | ``` serve while it runs an install a client asked for > ends the install when it is stopped ``` |

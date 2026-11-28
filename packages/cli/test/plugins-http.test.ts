@@ -570,7 +570,7 @@ describe("plugins over HTTP", () => {
         const project = join(rig.home, "plugins");
         mkdirSync(project, { recursive: true });
         writeFileSync(join(project, "package.json"), "{}");
-        fakeInstall(module, "old")(project, ["add", module]);
+        await fakeInstall(module, "old")(project, ["add", module]);
         const row = await old();
         expect(row?.version).toBe("2.0.0");
         expect(row).not.toHaveProperty("description");

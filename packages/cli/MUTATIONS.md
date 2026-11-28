@@ -699,3 +699,17 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 | T-0854-M4 | packages/cli/src/main.ts | a `pi` turned off in `config.json` was installed all the same | ``` `operad init` finds the agent on PATH > a home where pi is off stays off, and nothing is installed ``` |
 | T-0854-M5 | packages/cli/src/main.ts | `init` waited for the pi download in a new home with a claude | ``` `operad init` finds the agent on PATH > init does not wait for pi in a new home with another agent ``` |
 | T-0854-M6 | packages/cli/src/main.ts | a failed first install of pi was reported as a copy not moved to the pin | ``` serve on a home with no pi of operad's own > goes on when the download fails, says why, and the next start installs it ``` |
+
+## T-0856 — a client install is answered at once
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0856-M1 | packages/cli/src/plugin-installs.ts | a started install did not answer its request | ``` plugins over HTTP > turning on claude answers before its install ends, and the list shows the line and then the end ``` |
+| T-0856-M2 | packages/cli/src/plugin-installs.ts | a second request started its own install | ``` plugins over HTTP > a second request to turn a plugin on joins the install that is running ``` |
+| T-0856-M3 | packages/cli/src/plugin-installs.ts | a failed install was dropped from the list | ``` plugins over HTTP > a failed install stays in the list with its reason until the plugin is asked for again ``` |
+| T-0856-M4 | packages/cli/src/main.ts | an install from npm was answered only at its first line or its end | ``` plugins over HTTP > a package that is not an operad plugin fails in the list with its reason ``` |
+| T-0856-M6 | packages/cli/src/main.ts | turning a plugin off kept how its install failed | ``` plugins over HTTP > turning a plugin off drops how its install failed ``` |
+| T-0856-M7 | packages/cli/src/main.ts | the lines of a switch install were not kept | ``` plugins over HTTP > turning on claude answers before its install ends, and the list shows the line and then the end ``` |
+| T-0856-M8 | packages/cli/src/main.ts | a reload did not wait for a client install | ``` serve while it runs an install a client asked for > keeps a change until the install has ended, and then reloads ``` |
+| T-0856-M10 | packages/cli/src/main.ts | the reload after the own install of serve did not wait for a client install | ``` serve while it runs an install a client asked for > keeps the reload for its own install until the client's has ended ``` |
+| T-0856-M12 | packages/cli/src/main.ts | a stop of serve did not end a client install | ``` serve while it runs an install a client asked for > ends the install when it is stopped ``` |
