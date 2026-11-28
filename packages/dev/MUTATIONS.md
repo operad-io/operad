@@ -1786,3 +1786,9 @@ the row fields.
 | T-0849-M13 | packages/dev/src/settings.ts | radian stayed first in the order of default agents | `the agent of a repository that names no worker > is never radian, which operad does not ship, even with radian on PATH` |
 | T-0849-M14 | packages/dev/src/settings.ts | a home with no agent enabled defaulted to `radian/agent` | `the agent of a repository that names no worker > is pi when the home enables no harness` |
 | T-0849-M15 | packages/dev/src/chat.ts | the description of `dev:chat` named radian again | `dev:chat > the action lists its agent choices, keeps the field optional, says nothing of radian and has no harness alias` |
+
+## T-0858 — lookups pass over the desktop app's pi wrapper
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0858-M9 | packages/dev/src/settings.ts | the default agent counted a wrapper as pi | `the agent of a repository that names no worker > does not take the desktop app's pi wrapper for pi, unless the home holds pi` |

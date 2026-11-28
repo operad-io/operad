@@ -737,3 +737,10 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 | T-0857-M9 | packages/cli/src/main.ts | a successful install from npm was not handed over a reload | ``` serve while it runs an install a client asked for > lists an install from npm that succeeded after the reload it causes ``` |
 | T-0857-M10 | packages/cli/src/plugin-installs.ts | the file of handed-on installs stayed after it was read | ``` serve while it runs an install a client asked for > removes the file of the failed installs once it has read it ``` |
 | T-0857-M13 | packages/cli/src/main.ts | the install of a switch was not given the signal that a stop aborts | ``` serve while it runs an install a client asked for > ends the install of a switch when it is stopped ``` |
+
+## T-0858 — lookups pass over the desktop app's pi wrapper
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0858-M7 | packages/cli/src/main.ts | a wrapper counted as a pi on PATH for the install of the home's copy | `` `operad init` finds the agent on PATH > the desktop app's pi wrapper is no pi: init installs its own, then moves it `` |
+| T-0858-M8 | packages/cli/src/main.ts | the detection of agents counted a wrapper | `` `operad init` finds the agent on PATH > the desktop app's pi wrapper is no pi: init installs its own, then moves it `` |

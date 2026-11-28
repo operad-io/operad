@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { PI_CODING_AGENT_VERSION } from "../src/defaults.ts";
 import { main, type CliIo } from "../src/main.ts";
 import type { InstallRunner } from "@operad-io/engine";
@@ -120,6 +120,8 @@ async function initWith(
     readonly piTarball?: string | undefined;
     readonly config?: string | undefined;
     readonly installRun?: InstallRunner | undefined;
+    /** Puts the desktop app's `pi` first on PATH. */
+    readonly desktopWrapper?: boolean | undefined;
   } = {},
 ): Promise<{
   readonly code: number;
@@ -143,6 +145,12 @@ async function initWith(
   const previousCache = process.env.BUN_INSTALL_CACHE_DIR;
   const previousRegistry = process.env.BUN_CONFIG_REGISTRY;
   process.env.PATH = bin;
+  if (options.desktopWrapper === true) {
+    const desktop = join(root, "desktop");
+    mkdirSync(desktop, { recursive: true });
+    executable(join(desktop, "pi"), "#!/bin/sh\n# operad-desktop wrapper\nexit 1\n");
+    process.env.PATH = `${desktop}${delimiter}${bin}`;
+  }
   // The pi install is a local tarball; an empty cache and a registry that
   // cannot answer keep the test off both the machine's cache and the network.
   process.env.BUN_INSTALL_CACHE_DIR = mkdtempSync(join(root, "bun-cache-"));
@@ -326,6 +334,49 @@ describe("`operad init` finds the agent on PATH", () => {
     };
     expect(manifest.dependencies[name]).toBe("1.7.0");
     expect(output.text()).toContain("pi: pi 1.7.0");
+  });
+
+  test("the desktop app's pi wrapper is no pi: init installs its own, then moves it", async () => {
+    const root = await tempRoot();
+    const first = await initWith(root, [], { desktopWrapper: true, piTarball: packPiFixture(root) });
+    expect(first.code).toBe(0);
+    expect(first.output.text()).toContain("no agent found on PATH: installing operad's own pi");
+    expect(first.output.text()).toContain("pi: pi 1.7.0 at ");
+    // The home now names an older pin: the wrapper does not keep it there.
+    writeFileSync(
+      join(root, "home", "plugins", "package.json"),
+      JSON.stringify({
+        name: "operad-plugins",
+        private: true,
+        dependencies: { "@earendil-works/pi-coding-agent": "1.6.0" },
+      }),
+    );
+    const calls: string[] = [];
+    await initWith(root, [], {
+      desktopWrapper: true,
+      installRun: (_cwd, args) => {
+        calls.push(args.join(" "));
+        return { exitCode: 0, stdout: "", stderr: "" };
+      },
+    });
+    expect(calls).toEqual(["install --no-summary"]);
+  });
+
+  test("a real pi behind the desktop app's wrapper is used, and none is installed", async () => {
+    const root = await tempRoot();
+    const calls: string[] = [];
+    const { code, output, plugins } = await initWith(root, ["pi"], {
+      desktopWrapper: true,
+      installRun: (_cwd, args) => {
+        calls.push(args.join(" "));
+        return { exitCode: 0, stdout: "", stderr: "" };
+      },
+    });
+    expect(code).toBe(0);
+    expect(calls).toEqual([]);
+    expect(plugins).toEqual([...FIXED, "pi", "codex"]);
+    expect(output.text()).toContain("pi: pi 1.5.0 at ");
+    expect(output.text()).not.toContain("no agent found on PATH");
   });
 
   test("a move of the pi in the home that fails does not fail init", async () => {

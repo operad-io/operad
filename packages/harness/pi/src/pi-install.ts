@@ -9,6 +9,7 @@
  */
 
 import { messageOf, readVersionText } from "@operad-io/engine";
+import { findOnPath, type PathProgram } from "@operad-io/engine/platform";
 import { shellWord, strictVersionCompare } from "@operad-io/harness-process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { devNull } from "node:os";
@@ -46,7 +47,10 @@ export class PiTooOldError extends PiInstallError {
 
 /** Where a pi lives and what it is. */
 export interface PiInstall {
-  /** The command as given; for the home's pi, the Bun operad runs on. */
+  /**
+   * The command as given; the full path of a pi on PATH that a wrapper of the
+   * desktop app's comes before; for the home's pi, the Bun operad runs on.
+   */
   readonly command: string;
   /** What goes before pi's own arguments: none, or Bun's flags and the home pi's program. */
   readonly args: readonly string[];
@@ -82,17 +86,30 @@ function readJson(path: string): Record<string, unknown> | undefined {
   }
 }
 
-/** The file of a command: a path as given, or the first match on PATH. */
-function locate(command: string, options: FindPiOptions): string | undefined {
+/**
+ * The file of a command: a path as given, or the first match on PATH that is
+ * not a wrapper of the desktop app's.
+ */
+function locate(command: string, options: FindPiOptions): PathProgram | undefined {
   if (command.includes("/") || command.includes(sep)) {
     const path = isAbsolute(command) ? command : resolve(options.cwd ?? process.cwd(), command);
-    return existsSync(path) ? path : undefined;
+    return existsSync(path) ? { path, pastWrapper: false } : undefined;
   }
-  const found = Bun.which(command, {
-    PATH: options.path ?? process.env.PATH ?? "",
-    ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
-  });
-  return found ?? undefined;
+  return findOnPath(command, options.path ?? process.env.PATH ?? "", options.cwd);
+}
+
+/** What runs a located command: its name, or its path when the name would start a wrapper. */
+function runAs(command: string, located: PathProgram): string {
+  return located.pastWrapper ? located.path : command;
+}
+
+/**
+ * What runs `command` where `findPi` could not describe it: the full path of a
+ * program behind a wrapper of the desktop app's, else the command as given.
+ */
+export function pathCommand(command: string, options: FindPiOptions = {}): string {
+  const located = locate(command, options);
+  return located === undefined ? command : runAs(command, located);
 }
 
 /** `exports["."]` as a file path relative to the package; undefined if none. */
@@ -140,7 +157,7 @@ export function homePiPackageDir(home: string): string {
 /** True when there is a pi to look at: the command on PATH, or the home's install. */
 export function piPresent(home: string, path: string = process.env.PATH ?? ""): boolean {
   return (
-    Bun.which(DEFAULT_PI_COMMAND, { PATH: path }) !== null ||
+    findOnPath(DEFAULT_PI_COMMAND, path) !== undefined ||
     existsSync(join(homePiPackageDir(home), "package.json"))
   );
 }
@@ -207,9 +224,9 @@ export function findPi(command: string = DEFAULT_PI_COMMAND, options: FindPiOpti
   }
   let real: string;
   try {
-    real = realpathSync(located);
+    real = realpathSync(located.path);
   } catch (error) {
-    throw new PiInstallError(`${located}: ${messageOf(error)}`);
+    throw new PiInstallError(`${located.path}: ${messageOf(error)}`);
   }
 
   let dir = dirname(real);
@@ -230,7 +247,7 @@ export function findPi(command: string = DEFAULT_PI_COMMAND, options: FindPiOpti
         `(a shell wrapper cannot be followed); set the pi "command" setting to the package's bin`,
     );
   }
-  return { command, args: [], realPath: real, ...installAt(packageDir, floor) };
+  return { command: runAs(command, located), args: [], realPath: real, ...installAt(packageDir, floor) };
 }
 
 /**
@@ -253,11 +270,13 @@ export function commandLine(pi: Pick<PiInstall, "command" | "args">): string {
 
 /**
  * The pi a person types: `pi` when it is on PATH (or the `command` setting
- * names a command), else the full command that runs the pi operad installed in
+ * names a command), its full path when a wrapper comes before it, else the full command that runs the pi operad installed in
  * the home on operad's Bun.
  */
 function typedCommand(command: string, options: FindPiOptions): string {
-  if (locate(command, options) === undefined && command === DEFAULT_PI_COMMAND && options.home !== undefined) {
+  const located = locate(command, options);
+  if (located !== undefined) return shellWord(runAs(command, located));
+  if (command === DEFAULT_PI_COMMAND && options.home !== undefined) {
     try {
       const own = findHomePi(options.home);
       if (own !== undefined) return commandLine(own);

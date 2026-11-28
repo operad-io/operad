@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { PluginRegistry, MemoryPluginStore } from "@operad-io/engine";
 import { createPiHarnessPlugin } from "../src/index.ts";
 import {
@@ -13,6 +13,8 @@ import {
   findPi,
   homePiPackageDir,
   loadPi,
+  piPresent,
+  signInCommandFor,
 } from "../src/pi-install.ts";
 import { cleanupTempRoots, tempRoot } from "../../process/test/support.ts";
 
@@ -101,6 +103,77 @@ function installHomePi(root: string, version = PI_VERSION): { readonly home: str
   symlinkSync(join(dir, "dist", "bundle", "cli.js"), join(bin, "pi"));
   return { home, dir };
 }
+
+/** A directory holding the `pi` the desktop app writes (ADR 0023 D9). */
+function wrapperBin(root: string): string {
+  const directory = join(root, "desktop");
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(join(directory, "pi"), '#!/bin/sh\n# operad-desktop wrapper\nexec bun cli.js "$@"\n');
+  chmodSync(join(directory, "pi"), 0o755);
+  return directory;
+}
+
+/** What the plugin types for its agent with `path` as PATH. */
+async function typedByPlugin(path: string, home: string): Promise<string | undefined> {
+  const previous = process.env.PATH;
+  process.env.PATH = path;
+  try {
+    return await createPiHarnessPlugin().interactiveCommand?.({}, { home });
+  } finally {
+    process.env.PATH = previous;
+  }
+}
+
+describe("the desktop app's pi wrapper on PATH", () => {
+  test("alone, the pi operad installed in the home is used and typed", async () => {
+    const root = await fresh();
+    const wrapper = wrapperBin(root);
+    const home = installHomePi(root);
+    const program = join(home.dir, "dist", "bundle", "cli.js");
+    const found = findPi("pi", { path: wrapper, home: home.home });
+    expect(found.dir).toBe(home.dir);
+    expect(found.command).toBe(process.execPath);
+    expect(signInCommandFor(undefined, "pi", { path: wrapper, home: home.home })).toContain(program);
+    expect(await typedByPlugin(wrapper, home.home)).toContain(program);
+  });
+
+  test("alone and with no home pi, pi is not there", async () => {
+    const root = await fresh();
+    const wrapper = wrapperBin(root);
+    const home = join(root, "home");
+    expect(piPresent(home, wrapper)).toBe(false);
+    expect(() => findPi("pi", { path: wrapper, home })).toThrow(/home has no pi installed/);
+  });
+
+  test("before a real pi, the real one is found and run by its full path", async () => {
+    const root = await fresh();
+    const user = installPi(root, "npm");
+    const home = installHomePi(root);
+    const path = [wrapperBin(root), user.bin].join(delimiter);
+    const command = join(user.bin, "pi");
+    const found = findPi("pi", { path, home: home.home });
+    expect(found.dir).toBe(user.dir);
+    expect(found.command).toBe(command);
+    expect(piPresent(join(root, "no-home"), path)).toBe(true);
+    expect(signInCommandFor("openai", "pi", { path, home: home.home })).toBe(`${command} auth login openai`);
+    expect(await typedByPlugin(path, home.home)).toBe(command);
+  });
+
+  test("before a pi that cannot be used, that pi is still the one typed", async () => {
+    const root = await fresh();
+    const user = installPi(root, "npm", { version: "1.4.9" });
+    const path = [wrapperBin(root), user.bin].join(delimiter);
+    expect(await typedByPlugin(path, join(root, "home"))).toBe(join(user.bin, "pi"));
+  });
+
+  test("with no wrapper, a pi on PATH keeps its name", async () => {
+    const root = await fresh();
+    const user = installPi(root, "npm");
+    expect(findPi("pi", { path: user.bin }).command).toBe("pi");
+    expect(signInCommandFor(undefined, "pi", { path: user.bin })).toBe("pi");
+    expect(await typedByPlugin(user.bin, join(root, "home"))).toBeUndefined();
+  });
+});
 
 test("the pinned pi version is the package's optional peer", () => {
   const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {

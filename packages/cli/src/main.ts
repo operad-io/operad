@@ -125,7 +125,7 @@ import {
 } from "@operad-io/engine";
 import { flowStarterFor } from "./start-flow.ts";
 import { loginAction, loginBotFor } from "@operad-io/bot";
-import { findGit, LockTimeoutError, stopAllKeptWorkers } from "@operad-io/engine/platform";
+import { findGit, findOnPath, LockTimeoutError, stopAllKeptWorkers } from "@operad-io/engine/platform";
 import { ChannelTypeError, runMcpServer } from "@operad-io/mcp";
 import {
   guardBackgroundBusy,
@@ -710,7 +710,7 @@ function printValue(io: CliIo, value: unknown): void {
 /** True when an agent command is a path that exists, or a name on `PATH`. */
 function commandPresent(command: string): boolean {
   if (command.includes("/") || command.includes("\\")) return existsSync(resolve(command));
-  return Bun.which(command, { PATH: process.env.PATH ?? "" }) !== null;
+  return findOnPath(command, process.env.PATH ?? "") !== undefined;
 }
 
 /** What installing a plugin's package needs beyond the plugin itself. */
@@ -859,7 +859,7 @@ async function ensureHomeConfig(
   // installed beforehand (ADR 0012 D2, ADR 0022 D6).
   const path = process.env.PATH ?? "";
   const found = INIT_HARNESS_PLUGINS.filter(
-    (name) => Bun.which(name, { PATH: path }) !== null,
+    (name) => findOnPath(name, path) !== undefined,
   );
   const noAgent = found.length === 0;
   const harnesses = noAgent ? ["pi"] : found;

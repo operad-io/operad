@@ -1749,3 +1749,10 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | T-0857-M3 | packages/engine/src/plugin/install.ts | a command that ended well without the package threw a plain error | `ensuring a package is installed in the home > a command that ends well without the package is an incomplete install` (packages/engine/test/plugin/install.test.ts) |
 | T-0857-M11 | packages/engine/src/http/server.ts | the refusal of a background install from npm was not logged | ``` plugins over HTTP > a package that is not an operad plugin fails in the list with its reason ``` |
 | T-0857-M12 | packages/engine/src/http/server.ts | a background install from npm that succeeded was not logged as installed | ``` plugins over HTTP > an installed package is listed turned off, and stays off until enabled ``` |
+
+## T-0858 — lookups pass over the desktop app's pi wrapper
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0858-M1 | packages/engine/src/platform/path-program.ts | a file that only began with the two lines counted as a wrapper | `the desktop app's wrapper > is a file whose first two lines are exactly the mark` |
+| T-0858-M2 | packages/engine/src/platform/path-program.ts | a lookup that met a wrapper did not go on to the next directory of PATH | `a program looked up past the wrapper > is the next one on PATH, named by its full path` |
