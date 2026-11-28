@@ -21,8 +21,10 @@ function missing(path: string, settings: Record<string, string | string[]> = {},
 }
 
 describe("whether pi's agent is on this machine", () => {
-  test("with no pi on PATH it says how to set it up", () => {
-    expect(missing(root)).toContain("pi");
+  test("with no pi on PATH it says serve installs it, or how to install it now", () => {
+    expect(missing(root)).toBe(
+      "pi is not installed; `operad serve` installs it when it starts, or run `operad plugin enable pi`",
+    );
   });
 
   test("with pi on PATH nothing is missing", () => {

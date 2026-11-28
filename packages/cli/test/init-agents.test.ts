@@ -356,6 +356,94 @@ describe("`operad init` finds the agent on PATH", () => {
     }
   });
 
+  test("a bare operad beside a claude leaves a copy never completed to serve", async () => {
+    const root = await tempRoot();
+    const home = join(root, "home");
+    const name = "@earendil-works/pi-coding-agent";
+    const dir = join(home, "plugins", "node_modules", name);
+    // As a download that stopped leaves it: named, and its entry not there.
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ name, version: PI_CODING_AGENT_VERSION, exports: { ".": "./dist/index.js" } }),
+    );
+    writeFileSync(
+      join(home, "plugins", "package.json"),
+      JSON.stringify({ name: "operad-plugins", private: true, dependencies: { [name]: PI_CODING_AGENT_VERSION } }),
+    );
+    const bin = join(root, "bin");
+    mkdirSync(bin, { recursive: true });
+    fakeClaude(bin);
+    const calls: string[] = [];
+    const previous = process.env.PATH;
+    process.env.PATH = bin;
+    try {
+      const output = capture();
+      let opened = false;
+      const code = await main([], {
+        home,
+        io: output.io,
+        tui: async () => {
+          opened = true;
+          return 0;
+        },
+        pluginInstall: (_cwd, args) => {
+          calls.push(args.join(" "));
+          return { exitCode: 1, stdout: "", stderr: "error: getaddrinfo ENOTFOUND registry.npmjs.org\n" };
+        },
+      });
+      expect(output.errors()).toBe("");
+      expect(code).toBe(0);
+      expect(opened).toBe(true);
+      expect(calls).toEqual([]);
+    } finally {
+      if (previous === undefined) delete process.env.PATH;
+      else process.env.PATH = previous;
+    }
+  });
+
+  /** A home whose plugin project's manifest holds `text`. */
+  function homeWithManifest(root: string, text: string): string {
+    mkdirSync(join(root, "home", "plugins"), { recursive: true });
+    const manifest = join(root, "home", "plugins", "package.json");
+    writeFileSync(manifest, text);
+    return manifest;
+  }
+
+  test("init fails on a plugins/package.json that is not valid", async () => {
+    const root = await tempRoot();
+    homeWithManifest(root, "{ not json");
+    const { code, output } = await initWith(root, []);
+    expect(code).toBe(1);
+    expect(output.errors()).toContain("package.json: invalid JSON");
+    expect(output.text()).not.toContain("pi: not set up");
+  });
+
+  // Root reads a file whatever its mode says.
+  test.skipIf(process.getuid?.() === 0)("init fails on a plugins/package.json it may not read", async () => {
+    const root = await tempRoot();
+    const manifest = homeWithManifest(root, "{}");
+    chmodSync(manifest, 0o000);
+    try {
+      const { code, output } = await initWith(root, []);
+      expect(code).toBe(1);
+      expect(output.errors()).toContain("EACCES");
+      expect(output.text()).not.toContain("pi: not set up");
+    } finally {
+      chmodSync(manifest, 0o600);
+    }
+  });
+
+  test("init fails when the pi install is refused a permission", async () => {
+    const root = await tempRoot();
+    const { code, output } = await initWith(root, [], {
+      installRun: () => ({ exitCode: 1, stdout: "", stderr: "error: EACCES: permission denied, mkdir\n" }),
+    });
+    expect(code).toBe(1);
+    expect(output.errors()).toContain("permission denied");
+    expect(output.text()).not.toContain("pi: not set up");
+  });
+
   test("a home where pi is off stays off, and nothing is installed", async () => {
     const root = await tempRoot();
     const calls: string[] = [];
@@ -423,13 +511,13 @@ describe("`operad init` finds the agent on PATH", () => {
       installRun: () => {
         const read = JSON.parse(readFileSync(manifest, "utf8")) as { dependencies: Record<string, string> };
         asked.push(read.dependencies["@earendil-works/pi-coding-agent"] ?? "");
-        return { exitCode: 1, stdout: "", stderr: "no network" };
+        return { exitCode: 1, stdout: "", stderr: "error: getaddrinfo ENOTFOUND registry.npmjs.org\n" };
       },
     });
     await initWith(root, ["codex"], {
       installRun: () => {
         asked.push("again");
-        return { exitCode: 1, stdout: "", stderr: "no network" };
+        return { exitCode: 1, stdout: "", stderr: "error: getaddrinfo ENOTFOUND registry.npmjs.org\n" };
       },
     });
     expect(asked).toEqual([PI_CODING_AGENT_VERSION, "again"]);

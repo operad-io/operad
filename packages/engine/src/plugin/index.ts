@@ -5,6 +5,7 @@ export { HOME_FLOW_PREFIX } from "./home-flows.ts";
 export { KERNEL_VERBS, openHome, type KernelVerb, type OpenHomeOptions, type OpenedHome } from "./context.ts";
 export {
   addPackage,
+  DownloadError,
   ensureInstalledPackage,
   INSTALL_WAITING_LINE,
   installedPackageFile,

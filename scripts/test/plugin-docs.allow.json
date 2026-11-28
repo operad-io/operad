@@ -39,6 +39,7 @@
   "@operad-io/engine:DEFAULT_NOTIFY": "reads or writes config.json or triggers.json for the host; a plugin receives its own section as ctx.settings and its rules as `rules`",
   "@operad-io/engine:DEFAULT_RETRY_MS": "serve's loop and code watch: host code, not used by a plugin",
   "@operad-io/engine:DEFAULT_STOP_TIMEOUT_MS": "the HTTP server, its token or the app's links: host code, not used by a plugin",
+  "@operad-io/engine:DownloadError": "installs a plugin package into the operad home: the CLI host uses it, a plugin never calls it",
   "@operad-io/engine:FlowStarted": "the start by hand the host gives people and HTTP clients: a plugin starts its own flows with ctx.startRun and never calls it",
   "@operad-io/engine:FlowStarter": "the start by hand the host gives people and HTTP clients: a plugin starts its own flows with ctx.startRun and never calls it",
   "@operad-io/engine:HOME_FLOW_PREFIX": "the start by hand the host gives people and HTTP clients: a plugin starts its own flows with ctx.startRun and never calls it",

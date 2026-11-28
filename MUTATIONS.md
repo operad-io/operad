@@ -240,3 +240,5 @@ passing after it.
 |---|---|---|---|
 | T-0686-M1 | scripts/remote-check.sh | the wait line was no longer printed, so a check waiting for a slot said nothing | `remote-check.sh > slots and the integration lane > a check waiting for a slot says which one, at once and again while it waits` (timed out waiting) |
 | T-0789-M2 | .oxlintrc.json | removed `typescript/no-floating-promises` from the enabled rules | `the lint reports each of its four rules on a fixture that breaks each` (scripts/test/oxlint.test.ts) |
+| T-0855-M1 | scripts/test-registry.ts | the preload no longer named the unreachable registry for a test process | `a test and the package registry > a child that inherits the test's environment asks a registry that cannot answer` (scripts/test/test-registry.test.ts) |
+| T-0855-M2 | scripts/test-registry.ts | a `serve` spawned with an environment that reaches a real registry was let through | `a test and the package registry > a serve whose environment names no registry of this machine is refused` (scripts/test/test-registry.test.ts) |
