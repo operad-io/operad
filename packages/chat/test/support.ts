@@ -46,6 +46,7 @@ export function fakeHarness(
   efforts?: Levels & { readonly flag?: string },
   capabilities?: HarnessCapabilities,
   modelsReady?: (() => Promise<Models>) | undefined,
+  login?: boolean | undefined,
 ) {
   const caps: HarnessCapabilities = {
     accessLevels: [...ACCESS_LEVELS],
@@ -60,6 +61,7 @@ export function fakeHarness(
     ...(efforts === undefined ? {} : { efforts }),
     capabilities: caps,
     steps: [
+      ...(login === true ? [{ name: "login", results: ["done"], run: () => ({ result: "done" }) }] : []),
       {
         name: "agent",
         resumable: true,
@@ -121,6 +123,8 @@ export async function rig(
   extraPlugins: readonly unknown[] = [],
   capabilities?: HarnessCapabilities,
   modelsReady?: (() => Promise<Models>) | undefined,
+  /** Whether the harness declares a login step. */
+  login?: boolean | undefined,
 ): Promise<Rig> {
   const efforts = typeof levelOrHarness === "string" ? undefined : levelOrHarness;
   const name = typeof levelOrHarness === "string" ? levelOrHarness : harness;
@@ -131,7 +135,7 @@ export async function rig(
   const store = new MemoryPluginStore({ root: join(root, "store"), clock: () => clock.now() });
   /** The round a stop can cancel, with the signal its step waits on. */
   let active: { readonly runId: string; readonly controller: AbortController } | undefined;
-  const registry = new PluginRegistry([createChatPlugin(), fakeHarness(name, script, calls, models, efforts, capabilities, modelsReady), ...extraPlugins], {
+  const registry = new PluginRegistry([createChatPlugin(), fakeHarness(name, script, calls, models, efforts, capabilities, modelsReady, login), ...extraPlugins], {
     home: join(root, "home"),
     cwd: root,
     store,

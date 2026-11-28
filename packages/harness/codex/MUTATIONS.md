@@ -218,3 +218,9 @@ recorded. The root [MUTATIONS.md](../../../MUTATIONS.md) explains the format and
 | T-0835-M4 | packages/harness/codex/src/install.ts | any failing exit of `login status` was signed out | `codex check > fails when Codex's login answer cannot be read` |
 | T-0835-M5 | packages/harness/codex/src/install.ts | an unreadable version passed | `codex check > fails when Codex's version cannot be read` |
 | T-0835-M6 | packages/harness/codex/src/index.ts | an owner-set command was judged after the version | `codex check > a command the owner set with no app-server fails, though the codex asked is old` |
+
+## T-0843 — a reply that failed for want of a sign-in
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0843-M5 | packages/harness/codex/src/index.ts | `unauthorized` named no sign-in command | `codex/agent: model errors > no login is not_logged_in` |

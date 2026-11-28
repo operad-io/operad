@@ -306,3 +306,9 @@ _This section repeats the T-0766 rows above it; the rows above stand._
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0826-M8 | packages/harness/process/src/not-set-up.ts | the line lost its `not set up:` | `` `operad init` with an agent that needs the person > a claude that is not signed in is not set up, init passes, and doctor lists a problem `` |
+
+## T-0843 — a reply that failed for want of a sign-in
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0843-M2 | packages/harness/process/src/step.ts | the step result dropped the worker's `signInCommand` | `pi/agent > the step carries the worker's sign-in command, and only when the worker gave one` |

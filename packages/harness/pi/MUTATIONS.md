@@ -434,3 +434,8 @@ _The second "## T-0766" section above repeats the rows of the first; the rows of
 | T-0842-M12 | packages/harness/pi/src/login.ts | a question left blank read as timed out | `pi/login > a question left blank ends the login as cancelled` |
 | T-0842-M13 | packages/harness/pi/src/login.ts | pi's failure message replaced by the cancel line | `pi/login > a key pi refuses ends the login with pi's message` |
 | T-0842-M14 | packages/harness/pi/src/login-protocol.ts | the child gave up after one key limit, before its hub | `the login's providers > the child's own limit ends after the two limits that can follow the choice` |
+## T-0843 — a reply that failed for want of a sign-in
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0843-M1 | packages/harness/pi/src/worker.ts | a missing key no longer named a sign-in command | `a pi with no key for the model fails with its sign-in command, the reason unchanged` |

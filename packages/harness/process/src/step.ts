@@ -37,6 +37,11 @@ export interface AgentWorkerResult {
   } | undefined;
   readonly reason?: string;
   readonly message?: string;
+  /**
+   * Set when the run failed because the agent is not signed in to a model: the
+   * agent's own command that signs in (ADR 0027 D7).
+   */
+  readonly signInCommand?: string | undefined;
   /** Set when the worker saw a rate limit: it is a usage limit whatever the text says. */
   readonly modelError?: {
     readonly kind: string;
@@ -378,6 +383,7 @@ export function resultFor(
       reason: result.reason ?? "exit",
       message,
       ...(result.reason === "model_error" ? { modelError } : {}),
+      ...(result.signInCommand === undefined ? {} : { signInCommand: result.signInCommand }),
     });
   }
   if (outcome.exitCode !== 0) {

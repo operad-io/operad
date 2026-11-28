@@ -32,7 +32,10 @@ why, with the provider's message masked and cut to a sensible length. A reply
 that ends with no text, no usage and no error ended without calling the model,
 and the line says that, with the agent's own reason when it gives one (for
 `claude`, the result's subtype, its errors and a local command the session ran).
-A failure entry keeps its reason and the oldest message the attempt was for. Increments
+A failure entry keeps its reason and the oldest message the attempt was for.
+When the agent's step failed with `signInCommand`, the reason is
+`not_signed_in`, the line is operad's own and the entry carries `notSignedIn`
+(ADR 0027 D7); the transcript names it in `data.failures`. Increments
 are not stored. Output longer than 4 KB goes to a file under the chat's own
 directory (under `attachments/chat/<id>/tool-output/`), and secret values are
 masked before a fact or a file is written. A rerun skips a tool call whose id was

@@ -190,8 +190,21 @@ class Tally {
   }
 }
 
+/** How pi words a model it has no key for: nobody signed in to its provider. */
+const NO_API_KEY = /^No API key found for /;
+
 function failure(reason: FailureReason, message: string): WorkerResult {
-  return { type: "result", result: "failed", sessionId: null, usage: {}, cost: null, finalMessage: null, reason, message };
+  return {
+    type: "result",
+    result: "failed",
+    sessionId: null,
+    usage: {},
+    cost: null,
+    finalMessage: null,
+    reason,
+    message,
+    ...(NO_API_KEY.test(message) ? { signInCommand: "pi auth login <provider>" } : {}),
+  };
 }
 
 /**

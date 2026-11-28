@@ -17,6 +17,7 @@ import type {
 } from "@operad-io/engine";
 import { isRecord, modelIds, safeFileName, storedType, stringList } from "@operad-io/engine";
 import { isAccessLevel, type AccessLevel } from "@operad-io/access-match";
+import { notSignedInOf, type NotSignedIn } from "./sign-in.ts";
 
 /** The object type of a chat. */
 export const CHAT_TYPE = "chat";
@@ -650,6 +651,8 @@ export interface EntryData {
   readonly reason?: string | undefined;
   /** On `failure`: the oldest message the failed reply was for. */
   readonly messageId?: string | undefined;
+  /** On `failure` with the reason `not_signed_in`: who to sign in, and how. */
+  readonly notSignedIn?: NotSignedIn | undefined;
   /** On `stopped`: the one line that says a crash or restart interrupted the reply. */
   readonly interrupted?: boolean | undefined;
 }
@@ -1265,6 +1268,7 @@ export function entryOfFact(fact: PluginFact): Entry | undefined {
   const kind = data.kind;
   if (kind !== "text" && kind !== "thinking" && kind !== "tool" && kind !== "stopped" && kind !== "failure" && kind !== "worktree") return undefined;
   const entryKind: EntryKind = kind;
+  const signIn = notSignedInOf(data.notSignedIn);
   const base = {
     runId: data.runId,
     kind: entryKind,
@@ -1274,6 +1278,7 @@ export function entryOfFact(fact: PluginFact): Entry | undefined {
     ...(typeof data.reason === "string" ? { reason: data.reason } : {}),
     ...(typeof data.messageId === "string" ? { messageId: data.messageId } : {}),
     ...(data.interrupted === true ? { interrupted: true } : {}),
+    ...(signIn === undefined ? {} : { notSignedIn: signIn }),
   };
   if (entryKind === "tool") {
     if (!isToolResult(data.result)) return undefined;

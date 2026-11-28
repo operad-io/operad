@@ -379,3 +379,12 @@ setup it depends on, in the order they were recorded. The root
 |---|---|---|---|
 | T-0835-M3 | packages/harness/claude/src/claude-install.ts | any answer but a clean `loggedIn: true` was "not logged in" | `claude check > fails when claude's login answer has no loggedIn` (and the two beside it) |
 | T-0835-M7 | packages/harness/claude/src/index.ts | the worker program was asserted after claude was inspected | `claude check > a missing worker program fails the check with a claude that is too old` (and signed out) |
+
+## T-0843 — a reply that failed for want of a sign-in
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0843-M3 | packages/harness/claude/src/worker.ts | an `authentication_failed` message was not noticed | `a claude that could not authenticate fails with its sign-in command, the reason unchanged` |
+| T-0843-M4 | packages/harness/claude/src/worker.ts | a subagent's message set the run's sign-in state | `another failure, a subagent's authentication error or an earlier one names no sign-in command` |
+| T-0843-M13 | packages/harness/claude/src/worker.ts | a refused message's text was written as reply text | `a reply whose agent is not signed in > a signed-out claude chat shows only operad's line, and keeps what was said before it` |
+| T-0843-M14 | packages/harness/claude/src/worker.ts | a refused message's `message_end` kept its text | `a reply whose agent is not signed in > a signed-out claude chat shows only operad's line, and keeps what was said before it` |

@@ -173,6 +173,10 @@ switch (mode) {
     line(failed("model_error", "the stream ended unexpectedly"));
     process.exit(1);
     break;
+  case "not-signed-in":
+    line({ ...failed("model_error", "No API key found for the selected model."), signInCommand: "pi auth login <provider>" });
+    process.exit(1);
+    break;
   case "session-missing":
     line(failed("session_missing", "resumeSession does not exist: /nowhere"));
     process.exit(1);

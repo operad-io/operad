@@ -1205,6 +1205,25 @@ test("a model error is failed with its message", async () => {
   expect(run.exitCode).toBe(1);
   expect(last(run)).toMatchObject({ result: "failed", reason: "model_error" });
   expect(String(last(run)["message"])).toContain("No more fake responses");
+  expect(last(run)).not.toHaveProperty("signInCommand");
+});
+
+test("a pi with no key for the model fails with its sign-in command, the reason unchanged", async () => {
+  const s = setup();
+  const { model: _model, ...input } = s.input;
+  // The real worker and pi, with an environment that holds no provider's key.
+  const child = Bun.spawn(["bun", join(import.meta.dir, "..", "..", "src", "worker.ts")], {
+    stdin: new TextEncoder().encode(`${JSON.stringify(input)}\n`),
+    stdout: "pipe",
+    stderr: "ignore",
+    env: { PATH: process.env["PATH"] ?? "", HOME: s.home },
+  });
+  const raw = await new Response(child.stdout).text();
+  await child.exited;
+  const result = JSON.parse(raw.trim().split("\n").at(-1) ?? "") as Record<string, unknown>;
+
+  expect(result).toMatchObject({ result: "failed", reason: "model_error", signInCommand: "pi auth login <provider>" });
+  expect(String(result["message"])).toStartWith("No API key found for the selected model.");
 });
 
 // Each case names the field the Result must name.
