@@ -474,3 +474,12 @@ _The second "## T-0766" section above repeats the rows of the first; the rows of
 | --- | --- | --- | --- |
 | T-0851-M10 | packages/harness/pi/src/pi-install.ts | the typed home pi was the Bun alone, without the program | `the command that signs pi in > logs the provider in with operad's own pi, and is that pi alone when no provider is known` |
 | T-0855-M3 | packages/harness/pi/src/index.ts | pi's missing agent said only to run `plugin enable pi` | `whether pi's agent is on this machine > with no pi on PATH it says serve installs it, or how to install it now` |
+
+## T-0858 — lookups pass over the desktop app's pi wrapper
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0858-M3 | packages/harness/pi/src/pi-install.ts | a pi behind a wrapper was run by its bare name | `the desktop app's pi wrapper on PATH > before a real pi, the real one is found and run by its full path` |
+| T-0858-M4 | packages/harness/pi/src/index.ts | a pi behind a wrapper that could not be used was typed by its bare name | `the desktop app's pi wrapper on PATH > before a pi that cannot be used, that pi is still the one typed` |
+| T-0858-M5 | packages/harness/pi/src/pi-install.ts | telling whether pi is there counted a wrapper | `the desktop app's pi wrapper on PATH > alone and with no home pi, pi is not there` |
+| T-0858-M6 | packages/harness/pi/src/pi-install.ts | finding pi took a wrapper on PATH | `the desktop app's pi wrapper on PATH > alone, the pi operad installed in the home is used and typed` |

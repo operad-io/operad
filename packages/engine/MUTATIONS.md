@@ -1739,3 +1739,10 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | T-0856-M5 | packages/engine/src/http/server.ts | a switch that ended after its answer was not recorded | ``` plugins over HTTP > turning on claude answers before its install ends, and the list shows the line and then the end ``` |
 | T-0856-M9 | packages/engine/src/loop/code-watch.ts | `offerAgain` did not offer the kept change | ``` serve while it runs an install a client asked for > keeps a change until the install has ended, and then reloads ``` |
 | T-0856-M11 | packages/engine/src/plugin/install.ts | `addPackage` did not pass its signal to the command | ``` serve while it runs an install a client asked for > ends the install when it is stopped ``` |
+
+## T-0858 — lookups pass over the desktop app's pi wrapper
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0858-M1 | packages/engine/src/platform/path-program.ts | a file that only began with the two lines counted as a wrapper | `the desktop app's wrapper > is a file whose first two lines are exactly the mark` |
+| T-0858-M2 | packages/engine/src/platform/path-program.ts | a lookup that met a wrapper did not go on to the next directory of PATH | `a program looked up past the wrapper > is the next one on PATH, named by its full path` |

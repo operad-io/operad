@@ -145,6 +145,31 @@ describe("the agent of a repository that names no worker", () => {
     expect(defaultAgentUse(join(root, "no-home"))).toBe("pi/agent");
   });
 
+  test("does not take the desktop app's pi wrapper for pi, unless the home holds pi", async () => {
+    const root = await tempRoot();
+    const bin = join(root, "bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "pi"), "#!/bin/sh\n# operad-desktop wrapper\n");
+    chmodSync(join(bin, "pi"), 0o755);
+    writeFileSync(join(bin, "codex"), "#!/bin/sh\n");
+    chmodSync(join(bin, "codex"), 0o755);
+    const home = homeWith(root, {
+      pi: { module: "@operad-io/harness-pi" },
+      codex: { module: "@operad-io/harness-codex" },
+    });
+    const previous = process.env.PATH;
+    process.env.PATH = bin;
+    try {
+      expect(defaultAgentUse(home)).toBe("codex/agent");
+      const library = join(home, "plugins", "node_modules", "@earendil-works", "pi-coding-agent");
+      mkdirSync(library, { recursive: true });
+      writeFileSync(join(library, "package.json"), "{}");
+      expect(defaultAgentUse(home)).toBe("pi/agent");
+    } finally {
+      process.env.PATH = previous;
+    }
+  });
+
   test("is never radian, which operad does not ship, even with radian on PATH", async () => {
     const root = await tempRoot();
     const bin = join(root, "bin");

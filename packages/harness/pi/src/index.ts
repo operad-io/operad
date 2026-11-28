@@ -66,6 +66,7 @@ import {
   commandLine,
   DEFAULT_PI_COMMAND,
   findPi,
+  pathCommand,
   PI_FLOOR,
   PI_VERSION,
   piPresent,
@@ -357,7 +358,7 @@ export function createPiHarnessPlugin(options: PiHarnessOptions = {}) {
     try {
       return findPi(command, { home });
     } catch {
-      return { command, args: [] };
+      return { command: pathCommand(command), args: [] };
     }
   }
 

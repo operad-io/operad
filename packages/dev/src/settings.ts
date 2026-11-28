@@ -29,7 +29,7 @@ import {
   type WorkerDefinition,
 } from "@operad-io/pool";
 import { defaultOperadHome, isRecord } from "@operad-io/engine";
-import { writeJsonAtomicSync } from "@operad-io/engine/platform";
+import { findOnPath, writeJsonAtomicSync } from "@operad-io/engine/platform";
 import { DevError, type AutoMode } from "./model.ts";
 import { git } from "./git.ts";
 import { repositoryPathKey } from "./repository-key.ts";
@@ -84,7 +84,7 @@ function agentPresent(harness: string, entry: unknown, home: string): boolean {
   const settings = isRecord(entry) && isRecord(entry.settings) ? entry.settings : {};
   const ownName = (harness === "claude" || harness === "pi") && settings.command === harness;
   if (settings.command !== undefined && !ownName) return true;
-  if (Bun.which(harness, { PATH: process.env.PATH ?? "" }) !== null) return true;
+  if (findOnPath(harness, process.env.PATH ?? "") !== undefined) return true;
   return (
     harness === "pi" &&
     existsSync(join(home, "plugins", "node_modules", "@earendil-works", "pi-coding-agent", "package.json"))
