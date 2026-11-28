@@ -447,7 +447,7 @@ Survived: replacing the `resolveCommand(...) === undefined` guard alone with `tr
 
 | id | file | mutation | failing test |
 |---|---|---|---|
-| T-0802-M1 | packages/cli/src/defaults.ts | `defaultPluginModule` no longer mapped `cron` to `@operad-io/source-cron`, so a fresh home named a package that does not exist | ```operad init` finds the agent on PATH > a fresh home loads cron from its package, so routines is a known command`` |
+| T-0802-M1 | packages/cli/src/defaults.ts | `defaultPluginModule` no longer mapped `cron` to `@operad-io/source-cron`, so a fresh home named a package that does not exist | ``operad init` finds the agent on PATH > a fresh home loads cron from its package, so routines is a known command` |
 
 ## T-0809 — doctor names a listen address this machine does not have
 
@@ -580,7 +580,7 @@ Survived: replacing the `resolveCommand(...) === undefined` guard alone with `tr
 | T-0816-M1 | packages/cli/src/defaults.ts | a new home left `telegram` off | `the distribution's defaults > a fresh home turns every shipped plugin on, and lists the lead actions explicitly` |
 | T-0816-M2 | packages/cli/src/defaults.ts | `dev` came before `pool`, which it needs | `the distribution's defaults > every plugin a plugin of a fresh home needs is on and listed before it` |
 | T-0816-M3 | packages/cli/src/defaults.ts | the agents found no longer came first among the harnesses | `the distribution's defaults > a fresh home puts the agents it finds first among the harnesses` |
-| T-0816-M4 | packages/cli/src/main.ts | init installed pi's library beside another agent | ```operad init` finds the agent on PATH > a new home with another agent installs no pi`` |
+| T-0816-M4 | packages/cli/src/main.ts | init installed pi's library beside another agent | ``operad init` finds the agent on PATH > a new home with another agent installs no pi` |
 | T-0816-M5 | packages/cli/src/main.ts | doctor was not told of the agents that are not set up | `serve on a new home with nothing set up > with only a signed-in claude, nothing waits: the pi that is not there asks for no login` |
 | T-0816-M6 | packages/cli/src/doctor.ts | a home with no agent set up passed doctor | `operad doctor > an agent that is not set up is no problem, unless no agent is set up` |
 
@@ -616,7 +616,7 @@ Survived: replacing the `resolveCommand(...) === undefined` guard alone with `tr
 |---|---|---|---|
 | T-0831-M1 | packages/cli/src/plugin-description.ts | a `file:` module that names no file threw again | `plugin descriptions > a file: module that names no file here has no description` |
 | T-0831-M2 | packages/cli/src/main.ts | an install over HTTP kept no progress line | `plugins over HTTP > turning on claude from its offered row installs it, shows the line it is on and adds it` |
-| T-0831-M4 | packages/cli/src/main.ts | init skipped pi whenever another agent was there | ```operad init` finds the agent on PATH > a home with another agent still moves the pi it already names, and retries it`` |
+| T-0831-M4 | packages/cli/src/main.ts | init skipped pi whenever another agent was there | ``operad init` finds the agent on PATH > a home with another agent still moves the pi it already names, and retries it` |
 | T-0831-M5 | packages/cli/src/main.ts | a missing agent kept its access levels | `plugins over HTTP > a harness whose agent is not on the machine carries no access levels` |
 | T-0831-M12 | packages/cli/src/defaults.ts | claude had no guide stand-in | `the claude guide operad carries is the package's own` |
 | T-0831-M18 | packages/cli/src/main.ts | the plugin list loaded without the stand-in | `plugins over HTTP > a plugin whose package is not installed is listed with its stand-in's version` |
