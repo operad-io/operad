@@ -461,6 +461,12 @@ export class CodeWatch {
     this.watchers.clear();
   }
 
+  /** Offers a change the handler kept again, after the quiet time and not the retry time. */
+  offerAgain(): void {
+    this.retryWanted = true;
+    this.schedule();
+  }
+
   private planRetry(): void {
     const retryMs = this.options.retryMs ?? DEFAULT_RETRY_MS;
     if (this.closed || retryMs <= 0 || this.retry !== undefined) return;

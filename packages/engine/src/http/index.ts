@@ -10,7 +10,16 @@ export {
   type NetworkInterfaceList,
 } from "./address.ts";
 export type { FlowStarted, FlowStarter } from "./flows.ts";
-export type { PluginAdmin, PluginInfo, PluginOrigin, PluginSetup, PluginSwitchOptions } from "./plugins.ts";
+export type {
+  PluginAdmin,
+  PluginChange,
+  PluginInfo,
+  PluginInstall,
+  PluginOrigin,
+  PluginOutcome,
+  PluginSetup,
+  PluginSwitchOptions,
+} from "./plugins.ts";
 export { LINK_SCHEME, objectLink, pairLink } from "./link.ts";
 export {
   DEFAULT_HTTP_TOKEN_LABEL,

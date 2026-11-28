@@ -701,3 +701,26 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 | T-0854-M6 | packages/cli/src/main.ts | a failed first install of pi was reported as a copy not moved to the pin | ``` serve on a home with no pi of operad's own > goes on when the download fails, says why, and the next start installs it ``` |
 | T-0855-M4 | packages/cli/src/main.ts | a bare `operad` beside a claude installed a pi the project named and had not completed | ``` `operad init` finds the agent on PATH > a bare operad beside a claude leaves a copy never completed to serve ``` |
 | T-0855-M5 | packages/cli/src/main.ts | `init` took every failure of pi's install as a failed download | ``` `operad init` finds the agent on PATH > init fails on a plugins/package.json that is not valid ```, `> init fails on a plugins/package.json it may not read`, `> init fails when the pi install is refused a permission` |
+
+## T-0856 — a client install is answered at once
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0856-M1 | packages/cli/src/plugin-installs.ts | a started install did not answer its request | ``` plugins over HTTP > turning on claude answers before its install ends, and the list shows the line and then the end ``` |
+| T-0856-M2 | packages/cli/src/plugin-installs.ts | a second request started its own install | ``` plugins over HTTP > a second request to turn a plugin on joins the install that is running ``` |
+| T-0856-M3 | packages/cli/src/plugin-installs.ts | a failed install was dropped from the list | ``` plugins over HTTP > a failed install stays in the list with its reason until the plugin is asked for again ``` |
+| T-0856-M4 | packages/cli/src/main.ts | an install from npm was answered only at its first line or its end | ``` plugins over HTTP > a package that is not an operad plugin fails in the list with its reason ``` |
+| T-0856-M6 | packages/cli/src/main.ts | turning a plugin off kept how its install failed | ``` plugins over HTTP > turning a plugin off drops how its install failed ``` |
+| T-0856-M7 | packages/cli/src/main.ts | the lines of a switch install were not kept | ``` plugins over HTTP > turning on claude answers before its install ends, and the list shows the line and then the end ``` |
+| T-0856-M8 | packages/cli/src/main.ts | a reload did not wait for a client install | ``` serve while it runs an install a client asked for > keeps a change until the install has ended, and then reloads ``` |
+| T-0856-M10 | packages/cli/src/main.ts | the reload after the own install of serve did not wait for a client install | ``` serve while it runs an install a client asked for > keeps the reload for its own install until the client's has ended ``` |
+| T-0856-M12 | packages/cli/src/main.ts | a stop of serve did not end a client install | ``` serve while it runs an install a client asked for > ends the install when it is stopped ``` |
+
+## T-0856 — a reload keeps the failed installs
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0856-M13 | packages/cli/src/main.ts | a reloading serve did not hand its failed installs on | ``` serve while it runs an install a client asked for > lists a failed install again after each reload ``` |
+| T-0856-M14 | packages/cli/src/main.ts | a stopped serve handed its failed installs on too | ``` serve while it runs an install a client asked for > lists no failed install after a stop ``` |
+| T-0856-M15 | packages/cli/src/plugin-installs.ts | a failure was taken over although the home had changed for it | ``` serve while it runs an install a client asked for > drops a failed install over a reload when the configuration of its package changed ``` |
+| T-0856-M16 | packages/cli/src/main.ts | what the home holds for an install left out the package | ``` serve while it runs an install a client asked for > drops a failed install over a reload when its package has arrived ``` |

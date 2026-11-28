@@ -165,6 +165,14 @@ export function installedPackageFile(home: string, specifier: string): string | 
   return entry !== undefined && dependenciesPresent(packageDirectory) ? entry : undefined;
 }
 
+/** The version of a package the home's plugin project holds whole, else undefined. */
+export function installedPackageVersion(home: string, specifier: string): string | undefined {
+  if (installedPackageFile(home, specifier) === undefined) return undefined;
+  const directory = join(pluginProjectPath(home), "node_modules", packageNameOf(specifier));
+  const version = packageManifest(directory)?.version;
+  return typeof version === "string" ? version : undefined;
+}
+
 /** What a command a test replaces returned. */
 export interface InstallRun {
   readonly exitCode: number | null;
@@ -533,6 +541,8 @@ export interface AddPackageOptions {
   readonly onProgress?: InstallProgress | undefined;
   /** A test replaces the command; defaults to Bun. */
   readonly run?: InstallRunner | undefined;
+  /** Ends the wait and the install command when aborted. */
+  readonly signal?: AbortSignal | undefined;
 }
 
 /** Options for removing one package from the home project. */
@@ -585,7 +595,7 @@ async function addToProject(options: AddPackageOptions): Promise<AddedPackage> {
   const target =
     options.version === undefined ? options.specifier : `${options.specifier}@${options.version}`;
   const args = ["add", target, "--exact", "--ignore-scripts", "--no-summary"];
-  const run = await (options.run ?? runWithBun)(directory, args, options.onProgress);
+  const run = await (options.run ?? runWithBun)(directory, args, options.onProgress, options.signal);
   if (run.exitCode !== 0) {
     throw failedInstall(options.specifier, args, directory, run);
   }

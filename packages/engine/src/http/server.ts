@@ -4,7 +4,7 @@
  * starts this; no other command opens the port.
  */
 
-import type { PluginAdmin } from "./plugins.ts";
+import type { PluginAdmin, PluginInfo } from "./plugins.ts";
 import type { FlowStarter } from "./flows.ts";
 import { listFlows } from "../views/flows.ts";
 import { randomBytes } from "node:crypto";
@@ -902,7 +902,11 @@ function createHandler(
     if (path === "/v1/plugins") {
       const admin = options.plugins;
       if (admin === undefined) return errorResponse(404, "not-found", "no such endpoint");
-      if (method === "GET") return json({ plugins: await admin.list() });
+      if (method === "GET") {
+        // The installs first: what one that reads as ended did is then in the rows.
+        const installs = admin.installs();
+        return json({ plugins: await admin.list(), installs });
+      }
       if (method !== "POST") {
         return errorResponse(405, "method", "this endpoint takes GET or POST");
       }
@@ -915,21 +919,35 @@ function createHandler(
         return errorResponse(400, "args", "confirmed must be a boolean");
       }
       const actor: Actor = { via: clientName(request.headers.get(CLIENT_HEADER)), id: token.label };
+      const logRefusal = (asked: string, error: unknown): void => {
+        const status = error instanceof ViewError ? viewErrorStatus(error.kind) : 422;
+        onLog(`http: plugin "${asked}" refused (${status}): ${messageOf(error)}`);
+      };
+      const refusal = (asked: string, error: unknown): Response => {
+        logRefusal(asked, error);
+        if (error instanceof ViewError) throw error;
+        return errorResponse(422, "refused", messageOf(error));
+      };
       if (install !== undefined) {
         if (typeof install !== "string" || install.trim().length === 0) {
           return errorResponse(400, "args", "install must be a non-empty package name");
         }
-        try {
-          const plugin = await admin.install(install, { confirmed: confirmed === true, actor });
+        const installed = (): void =>
           onLog(`http: plugin installed from "${install}" via ${actor.via} as ${actor.id}`);
-          return json({ plugin });
+        try {
+          const change = await admin.install(install, {
+            confirmed: confirmed === true,
+            actor,
+            onLater: async (outcome) => {
+              if (outcome.plugin === undefined) logRefusal(install, outcome.error);
+              else installed();
+            },
+          });
+          if (change.install !== undefined) return json(change, 202);
+          installed();
+          return json(change);
         } catch (error) {
-          if (error instanceof ViewError) {
-            onLog(`http: plugin "${install}" refused (${viewErrorStatus(error.kind)}): ${error.message}`);
-            throw error;
-          }
-          onLog(`http: plugin "${install}" refused (422): ${messageOf(error)}`);
-          return errorResponse(422, "refused", messageOf(error));
+          return refusal(install, error);
         }
       }
       if (typeof name !== "string" || name.length === 0) {
@@ -938,10 +956,9 @@ function createHandler(
       if (typeof enabled !== "boolean") {
         return errorResponse(400, "args", "enabled must be true or false");
       }
-      try {
-        const plugin = await admin.set(name, enabled, { confirmed: confirmed === true, actor });
-        // A switch belongs in the lasting log like an action's caller, even
-        // though it changes config.json rather than an object.
+      // A switch belongs in the lasting log like an action's caller, even
+      // though it changes config.json rather than an object.
+      const switched = async (plugin: PluginInfo): Promise<void> => {
         try {
           await options.log.appendGlobal({
             kind: "plugin_switched",
@@ -956,14 +973,21 @@ function createHandler(
           onLog(`http: could not record the switch of "${plugin.name}": ${messageOf(error)}`);
         }
         onLog(`http: plugin "${name}" ${enabled ? "enabled" : "disabled"} via ${actor.via} as ${actor.id}`);
-        return json({ plugin });
+      };
+      try {
+        const change = await admin.set(name, enabled, {
+          confirmed: confirmed === true,
+          actor,
+          onLater: async (outcome) => {
+            if (outcome.plugin === undefined) logRefusal(name, outcome.error);
+            else await switched(outcome.plugin);
+          },
+        });
+        if (change.install !== undefined) return json(change, 202);
+        await switched(change.plugin);
+        return json(change);
       } catch (error) {
-        if (error instanceof ViewError) {
-          onLog(`http: plugin "${name}" refused (${viewErrorStatus(error.kind)}): ${error.message}`);
-          throw error;
-        }
-        onLog(`http: plugin "${name}" refused (422): ${messageOf(error)}`);
-        return errorResponse(422, "refused", messageOf(error));
+        return refusal(name, error);
       }
     }
 
