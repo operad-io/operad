@@ -467,3 +467,9 @@ _The second "## T-0766" section above repeats the rows of the first; the rows of
 | T-0851-M5 | packages/harness/pi/src/index.ts | the command for a person was the Bun alone, without the program | `pi's command for a person > is the pi operad installed when PATH has none, the setting's otherwise, and none for a pi on PATH` |
 | T-0851-M6 | packages/harness/pi/src/pi-install.ts | a `bin` that names no file was taken as the package folder | `the home's pi with no node on PATH > is refused when its package names no pi program` |
 | T-0851-M7 | packages/harness/pi/src/worker.ts | a refused prompt named the bare `pi` sign-in command | `with only the home's pi, a missing key names the command that runs it with no node` |
+
+## T-0851 — after merging T-0850's sign-in command
+
+| id | file | mutation | test that fails |
+| --- | --- | --- | --- |
+| T-0851-M10 | packages/harness/pi/src/pi-install.ts | the typed home pi was the Bun alone, without the program | `the command that signs pi in > logs the provider in with operad's own pi, and is that pi alone when no provider is known` |
