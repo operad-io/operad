@@ -2883,14 +2883,9 @@ interface AddedPlugin {
   readonly packageVersion: string;
   readonly declaredName: string;
   readonly declaredVersion: string;
-  /** The file already had its entry, turned on. */
-  readonly enabled: boolean;
 }
 
-/**
- * Installs one npm package, checks it, and adds it to `config.json` turned off.
- * An entry the load skips for want of that package stays as it is.
- */
+/** Installs one npm package, checks it, and adds it to `config.json` turned off. */
 async function addPlugin(
   context: Context,
   spec: string,
@@ -2947,7 +2942,7 @@ async function addPlugin(
         .filter((name): name is string => name !== undefined),
     );
     // An entry the load skips for want of this very package is not a clash: the
-    // package is what it lacks, and it stays as the file has it.
+    // package is what it lacks.
     const lacking = fresh.plugins.find(
       (entry) =>
         entry.name === declaredName &&
@@ -2968,9 +2963,14 @@ async function addPlugin(
       throw refusals.refused(withInstallScriptHint(checked.message, added.hasInstallScript));
     }
 
-    if (lacking === undefined) await addPluginEntry(context.home, declaredName, added.name);
+    if (lacking === undefined) {
+      await addPluginEntry(context.home, declaredName, added.name);
+    } else {
+      // Off like any added plugin. The file has to change here: a running
+      // `serve` does not watch the home's project, and reloads on this.
+      await setPluginEnabled(context.home, declaredName, false);
+    }
     return {
-      enabled: lacking?.enabled === true,
       packageName: added.name,
       packageVersion: added.version,
       declaredName,
@@ -3204,11 +3204,9 @@ async function commandPluginAdmin(
     io.write(
       `installed ${added.packageName}@${added.packageVersion} (plugin ${added.declaredName}${version})\n`,
     );
-    if (!added.enabled) {
-      io.write(
-        `\`operad plugin enable ${added.declaredName}\` turns it on; it stays off until then\n`,
-      );
-    }
+    io.write(
+      `\`operad plugin enable ${added.declaredName}\` turns it on; it stays off until then\n`,
+    );
     return 0;
   }
   if (sub === "enable" || sub === "disable") {

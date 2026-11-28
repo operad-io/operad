@@ -175,6 +175,38 @@ async function withRadian() {
 
 const times = (text: string, part: string): number => text.split(part).length - 1;
 
+/** The installed command's `plugin add` of radian, with a `bun add` that writes the package. */
+async function addRadian(app: string, home: string) {
+  const { main } = (await import(join(app, "node_modules", "@operad-io", "cli", "src", "main.ts"))) as {
+    readonly main: typeof cliMain;
+  };
+  let said = "";
+  let errors = "";
+  const added = await main(["plugin", "add", "@operad-io/harness-radian"], {
+    home,
+    io: { write: (text) => (said += text), error: (text) => (errors += text) },
+    pluginInstall: (cwd) => {
+      const directory = join(cwd, "node_modules", "@operad-io", "harness-radian");
+      mkdirSync(directory, { recursive: true });
+      writeFileSync(
+        join(directory, "package.json"),
+        JSON.stringify({ name: "@operad-io/harness-radian", version: ENGINE_VERSION, main: "index.js" }),
+      );
+      writeFileSync(
+        join(directory, "index.js"),
+        `export default { operadPlugin: 1, name: "radian", kind: "harness", version: "0.0.0" };\n`,
+      );
+      const project = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8")) as {
+        dependencies: Record<string, string>;
+      };
+      project.dependencies["@operad-io/harness-radian"] = ENGINE_VERSION;
+      writeFileSync(join(cwd, "package.json"), JSON.stringify(project));
+      return { exitCode: 0, stdout: "", stderr: "" };
+    },
+  });
+  return { added, said, errors };
+}
+
 describe("an installed operad over a home that has radian on", () => {
   test("init passes, doctor lists no problem for it, and a load check finds nothing", async () => {
     const { operad, spawn } = await withRadian();
@@ -214,48 +246,54 @@ describe("an installed operad over a home that has radian on", () => {
     }
   }, 60_000);
 
-  test("plugin check says the line, and plugin add installs the package for the entry the file has", async () => {
-    const { home, path, spawn, app } = await withRadian();
+  test("a running serve takes up plugin add and then plugin enable, without a restart", async () => {
+    const { home, operad, spawn, app } = await withRadian();
+    const serve = spawn("serve");
+    const errors = new Response(serve.stderr).text();
+    try {
+      const reader = serve.stdout.getReader();
+      const decoder = new TextDecoder();
+      let seen = "";
+      /** Reads until `serve` has started `count` times. */
+      const serving = async (count: number): Promise<void> => {
+        while (times(seen, "serving ") < count) {
+          const read = await reader.read();
+          if (read.done) throw new Error(`serve ended first: ${seen}${await errors}`);
+          seen += decoder.decode(read.value, { stream: true });
+        }
+      };
+      await serving(1);
+      expect((await addRadian(app, home)).added).toBe(0);
+      await serving(2);
+      await operad("plugin", "enable", "radian");
+      await serving(3);
+      expect(times(seen, "reloading: settings")).toBe(2);
+      await operad("serve", "stop");
+      expect(await serve.exited).toBe(0);
+      // Only the first start skipped it: the last one loaded the package.
+      expect(await errors).toBe(`${RADIAN_LINE}\n`);
+    } finally {
+      serve.kill("SIGKILL");
+    }
+  }, 60_000);
+
+  test("plugin check says the line, and plugin add installs the package for the entry the file has, turned off", async () => {
+    const { home, path, operad, spawn, app } = await withRadian();
     const check = spawn("plugin", "check", "radian");
     const [out, code] = await Promise.all([new Response(check.stdout).text(), check.exited]);
     expect({ out, code }).toEqual({ out: `${RADIAN_LINE}\n`, code: 1 });
 
-    // The installed command itself, with a `bun add` that writes the package.
-    const { main } = (await import(join(app, "node_modules", "@operad-io", "cli", "src", "main.ts"))) as {
-      readonly main: typeof cliMain;
-    };
-    const before = readFileSync(path, "utf8");
-    let said = "";
-    let errors = "";
-    const added = await main(["plugin", "add", "@operad-io/harness-radian"], {
-      home,
-      io: { write: (text) => (said += text), error: (text) => (errors += text) },
-      pluginInstall: (cwd) => {
-        const directory = join(cwd, "node_modules", "@operad-io", "harness-radian");
-        mkdirSync(directory, { recursive: true });
-        writeFileSync(
-          join(directory, "package.json"),
-          JSON.stringify({ name: "@operad-io/harness-radian", version: ENGINE_VERSION, main: "index.js" }),
-        );
-        writeFileSync(
-          join(directory, "index.js"),
-          `export default { operadPlugin: 1, name: "radian", kind: "harness", version: "0.0.0" };\n`,
-        );
-        const project = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8")) as {
-          dependencies: Record<string, string>;
-        };
-        project.dependencies["@operad-io/harness-radian"] = ENGINE_VERSION;
-        writeFileSync(join(cwd, "package.json"), JSON.stringify(project));
-        return { exitCode: 0, stdout: "", stderr: "" };
-      },
-    });
+    const before = JSON.parse(readFileSync(path, "utf8")) as { plugins: Record<string, object> };
+    const { added, said } = await addRadian(app, home);
     expect({ added, said }).toEqual({
       added: 0,
-      said: `installed @operad-io/harness-radian@${ENGINE_VERSION} (plugin radian 0.0.0)\n`,
+      said: `installed @operad-io/harness-radian@${ENGINE_VERSION} (plugin radian 0.0.0)\n\`operad plugin enable radian\` turns it on; it stays off until then\n`,
     });
-    expect(readFileSync(path, "utf8")).toBe(before);
-    const after = spawn("plugin", "check", "radian");
-    const [text, status] = await Promise.all([new Response(after.stdout).text(), after.exited]);
+    const after = JSON.parse(readFileSync(path, "utf8")) as { plugins: Record<string, object> };
+    expect(after.plugins).toEqual({ ...before.plugins, radian: { ...before.plugins.radian, enabled: false } });
+    expect(await operad("plugin", "enable", "radian")).toContain("radian: enabled");
+    const checked = spawn("plugin", "check", "radian");
+    const [text, status] = await Promise.all([new Response(checked.stdout).text(), checked.exited]);
     expect({ text, status }).toEqual({ text: "radian: ok\n", status: 0 });
   }, 60_000);
 });
