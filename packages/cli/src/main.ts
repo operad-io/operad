@@ -2586,6 +2586,7 @@ async function commandRunInternal(
             known: startProblems,
             onProblem: (message) => io.error(`operad: ${message}\n`),
             waitPollMs: envNumber("OPERAD_RELOAD_POLL_MS", 5_000),
+            retryMs: envNumber("OPERAD_RELOAD_RETRY_MS", DEFAULT_RETRY_MS),
           }),
         }),
   });
