@@ -130,4 +130,26 @@ describe("a run of an installed operad", () => {
     expect(history).not.toContain("import failed");
     expect(shown).toContain("hello from the agent");
   }, 60_000);
+
+  test("that cannot load a plugin for its step says so in the chat, and the message stays queued", async () => {
+    const { home, operad } = await installed();
+    // Loads in the run's process and not in the step's worker.
+    writeFileSync(
+      join(home, "main-only.js"),
+      `if (!Bun.isMainThread) throw new Error("cannot load here");
+export default { operadPlugin: 1, name: "main-only", kind: "domain", version: "0.0.0" };
+`,
+    );
+    const path = join(home, "config.json");
+    const config = JSON.parse(readFileSync(path, "utf8")) as { plugins: Record<string, unknown> };
+    config.plugins["main-only"] = { module: "./main-only.js" };
+    writeFileSync(path, JSON.stringify(config));
+
+    const { history, shown } = await reply(operad);
+    expect(history).toContain("run failed");
+    expect(shown).toContain("The reply failed: ");
+    expect(shown).toContain("cannot load here");
+    const row = JSON.parse(await operad("show", "chat:C-0001", "--json")) as Record<string, unknown>;
+    expect(JSON.stringify(row)).toContain('"queuedCount":1');
+  }, 60_000);
 });

@@ -594,6 +594,9 @@ function normalizeSteps(
     if (typeof entry.run !== "function") {
       throw new PluginError(`${at}[${index}]: run: must be a function`);
     }
+    if (entry.onNoResult !== undefined && typeof entry.onNoResult !== "function") {
+      throw new PluginError(`${at}[${index}]: onNoResult: must be a function`);
+    }
     steps.push({
       name,
       results: normalizedResults,
@@ -625,6 +628,9 @@ function normalizeSteps(
         ? {}
         : { limit: normalizeLimit(entry.limit, `${at}[${index}]`, name) }),
       run: entry.run as StepTypeDefinition["run"],
+      ...(entry.onNoResult === undefined
+        ? {}
+        : { onNoResult: entry.onNoResult as StepTypeDefinition["onNoResult"] }),
     });
   });
   return steps;

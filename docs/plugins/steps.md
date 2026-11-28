@@ -33,6 +33,7 @@ steps: [
 | `grants` | boolean | not set | `false` when the step cannot let one call through and no other; `ctx.ask` then refuses a question that offers a one-time permission | At load | `grants: must be true or false` |
 | `calls` | list of strings | not set | Distinct `plugin/step` names the step starts with `ctx.runStep`. A run does not start while one is not loaded | At load | `calls[<i>]: must be a step name like "plugin/step"`; `calls[<i>]: duplicate "<c>"` |
 | `callsNamedByData` | boolean | not set | `true` when settings or an object name the steps called, so `calls` cannot list them. A call to one that is not loaded fails where it is made | At load | `callsNamedByData: must be true or false` |
+| `onNoResult` | function | not set | `(ctx, failure)`, sync or async: see [When a step ends without a result](#when-a-step-ends-without-a-result) | At load; at each such failure | `onNoResult: must be a function` |
 | `enforces` | list of strings | not set | Access-profile fields this step applies, such as `denyPaths` | At load | `enforces: duplicate field "<f>"` |
 | `limit` | `{ key, concurrent }` | not set | Both functions of `(params, settings)`. `key` returns the shared thing (a model, an account) or `undefined` for no limit; `concurrent` returns how many calls under one key may run at once in the operad home | At load; the functions at each call | `step "<s>": limit: unknown field "<f>"; expected key and concurrent`; `limit: key: must be a function of (params, settings)` |
 
@@ -49,6 +50,8 @@ Facts hold data and paths, never process output: write the output to `ctx.logger
 | The timeout passes (`timeoutSecs`, or five minutes) | The same as a throw: `failed` when the step declares it, otherwise `interrupted`; the history says `the step took longer than <ms> ms`. A step that declares neither is named `failed` and the kernel turns it into an interrupted step. |
 | The process stops while the step runs | On restart a step whose flow entry says `replay: "safe"` runs again; one that says `"unsafe"` takes its `interrupted` edge (an unsafe step needs that edge). A step that keeps crashing three times (`CRASH_LOOP_LIMIT`) stops the run and asks a person `retry` or `cancel`. |
 | The run is cancelled | The step's `signal` is aborted. |
+
+A step that throws, overruns its time, or whose worker cannot load the plugins or ends, gives no result of its own. A step type with `onNoResult(ctx, failure)` is told, in the process that drives the run and before the failure is recorded, so it can say what failed where its person looks. `ctx` is [the base context](define-plugin.md#the-context-every-hook-gets) with `runId` and `object`. It is not called for a result the step returned, for a cancelled run, or for a step called with `ctx.runStep`. It may run again for the same run, so it writes nothing twice; a hook that throws is logged and the run goes on.
 
 Whatever a step started through the platform is stopped when the step ends: see [the step marker](platform.md#what-a-step-leaves-behind).
 
