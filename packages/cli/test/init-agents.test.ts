@@ -244,7 +244,7 @@ describe("`operad init` finds the agent on PATH", () => {
     expect(output.text()).toContain("pi: Saved lockfile");
   });
 
-  test("a failed pi install says the download failed, and init again installs it", async () => {
+  test("a pi download that fails says why and does not fail init, and init again installs it", async () => {
     const root = await tempRoot();
     const tarball = packPiFixture(root);
     const first = await initWith(root, [], {
@@ -255,9 +255,13 @@ describe("`operad init` finds the agent on PATH", () => {
         stderr: "error: getaddrinfo ENOTFOUND registry.npmjs.org\n",
       }),
     });
-    expect(first.code).toBe(1);
-    expect(first.output.errors()).toContain("could not be downloaded");
-    expect(first.output.errors()).toContain("run the command again");
+    expect(first.code).toBe(0);
+    expect(first.output.errors()).toBe("");
+    // Why the install failed, then the harness's own check.
+    const lines = first.output.text().split("\n").filter((line) => line.startsWith("pi: not set up: "));
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain("could not be downloaded");
+    expect(lines[0]).toContain("run the command again");
 
     const second = await initWith(root, [], { piTarball: tarball });
     expect(second.code).toBe(0);
@@ -299,6 +303,73 @@ describe("`operad init` finds the agent on PATH", () => {
     };
     expect(manifest.dependencies[name]).toBe("1.7.0");
     expect(output.text()).toContain("pi: pi 1.7.0");
+  });
+
+  test("a move of the pi in the home that fails does not fail init", async () => {
+    const root = await tempRoot();
+    const home = join(root, "home");
+    const plugins = join(home, "plugins");
+    const name = "@earendil-works/pi-coding-agent";
+    const dir = join(plugins, "node_modules", name);
+    mkdirSync(join(dir, "dist"), { recursive: true });
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ name, version: "1.6.0", exports: { ".": "./dist/index.js" }, bin: { pi: "dist/cli.js" } }),
+    );
+    writeFileSync(join(dir, "dist", "index.js"), "export {};\n");
+    writeFileSync(join(dir, "dist", "cli.js"), "#!/usr/bin/env node\n");
+    writeFileSync(
+      join(plugins, "package.json"),
+      JSON.stringify({ name: "operad-plugins", private: true, dependencies: { [name]: "1.6.0" } }),
+    );
+    const { code, output } = await initWith(root, [], {
+      installRun: () => ({ exitCode: 1, stdout: "", stderr: "error: getaddrinfo ENOTFOUND registry.npmjs.org\n" }),
+    });
+    expect(code).toBe(0);
+    expect(output.text()).toContain(`pi: not moved to ${PI_CODING_AGENT_VERSION}: `);
+  });
+
+  test("a bare operad goes on to the terminal client when the pi download fails", async () => {
+    const root = await tempRoot();
+    mkdirSync(join(root, "bin"), { recursive: true });
+    const previous = process.env.PATH;
+    process.env.PATH = join(root, "bin");
+    try {
+      const output = capture();
+      let opened = false;
+      const code = await main([], {
+        home: join(root, "home"),
+        io: output.io,
+        tui: async () => {
+          opened = true;
+          return 0;
+        },
+        pluginInstall: () => ({ exitCode: 1, stdout: "", stderr: "error: getaddrinfo ENOTFOUND registry.npmjs.org\n" }),
+      });
+      expect(code).toBe(0);
+      expect(opened).toBe(true);
+      expect(output.text()).toContain("pi: not set up: ");
+      expect(output.text()).toContain("could not be downloaded");
+    } finally {
+      if (previous === undefined) delete process.env.PATH;
+      else process.env.PATH = previous;
+    }
+  });
+
+  test("a home where pi is off stays off, and nothing is installed", async () => {
+    const root = await tempRoot();
+    const calls: string[] = [];
+    const config = JSON.stringify({ plugins: { pi: { module: "@operad-io/harness-pi", enabled: false } } });
+    const { code } = await initWith(root, [], {
+      config,
+      installRun: (_cwd, args) => {
+        calls.push(args.join(" "));
+        return { exitCode: 0, stdout: "", stderr: "" };
+      },
+    });
+    expect(code).toBe(0);
+    expect(calls).toEqual([]);
+    expect(readFileSync(join(root, "home", "config.json"), "utf8")).toBe(config);
   });
 
   test("a bare operad leaves an older copy for serve to move", async () => {
@@ -364,7 +435,7 @@ describe("`operad init` finds the agent on PATH", () => {
     expect(asked).toEqual([PI_CODING_AGENT_VERSION, "again"]);
   });
 
-  test("a new home with another agent installs no pi", async () => {
+  test("init does not wait for pi in a new home with another agent", async () => {
     const root = await tempRoot();
     const calls: string[] = [];
     const { code } = await initWith(root, ["claude"], {
@@ -374,7 +445,7 @@ describe("`operad init` finds the agent on PATH", () => {
       },
     });
     expect(code).toBe(0);
-    expect(calls.join("\n")).not.toContain("pi-coding-agent");
+    expect(calls).toEqual([]);
   });
 
   test("a new home with pi on PATH uses it and installs no pi of its own", async () => {
@@ -387,7 +458,7 @@ describe("`operad init` finds the agent on PATH", () => {
       },
     });
     expect(code).toBe(0);
-    expect(calls.join("\n")).not.toContain("pi-coding-agent");
+    expect(calls).toEqual([]);
   });
 
   test("a home with a config.json keeps its plugins and switches on upgrade", async () => {

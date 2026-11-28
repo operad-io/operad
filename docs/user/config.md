@@ -103,9 +103,11 @@ nothing in this manual prints a secret.
 plugins on: `chat`, `bot`, `memory`, `cron`, `shell`, `pool`, `dev`,
 `telegram`, `terminal`, then the harnesses. Those of `claude` and `pi` whose
 command is on `PATH` come first, followed by the rest of `pi` and `codex`;
-`claude` is written only when it is found. When neither `claude` nor `pi` is
-found, operad installs its own pinned pi in the home (this needs the network
-once; `operad init` run again retries it). It writes the store at
+`claude` is written only when it is found. When no `pi` is on
+`PATH`, operad installs its own pinned pi in the home (this needs the network
+once): `operad init` at once when no `claude` is found either, and otherwise
+`operad serve` once it is serving. A download that fails is tried again at the
+next start. It writes the store at
 `store/log.sqlite`, `http` on at `127.0.0.1:8765`, notifications off, the
 `mcp.actions` list above with `chat:close`, the `mcp.confirmActions` list with
 `["chat:close"]` and the ask grace of 600 seconds. All of it is written into the

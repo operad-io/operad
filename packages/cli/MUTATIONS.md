@@ -676,3 +676,14 @@ Survived: replacing the `resolveCommand(...) === undefined` guard alone with `tr
 | T-0849-M11 | packages/cli/src/defaults.ts | `init` counted a radian on `PATH` as an agent | ``` `operad init` finds the agent on PATH > a radian on PATH is no agent of a new home: init installs its own pi ``` |
 | T-0849-M12 | packages/cli/package.json | the CLI depended on the radian harness again | `the packages a publish needs > the CLI depends on no package whose runtime code imports a third-party package` |
 | T-0849-M16 | packages/cli/src/main.ts | `plugin add` of a skipped entry left `config.json` unwritten, so a running `serve` did not reload and no next step was printed | `an installed operad over a home that has radian on > a running serve takes up plugin add and then plugin enable, without a restart` |
+
+## T-0854 — operad installs its own pi whenever none is on PATH
+
+| id | file | mutation | caught by |
+|---|---|---|---|
+| T-0854-M1 | packages/cli/src/main.ts | serve ran the pi install only for the `INSTALL_AFTER_START` entries, so a home with a claude and no pi got none | ``` serve on a home with no pi of operad's own > installs it beside a claude on PATH once it is serving, and reloads ``` |
+| T-0854-M2 | packages/cli/src/main.ts | the install ignored a `pi` on `PATH` | ``` serve on a home with no pi of operad's own > installs nothing when pi is on PATH ``` |
+| T-0854-M3 | packages/cli/src/main.ts | `init` and a bare `operad` failed when the pi download failed | ``` `operad init` finds the agent on PATH > a pi download that fails says why and does not fail init, and init again installs it ``` |
+| T-0854-M4 | packages/cli/src/main.ts | a `pi` turned off in `config.json` was installed all the same | ``` `operad init` finds the agent on PATH > a home where pi is off stays off, and nothing is installed ``` |
+| T-0854-M5 | packages/cli/src/main.ts | `init` waited for the pi download in a new home with a claude | ``` `operad init` finds the agent on PATH > init does not wait for pi in a new home with another agent ``` |
+| T-0854-M6 | packages/cli/src/main.ts | a failed first install of pi was reported as a copy not moved to the pin | ``` serve on a home with no pi of operad's own > goes on when the download fails, says why, and the next start installs it ``` |
