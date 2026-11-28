@@ -12,6 +12,7 @@ import {
   standInPlugins,
 } from "./defaults.ts";
 import { awaitedPlugins, installAfterStart } from "./after-start.ts";
+import { PluginInstalls, type InstallReport } from "./plugin-installs.ts";
 import { pluginDescription } from "./plugin-description.ts";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeSync } from "node:fs";
 import { userInfo } from "node:os";
@@ -721,6 +722,8 @@ interface PluginInstallOptions {
   readonly signal?: AbortSignal | undefined;
   /** Called when a plugin's package has to be installed. */
   readonly onInstall?: (() => void) | undefined;
+  /** Receives the `<package>@<version>` the plugin needs, before it is looked for. */
+  readonly onPackage?: ((specifier: string) => void) | undefined;
   /** Where the CLI's own packages resolve from; a test names another place. */
   readonly from?: string | undefined;
 }
@@ -746,6 +749,7 @@ async function installPluginPackage(options: PluginInstallOptions): Promise<void
     // that depends on. Optional packages are skipped for each one, because the
     // home's plugins share one project and claude's SDK names platform
     // binaries operad does not use.
+    options.onPackage?.(`${defaultPluginModule(name)}@${ENGINE_VERSION}`);
     await ensureInstalledPackage({
       home: options.home,
       specifier: defaultPluginModule(name),
@@ -770,6 +774,7 @@ async function installPluginPackage(options: PluginInstallOptions): Promise<void
         ? settings["command"]
         : "pi";
     if (commandPresent(command)) return;
+    options.onPackage?.(`${PI_CODING_AGENT_PACKAGE}@${PI_CODING_AGENT_VERSION}`);
     await ensureInstalledPackage({
       home: options.home,
       specifier: PI_CODING_AGENT_PACKAGE,
@@ -2360,6 +2365,9 @@ async function commandServe(
   let watch: CodeWatch | undefined;
   const installStop = new AbortController();
   let installing: Promise<void> | undefined;
+  // What clients asked to install. A reload would end it, so a reload waits.
+  const clientInstalls = new PluginInstalls(installStop.signal);
+  const plugins = pluginAdminFor(context, loadPlugin, installRun, {}, clientInstalls);
   const olderNotice = olderCodeNotice(context.home);
   olderNotice.clear();
   const afterStart = context.config.plugins.filter(installsAfterStart);
@@ -2378,7 +2386,7 @@ async function commandServe(
           log: context.log,
           registry: context.registry,
           kernel,
-          plugins: pluginAdminFor(context),
+          plugins,
           flows: flowStarterFor(kernel, (message) => io.error(`${message}\n`)),
           pluginHttp: (name) => kernel.pluginHttp(name),
           pluginStarting: (name) => awaited.has(name) || kernel.pluginStarting(name),
@@ -2428,9 +2436,17 @@ async function commandServe(
             `operad: code changed (${describeChange(change)}) but ${reason}; the old code keeps running\n`,
           ),
         onChange: async () => {
+          // The change is offered again once the installs under way have ended.
+          const afterInstalls = (): "keep" => {
+            void clientInstalls.settled().then(() => watch?.offerAgain());
+            return "keep";
+          };
+          if (clientInstalls.busy()) return afterInstalls();
           const what = await check();
           // A stop that came while the new code was tried is not started again.
           if (what === undefined || controller.signal.aborted) return "keep";
+          // One may have started while the new code was tried.
+          if (clientInstalls.busy()) return afterInstalls();
           io.write(`reloading: ${what}\n`);
           outcome = "reload";
           controller.abort();
@@ -2467,9 +2483,11 @@ async function commandServe(
         const state = name === "pi" ? piFailureState(context.home) : "not set up";
         await createPluginLogger(context.storeRoot, name, "install").write(`${state}: ${reason}`);
       },
-    }).then((installed) => {
+    }).then(async (installed) => {
+      if (installed.length === 0) return;
+      await clientInstalls.settled();
       // The new package is loaded by a fresh process, as changed code is.
-      if (installed.length === 0 || controller.signal.aborted) return;
+      if (controller.signal.aborted) return;
       io.write(`reloading: installed ${installed.join(", ")}\n`);
       outcome = "reload";
       controller.abort();
@@ -2499,6 +2517,7 @@ async function commandServe(
     await installing?.catch((error: unknown) => {
       io.error(`operad: ${messageOf(error)}\n`);
     });
+    await clientInstalls.settled();
     watch?.stop();
     olderNotice.clear();
     // A kept worker would keep running the code this serve loaded.
@@ -2909,6 +2928,10 @@ async function addPlugin(
   spec: string,
   refusals: PluginAddRefusals,
   run?: InstallRunner,
+  watching: {
+    readonly onProgress?: ((line: string) => void) | undefined;
+    readonly signal?: AbortSignal | undefined;
+  } = {},
 ): Promise<AddedPlugin> {
   const parsed = parsePluginPackageSpec(spec, refusals);
   // Asked before the install, which is what ends the lack.
@@ -2920,6 +2943,7 @@ async function addPlugin(
       specifier: parsed.name,
       ...(parsed.version === undefined ? {} : { version: parsed.version }),
       ...(run === undefined ? {} : { run }),
+      ...watching,
     });
   } catch (error) {
     throw refusals.refused(`${parsed.name}: ${messageOf(error)}`);
@@ -3052,6 +3076,9 @@ async function changePlugin(
     readonly run?: InstallRunner | undefined;
     readonly onProgress?: ((name: string, line: string) => void) | undefined;
     readonly from?: string | undefined;
+    readonly onPackage?: ((specifier: string) => void) | undefined;
+    readonly onInstall?: (() => void) | undefined;
+    readonly signal?: AbortSignal | undefined;
   } = {},
 ): Promise<readonly string[]> {
   await checkPluginChange(context, name, enable, refusals);
@@ -3075,6 +3102,9 @@ async function changePlugin(
       ...(options.run === undefined ? {} : { run: options.run }),
       ...(options.onProgress === undefined ? {} : { onProgress: options.onProgress }),
       from: options.from,
+      onPackage: options.onPackage,
+      onInstall: options.onInstall,
+      signal: options.signal,
     });
   }
   await setPluginEnabled(context.home, name, enable, pluginOffer(context.home));
@@ -3084,7 +3114,8 @@ async function changePlugin(
 /**
  * The plugin list and switch `serve` gives its HTTP clients. It reads
  * `config.json` at each call, because the file changes while `serve` runs,
- * and refuses with the command line's reasons.
+ * and refuses with the command line's reasons. A switch or an install that has
+ * a package to install is answered when that starts, and goes on here.
  */
 export function pluginAdminFor(
   context: Context,
@@ -3095,10 +3126,10 @@ export function pluginAdminFor(
     readonly from?: string | undefined;
     readonly standIns?: Readonly<Record<string, string>> | undefined;
   } = {},
+  /** Holds the installs; `serve` waits for them before a reload and ends them at a stop. */
+  installs: PluginInstalls = new PluginInstalls(),
 ): PluginAdmin {
   const loaded = new Map<string, PluginIdentity | null>();
-  /** The latest install line of a plugin being installed now, by plugin name. */
-  const installing = new Map<string, string>();
   /** The configured plugins, then the shipped optional ones the file does not name. */
   const rowsNow = async (): Promise<(PluginInfo & { readonly key: string })[]> => {
     const { plugins } = await readConfig(context.home);
@@ -3127,7 +3158,7 @@ export function pluginAdminFor(
     Promise.all(
       (await rowsNow()).map(async ({ key, ...row }) => {
         const answered = await withHarness(row);
-        const progress = installing.get(key);
+        const progress = installs.progressOf(switchKey(key));
         return progress === undefined ? answered : { ...answered, progress };
       }),
     );
@@ -3143,6 +3174,7 @@ export function pluginAdminFor(
       if (found === undefined) return undefined;
       return { plugin: found.plugin, enabled: found.enabled, missing: found.missing };
     },
+    installs: () => installs.list(),
     install: async (specifier, options) => {
       if (!options.confirmed) {
         throw new ViewError(
@@ -3150,13 +3182,27 @@ export function pluginAdminFor(
           `installing "${specifier}" writes config.json; send "confirmed": true to install it`,
         );
       }
-      const added = await addPlugin(context, specifier, HTTP_ADD_REFUSALS, installRun);
-      const row = (await rowsNow()).find((item) => item.key === added.declaredName);
-      if (row === undefined) {
-        throw new ViewError("not-found", `plugins.${added.declaredName}: no such plugin`);
-      }
-      // A new install is off and not in the registry yet, so it has no login to report.
-      return publicRow(row);
+      // A name npm does not allow is refused now, before anything starts.
+      parsePluginPackageSpec(specifier, HTTP_ADD_REFUSALS);
+      const answer = await installs.run({
+        key: `add:${specifier}`,
+        later: options.onLater,
+        work: async (report) => {
+          report.package(specifier);
+          report.started();
+          const added = await addPlugin(context, specifier, HTTP_ADD_REFUSALS, installRun, {
+            onProgress: report.progress,
+            signal: report.signal,
+          });
+          const row = (await rowsNow()).find((item) => item.key === added.declaredName);
+          if (row === undefined) {
+            throw new ViewError("not-found", `plugins.${added.declaredName}: no such plugin`);
+          }
+          // A new install is off and not in the registry yet, so it has no login to report.
+          return publicRow(row);
+        },
+      });
+      return answer;
     },
     set: async (name, enabled, options) => {
       const fresh: Context = { ...context, config: await readConfig(context.home) };
@@ -3169,7 +3215,7 @@ export function pluginAdminFor(
         unknown: (message) => new ViewError("not-found", message),
         active: (message) => new ViewError("unavailable", message),
       };
-      try {
+      const change = async (report?: InstallReport): Promise<PluginInfo> => {
         await changePlugin(
           fresh,
           key,
@@ -3188,17 +3234,41 @@ export function pluginAdminFor(
           {
             ...(installRun === undefined ? {} : { run: installRun }),
             from: places.from,
-            onProgress: (_plugin, line) => installing.set(key, line),
+            ...(report === undefined
+              ? {}
+              : {
+                  onPackage: report.package,
+                  onInstall: report.started,
+                  onProgress: (_plugin: string, line: string) => report.progress(line),
+                  signal: report.signal,
+                }),
           },
         );
-      } finally {
-        installing.delete(key);
+        const row = (await rowsNow()).find((item) => item.key === key);
+        if (row === undefined) throw new ViewError("not-found", `plugins.${name}: no such plugin`);
+        return withHarness(publicRow(row));
+      };
+      if (!enabled) {
+        const plugin = await change();
+        installs.forget(switchKey(key));
+        return { plugin };
       }
-      const row = (await rowsNow()).find((item) => item.key === key);
-      if (row === undefined) throw new ViewError("not-found", `plugins.${name}: no such plugin`);
-      return withHarness(publicRow(row));
+      const answer = await installs.run({
+        key: switchKey(key),
+        name: target?.name ?? key,
+        later: options.onLater,
+        work: change,
+      });
+      if (answer.install === undefined) return answer;
+      const row = (await rowsPublic()).find((item) => item.name === answer.install.name);
+      return { install: answer.install, ...(row === undefined ? {} : { plugin: row }) };
     },
   };
+}
+
+/** The key the install of turning one plugin on is held under; `key` is its name in `config.json`. */
+function switchKey(key: string): string {
+  return `switch:${key}`;
 }
 
 async function commandPluginAdmin(

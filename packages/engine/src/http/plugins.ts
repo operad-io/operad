@@ -56,11 +56,42 @@ export interface PluginSetup {
   readonly missing: readonly MissingItem[];
 }
 
+/** One install a client's request started: what it installs and how it stands. */
+export interface PluginInstall {
+  /** What is being installed: the package a switch needs, or the `install` as the client asked. */
+  readonly package: string;
+  /** The plugin: the one being turned on, or the one an installed package declares. */
+  readonly name?: string | undefined;
+  readonly state: "installing" | "installed" | "failed";
+  /** The latest line the install printed, while it runs. */
+  readonly progress?: string | undefined;
+  /** Why it failed. */
+  readonly reason?: string | undefined;
+}
+
+/**
+ * The answer to a switch or an install: the entry as it now is, or an install
+ * that goes on after the answer, with the entry as it stands when it has one.
+ */
+export type PluginChange =
+  | { readonly plugin: PluginInfo; readonly install?: undefined }
+  | { readonly install: PluginInstall; readonly plugin?: PluginInfo | undefined };
+
+/** How an install that was answered before its end has ended. */
+export type PluginOutcome =
+  | { readonly plugin: PluginInfo; readonly error?: undefined }
+  | { readonly error: unknown; readonly plugin?: undefined };
+
 export interface PluginSwitchOptions {
   /** The client confirmed turning a plugin off. */
   readonly confirmed: boolean;
   /** Who asked. */
   readonly actor: Actor;
+  /**
+   * Called once when an install this request started, and was answered before
+   * its end, has ended. A request that joined a running install is not called.
+   */
+  readonly onLater?: ((outcome: PluginOutcome) => Promise<void>) | undefined;
 }
 
 /**
@@ -70,10 +101,19 @@ export interface PluginSwitchOptions {
  */
 export interface PluginAdmin {
   list(): Promise<readonly PluginInfo[]>;
-  /** Installs `<package>[@version]` and adds it turned off; it needs the confirmation. */
-  install(specifier: string, options: PluginSwitchOptions): Promise<PluginInfo>;
-  /** Writes `plugins.<name>.enabled` in `config.json`; it takes effect at the next load. */
-  set(name: string, enabled: boolean, options: PluginSwitchOptions): Promise<PluginInfo>;
+  /** The installs clients started: those running, and how the ended ones ended. */
+  installs(): readonly PluginInstall[];
+  /**
+   * Installs `<package>[@version]` and adds it turned off; it needs the
+   * confirmation. It answers as soon as the install has started.
+   */
+  install(specifier: string, options: PluginSwitchOptions): Promise<PluginChange>;
+  /**
+   * Writes `plugins.<name>.enabled` in `config.json`; it takes effect at the next
+   * load. When a package has to be installed first it answers once that has
+   * started, and writes when it has ended.
+   */
+  set(name: string, enabled: boolean, options: PluginSwitchOptions): Promise<PluginChange>;
   /** What one plugin's setup is missing; undefined when the plugin has no guide. */
   setup?(name: string): Promise<PluginSetup | undefined>;
 }

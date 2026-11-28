@@ -523,6 +523,8 @@ export interface AddPackageOptions {
   readonly onProgress?: InstallProgress | undefined;
   /** A test replaces the command; defaults to Bun. */
   readonly run?: InstallRunner | undefined;
+  /** Ends the wait and the install command when aborted. */
+  readonly signal?: AbortSignal | undefined;
 }
 
 /** Options for removing one package from the home project. */
@@ -575,7 +577,7 @@ async function addToProject(options: AddPackageOptions): Promise<AddedPackage> {
   const target =
     options.version === undefined ? options.specifier : `${options.specifier}@${options.version}`;
   const args = ["add", target, "--exact", "--ignore-scripts", "--no-summary"];
-  const run = await (options.run ?? runWithBun)(directory, args, options.onProgress);
+  const run = await (options.run ?? runWithBun)(directory, args, options.onProgress, options.signal);
   if (run.exitCode !== 0) {
     throw failedInstall(options.specifier, args, directory, run);
   }

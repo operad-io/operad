@@ -11,8 +11,11 @@ import {
   startHttpServer,
   type HttpServerHandle,
   type InstallRunner,
+  type PluginInstall,
 } from "@operad-io/engine";
+import { waitUntil } from "@operad-io/engine/testing";
 import { OPTIONAL_PLUGINS } from "../src/defaults.ts";
+import { PluginInstalls } from "../src/plugin-installs.ts";
 import { main, openContext, pluginAdminFor, type CliIo } from "../src/main.ts";
 import { cleanupTempRoots, tempRoot } from "../../engine/test/plugin/support.ts";
 
@@ -51,6 +54,7 @@ function capture(): { io: CliIo; out(): string; err(): string } {
 
 interface Rig {
   readonly home: string;
+  readonly installs: PluginInstalls;
   readonly base: string;
   readonly token: string;
   readonly logs: string[];
@@ -87,6 +91,7 @@ async function withRig(
   const logs: string[] = [];
   const loaded: string[] = [];
   let server: HttpServerHandle | undefined;
+  const installs = new PluginInstalls();
   try {
     server = await startHttpServer({
       home,
@@ -102,12 +107,14 @@ async function withRig(
         },
         installRun,
         places,
+        installs,
       ),
       onLog: (message) => logs.push(message),
     });
     const token = (await readHttpToken(home))?.token ?? "";
     await body({
       home,
+      installs,
       base: server.urls[0] ?? "",
       token,
       logs,
@@ -165,6 +172,69 @@ interface Row {
     windows?: Record<string, number>;
     info?: Record<string, { id: string; name?: string; provider?: string; window?: number; capabilities?: string[] }>;
   };
+}
+
+interface Listing {
+  plugins: Row[];
+  installs: PluginInstall[];
+}
+
+async function listing(rig: Rig): Promise<Listing> {
+  return (await (await call(rig, "GET")).json()) as Listing;
+}
+
+// The installs, once none is under way.
+async function endedInstalls(rig: Rig): Promise<PluginInstall[]> {
+  await rig.installs.settled();
+  return (await listing(rig)).installs;
+}
+
+/** An install command that prints a line and ends when the test lets it. */
+function heldInstall(then: InstallRunner): {
+  readonly run: InstallRunner;
+  readonly calls: string[];
+  readonly release: () => void;
+} {
+  const gate = Promise.withResolvers<void>();
+  const calls: string[] = [];
+  return {
+    run: async (cwd, args, onProgress, signal) => {
+      calls.push(args[0] ?? "");
+      onProgress?.("Resolving dependencies");
+      await gate.promise;
+      return then(cwd, args, onProgress, signal);
+    },
+    calls,
+    release: () => gate.resolve(),
+  };
+}
+
+const CLAUDE_PACKAGE = "@operad-io/harness-claude";
+
+/** An install that brings claude's package. */
+const claudeArrives: InstallRunner = (cwd) => {
+  const directory = join(cwd, "node_modules", CLAUDE_PACKAGE);
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(
+    join(directory, "package.json"),
+    JSON.stringify({ name: CLAUDE_PACKAGE, version: ENGINE_VERSION, exports: "./index.ts" }),
+  );
+  writeFileSync(join(directory, "index.ts"), "export default {};\n");
+  return { exitCode: 0, stdout: "", stderr: "" };
+};
+
+const noNetwork: InstallRunner = () => ({
+  exitCode: 1,
+  stdout: "",
+  stderr: "error: getaddrinfo ENOTFOUND registry.npmjs.org\n",
+});
+
+/** A directory from which no package of operad resolves, as in a published install. */
+async function publishedInstall(): Promise<string> {
+  // The empty node_modules keeps Bun from asking a registry.
+  const bare = await tempRoot();
+  mkdirSync(join(bare, "node_modules"), { recursive: true });
+  return bare;
 }
 
 /** A `bun add` that writes the package a local registry would have put there. */
@@ -307,47 +377,136 @@ describe("plugins over HTTP", () => {
     );
   });
 
-  test("turning on claude from its offered row installs it, shows the line it is on and adds it", async () => {
-    // A directory from which the package does not resolve, as in a published
-    // install; the empty node_modules keeps Bun from asking a registry.
-    const bare = await tempRoot();
-    mkdirSync(join(bare, "node_modules"), { recursive: true });
-    let started: () => void = () => undefined;
-    const began = new Promise<void>((resolve) => {
-      started = resolve;
-    });
-    let release: () => void = () => undefined;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const installed: string[] = [];
-    const run: InstallRunner = async (cwd, args, onProgress) => {
-      installed.push(args.join(" "));
-      onProgress?.("Resolving dependencies");
-      started();
-      await gate;
-      const name = "@operad-io/harness-claude";
-      const directory = join(cwd, "node_modules", name);
-      mkdirSync(directory, { recursive: true });
-      writeFileSync(join(directory, "package.json"), JSON.stringify({ name, version: ENGINE_VERSION, exports: "./index.ts" }));
-      writeFileSync(join(directory, "index.ts"), "export default {};\n");
-      return { exitCode: 0, stdout: "", stderr: "" };
+  test("turning on claude answers before its install ends, and the list shows the line and then the end", async () => {
+    const held = heldInstall(claudeArrives);
+    await withRig(
+      async (rig) => {
+        const response = await call(rig, "POST", { name: "claude", enabled: true }, { "x-operad-client": "desktop" });
+        expect(response.status).toBe(202);
+        const installing = {
+          package: `${CLAUDE_PACKAGE}@${ENGINE_VERSION}`,
+          name: "claude",
+          state: "installing" as const,
+          progress: "Resolving dependencies",
+        };
+        const body = (await response.json()) as { install: PluginInstall; plugin: Row };
+        expect(body.install).toEqual(installing);
+        expect(body.plugin).toMatchObject({ name: "claude", enabled: false, progress: "Resolving dependencies" });
+        // Nothing is written or recorded before the install has ended.
+        expect(rig.configText()).not.toContain("claude");
+        expect((await rig.globalFacts()).filter((fact) => fact.kind === "plugin_switched")).toEqual([]);
+        const during = await listing(rig);
+        expect(during.installs).toEqual([installing]);
+        expect(during.plugins.find((row) => row.name === "claude")?.progress).toBe("Resolving dependencies");
+
+        held.release();
+        expect(await endedInstalls(rig)).toEqual([
+          { package: `${CLAUDE_PACKAGE}@${ENGINE_VERSION}`, name: "claude", state: "installed" },
+        ]);
+        const after = (await listing(rig)).plugins.find((row) => row.name === "claude");
+        expect(after?.enabled).toBe(true);
+        expect(after?.progress).toBeUndefined();
+        expect(held.calls).toEqual(["install"]);
+        const plugins = (JSON.parse(rig.configText()) as { plugins: Record<string, unknown> }).plugins;
+        expect(plugins.claude).toEqual({ module: CLAUDE_PACKAGE, enabled: true });
+        const switched = (await rig.globalFacts()).filter((fact) => fact.kind === "plugin_switched");
+        expect(switched).toMatchObject([{ payload: { name: "claude", enabled: true, actor: { via: "desktop" } } }]);
+        expect(rig.logs.some((line) => line.includes('plugin "claude" enabled via desktop as '))).toBe(true);
+      },
+      held.run,
+      {},
+      { from: await publishedInstall() },
+    );
+  });
+
+  test("a second request to turn a plugin on joins the install that is running", async () => {
+    const held = heldInstall(claudeArrives);
+    await withRig(
+      async (rig) => {
+        // Two at once, and one after the first was answered.
+        const both = await Promise.all([
+          call(rig, "POST", { name: "claude", enabled: true }),
+          call(rig, "POST", { name: "claude", enabled: true }),
+        ]);
+        const third = await call(rig, "POST", { name: "claude", enabled: true });
+        for (const response of [...both, third]) {
+          expect(response.status).toBe(202);
+          expect(((await response.json()) as { install: PluginInstall }).install.state).toBe("installing");
+        }
+        expect((await listing(rig)).installs).toHaveLength(1);
+        held.release();
+        await endedInstalls(rig);
+        expect(held.calls).toEqual(["install"]);
+        expect((await rig.globalFacts()).filter((fact) => fact.kind === "plugin_switched")).toHaveLength(1);
+      },
+      held.run,
+      {},
+      { from: await publishedInstall() },
+    );
+  });
+
+  test("a failed install stays in the list with its reason until the plugin is asked for again", async () => {
+    let attempts = 0;
+    const run: InstallRunner = (cwd, args) => {
+      attempts += 1;
+      return attempts === 1 ? noNetwork(cwd, args) : claudeArrives(cwd, args);
     };
     await withRig(
       async (rig) => {
-        const enabling = call(rig, "POST", { name: "claude", enabled: true });
-        await began;
-        const during = ((await (await call(rig, "GET")).json()) as { plugins: Row[] }).plugins;
-        expect(during.find((row) => row.name === "claude")?.progress).toBe("Resolving dependencies");
-        release();
-        expect((await enabling).status).toBe(200);
-        expect(installed).toEqual(["install --omit=optional --no-summary"]);
-        const plugins = (JSON.parse(rig.configText()) as { plugins: Record<string, unknown> }).plugins;
-        expect(plugins.claude).toEqual({ module: "@operad-io/harness-claude", enabled: true });
+        expect((await call(rig, "POST", { name: "claude", enabled: true })).status).toBe(202);
+        const failed = await endedInstalls(rig);
+        expect(failed).toMatchObject([{ name: "claude", state: "failed" }]);
+        expect(failed[0]?.reason).toContain("the package could not be downloaded");
+        expect(failed[0]).not.toHaveProperty("progress");
+        expect((await listing(rig)).plugins.find((row) => row.name === "claude")?.enabled).toBe(false);
+        expect(rig.logs.some((line) => line.includes('plugin "claude" refused (422): '))).toBe(true);
+        expect((await rig.globalFacts()).filter((fact) => fact.kind === "plugin_switched")).toEqual([]);
+        // It stays through further lists.
+        expect((await listing(rig)).installs).toEqual(failed);
+
+        expect((await call(rig, "POST", { name: "claude", enabled: true })).status).toBe(202);
+        expect(await endedInstalls(rig)).toMatchObject([{ name: "claude", state: "installed" }]);
+        expect(attempts).toBe(2);
       },
       run,
       {},
-      { from: bare },
+      { from: await publishedInstall() },
+    );
+  });
+
+  test("turning a plugin off drops how its install failed", async () => {
+    await withRig(
+      async (rig) => {
+        await call(rig, "POST", { name: "claude", enabled: true });
+        expect(await endedInstalls(rig)).toMatchObject([{ state: "failed" }]);
+        expect((await call(rig, "POST", { name: "claude", enabled: false, confirmed: true })).status).toBe(200);
+        expect((await listing(rig)).installs).toEqual([]);
+      },
+      noNetwork,
+      { claude: { module: CLAUDE_PACKAGE, enabled: false } },
+      { from: await publishedInstall() },
+    );
+  });
+
+  test("a switch with nothing to install is answered with its end and leaves no install", async () => {
+    await withRig(
+      async (rig) => {
+        // The package is in the home already.
+        const project = join(rig.home, "plugins");
+        mkdirSync(project, { recursive: true });
+        writeFileSync(
+          join(project, "package.json"),
+          JSON.stringify({ dependencies: { [CLAUDE_PACKAGE]: ENGINE_VERSION } }),
+        );
+        await claudeArrives(project, ["install"]);
+        const response = await call(rig, "POST", { name: "claude", enabled: true });
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({ plugin: { name: "claude", enabled: true } });
+        expect((await listing(rig)).installs).toEqual([]);
+      },
+      noNetwork,
+      {},
+      { from: await publishedInstall() },
     );
   });
 
@@ -525,21 +684,17 @@ describe("plugins over HTTP", () => {
     try {
       await withRig(
         async (rig) => {
-          const enabling = call(rig, "POST", { name: "pi", enabled: true });
+          expect((await call(rig, "POST", { name: "pi", enabled: true })).status).toBe(202);
           await began;
-          const listing = await call(rig, "GET");
-          expect(listing.status).toBe(200);
-          const plugins = ((await listing.json()) as { plugins: Row[] }).plugins;
+          const during = await call(rig, "GET");
+          expect(during.status).toBe(200);
+          const plugins = ((await during.json()) as { plugins: Row[] }).plugins;
           const pi = plugins.find((row) => row.name === "pi");
           expect(pi?.progress).toBe("Resolving dependencies");
           release();
-          const enabled = await enabling;
-          expect(enabled.status).toBe(200);
-          expect(((await enabled.json()) as { plugin: Row }).plugin).toMatchObject({
-            name: "pi",
-            enabled: true,
-          });
-          const after = ((await (await call(rig, "GET")).json()) as { plugins: Row[] }).plugins;
+          expect(await endedInstalls(rig)).toMatchObject([{ name: "pi", state: "installed" }]);
+          const after = (await listing(rig)).plugins;
+          expect(after.find((row) => row.name === "pi")).toMatchObject({ enabled: true });
           expect(after.find((row) => row.name === "pi")?.progress).toBeUndefined();
         },
         // The file does not name pi: the line goes on the row that offers it.
@@ -581,10 +736,11 @@ describe("plugins over HTTP", () => {
     );
     await withRig(async (rig) => {
       const response = await call(rig, "POST", { install: "http-signed@1.0.0", confirmed: true });
-      expect(response.status).toBe(200);
-      const plugin = ((await response.json()) as { plugin: Row }).plugin;
+      expect(response.status).toBe(202);
+      expect(await endedInstalls(rig)).toMatchObject([{ name: "signed", state: "installed" }]);
+      const plugin = (await listing(rig)).plugins.find((row) => row.name === "signed");
       expect(plugin).toMatchObject({ name: "signed", enabled: false });
-      expect(plugin.signedIn).toBeUndefined();
+      expect(plugin?.signedIn).toBeUndefined();
     }, run);
   });
 
@@ -742,7 +898,40 @@ export default definePlugin({ name: "declared", kind: "domain", version: "2.0.0"
     }, run);
   });
 
-  test("installing answers the new entry turned off, and it stays off until enabled", async () => {
+  test("an install from npm answers before it ends, and a second request joins it", async () => {
+    const held = heldInstall(fakeInstall("http-fixture", "http-added"));
+    await withRig(async (rig) => {
+      const before = rig.configText();
+      const request = { install: "http-fixture@1.2.3", confirmed: true };
+      const installing = {
+        package: "http-fixture@1.2.3",
+        state: "installing" as const,
+        progress: "Resolving dependencies",
+      };
+      // The first answer comes before the command has printed anything.
+      const first = await call(rig, "POST", request);
+      expect(first.status).toBe(202);
+      expect(await first.json()).toMatchObject({ install: { package: "http-fixture@1.2.3", state: "installing" } });
+      await waitUntil(() => held.calls.length === 1);
+      const second = await call(rig, "POST", request);
+      expect(second.status).toBe(202);
+      expect(await second.json()).toEqual({ install: installing });
+      const during = await listing(rig);
+      expect(during.installs).toEqual([installing]);
+      expect(during.plugins.map((row) => row.name)).not.toContain("http-added");
+      expect(rig.configText()).toBe(before);
+      // A request that would join still asks to confirm.
+      expect((await call(rig, "POST", { install: "http-fixture@1.2.3" })).status).toBe(409);
+
+      held.release();
+      await endedInstalls(rig);
+      expect(held.calls).toEqual(["add"]);
+      expect((await listing(rig)).plugins.map((row) => row.name)).toContain("http-added");
+      expect(rig.logs.filter((line) => line.includes('plugin installed from "http-fixture@1.2.3"'))).toHaveLength(1);
+    }, held.run);
+  });
+
+  test("an installed package is listed turned off, and stays off until enabled", async () => {
     const run = fakeInstall("http-fixture", "http-added");
     await withRig(async (rig) => {
       const response = await call(
@@ -751,8 +940,11 @@ export default definePlugin({ name: "declared", kind: "domain", version: "2.0.0"
         { install: "http-fixture@1.2.3", confirmed: true },
         { "x-operad-client": "desktop" },
       );
-      expect(response.status).toBe(200);
-      const { plugin } = (await response.json()) as { plugin: Row };
+      expect(response.status).toBe(202);
+      expect(await endedInstalls(rig)).toEqual([
+        { package: "http-fixture@1.2.3", name: "http-added", state: "installed" },
+      ]);
+      const plugin = (await listing(rig)).plugins.find((row) => row.name === "http-added");
       expect(plugin).toMatchObject({
         name: "http-added",
         version: null,
@@ -792,7 +984,7 @@ export default definePlugin({ name: "declared", kind: "domain", version: "2.0.0"
     }, run);
   });
 
-  test("a package that is not an operad plugin is refused with its reason", async () => {
+  test("a package that is not an operad plugin fails in the list with its reason", async () => {
     const run = fakeInstall(
       "plain-http",
       "plain",
@@ -801,11 +993,11 @@ export default definePlugin({ name: "declared", kind: "domain", version: "2.0.0"
     );
     await withRig(async (rig) => {
       const before = rig.configText();
-      const refused = await call(rig, "POST", { install: "plain-http", confirmed: true });
-      expect(refused.status).toBe(422);
-      expect(((await refused.json()) as { error: { message: string } }).error.message).toContain(
-        "not an operad plugin",
-      );
+      expect((await call(rig, "POST", { install: "plain-http", confirmed: true })).status).toBe(202);
+      const failed = await endedInstalls(rig);
+      expect(failed).toMatchObject([{ package: "plain-http", state: "failed" }]);
+      expect(failed[0]?.reason).toContain("not an operad plugin");
+      expect(rig.logs.some((line) => line.includes('plugin "plain-http" refused (422): '))).toBe(true);
       expect(rig.configText()).toBe(before);
     }, run);
   });
