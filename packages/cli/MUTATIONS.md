@@ -715,3 +715,12 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 | T-0856-M8 | packages/cli/src/main.ts | a reload did not wait for a client install | ``` serve while it runs an install a client asked for > keeps a change until the install has ended, and then reloads ``` |
 | T-0856-M10 | packages/cli/src/main.ts | the reload after the own install of serve did not wait for a client install | ``` serve while it runs an install a client asked for > keeps the reload for its own install until the client's has ended ``` |
 | T-0856-M12 | packages/cli/src/main.ts | a stop of serve did not end a client install | ``` serve while it runs an install a client asked for > ends the install when it is stopped ``` |
+
+## T-0856 — a reload keeps the failed installs
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0856-M13 | packages/cli/src/main.ts | a reloading serve did not hand its failed installs on | ``` serve while it runs an install a client asked for > lists a failed install again after each reload ``` |
+| T-0856-M14 | packages/cli/src/main.ts | a stopped serve handed its failed installs on too | ``` serve while it runs an install a client asked for > lists no failed install after a stop ``` |
+| T-0856-M15 | packages/cli/src/plugin-installs.ts | a failure was taken over although the home had changed for it | ``` serve while it runs an install a client asked for > drops a failed install over a reload when the configuration of its package changed ``` |
+| T-0856-M16 | packages/cli/src/main.ts | what the home holds for an install left out the package | ``` serve while it runs an install a client asked for > drops a failed install over a reload when its package has arrived ``` |
