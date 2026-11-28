@@ -415,3 +415,22 @@ _The second "## T-0766" section above repeats the rows of the first; the rows of
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0831-M13 | packages/harness/pi/skills/setup/SKILL.md | the guide named bare `pi auth login` | `the setup guide names no bare pi command for the ChatGPT login, which operad's own pi is not` |
+
+## T-0842 — the pi login's providers, key question, time limits and reasons
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0842-M1 | packages/harness/pi/src/login.ts | the providers offered in pi's order | `pi/login > offers the common providers first, then by name, and shows the id beside a shared label` |
+| T-0842-M2 | packages/harness/pi/src/login-providers.ts | the rest ordered by id, not by name | `the login's providers > the common four come first, then the rest by name, not by id` |
+| T-0842-M3 | packages/harness/pi/src/login-providers.ts | a shared label shown without the id | `the login's providers > only a shared label is followed by the id` |
+| T-0842-M4 | packages/harness/pi/src/login.ts | the key question had no `url` | `pi/login > the key question has the provider's key page, the sentence about billing and the command` |
+| T-0842-M5 | packages/harness/pi/src/login.ts | the key question said only pi's words | `pi/login > the key question has the provider's key page, the sentence about billing and the command` |
+| T-0842-M6 | packages/harness/pi/src/login.ts | the key question carried no command | `pi/login > the key question has the provider's key page, the sentence about billing and the command` |
+| T-0842-M7 | packages/harness/pi/src/login.ts | a key question did not start the time limit again | `pi/login > a question before the key has ten minutes from the choice, and the key starts them again` |
+| T-0842-M8 | packages/harness/pi/src/login.ts | pi's questions kept what was left of the provider choice's limit | `pi/login > a question before the key has ten minutes from the choice, and the key starts them again` |
+| T-0842-M9 | packages/harness/pi/src/login.ts | an unanswered provider question read as cancelled | `pi/login > leaving the provider question unanswered ends the login as timed out` |
+| T-0842-M10 | packages/harness/pi/src/login.ts | an unanswered choice of pi's read as cancelled | `pi/login > leaving a question of pi's unanswered ends the login as timed out` |
+| T-0842-M11 | packages/harness/pi/src/login.ts | an unanswered key question read as cancelled | `pi/login > leaving the key question unanswered ends the login as timed out` |
+| T-0842-M12 | packages/harness/pi/src/login.ts | a question left blank read as timed out | `pi/login > a question left blank ends the login as cancelled` |
+| T-0842-M13 | packages/harness/pi/src/login.ts | pi's failure message replaced by the cancel line | `pi/login > a key pi refuses ends the login with pi's message` |
+| T-0842-M14 | packages/harness/pi/src/login-protocol.ts | the child gave up after one key limit, before its hub | `the login's providers > the child's own limit ends after the two limits that can follow the choice` |

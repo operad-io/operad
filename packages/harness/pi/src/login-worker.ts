@@ -10,6 +10,7 @@ import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { messageOf } from "@operad-io/engine";
 import { findPi, loadPi } from "./pi-install.ts";
 import {
+  CHILD_TIMEOUT_MS,
   type LoginCommand,
   type LoginLine,
   type LoginNotice,
@@ -17,9 +18,6 @@ import {
   type LoginProvider,
   type LoginStart,
 } from "./login-protocol.ts";
-
-/** How long the whole login may take; a started login aborts after this. */
-export const LOGIN_TIMEOUT_MS = 300_000;
 
 type AuthInteraction = Parameters<ModelRuntime["login"]>[2];
 type AuthPrompt = Parameters<AuthInteraction["prompt"]>[0];
@@ -143,7 +141,7 @@ async function main(): Promise<void> {
   const controller = new AbortController();
   const timer = setTimeout(() => {
     controller.abort(new Error("the login timed out"));
-  }, LOGIN_TIMEOUT_MS);
+  }, CHILD_TIMEOUT_MS);
   let nextId = 0;
   const waiting = new Map<number, (value: string) => void>();
   const interaction: AuthInteraction = {

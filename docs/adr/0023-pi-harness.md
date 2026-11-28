@@ -75,8 +75,22 @@ library is imported only in that child, never in the hub. The child creates the
 `ModelRuntime` of D4, reports the providers that can log in with an API key, and
 waits for the step's commands; the step puts every prompt and question of the
 login to the person with `ctx.ask` (ADR 0008) and writes the answer back on the
-child's stdin. The login has 300 seconds from its start and can be cancelled; a
-timeout or a cancel stops the child, and no credential is written then.
+child's stdin. The login can be cancelled, and each part of it has its own time
+limit: 300 seconds from the start for the provider question; 600 seconds from the
+choice for pi's own questions, started again when a question for a key opens,
+because a person may have to make the key first; and 300 seconds for the model
+question (below). The home's `ask.graceSecs` (ADR 0008) narrows each question as
+it does any other. A timeout or a cancel stops the child. One that comes before
+the credential is written writes none.
+
+A login that fails says why in one line, the step's `data.message`. A question
+nobody answered in time, or a silent child, is `the login timed out`; a question
+of pi's that the person submits blank is `the login was cancelled`; a model
+question that gets no model is `the login finished but no model was chosen`; and a
+failure of pi's own login, such as a key it refuses, is pi's message. A key
+question takes no blank answer, so a person leaves it by cancelling the run, which
+then ends as cancelled. pi may store a key without trying it, and then a wrong key
+shows only when a model is first called.
 
 operad starts no subscription (OAuth) login, ChatGPT's included: no authorize
 URL, device code or pasted redirect of one reaches a question, and the child
@@ -95,7 +109,24 @@ whether pi is signed in, as it does for `claude` and `codex`: `signedIn` reads
 restart of `serve`.
 
 The providers and the models are pi's own catalog, read through the child and
-`ctx.harnessModels`; operad names no provider or model of its own. When the
+`ctx.harnessModels`; operad adds none to it and names no model of its own. It
+names providers for two things only, because a person who does not know them
+cannot tell dozens of ids apart:
+
+- The order of the provider question: Anthropic, OpenAI, Google and OpenRouter
+  first, the common ones, then the rest in the order of their names. A label two
+  providers share is followed by each one's id.
+- The page where a provider's key is made, a table by provider id. A question for
+  a key carries it as the question's `url` (ADR 0008 D8). A provider with no known
+  page, or one the table does not have, gets no `url`. The address is a constant
+  of operad's and never text from pi or a models file.
+
+A question for a key also says in one sentence that the provider bills a key
+separately from a Claude or ChatGPT subscription and that a ChatGPT plan logs in
+with the command instead, which it carries in `command` as the first question
+does.
+
+When the
 `models` setting names no list, the step asks `pi --list-models` again once the
 login is done, because a list operad kept from before the login lacks the models
 the new credential opens. The model

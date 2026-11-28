@@ -10,6 +10,7 @@ import { join } from "node:path";
 import {
   Runner,
   definePlugin,
+  createViews,
   openLog,
   type PluginStepResult,
   type RunLookup,
@@ -99,6 +100,48 @@ describe("a bot without a model login", () => {
       expect(bot["model"]).toBe("login/a");
       expect(bot["harness"]).toBe("login");
     } finally {
+      await log.close();
+    }
+  });
+
+  test("a failed login leaves the item, and the bot's last run says why", async () => {
+    const timedOut = definePlugin({
+      name: "login",
+      kind: "harness",
+      version: "0.0.0",
+      capabilities: { accessLevels: ["ask", "full"] },
+      signedIn: async () => false,
+      steps: [
+        {
+          name: "login",
+          results: ["done", "failed"],
+          run: (): PluginStepResult => ({ result: "failed", data: { message: "the login timed out" } }),
+        },
+      ],
+    });
+    const r = await rig({ default: { harness: "login" } }, ["claude", "pi"], undefined, [timedOut]);
+    const found = r.registry.flow("bot:login");
+    if (found === undefined) throw new Error("the login flow is not loaded");
+    const log = openLog({ path: join(r.root, "log", "log.sqlite") });
+    const views = createViews({ registry: r.registry, store: r.store, log, onLog: () => undefined });
+    try {
+      const info = await log.startRun("bot:login", "bot:default");
+      const run = new Runner({
+        log,
+        flow: found.flow,
+        runId: info.runId,
+        registry: r.registry,
+        params: null,
+        object: { type: "bot", id: "default" },
+      }).run();
+      expect(await run).toBe("ended");
+      expect((await views.get("bot:default")).lastRun).toMatchObject({
+        outcome: "failed",
+        reason: "the login timed out",
+      });
+      expect((await r.registry.standing()).map((item) => item.id)).toEqual(["login:default"]);
+    } finally {
+      views.close();
       await log.close();
     }
   });
