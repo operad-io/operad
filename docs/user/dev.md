@@ -618,7 +618,9 @@ bun (`bun add -g @earendil-works/pi-coding-agent`) or npm
 installs `@earendil-works/pi-coding-agent` `1.7.0` into the home's plugin
 project as above; that needs the network once. A failed download says why
 (`operad serve` writes it to pi's install log) and does not stop `operad init`
-or `serve`; the next start tries again, and so does `operad plugin enable pi`. A
+or `serve`; the next start tries again, and so does `operad plugin enable pi`.
+The same holds for an install that waited too long for another one in the home,
+or that ended without the library there whole. A
 fault on your machine, such as a `plugins/package.json` that is not valid or a
 refused permission, does fail `operad init`. The oldest pi it
 accepts is `1.5.0`. With neither a `pi` on `PATH` nor the one operad installed

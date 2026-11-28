@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { PI_CODING_AGENT_VERSION } from "../src/defaults.ts";
 import { main, type CliIo } from "../src/main.ts";
 import type { InstallRunner } from "@operad-io/engine";
+import { LockTimeoutError } from "@operad-io/engine/platform";
 import { cleanupTempRoots, tempRoot } from "../../engine/test/plugin/support.ts";
 import { fakePi } from "./fake-pi.ts";
 
@@ -266,6 +267,28 @@ describe("`operad init` finds the agent on PATH", () => {
     const second = await initWith(root, [], { piTarball: tarball });
     expect(second.code).toBe(0);
     expect(second.output.text()).toContain("pi: pi 1.7.0");
+  });
+
+  test.each([
+    {
+      name: "ends well without the library",
+      installRun: (() => ({ exitCode: 0, stdout: "", stderr: "" })) satisfies InstallRunner,
+      reason: "does not resolve",
+    },
+    {
+      name: "waits too long for another install",
+      installRun: (() => {
+        throw new LockTimeoutError("/home/plugins/.install.lock", "pid 1");
+      }) satisfies InstallRunner,
+      reason: "is held by pid 1",
+    },
+  ])("a pi install that $name does not fail init", async ({ installRun, reason }) => {
+    const root = await tempRoot();
+    const { code, output } = await initWith(root, [], { installRun });
+    expect(output.errors()).toBe("");
+    expect(code).toBe(0);
+    const [line] = output.text().split("\n").filter((text) => text.startsWith("pi: not set up: "));
+    expect(line).toContain(reason);
   });
 
   test("a home with operad's pi at an older pin is moved to the new one", async () => {

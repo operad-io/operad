@@ -194,11 +194,16 @@ function heldInstall(then: InstallRunner): {
   readonly run: InstallRunner;
   readonly calls: string[];
   readonly release: () => void;
+  /** The signal the last command was given. */
+  readonly signal: () => AbortSignal | undefined;
 } {
   const gate = Promise.withResolvers<void>();
   const calls: string[] = [];
+  let given: AbortSignal | undefined;
   return {
+    signal: () => given,
     run: async (cwd, args, onProgress, signal) => {
+      given = signal;
       calls.push(args[0] ?? "");
       onProgress?.("Resolving dependencies");
       await gate.promise;
@@ -437,9 +442,104 @@ describe("plugins over HTTP", () => {
         held.release();
         await endedInstalls(rig);
         expect(held.calls).toEqual(["install"]);
-        expect((await rig.globalFacts()).filter((fact) => fact.kind === "plugin_switched")).toHaveLength(1);
+        // One install, and a record of each request for it.
+        expect((await rig.globalFacts()).filter((fact) => fact.kind === "plugin_switched")).toHaveLength(3);
       },
       held.run,
+      {},
+      { from: await publishedInstall() },
+    );
+  });
+
+  test("each request that joins an install is recorded and logged with its caller", async () => {
+    const held = heldInstall(claudeArrives);
+    await withRig(
+      async (rig) => {
+        for (const client of ["desktop", "phone"]) {
+          const response = await call(rig, "POST", { name: "claude", enabled: true }, { "x-operad-client": client });
+          expect(response.status).toBe(202);
+        }
+        held.release();
+        await endedInstalls(rig);
+        expect(held.calls).toEqual(["install"]);
+        const switched = (await rig.globalFacts()).filter((fact) => fact.kind === "plugin_switched");
+        expect(switched).toMatchObject([
+          { payload: { actor: { via: "desktop" } } },
+          { payload: { actor: { via: "phone" } } },
+        ]);
+        for (const client of ["desktop", "phone"]) {
+          expect(rig.logs.some((line) => line.includes(`plugin "claude" enabled via ${client} as `))).toBe(true);
+        }
+      },
+      held.run,
+      {},
+      { from: await publishedInstall() },
+    );
+  });
+
+  /** An install that runs until it is ended. */
+  function endlessInstall(): { readonly run: InstallRunner; readonly started: Promise<void> } {
+    const started = Promise.withResolvers<void>();
+    return {
+      run: async (_cwd, _args, onProgress, signal) => {
+        onProgress?.("Resolving dependencies");
+        const ended = Promise.withResolvers<void>();
+        signal?.addEventListener("abort", () => ended.resolve(), { once: true });
+        started.resolve();
+        await ended.promise;
+        return { exitCode: 1, stdout: "", stderr: "" };
+      },
+      started: started.promise,
+    };
+  }
+
+  const OFF = { claude: { module: CLAUDE_PACKAGE, enabled: false } };
+
+  test.each([
+    { name: "a plugin the file names", plugins: OFF },
+    { name: "a plugin the file does not name yet", plugins: {} },
+  ])("turning off $name ends its install, and it stays off", async ({ plugins }) => {
+    const endless = endlessInstall();
+    await withRig(
+      async (rig) => {
+        expect((await call(rig, "POST", { name: "claude", enabled: true })).status).toBe(202);
+        await endless.started;
+        // Without the confirmation nothing ends.
+        expect((await call(rig, "POST", { name: "claude", enabled: false })).status).toBe(409);
+        expect(rig.installs.busy()).toBe(true);
+        const off = await call(rig, "POST", { name: "claude", enabled: false, confirmed: true });
+        expect(off.status).toBe(200);
+        expect(((await off.json()) as { plugin: Row }).plugin).toMatchObject({ name: "claude", enabled: false });
+        expect(rig.installs.busy()).toBe(false);
+        const after = await listing(rig);
+        expect(after.installs).toEqual([]);
+        expect(after.plugins.find((row) => row.name === "claude")?.enabled).toBe(false);
+        expect(rig.logs.some((line) => line.includes('"claude" was turned off while it was being installed'))).toBe(true);
+        const switched = (await rig.globalFacts()).filter((fact) => fact.kind === "plugin_switched");
+        expect(switched).toMatchObject([{ payload: { name: "claude", enabled: false } }]);
+      },
+      endless.run,
+      plugins,
+      { from: await publishedInstall() },
+    );
+  });
+
+  test("an install that ends well after its plugin was turned off turns nothing on", async () => {
+    // A command that was past stopping when the switch came.
+    const held = heldInstall(claudeArrives);
+    await withRig(
+      async (rig) => {
+        expect((await call(rig, "POST", { name: "claude", enabled: true })).status).toBe(202);
+        await waitUntil(() => held.calls.length === 1);
+        const off = call(rig, "POST", { name: "claude", enabled: false, confirmed: true });
+        await waitUntil(() => held.signal()?.aborted === true);
+        held.release();
+        expect((await off).status).toBe(200);
+        expect((await listing(rig)).plugins.find((row) => row.name === "claude")?.enabled).toBe(false);
+        expect((await listing(rig)).installs).toEqual([]);
+      },
+      held.run,
+      // The file does not name it, so switching it off writes nothing over a late switch on.
       {},
       { from: await publishedInstall() },
     );
@@ -927,7 +1027,7 @@ export default definePlugin({ name: "declared", kind: "domain", version: "2.0.0"
       await endedInstalls(rig);
       expect(held.calls).toEqual(["add"]);
       expect((await listing(rig)).plugins.map((row) => row.name)).toContain("http-added");
-      expect(rig.logs.filter((line) => line.includes('plugin installed from "http-fixture@1.2.3"'))).toHaveLength(1);
+      expect(rig.logs.filter((line) => line.includes('plugin installed from "http-fixture@1.2.3"'))).toHaveLength(2);
     }, held.run);
   });
 

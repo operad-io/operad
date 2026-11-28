@@ -41,6 +41,35 @@ describe("a test and the package registry", () => {
     expect([await inherited.exited, await asked.exited]).toEqual([0, 0]);
   });
 
+  test("a child started with no environment asks a registry that cannot answer", () => {
+    const command = ["sh", "-c", 'printf %s "$BUN_CONFIG_REGISTRY"'];
+    expect(Bun.spawnSync(command).stdout.toString()).toBe(UNREACHABLE_REGISTRY);
+    expect(Bun.spawnSync({ cmd: command }).stdout.toString()).toBe(UNREACHABLE_REGISTRY);
+    expect(Bun.spawnSync(command, { stderr: "ignore" }).stdout.toString()).toBe(UNREACHABLE_REGISTRY);
+  });
+
+  test("a child that opts in with the machine's registry is given no other", () => {
+    const env = { ...process.env, BUN_CONFIG_REGISTRY: undefined, [REAL_REGISTRY_OPT_IN]: "1" };
+    const command = ["sh", "-c", 'printf %s "${BUN_CONFIG_REGISTRY-unset}"'];
+    expect(Bun.spawnSync(command, { env }).stdout.toString()).toBe("unset");
+  });
+
+  test("the preload keeps the registry the machine configures for a child that opts in", () => {
+    const mirror = "http://127.0.0.1:4873/";
+    const preload = JSON.stringify(new URL("../test-registry.ts", import.meta.url).pathname);
+    const program = `const registry = await import(${preload}); registry.keepTestsOffTheRegistry(); process.stdout.write(process.env[registry.MACHINE_REGISTRY] ?? "unset");`;
+    const env = { ...machineEnv(), BUN_CONFIG_REGISTRY: mirror, TEST_MACHINE_REGISTRY: undefined };
+    expect(Bun.spawnSync([process.execPath, "-e", program], { env }).stdout.toString()).toBe(mirror);
+  });
+
+  test("a serve behind flags of its program is refused", () => {
+    const env = {};
+    expect(serveMayReachRegistry(["bun", "--no-env-file", "cli.ts", "serve"], env)).toBe(true);
+    expect(serveMayReachRegistry(["bun", "run", "--silent", "/repo/cli", "serve"], env)).toBe(true);
+    expect(serveMayReachRegistry(["operad", "--verbose", "serve"], env)).toBe(true);
+    expect(serveMayReachRegistry(["bun", "--smol", "cli.ts", "serve", "stop"], env)).toBe(false);
+  });
+
   test("only a command that starts serve is looked at", () => {
     const env = {};
     expect(serveMayReachRegistry(["operad", "serve", "stop"], env)).toBe(false);
