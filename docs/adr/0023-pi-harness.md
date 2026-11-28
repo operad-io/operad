@@ -83,11 +83,14 @@ question (below). The home's `ask.graceSecs` (ADR 0008) narrows each question as
 it does any other. A timeout or a cancel stops the child. One that comes before
 the credential is written writes none.
 
-A login that fails says why in one line, the step's `data.message`: an unanswered
-question or a silent child is `the login timed out`, a question the person leaves
-unanswered on purpose is `the login was cancelled`, and a failure of pi's own
-login, such as a key it refuses, is pi's message. pi may store a key without
-trying it, and then a wrong key shows only when a model is first called.
+A login that fails says why in one line, the step's `data.message`. A question
+nobody answered in time, or a silent child, is `the login timed out`; a question
+of pi's that the person submits blank is `the login was cancelled`; a model
+question that gets no model is `the login finished but no model was chosen`; and a
+failure of pi's own login, such as a key it refuses, is pi's message. A key
+question takes no blank answer, so a person leaves it by cancelling the run, which
+then ends as cancelled. pi may store a key without trying it, and then a wrong key
+shows only when a model is first called.
 
 operad starts no subscription (OAuth) login, ChatGPT's included: no authorize
 URL, device code or pasted redirect of one reaches a question, and the child
