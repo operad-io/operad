@@ -5,7 +5,7 @@
  */
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   Runner,
@@ -16,7 +16,7 @@ import {
   type RunLookup,
 } from "@operad-io/engine";
 import { loginBotFor } from "../src/login.ts";
-import { cleanupRoots, rig } from "./support.ts";
+import { cleanupRoots, rig, writeBotConfig } from "./support.ts";
 
 afterAll(cleanupRoots);
 
@@ -193,6 +193,75 @@ describe("a bot without a model login", () => {
     const r = await rig({ default: {} }, ["claude", "pi"], undefined, [loginHarness()]);
     const items = await r.registry.standing();
     expect(items.map((item) => item.id)).toEqual(["login:default"]);
+  });
+});
+
+describe("the bot a chat that is not signed in logs in to", () => {
+  /** An agent that can log in and whose reply fails for want of a sign-in. */
+  const signedOut = definePlugin({
+    name: "login",
+    kind: "harness",
+    version: "0.0.0",
+    capabilities: { accessLevels: ["plan", "ask", "edits", "full"] },
+    steps: [
+      { name: "login", results: ["done"], run: (): PluginStepResult => ({ result: "done" }) },
+      {
+        name: "agent",
+        resumable: true,
+        results: ["done", "failed"],
+        run: (): PluginStepResult => ({
+          result: "failed",
+          data: { reason: "model_error", message: "no key", signInCommand: "login auth" },
+        }),
+      },
+    ],
+  });
+
+  /** A rig whose settings get `bots` after the bot objects were made, so no object has them. */
+  async function later(bots: Record<string, unknown>) {
+    const r = await rig({}, ["claude", "pi"], undefined, [signedOut]);
+    writeBotConfig(r.home, bots);
+    return r;
+  }
+
+  async function target(r: Awaited<ReturnType<typeof rig>>, params: Record<string, unknown>) {
+    return r.registry.runStep("bot/login-target", params, { runId: "run-target", object: undefined });
+  }
+
+  test("is the chat's own, then default, then the first by name, as the settings name them", async () => {
+    const named = { harness: "login" };
+    const r = await later({ zed: named, amy: named, default: named });
+    expect((await target(r, { agent: "login", bot: "zed" })).data).toEqual({ bot: "zed" });
+    expect((await target(r, { agent: "login" })).data).toEqual({ bot: "default" });
+
+    writeBotConfig(r.home, { zed: named, amy: named, default: { harness: "claude" } });
+    expect((await target(r, { agent: "login", bot: "gone" })).data).toEqual({ bot: "amy" });
+  });
+
+  test("takes a bot that names no agent, and none for an agent with no login", async () => {
+    const r = await later({ default: { harness: "claude" }, zed: {} });
+    expect((await target(r, { agent: "login" })).data).toEqual({ bot: "zed" });
+    expect((await target(r, { agent: "claude" })).data).toEqual({});
+  });
+
+  test("fails with the reason when the settings cannot be read", async () => {
+    const r = await later({});
+    writeFileSync(join(r.home, "config.json"), "{");
+    const outcome = await target(r, { agent: "login" });
+    expect(outcome.result).toBe("failed");
+    expect(String(outcome.data?.message)).toContain("cannot read the bot settings");
+  });
+
+  test("is named in the chat's failure for a bot no list has read yet", async () => {
+    const r = await rig({ default: { harness: "claude" } }, ["claude", "pi"], undefined, [signedOut]);
+    const chat = await r.open("default", { agent: "login" });
+    writeBotConfig(r.home, { default: { harness: "claude" }, zed: { harness: "login" } });
+    await r.say(chat, "hello");
+    const outcome = await r.reply(chat);
+
+    expect(outcome.data?.message).toBe(
+      'The reply failed: bot "default" is not signed in to a model. Log in with `operad bot:login zed`.',
+    );
   });
 });
 

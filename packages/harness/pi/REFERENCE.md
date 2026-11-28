@@ -126,7 +126,7 @@ when the run stops, what is still held is written before the Result.
 | `finalMessage` | string or null | yes | `getLastAssistantText()` |
 | `reason` | string | on `failed` | a short condition name: `invalid_input`, `session_missing`, `model_missing`, `model_error` (also used for an unexpected error) |
 | `message` | string | on `failed` | human text; names the field or path at fault |
-| `signInCommand` | string | no | on `failed`, when pi's message starts `No API key found for`: `pi auth login <provider>`, with the whole command in place of `pi` for the home copy. A chat words such a failure itself (ADR 0027 D7) |
+| `signInCommand` | string | no | on `failed`, when pi's message starts `No API key found for`: `pi auth login <provider>`, for the provider of the message or else of the run's model; `pi` alone when neither names one. `pi` is the whole command that runs operad's own install when none is on `PATH`. A chat words such a failure itself (ADR 0027 D7) |
 
 ## Exit codes
 

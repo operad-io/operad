@@ -17,7 +17,6 @@ import {
   chatgptLoginCommand,
   findPi,
   homePiPackageDir,
-  signInCommandOf,
 } from "../src/pi-install.ts";
 
 afterAll(cleanupTempRoots);
@@ -105,14 +104,6 @@ console.log(JSON.stringify({ logged, list: models?.list }));
       args: ["auth", "login", "openai-codex"],
       leaked: null,
     });
-  });
-
-  test("is named whole in the sign-in command, and a pi on PATH by name", () => {
-    const own = findPi("pi", { home });
-    expect(signInCommandOf(own)).toBe(
-      `${process.execPath} --no-env-file --config=/dev/null '${join(homePiPackageDir(home), "dist", "cli.js")}' auth login <provider>`,
-    );
-    expect(signInCommandOf({ command: "pi", args: [] })).toBe("pi auth login <provider>");
   });
 
   test("is refused when its package names no pi program", () => {

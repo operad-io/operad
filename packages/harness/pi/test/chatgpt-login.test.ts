@@ -10,7 +10,7 @@ import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanupTempRoots, tempRoot } from "../../process/test/support.ts";
 import { createPiHarnessPlugin } from "../src/index.ts";
-import { PI_PACKAGE, PI_VERSION, chatgptLoginCommand, homePiPackageDir } from "../src/pi-install.ts";
+import { PI_PACKAGE, PI_VERSION, chatgptLoginCommand, homePiPackageDir, signInCommandFor } from "../src/pi-install.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -68,6 +68,18 @@ describe("the ChatGPT login command", () => {
   test("names the `command` setting when it is one", async () => {
     const root = await tempRoot();
     expect(chatgptLoginCommand("/opt/pi/bin/pi", { home: root })).toBe("/opt/pi/bin/pi auth login openai-codex");
+  });
+});
+
+describe("the command that signs pi in", () => {
+  test("logs the provider in with operad's own pi, and is that pi alone when no provider is known", async () => {
+    const root = await tempRoot();
+    const home = join(root, "home");
+    const own = installHomePi(home);
+    const empty = join(root, "empty");
+    mkdirSync(empty);
+    expect(signInCommandFor("anthropic", "pi", { path: empty, home })).toBe(`${RUN} ${own} auth login anthropic`);
+    expect(signInCommandFor(undefined, "pi", { path: empty, home })).toBe(`${RUN} ${own}`);
   });
 });
 

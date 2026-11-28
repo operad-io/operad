@@ -246,40 +246,49 @@ export function findHomePi(home: string, floor: string = PI_FLOOR): PiInstall | 
   return { command: process.execPath, args: [...BUN_FLAGS, programOf(dir)], realPath: dir, ...install };
 }
 
-/** The arguments of pi's own ChatGPT login, the `openai-codex` provider. */
-const CHATGPT_LOGIN_ARGS = "auth login openai-codex";
-
 /** A command and what goes before its arguments, as a person types them in a shell. */
 export function commandLine(pi: Pick<PiInstall, "command" | "args">): string {
   return [pi.command, ...pi.args].map(shellWord).join(" ");
 }
 
 /**
- * The command a failed reply names for signing in to a provider: `pi` by name,
- * or the whole command of the pi operad installed in the home.
- */
-export function signInCommandOf(pi: Pick<PiInstall, "command" | "args">): string {
-  const name = pi.args.length === 0 ? DEFAULT_PI_COMMAND : commandLine(pi);
-  return `${name} auth login <provider>`;
-}
-
-/**
- * The command a person runs to log in to their ChatGPT plan with pi itself:
- * `pi auth login openai-codex` when `pi` is on PATH (or the `command` setting
+ * The pi a person types: `pi` when it is on PATH (or the `command` setting
  * names a command), else the full command that runs the pi operad installed in
- * the home on operad's Bun. operad never starts that login (ADR 0023 D11); it only reads pi's
- * auth file afterwards.
+ * the home on operad's Bun.
  */
-export function chatgptLoginCommand(command: string = DEFAULT_PI_COMMAND, options: FindPiOptions = {}): string {
+function typedCommand(command: string, options: FindPiOptions): string {
   if (locate(command, options) === undefined && command === DEFAULT_PI_COMMAND && options.home !== undefined) {
     try {
       const own = findHomePi(options.home);
-      if (own !== undefined) return `${commandLine(own)} ${CHATGPT_LOGIN_ARGS}`;
+      if (own !== undefined) return commandLine(own);
     } catch {
       // A home pi that cannot be used is not one to name.
     }
   }
-  return `${shellWord(command)} ${CHATGPT_LOGIN_ARGS}`;
+  return shellWord(command);
+}
+
+/**
+ * The command a person runs to log in to a provider with pi itself:
+ * `pi auth login <id>`. With no provider known it is pi alone, where `/login`
+ * lists them.
+ */
+export function signInCommandFor(
+  provider: string | undefined,
+  command: string = DEFAULT_PI_COMMAND,
+  options: FindPiOptions = {},
+): string {
+  const typed = typedCommand(command, options);
+  return provider === undefined ? typed : `${typed} auth login ${shellWord(provider)}`;
+}
+
+/**
+ * The command a person runs to log in to their ChatGPT plan, pi's
+ * `openai-codex` provider. operad never starts that login (ADR 0023 D11); it
+ * only reads pi's auth file afterwards.
+ */
+export function chatgptLoginCommand(command: string = DEFAULT_PI_COMMAND, options: FindPiOptions = {}): string {
+  return signInCommandFor("openai-codex", command, options);
 }
 
 /** The library's own module type, for the call sites. */

@@ -9,8 +9,8 @@ import { isRecord, parseObjectId, type StepContext } from "@operad-io/engine";
 /** The reason a failure entry and its step carry. */
 export const NOT_SIGNED_IN = "not_signed_in";
 
-/** The bot a login goes to when the chat's own bot cannot take it. */
-const DEFAULT_BOT = "default";
+/** The bot plugin's step that names the bot to log in. */
+const LOGIN_TARGET_STEP = "bot/login-target";
 
 /** What a failed reply records when its agent is not signed in. */
 export interface NotSignedIn {
@@ -41,27 +41,24 @@ export function notSignedInOf(value: unknown): NotSignedIn | undefined {
 }
 
 /**
- * The bot whose login signs `agent` in: the chat's own, then `default`, then by
- * name. Undefined when operad cannot log this agent in.
+ * The bot whose login signs `agent` in, as the bot plugin answers from its
+ * settings. Undefined when operad cannot log this agent in, or the bot plugin
+ * cannot say.
  */
 async function loginBot(ctx: StepContext, agent: string, own: string | undefined): Promise<string | undefined> {
-  const loaded = (use: string): boolean => ctx.stepLoaded?.(use) === true;
-  if (!loaded("bot/login") || !loaded(`${agent}/login`)) return undefined;
-  // A bot that names no agent logs in to the one agent that can log in.
-  const able = ctx.harnesses.filter((name) => loaded(`${name}/login`));
-  const bots: string[] = [];
-  let cursor: string | undefined;
-  do {
-    const page = await ctx.store.list("bot", cursor === undefined ? {} : { cursor });
-    for (const { id, data } of page.objects) {
-      if (data.removed === true) continue;
-      const named = typeof data.harness === "string" && data.harness.length > 0 ? data.harness : undefined;
-      if (named === agent || (named === undefined && able.length === 1)) bots.push(id);
-    }
-    cursor = page.next;
-  } while (cursor !== undefined);
-  const rank = (name: string): number => (name === own ? 0 : name === DEFAULT_BOT ? 1 : 2);
-  return bots.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))[0];
+  if (ctx.stepLoaded?.(LOGIN_TARGET_STEP) !== true || ctx.runStep === undefined) return undefined;
+  try {
+    const outcome = await ctx.runStep(
+      LOGIN_TARGET_STEP,
+      { agent, ...(own === undefined ? {} : { bot: own }) },
+      { runId: ctx.runId, object: ctx.object, signal: ctx.signal },
+    );
+    const bot = outcome.data?.bot;
+    return outcome.result === "done" && typeof bot === "string" ? bot : undefined;
+  } catch {
+    // The failure is still recorded, with the agent's own command.
+    return undefined;
+  }
 }
 
 /**

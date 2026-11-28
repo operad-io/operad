@@ -267,6 +267,8 @@ async function makeBrief(
   const startedAt = Date.now();
   let text = "";
   let failedWhy: string | undefined;
+  /** operad's own line for a call whose agent is not signed in (ADR 0027 D7). */
+  let signInLine: string | undefined;
   let usage: ReturnType<typeof usageOf> = {};
   const called = due.from !== undefined;
   if (due.from !== undefined) {
@@ -314,14 +316,16 @@ async function makeBrief(
         usage = usageOf(data.usage);
         const said = typeof data.finalMessage === "string" ? data.finalMessage.trim() : "";
         if (outcome.result === "done" && said.length > 0) text = maskSecrets(said, await secretValues(ctx));
-        else failedWhy = outcome.result === "done" ? "the agent gave no brief" : failureOf(outcome).message;
+        else if (outcome.result !== "done" && typeof data.signInCommand === "string") {
+          signInLine = (await notSignedIn(ctx, chat, data.signInCommand)).line;
+        } else failedWhy = outcome.result === "done" ? "the agent gave no brief" : failureOf(outcome).message;
       }
     } catch (error) {
       failedWhy = messageOf(error);
     }
   }
   const secrets = await secretValues(ctx);
-  const reason = failedWhy === undefined ? undefined : replyFailureLine(failedWhy, secrets);
+  const reason = signInLine ?? (failedWhy === undefined ? undefined : replyFailureLine(failedWhy, secrets));
   // One line in the chat, the same kind as a tool call: it opens to the brief.
   const known = readChat(ctx.store, object.id).entries.some((entry) => entry.callId === callId);
   if (!known) {

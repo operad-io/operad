@@ -682,7 +682,7 @@ describe("pi/agent", () => {
   test("the step carries the worker's sign-in command, and only when the worker gave one", async () => {
     const signedOut = await setup("not-signed-in");
     const failed = await runAgent(signedOut, { prompt: "hello", cwd: signedOut.root });
-    expect(dataOf(failed)).toMatchObject({ reason: "model_error", signInCommand: "pi auth login <provider>" });
+    expect(dataOf(failed)).toMatchObject({ reason: "model_error", signInCommand: "pi auth login anthropic" });
 
     const other = await setup("model-error-other");
     expect(dataOf(await runAgent(other, { prompt: "hello", cwd: other.root }))).not.toHaveProperty("signInCommand");

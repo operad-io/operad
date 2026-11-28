@@ -174,7 +174,7 @@ switch (mode) {
     process.exit(1);
     break;
   case "not-signed-in":
-    line({ ...failed("model_error", "No API key found for the selected model."), signInCommand: "pi auth login <provider>" });
+    line({ ...failed("model_error", "No API key found for the selected model."), signInCommand: "pi auth login anthropic" });
     process.exit(1);
     break;
   case "session-missing":
