@@ -516,6 +516,48 @@ test("a result with is_error is failed with reason model_error and exit 1", asyn
   expect(last(run)["modelError"]).toBeUndefined();
 });
 
+/** The message claude 2.1.332 writes when nobody is signed in: its own text, marked `authentication_failed`. */
+const signedOut = (id: string, fields: Record<string, unknown> = {}) => ({
+  ...assistant(id, "Not logged in · Please run /login"),
+  error: "authentication_failed",
+  ...fields,
+});
+
+test("a claude that could not authenticate fails with its sign-in command, the reason unchanged", async () => {
+  const run = await runFake(setup(), {
+    steps: [
+      { say: systemInit() },
+      { say: signedOut("m1") },
+      { say: result({ is_error: true, result: "Not logged in · Please run /login" }) },
+    ],
+  });
+
+  expect(run.exitCode).toBe(1);
+  expect(last(run)).toMatchObject({ result: "failed", reason: "model_error", signInCommand: "claude auth login" });
+});
+
+test("a claude that could not authenticate and ended with no result names its sign-in command too", async () => {
+  const run = await runFake(setup(), { steps: [{ say: systemInit() }, { say: signedOut("m1") }, { exit: 1 }] });
+
+  expect(last(run)).toMatchObject({ result: "failed", signInCommand: "claude auth login" });
+});
+
+test("another failure, a subagent's authentication error or an earlier one names no sign-in command", async () => {
+  const failed = result({ is_error: true, result: "the model fell over" });
+  for (const said of [
+    [{ ...assistant("m1", "overloaded"), error: "overloaded" }],
+    [signedOut("m1", { parent_tool_use_id: "toolu_1" })],
+    [signedOut("m1"), assistant("m2", "signed in again")],
+  ]) {
+    const run = await runFake(setup(), {
+      steps: [{ say: systemInit() }, ...said.map((say) => ({ say })), { say: failed }],
+    });
+
+    expect(last(run)).toMatchObject({ result: "failed", reason: "model_error", message: "the model fell over" });
+    expect(last(run)).not.toHaveProperty("signInCommand");
+  }
+});
+
 test("a result that stopped at max turns is failed with the subtype in the message", async () => {
   const run = await runFake(setup(), {
     steps: [{ say: systemInit() }, { say: result({ subtype: "error_max_turns", result: undefined }) }],

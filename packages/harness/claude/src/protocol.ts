@@ -113,6 +113,8 @@ export interface WorkerResult {
   readonly reason?: FailureReason;
   readonly message?: string;
   readonly modelError?: WorkerModelError;
+  /** Set when claude could not authenticate: claude's command that signs in. */
+  readonly signInCommand?: string;
 }
 
 export type WorkerLine =

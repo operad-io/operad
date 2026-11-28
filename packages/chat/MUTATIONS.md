@@ -783,3 +783,15 @@ The rows above reused ids that other packages hold for T-0790 (T-0790-M1, T-0790
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0818-M1 | packages/chat/src/reply.ts | the chat's asker dropped the command of a question that ran out of grace | `a question the chat's asker gave up on > keeps the command the asker reports` |
+
+## T-0843 — a reply that failed for want of a sign-in
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0843-M6 | packages/chat/src/reply.ts | the chat passed the agent's text through when it was not signed in | `a reply whose agent is not signed in > says in operad's words that the bot is not signed in and names bot:login` |
+| T-0843-M7 | packages/chat/src/reply.ts | every failure was worded as not signed in | `a reply whose agent is not signed in > another failure keeps the agent's text and carries no sign-in record` |
+| T-0843-M8 | packages/chat/src/sign-in.ts | `bot:login` was offered without the login steps loaded | `a reply whose agent is not signed in > names the agent's own command for a bot whose agent operad cannot log in` |
+| T-0843-M9 | packages/chat/src/sign-in.ts | `default` no longer came before other bots | `a reply whose agent is not signed in > a chat with no bot logs in through default, else the first bot of its agent` |
+| T-0843-M10 | packages/chat/src/sign-in.ts | a removed bot was offered for login | `a reply whose agent is not signed in > passes over a removed bot and one of another agent, and takes one that names none` |
+| T-0843-M11 | packages/chat/src/views.ts | a transcript page left out `data.failures` | `a reply whose agent is not signed in > the transcript names the failure for the replies a read carries` |
+| T-0843-M12 | packages/chat/src/views.ts | the pushed event left out the ended failure | `a reply whose agent is not signed in reaches a client > in the transcript read over HTTP and in a pushed event` |

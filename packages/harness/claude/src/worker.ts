@@ -379,10 +379,17 @@ interface Turn {
   lastUsage: Required<WorkerUsage> | undefined;
   modelError: WorkerModelError | undefined;
   thrown: string | undefined;
+  /** Whether the run's own last message says claude could not authenticate. */
+  signedOut: boolean;
   continued: boolean;
   settled: boolean;
   readonly done: Promise<void>;
   readonly resolveDone: () => void;
+}
+
+/** What a failed run adds when claude could not authenticate. */
+function signInOf(turn: Turn): { readonly signInCommand?: string } {
+  return turn.signedOut ? { signInCommand: "claude auth login" } : {};
 }
 
 function newTurn(input: WorkerInput, io: WorkerIo, cancel: AbortSignal, increments: Increments): Turn {
@@ -406,6 +413,7 @@ function newTurn(input: WorkerInput, io: WorkerIo, cancel: AbortSignal, incremen
     lastUsage: undefined,
     modelError: undefined,
     thrown: undefined,
+    signedOut: false,
     continued: false,
     settled: false,
     done,
@@ -806,6 +814,8 @@ class ClaudeSession {
         this.streamEvent(turn, message.event);
         break;
       case "assistant": {
+        // A subagent's error is not the run's.
+        if (!message.parent_tool_use_id) turn.signedOut = message.error === "authentication_failed";
         turn.increments.flush("text", true);
         turn.increments.flush("thinking", true);
         const texts: string[] = [];
@@ -909,6 +919,7 @@ class ClaudeSession {
       return {
         line: {
           ...failure(isSessionMissing(message) ? "session_missing" : "model_error", message),
+          ...signInOf(turn),
           sessionId: this.sessionId,
         },
         code: EXIT_FAILED,
@@ -990,6 +1001,7 @@ class ClaudeSession {
         reason,
         message,
         ...(turn.modelError !== undefined ? { modelError: turn.modelError } : {}),
+        ...signInOf(turn),
       },
       code: EXIT_FAILED,
     };

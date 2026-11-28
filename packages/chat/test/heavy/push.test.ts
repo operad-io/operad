@@ -275,6 +275,40 @@ async function measure(push: boolean): Promise<{ readonly elapsed: number; reado
   }
 }
 
+describe("a reply whose agent is not signed in reaches a client", () => {
+  test("in the transcript read over HTTP and in a pushed event", async () => {
+    const r = await makeRig(() => ({
+      result: "failed",
+      data: { reason: "model_error", message: "No API key found for fake.", signInCommand: "fake auth login" },
+    }));
+    const events = await openSse(r);
+    try {
+      await r.run();
+      const expected = [{ reason: "not_signed_in", agent: "fake", command: "fake auth login" }];
+      let pushed: Record<string, unknown> | undefined;
+      while (pushed === undefined) {
+        const event = await events.next();
+        if (event.event !== "tail") continue;
+        const body = bodyOf(event);
+        const data = body.data as { readonly failures?: unknown } | undefined;
+        if (body.id === r.chat && data?.failures !== undefined) pushed = body;
+      }
+      expect(pushed).toMatchObject({ section: "transcript", data: { failures: expected } });
+
+      const response = await fetch(`${r.base}/v1/objects/chat:${r.chat}/sections/transcript`, {
+        headers: { authorization: `Bearer ${r.token}` },
+      });
+      const section = (await response.json()) as { readonly markdown: string; readonly data: unknown };
+      expect(section.data).toMatchObject({ failures: expected });
+      expect(section.markdown).toContain('the agent "fake" is not signed in to a model');
+      expect(section.markdown).not.toContain("No API key");
+    } finally {
+      await events.cancel();
+      await r.close();
+    }
+  }, 30_000);
+});
+
 describe("a running reply is pushed over the event stream", () => {
   test("a client re-reading the tail receives the line from the fake harness", async () => {
     const reread = await measure(false);

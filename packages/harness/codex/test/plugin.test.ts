@@ -738,6 +738,7 @@ describe("codex/agent: model errors", () => {
     expect(dataOf(result).reason).toBe("model_error");
     expect((dataOf(result).modelError as Record<string, unknown>).kind).toBe("unavailable");
     expect(String(dataOf(result).message)).toContain("gpt-nope");
+    expect(dataOf(result)).not.toHaveProperty("signInCommand");
   });
 
   test("an effort the model does not take is invalid_args, not a model error", async () => {
@@ -751,6 +752,7 @@ describe("codex/agent: model errors", () => {
     const env = await setup("auth");
     const result = await runAgent(env, { prompt: "x", cwd: env.root });
     expect(dataOf(result).reason).toBe("not_logged_in");
+    expect(dataOf(result).signInCommand).toBe("codex login");
   });
 
   test("the error info maps to the kinds dev and pool act on", () => {

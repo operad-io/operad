@@ -123,6 +123,7 @@ One JSON object per line, flushed per line, each with a `type`:
 | `model` | string or null | the first key of the result's `modelUsage` |
 | `reason` | string | on `failed`: `invalid_input`, `session_missing` (claude has no such session) or `model_error` (also: claude is not installed, or it ended with no result) |
 | `message` | string | on `failed`: human text; on `done` with no text and no usage: why claude ended without calling the model (its subtype, any errors, and a local command it ran) |
+| `signInCommand` | string | on `failed`, when the run's last message was marked `authentication_failed`: `claude auth login`. A chat words such a failure itself (ADR 0027 D7) |
 | `modelError` | `{kind: "usage_limit", message, rateLimitType, resetsAt, retry_after_secs, reported_at}` | on `failed`, when claude reported a rejected rate limit; `retry_after_secs` is how long until `resetsAt`, and `reported_at` is when that wait was read, in epoch milliseconds |
 
 A result with `is_error`, or any subtype but `success` (`error_max_turns`,
