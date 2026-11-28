@@ -155,6 +155,26 @@ describe("a pending form with an address, a code and a secret", () => {
     }
   });
 
+  test("widens the box past its usual width to keep a long command on one line", () => {
+    const command = `/home/someone/${"a-long-directory/".repeat(4)}bin/pi auth login openai-codex`;
+    const item: PendingItem = {
+      runId: "run-1",
+      flow: "bot:login",
+      step: "login",
+      prompt: "Enter the key",
+      command,
+      choices: [],
+      waitId: "wait:1",
+      actions: [],
+      questions: [{ id: "value", text: "Enter the key", freeText: true }],
+    };
+    let state = reduce(initialState({ width: 120, height: 30, theme: "dark" }), { type: "pending", items: [item] });
+    state = press(state, "a");
+    expect(state.input).toMatchObject({ kind: "form" });
+    expect(overlayBox(state)?.width).toBe(command.length + 4);
+    expect(overlayText(state).split("\n")).toContain(command);
+  });
+
   test("a form of two questions is left to a client that draws all of it", () => {
     const state = pending([
       { id: "a", text: "First?", freeText: true },
