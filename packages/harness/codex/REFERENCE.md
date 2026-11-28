@@ -6,7 +6,7 @@ flow that runs one prompt. Decisions: ADR 0022 D3, D4, D6, D7 and D8.
 
 The client is `AppServerClient` in `src/app-server.ts`, written by hand in this
 package. It is not `AcpClient`: `codex` no longer goes through ACP. `AcpClient`
-stays in `@operad-io/harness-process` for `radian` and other ACP entries.
+stays in `@operad-io/harness-process` for `radian` (a package operad does not ship) and other ACP entries.
 
 ## The protocol it was built against
 

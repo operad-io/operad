@@ -302,8 +302,8 @@ its worktree but changed the main checkout, when it did.
 
 What a task's agent may write is not limited to its worktree by the access
 profile: the worktree lies inside the main clone's folder, so no path rule can
-allow one and deny the other, and radian cannot stop a call before it starts
-(ADR 0028 D2). The check above is how every harness is held to it, after the
+allow one and deny the other, and radian (a package operad does not ship) cannot
+stop a call before it starts (ADR 0028 D2). The check above is how every harness is held to it, after the
 fact: it is the same for all of them, and `dev` does not undo the change.
 
 ### What a step cleans up
@@ -481,7 +481,7 @@ is another run of the same round: the attempt and the rework count do not
 change, and no worker starts.
 
 The reviewer is unavailable when the harness reports a model error of kind
-`unavailable` or `usage_limit` (the radian harness passes the `Result` record's
+`unavailable` or `usage_limit` (the radian harness, which operad does not ship, passes the `Result` record's
 `model_error` through as `modelError`). When a harness reports none, the last
 lines of its error output count only if one reads `HTTP 429`, `status 429` or
 `too many requests`; a `429` elsewhere in the data (a line number, a duration)

@@ -676,3 +676,15 @@ Survived: replacing the `resolveCommand(...) === undefined` guard alone with `tr
 | T-0849-M11 | packages/cli/src/defaults.ts | `init` counted a radian on `PATH` as an agent | ``` `operad init` finds the agent on PATH > a radian on PATH is no agent of a new home: init installs its own pi ``` |
 | T-0849-M12 | packages/cli/package.json | the CLI depended on the radian harness again | `the packages a publish needs > the CLI depends on no package whose runtime code imports a third-party package` |
 | T-0849-M16 | packages/cli/src/main.ts | `plugin add` of a skipped entry left `config.json` unwritten, so a running `serve` did not reload and no next step was printed | `an installed operad over a home that has radian on > a running serve takes up plugin add and then plugin enable, without a restart` |
+
+## T-0853: follow-ups of dropping radian
+
+T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-0853-M4 and T-0853-M5 run them again. T-0849-M8 broke behaviour that is gone: an entry already on is now turned off (T-0849-M16).
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0853-M1 | packages/cli/src/main.ts | `plugin add` took the package only for an entry the load had skipped, so an entry that was off was a name clash | `an installed operad over a home that has radian on > plugin add installs the package for an entry that is off, which the skip line also reaches` |
+| T-0853-M2 | packages/cli/src/main.ts | a skipped entry's row had no line saying why | `an installed operad over a home that has radian on > init passes, doctor lists no problem for it, and a load check finds nothing` |
+| T-0853-M3 | packages/cli/src/main.ts | a skipped entry was listed as shipped | `plugins over HTTP > an entry the load skips is not listed as shipped, and its row says why` |
+| T-0853-M4 | packages/cli/src/main.ts | `plugin check` did not say the line of a skipped plugin | `an installed operad over a home that has radian on > plugin check says the line, and plugin add installs the package for the entry the file has, turned off` |
+| T-0853-M5 | packages/cli/src/main.ts | `plugin add` took the package of a skipped entry only when the home did not lack it | `an installed operad over a home that has radian on > plugin check says the line, and plugin add installs the package for the entry the file has, turned off` |

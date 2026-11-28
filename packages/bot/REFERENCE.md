@@ -41,7 +41,7 @@ digits, `-` and `_`. Fields: `cwd`, `harness` (the default agent),
   directory named for its working directory, so its old project directory is
   moved beside the new one. `pi` stores a session file path under the operad
   home and `codex` resumes a thread id in its own home, so neither depends on
-  the working directory. `radian` binds a session to the workspace recorded in
+  the working directory. `radian` (a package operad does not ship) binds a session to the workspace recorded in
   its journal, so the old workspace is rewritten to the new one in the journals
   that name it. Claude's project directory waits while a kept claude worker is
   alive; the next read retries it.
@@ -209,7 +209,7 @@ not proposed.
   the server's environment: not in the transcript, not in the agent's
   environment, not in the settings the harness is given.
 - **What a chat mounts.** Only the servers in the bot's `mcpServers`, and only
-  on the harnesses that take MCP servers natively: `claude` and `radian`. A chat
+  on the harnesses that take MCP servers natively: `claude` and `radian` (a package operad does not ship). A chat
   on `pi` does not mount them, and the bot's page says so rather than leaving it
   silent. Each server is started through a guard (`src/guard.ts`) that the
   harness runs in its place; the guard starts the real server and holds its
