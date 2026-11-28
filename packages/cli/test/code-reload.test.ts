@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -14,6 +14,7 @@ import {
   olderCodeNotice,
   openLog,
   PluginRegistry,
+  RuntimeMissingError,
   serveLockPath,
   type CodeChange,
 } from "../../engine/src/index.ts";
@@ -345,6 +346,12 @@ describe("the serve command's code watch", () => {
     expect(build).toContain("retryMs: envNumber(\"OPERAD_RELOAD_RETRY_MS\"");
     expect(build).toContain("onKept:");
   });
+
+  test("and a run's process waits for a missing runtime as long as serve does", () => {
+    const source = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
+    const build = /handover: codeChecker\(\{[\s\S]*?\n          \}\),/.exec(source)?.[0] ?? "";
+    expect(build).toContain("retryMs: envNumber(\"OPERAD_RELOAD_RETRY_MS\"");
+  });
 });
 
 describe("the stop signal handlers of a serve", () => {
@@ -535,6 +542,91 @@ describe("a reload whose runtime is missing", () => {
       }
     }
   });
+
+  test("a runtime that appears right after the start failed is waited for", async () => {
+    const code = await loadedCode();
+    const spawn = spyOn(Bun, "spawn").mockImplementationOnce(() => {
+      putRuntime(code.runtime);
+      throw new Error("ENOENT: no such file or directory");
+    });
+    try {
+      const failure = await probeLoad(code.home, { command: [code.runtime] }).catch(
+        (error: unknown) => error,
+      );
+      expect(failure).toBeInstanceOf(RuntimeMissingError);
+    } finally {
+      spawn.mockRestore();
+    }
+  });
+
+  /** A run process's check of a changed file, waiting for its missing runtime. */
+  async function waiting(retryMs?: number) {
+    const code = await loadedCode();
+    writeFileSync(code.file, "export default 2;\n");
+    const clock = fakeClock();
+    const lines: string[] = [];
+    const state = { settled: false, failure: undefined as unknown };
+    const checking = codeChecker({
+      home: code.home,
+      snapshot: code.snapshot,
+      known: [],
+      onProblem: (message) => lines.push(message),
+      command: [code.runtime],
+      waitPollMs: 100,
+      retryMs,
+      clock,
+    })()
+      .catch((error: unknown) => {
+        state.failure = error;
+        return undefined;
+      })
+      .finally(() => {
+        state.settled = true;
+      });
+    /** Moves the clock one wait at a time. */
+    const pass = async (waits: number): Promise<void> => {
+      for (let turn = 0; turn < waits; turn += 1) {
+        await drain();
+        clock.advance(100);
+      }
+      await drain();
+    };
+    return { ...code, clock, lines, state, checking, pass };
+  }
+
+  test("a process that waits in place goes on when the change is reverted, runtime or not", async () => {
+    const w = await waiting();
+    await w.pass(2);
+    expect(w.state.settled).toBe(false);
+    writeFileSync(w.file, "export default 1;\n");
+    await w.pass(1);
+    expect(w.state).toEqual({ settled: true, failure: undefined });
+    expect(await w.checking).toBeUndefined();
+    expect(w.lines).toEqual([]);
+    expect(w.clock.pending).toBe(0);
+  }, 30_000);
+
+  test("a process that waits in place names the files as they are when the runtime is back", async () => {
+    const w = await waiting();
+    await w.pass(2);
+    writeFileSync(join(w.file, "..", "added.ts"), "export default 3;\n");
+    writeFileSync(w.file, "export default 1;\n");
+    putRuntime(w.runtime);
+    await w.pass(1);
+    expect(await w.checking).toContain("added.ts");
+    expect(await w.checking).not.toContain("index.ts");
+    expect(w.clock.pending).toBe(0);
+  }, 30_000);
+
+  test("a process that waits in place fails after the retry period it was given", async () => {
+    const w = await waiting(1_000);
+    await w.pass(9);
+    expect(w.state.settled).toBe(false);
+    await w.pass(1);
+    expect(w.state.settled).toBe(true);
+    expect(w.state.failure).toBeInstanceOf(RuntimeMissingError);
+    expect(w.clock.pending).toBe(0);
+  }, 30_000);
 
   test("a process that waits in place waits for it, then goes on with the change", async () => {
     const code = await loadedCode();
