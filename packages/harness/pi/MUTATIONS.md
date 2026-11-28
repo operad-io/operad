@@ -448,3 +448,10 @@ _The second "## T-0766" section above repeats the rows of the first; the rows of
 | T-0848-M2 | packages/harness/pi/src/login.ts | the question's text repeated the prompt's sentence | `pi/login > the key question has the provider's key page, the sentence about billing and the command` |
 | T-0848-M3 | packages/harness/pi/src/login-worker.ts | the child armed its timer with half of `CHILD_TIMEOUT_MS` | `the login child arms its own limit with the whole of CHILD_TIMEOUT_MS` |
 | T-0848-M4 | packages/harness/pi/src/login-providers.ts | xAI's key page was the console root | `the login's providers > xAI's key page is its keys page, not the console root` |
+
+## T-0850 — pi's sign-in command
+
+| id | file | break | test that fails |
+|---|---|---|---|
+| T-0850-M1 | packages/harness/pi/src/worker.ts | the sign-in command named no provider | `the sign-in command names the provider pi has no key for` |
+| T-0850-M2 | packages/harness/pi/src/pi-install.ts | a pi that is not on `PATH` was named bare | `the command that signs pi in > logs the provider in with operad's own pi, and is that pi alone when no provider is known` |

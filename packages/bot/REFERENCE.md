@@ -89,6 +89,11 @@ again: tightening access or adding a skill applies to the next reply of the same
 chat. A bot taken out of the settings, or one that cannot be used, fails the
 reply; it is never answered from an older copy.
 
+When a reply fails because the agent is not signed in, the chat runs the step
+`bot/login-target` with `{ agent, bot? }`. It reads the settings the same way and
+returns `{ bot }`, the bot whose login signs that agent in: `bot` when it can,
+then `default`, then by name. It returns `{}` when none can.
+
 The step also returns the bot's `memory/index.md` and `memory/instructions.md`
 as `notes`, read through `memoryNotes` from the memory plugin. The chat puts
 them on the message, whole for a new session or after a compaction and only
