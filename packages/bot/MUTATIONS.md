@@ -541,3 +541,9 @@ changes for bots, in the order they were recorded. The root
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0831-M6 | packages/bot/src/index.ts | the refusal forgot the missing agents | `bot:chat > opening a chat on a missing agent says how to set it up` |
+
+## T-0842 — why a login ended
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0842-M15 | packages/bot/src/login.ts | the login step's reason replaced by the general line | `a bot without a model login > a failed login leaves the item, and the bot's last run says why` |
