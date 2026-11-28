@@ -336,11 +336,13 @@ export function createCodexHarnessPlugin(options: CodexHarnessOptions = {}) {
       Bun.which("codex", { PATH: process.env.PATH ?? "" }) !== null
         ? undefined
         : "codex is not on PATH; install Codex, then run `codex login`",
-    // The setting starts the server operad talks to; by hand, codex runs without that word.
+    // The setting starts the server operad talks to; by hand, codex runs without
+    // that word and the server's own options after it.
     interactiveCommand: (settings: Readonly<Record<string, unknown>>) => {
       if (settings.command === undefined) return undefined;
       const words = commandOf(settings.command);
-      return (words.at(-1) === "app-server" ? words.slice(0, -1) : words).map(shellWord).join(" ") || undefined;
+      const server = words.lastIndexOf("app-server");
+      return (server === -1 ? words : words.slice(0, server)).map(shellWord).join(" ") || undefined;
     },
     // Setup Codex (ADR 0022 D14): the guide a bot follows for what the check reports missing.
     guide: SETUP_GUIDE,
