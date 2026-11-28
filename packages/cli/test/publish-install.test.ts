@@ -180,8 +180,9 @@ function localTarball(root: string, name: string, extra: Record<string, unknown>
 }
 
 // For the commands here that download the CLI's and claude's dependencies: the
-// test preload names a registry that cannot answer (ADR 0036 D6).
-const realRegistry = { BUN_CONFIG_REGISTRY: "https://registry.npmjs.org/", TEST_REAL_REGISTRY: "1" };
+// test preload names a registry that cannot answer (ADR 0036 D6). They ask the
+// one the machine configures, which the preload kept.
+const realRegistry = { BUN_CONFIG_REGISTRY: process.env.TEST_MACHINE_REGISTRY, TEST_REAL_REGISTRY: "1" };
 
 /** Installs the CLI from the tarballs into a prefix of its own. */
 function cliPrefix(scratchRoot: string, tarballs: ReadonlyMap<string, string>): string {
