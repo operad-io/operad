@@ -632,7 +632,15 @@ your `PATH`, run the same command with the full path of the pi operad installed
 own, as do the terminal UI, Telegram and the MCP `pending` tool). With `serve` running, `operad bot login <bot>` waits for that question, at
 most 30 seconds, and prints the command the same way. operad picks the login up
 once it is done, with no restart of `serve`. For an API key, answer operad's login
-question, or run `pi` and type `/login`. operad uses your own pi login, the credentials file
+question, or run `pi` and type `/login`. The question lists Anthropic, OpenAI,
+Google and OpenRouter first, then the other providers by name. The key question
+links to the page where the provider's key is made, when operad knows it. The
+provider bills an API key separately from a Claude or ChatGPT subscription. You
+have five minutes to choose a provider and ten from when the key question opens
+(`ask.graceSecs` in `config.json` can shorten both). A login that fails leaves the
+bot's Log in item in Pending; the reason is in the bot's history, and a client
+reads it as `lastRun.reason` of `GET /v1/objects/bot:<name>`. pi may save a key
+without trying it, so a wrong key can show only in the first reply. operad uses your own pi login, the credentials file
 `~/.pi/agent/auth.json` (`authPath` names another file). operad never reads the
 file; it hands the path to pi. pi and operad may refresh the same login at once; pi
 locks the file for that.

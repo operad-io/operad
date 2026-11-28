@@ -5,6 +5,16 @@
  * anything the person's value would echo stay out.
  */
 
+/** How long pi's own questions may take, from the choice and from a question for a key. */
+export const KEY_TIMEOUT_MS = 600_000;
+
+/**
+ * When the child gives up by itself, should its hub be gone. The hub's limits
+ * end first: two of `KEY_TIMEOUT_MS`, one after the other, follow the login
+ * command.
+ */
+export const CHILD_TIMEOUT_MS = 2 * KEY_TIMEOUT_MS + 60_000;
+
 /** How a provider can log in, as pi's own provider list declares it. */
 export interface LoginProvider {
   readonly id: string;
