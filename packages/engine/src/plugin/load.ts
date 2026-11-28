@@ -89,6 +89,22 @@ export async function loadPlugin(
   baseDir: string,
   installed?: string | undefined,
 ): Promise<unknown> {
+  return (await importPlugin(specifier, baseDir, installed)).definition;
+}
+
+/** A plugin's default export, and what to load to get the same one again. */
+interface ImportedPlugin {
+  readonly definition: unknown;
+  /** What was imported: the specifier asked for, or the file in the home. */
+  readonly source: string;
+}
+
+/** {@link loadPlugin}, saying which of its two places the module came from. */
+async function importPlugin(
+  specifier: string,
+  baseDir: string,
+  installed: string | undefined,
+): Promise<ImportedPlugin> {
   const resolved = resolvePluginSpecifier(specifier, baseDir);
   const isFile = resolved.startsWith("file:");
   let url = resolved;
@@ -100,6 +116,7 @@ export async function loadPlugin(
   }
 
   let module: Record<string, unknown>;
+  let source = specifier;
   try {
     module = (await import(url)) as Record<string, unknown>;
   } catch (error) {
@@ -111,6 +128,7 @@ export async function loadPlugin(
     }
     try {
       module = await importPluginFile(installed);
+      source = installed;
     } catch (installedError) {
       throw new PluginError(
         `plugin "${specifier}": import failed: ${messageOf(error)}; the package in the home also failed: ${messageOf(installedError)}`,
@@ -122,7 +140,7 @@ export async function loadPlugin(
   if (module.default === undefined) {
     throw new PluginError(`plugin "${specifier}": no default export`);
   }
-  return module.default;
+  return { definition: module.default, source };
 }
 
 /** True when nothing provides the module `specifier`: it is not installed. */
@@ -185,6 +203,11 @@ export interface ConfiguredPlugins {
 export interface DefinitelyLoadedPlugin {
   readonly entry: PluginConfigEntry;
   readonly definition: unknown;
+  /**
+   * What `definition` was imported from: the configured module, its file in the
+   * home's project, or its stand-in. A step's worker loads this to get the same.
+   */
+  readonly source: string;
 }
 
 /**
@@ -228,10 +251,10 @@ export async function loadConfiguredPlugins(
     // Outside a workspace checkout the home project is the copy to run, even
     // when another install of the same package happens to resolve.
     const source = installed !== undefined && !runningFromWorkspace() ? installed : entry.module;
-    let definition: unknown;
+    let imported: ImportedPlugin;
     try {
       const standIn = standInModule(home, entry.module, options.standIns ?? {});
-      definition = await loadPlugin(standIn ?? source, home, installed);
+      imported = await importPlugin(standIn ?? source, home, installed);
     } catch (error) {
       if (
         entry.name !== undefined &&
@@ -247,6 +270,7 @@ export async function loadConfiguredPlugins(
       }
       continue;
     }
+    const { definition } = imported;
     if (entry.name !== undefined) {
       const declared = definitionName(definition);
       if (declared !== undefined && declared !== entry.name && entry.module !== entry.name) {
@@ -256,7 +280,7 @@ export async function loadConfiguredPlugins(
         continue;
       }
     }
-    loaded.push({ entry, definition });
+    loaded.push({ entry, ...imported });
   }
 
   return { entries: config.plugins, loaded, disabled, errors };
@@ -315,10 +339,14 @@ export async function loadPluginRegistry(
 
   const definitions: unknown[] = [];
   const sources: string[] = [];
+  const modules: string[] = [];
   const settings: Record<string, unknown> = {};
-  for (const { entry, definition } of config.loaded) {
+  for (const { entry, definition, source } of config.loaded) {
     definitions.push(definition);
-    sources.push(entry.module);
+    // A step's worker imports these. A module name alone would be looked up
+    // from the engine, which does not see the home's project.
+    sources.push(source);
+    modules.push(entry.module);
     const name = definitionName(definition) ?? entry.name;
     if (name !== undefined) settings[name] = entry.settings;
   }
@@ -329,6 +357,7 @@ export async function loadPluginRegistry(
     home,
     keys: options.keys ?? keys,
     sources,
+    modules,
     settings: options.settings ?? settings,
     disabled: options.disabled ?? config.disabled,
     off: offNames(config.entries, options.optional ?? {}),

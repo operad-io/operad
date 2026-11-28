@@ -7,7 +7,7 @@
 
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { AskTimeoutError, type AgentCompaction, attachmentDir, isRecord, messageOf, modelIds, safeFileName, type AskOutcome, type AskRecheck, type AskRequest, type ChoiceInfo, type CostQuality, type JsonValue, type PluginFact, type PluginStepResult, type RunObject, type StepAsker, type StepContext, type UsageTokens } from "@operad-io/engine";
+import { AskTimeoutError, type AgentCompaction, attachmentDir, isRecord, messageOf, modelIds, safeFileName, type AskOutcome, type AskRecheck, type AskRequest, type ChoiceInfo, type CostQuality, type JsonValue, type NoResultContext, type NoResultFailure, type PluginFact, type PluginStepResult, type RunObject, type StepAsker, type StepContext, type UsageTokens } from "@operad-io/engine";
 import { isAccessLevel, match, MCP_TOOL, withAccessLevel, writeLiveAccess, type AccessLevel } from "@operad-io/access-match";
 import {
   appendAlwaysAllow,
@@ -1253,6 +1253,22 @@ function emptyFailureStreak(entries: readonly Entry[], after: number, oldest: st
   return count;
 }
 
+/** What recording how a reply ended needs of a step's context. */
+type RecordContext = Pick<StepContext, "runId" | "store" | "facts" | "secrets">;
+
+/**
+ * The `onNoResult` of the chat's steps: a reply run that failed before or
+ * outside its step, such as on a plugin that did not load, says so in the chat
+ * with the same line a failed reply has. The messages no run took stay queued.
+ */
+export async function recordNoReply(ctx: NoResultContext, failure: NoResultFailure): Promise<void> {
+  const object = ctx.object;
+  if (object === undefined || object.type !== CHAT_TYPE) return;
+  if ((await ctx.store.get(CHAT_TYPE, object.id)) === undefined) return;
+  const read = readChat(ctx.store, object.id);
+  await recordFailure(ctx, object.id, failure.reason, failure.message, unanswered(read.messages, read.facts)[0]?.id);
+}
+
 /**
  * Records a failure as one entry after the last person's message or reply. A
  * rerun of the same run finds its failure and does not add another, even when
@@ -1264,7 +1280,7 @@ function emptyFailureStreak(entries: readonly Entry[], after: number, oldest: st
  * message taken, so a message the agent never answers is not sent forever.
  */
 async function recordFailure(
-  ctx: StepContext,
+  ctx: RecordContext,
   chat: string,
   reason: string,
   message: string,
@@ -1301,7 +1317,7 @@ async function recordFailure(
  * Records messages an attempt took before it ended without a reply message, so
  * a later round does not give them to the agent again.
  */
-async function recordTaken(ctx: StepContext, chat: string, runId: string, ids: readonly string[]): Promise<void> {
+async function recordTaken(ctx: RecordContext, chat: string, runId: string, ids: readonly string[]): Promise<void> {
   if (ids.length === 0) return;
   const facts = readChat(ctx.store, chat).facts;
   const seen = new Set(facts.flatMap((fact) => answeredOfFact(fact)));

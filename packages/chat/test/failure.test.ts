@@ -71,6 +71,29 @@ describe("a failed reply", () => {
     expect(markdown.indexOf("The reply failed: 429: usage limit reached")).toBeGreaterThan(markdown.indexOf("hello"));
   });
 
+  test.each(["chat/reply", "chat/keep"])("of a %s step that gave no result has the same line, once", async (use) => {
+    const r = await rig(() => reply("never"));
+    const chat = await r.chat();
+    const message = await r.say(chat, "hello");
+    const object = await r.store.get(CHAT_TYPE, chat);
+    if (object === undefined) throw new Error("no chat");
+    const failure = { reason: "error", message: 'plugin "x": import failed' } as const;
+    const options = { runId: "run-1", object: { type: CHAT_TYPE, id: chat, data: object.data } };
+    await r.registry.stepGaveNoResult(use, failure, options);
+    await r.registry.stepGaveNoResult(use, failure, options);
+
+    expect(failuresOf(r, chat).map((entry) => [entry.runId, entry.text, entry.messageId])).toEqual([
+      ["run-1", 'The reply failed: plugin "x": import failed', message],
+    ]);
+    // No run took the message, so it is still waiting for one (ADR 0026 D17).
+    expect(unanswered(allMessages(r.store, chat), chatFacts(r.store, chat)).map((item) => item.id)).toEqual([message]);
+    const stored = await r.store.get(CHAT_TYPE, chat);
+    if (stored === undefined) throw new Error("no chat");
+    expect(chatViews.row(stored).data?.queuedCount).toBe(1);
+    const markdown = await transcript(r, chat);
+    expect(markdown.indexOf("The reply failed:")).toBeGreaterThan(markdown.indexOf("hello"));
+  });
+
   test("masks the provider's message before it enters the chat", async () => {
     const secret = "provider-secret-value";
     const r = await rig(() => ({

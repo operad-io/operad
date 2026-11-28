@@ -4,6 +4,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  listFlows,
   loadPluginRegistry,
   sharedStandInPlugins,
   shareStandInPlugins,
@@ -23,6 +24,7 @@ function pluginFile(path: string, note: string): string {
       `import { definePlugin } from ${JSON.stringify(ENGINE)};`,
       `export default definePlugin({`,
       `  name: "later", kind: "domain", version: "0.0.0",`,
+      `  flows: [{ name: "later:go", entry: "done", steps: [{ id: "done", kind: "end", params: { status: "done" }, replay: "safe" }] }],`,
       `  check: () => ${JSON.stringify(note)},`,
       `  guide: ${JSON.stringify(`${path}.md`)},`,
       `});`,
@@ -62,6 +64,34 @@ describe("the stand-in of a package that is not installed", () => {
     expect(registry.names()).toEqual(["later"]);
     expect((await registry.checks()).map((check) => check.message)).toEqual(["standing in"]);
     expect((await registry.setupReader().get("later"))?.text).toContain("standing in");
+  });
+
+  test("is what another thread is told to load", async () => {
+    let standIn = "";
+    const { registry } = await load({ module: MODULE }, (root) => {
+      const found = standing(root);
+      standIn = found[MODULE] ?? "";
+      return found;
+    });
+    expect(registry.pluginSources()).toEqual([standIn]);
+  });
+
+  test("a package found only in the home is told to another thread by its file there", async () => {
+    let file = "";
+    const { registry } = await load({ module: MODULE }, () => ({}), (home) => {
+      const project = join(home, "plugins");
+      const directory = join(project, "node_modules", MODULE);
+      mkdirSync(directory, { recursive: true });
+      writeFileSync(join(project, "package.json"), "{}");
+      writeFileSync(join(directory, "package.json"), JSON.stringify({ name: MODULE, exports: "./index.ts" }));
+      file = pluginFile(join(directory, "index.ts"), "the installed one");
+    });
+    expect(registry.pluginSources()).toEqual([file]);
+  });
+
+  test("is listed with its flows under the module that is configured, not the file loaded", async () => {
+    const { registry } = await load({ module: MODULE }, standing);
+    expect(listFlows(registry).map((flow) => [flow.name, flow.source])).toEqual([["later:go", MODULE]]);
   });
 
   test("gives its guide while the plugin is off", async () => {

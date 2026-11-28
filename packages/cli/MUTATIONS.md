@@ -644,3 +644,13 @@ Survived: replacing the `resolveCommand(...) === undefined` guard alone with `tr
 | T-0844-M7 | packages/cli/src/code-reload.ts | every failure to start the check counted as a missing runtime | `a reload whose runtime is missing > a runtime that is there and cannot start is reported at once` (packages/cli/test/code-reload.test.ts) |
 | T-0844-M8 | packages/cli/src/code-reload.ts | a process that waits in place did not wait for a missing runtime | `a reload whose runtime is missing > a process that waits in place waits for it, then goes on with the change` (packages/cli/test/code-reload.test.ts) |
 | T-0844-M9 | packages/cli/src/code-reload.ts | a process that waits in place waited for a missing runtime without end | `a reload whose runtime is missing > a process that waits in place fails once the retry period has passed` (packages/cli/test/code-reload.test.ts) |
+
+## T-0846 — follow-ups to waiting for a missing runtime
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0846-M1 | packages/cli/src/code-reload.ts | the runtime was looked for only after the start had failed | `a reload whose runtime is missing > a runtime that appears right after the start failed is waited for` (packages/cli/test/code-reload.test.ts) |
+| T-0846-M2 | packages/cli/src/code-reload.ts | a wait for a missing runtime did not read the files again | `a reload whose runtime is missing > a process that waits in place goes on when the change is reverted, runtime or not` (packages/cli/test/code-reload.test.ts) |
+| T-0846-M3 | packages/cli/src/code-reload.ts | a process that waits in place ignored the retry period it was given | `a reload whose runtime is missing > a process that waits in place fails after the retry period it was given` (packages/cli/test/code-reload.test.ts) |
+| T-0846-M4 | packages/cli/src/main.ts | a run's process was not given `OPERAD_RELOAD_RETRY_MS` | `the serve command's code watch > and a run's process waits for a missing runtime as long as serve does` (packages/cli/test/code-reload.test.ts) |
+| T-0846-M5 | packages/cli/src/code-reload.ts | the timer of the retry period was left when the wait ended on a reverted change | `a reload whose runtime is missing > a process that waits in place goes on when the change is reverted, runtime or not` (packages/cli/test/code-reload.test.ts) |

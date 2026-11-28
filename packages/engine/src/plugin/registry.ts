@@ -77,6 +77,8 @@ import {
   MAX_ASK_GRACE_SECS,
   type AskAnswer,
   type AskRequest,
+  type NoResultContext,
+  type NoResultFailure,
   type StepContext,
   type StepRunOptions,
   type StepTypeDefinition,
@@ -178,6 +180,11 @@ export interface PluginRegistryOptions {
   readonly onRunActive?: ((runId: string) => MaybePromise<boolean | void>) | undefined;
   /** The specifier each definition was loaded from, aligned with it. */
   readonly sources?: readonly (string | undefined)[] | undefined;
+  /**
+   * The module each definition is configured as, aligned with it: what a list
+   * of flows names. Defaults to `sources`.
+   */
+  readonly modules?: readonly (string | undefined)[] | undefined;
   /** The raw config section of each plugin, keyed by plugin name. */
   readonly settings?: Readonly<Record<string, unknown>> | undefined;
   /** Plugins the config switched off; a dependent is refused with the reason. */
@@ -302,6 +309,7 @@ export class PluginRegistry {
   private readonly actionInfos: readonly ActionInfo[];
   private readonly bindingByKey: ReadonlyMap<string, KeyBinding>;
   private readonly sourceByPlugin: ReadonlyMap<string, string>;
+  private readonly moduleByPlugin: ReadonlyMap<string, string>;
   private readonly stepIndex: ReadonlyMap<
     string,
     { readonly plugin: LoadedPlugin; readonly step: StepTypeDefinition }
@@ -352,11 +360,15 @@ export class PluginRegistry {
       normalizePlugin(definition, index),
     );
     const sourceMap = new Map<string, string>();
+    const moduleMap = new Map<string, string>();
     for (const [index, plugin] of normalized.entries()) {
       const source = options.sources?.[index];
       if (source !== undefined) sourceMap.set(plugin.name, source);
+      const module = options.modules?.[index] ?? source;
+      if (module !== undefined) moduleMap.set(plugin.name, module);
     }
     this.sourceByPlugin = sourceMap;
+    this.moduleByPlugin = moduleMap;
     this.disabledNames = new Set(options.disabled ?? []);
     this.disabledGuide = options.disabledGuide;
     this.offNames = new Set(options.off ?? options.disabled ?? []);
@@ -734,7 +746,7 @@ export class PluginRegistry {
     return collectStepTypes(this.plugins);
   }
 
-  /** Every flow a loaded plugin declares, with its plugin name and source. */
+  /** Every flow a loaded plugin declares, with its plugin name and, as `source`, its module. */
   flows(): readonly {
     readonly plugin: string;
     readonly flow: FlowDefinition;
@@ -744,7 +756,7 @@ export class PluginRegistry {
       plugin.flows.map((flow) => ({
         plugin: plugin.name,
         flow,
-        source: this.sourceByPlugin.get(plugin.name),
+        source: this.moduleByPlugin.get(plugin.name),
       })),
     );
     const names = new Set(staticFlows.map((item) => item.flow.name));
@@ -758,7 +770,7 @@ export class PluginRegistry {
       .map((item) => ({
         plugin: item.plugin,
         flow: item.flow,
-        source: this.sourceByPlugin.get(item.plugin),
+        source: this.moduleByPlugin.get(item.plugin),
       }));
     return [...staticFlows, ...generated, ...fromHome];
   }
@@ -993,6 +1005,51 @@ export class PluginRegistry {
     options: StepRunOptions,
   ): Promise<PluginStepResult> {
     return this.runStepInner(use, params, options, false);
+  }
+
+  /**
+   * Tells the step type that it gave no result (its `onNoResult`). A hook that
+   * fails is reported and changes nothing: the run records the step's failure.
+   * When `signal` aborts first, its reason is reported the same way and the
+   * hook is no longer waited for.
+   */
+  async stepGaveNoResult(
+    use: string,
+    failure: NoResultFailure,
+    options: {
+      readonly runId: string;
+      readonly object: RunObject | undefined;
+      readonly cwd?: string | undefined;
+      readonly signal?: AbortSignal | undefined;
+    },
+  ): Promise<void> {
+    const found = this.stepIndex.get(use);
+    if (found?.step.onNoResult === undefined) return;
+    try {
+      const ctx: NoResultContext = {
+        plugin: found.plugin.name,
+        home: this.home,
+        cwd: options.cwd ?? this.cwd,
+        store: this.store,
+        facts: this.factsFor(`step:${use}`),
+        logger: createPluginLogger(this.store.root, found.plugin.name, "runs", options.runId, found.step.name),
+        signal: options.signal ?? new AbortController().signal,
+        settings: this.settingsFor(found.plugin.name),
+        secrets: this.secretsFor(found.plugin.name),
+        runId: options.runId,
+        object: options.object,
+      };
+      const aborted = new Promise<never>((_, reject) => {
+        const stop = (): void => reject(ctx.signal.reason);
+        if (ctx.signal.aborted) stop();
+        else ctx.signal.addEventListener("abort", stop, { once: true });
+      });
+      // Inside an async function, so a hook that throws at once is a rejection too.
+      const hook = async (): Promise<void> => found.step.onNoResult?.(ctx, failure);
+      await Promise.race([hook(), aborted]);
+    } catch (error) {
+      this.log(`step "${use}": onNoResult: ${messageOf(error)}`);
+    }
   }
 
   /**

@@ -8,6 +8,7 @@ import type { JsonValue, LogBackend } from "../log/types.ts";
 import type {
   AskRecheck,
   AskRequest,
+  NoResultFailure,
   PluginStepResult,
   RunObject,
   StepAsker,
@@ -43,7 +44,10 @@ export const DEFAULT_STEP_TIMEOUT_MS = 5 * 60 * 1000;
 export const REAP_BUDGET_MS = REAP_ROUNDS * (KILL_GRACE_MS + 2000);
 export const WORKER_ABORT_GRACE_MS = 2 * KILL_GRACE_MS + 1000 + REAP_BUDGET_MS;
 
-const STEP_WORKER = new URL("./step-worker.ts", import.meta.url);
+/** How long the run waits for a step's `onNoResult` before it records the failure. */
+export const NO_RESULT_TIMEOUT_MS = 30 * 1000;
+
+const STEP_WORKER =new URL("./step-worker.ts", import.meta.url);
 
 interface StepWorkerReply {
   readonly kind: "result";
@@ -340,6 +344,8 @@ export class Runner {
   private readonly askGraceSecs: number | undefined;
   private readonly askTimer: AskTimer | undefined;
   private readonly timeoutClock: TimeoutClock;
+  /** The failures the runner made itself, for steps that gave no result. */
+  private readonly noResult = new WeakMap<PluginStepResult, NoResultFailure>();
   /** The wall time of the step that is running now. */
   private activeTimeout: StepTimeout | undefined;
   private readonly cwd: string | undefined;
@@ -539,6 +545,7 @@ export class Runner {
       if (effect.check === null) return "blocked";
       const outcome = await this.execute(effect.check, effect.params, true, state.params, state.access);
       if (outcome.result === "ready" || outcome.result === "interrupted") {
+        await this.tellNoResult(effect.check, outcome);
         await this.recordResult(state, effect.id, outcome.result, outcome.data);
         return "progress";
       }
@@ -604,6 +611,7 @@ export class Runner {
         this.asks().asker(this.runId, effect.id, effect.step, effect.grants ?? []),
       );
     }
+    await this.tellNoResult(effect.use, outcome);
     // The step may have opened a question, used a grant or taken a limit slot,
     // each of which appended its own facts.
     state = await readState(this.log, this.runId);
@@ -612,6 +620,38 @@ export class Runner {
     // next pass of `serve` if this process dies first.
     if (limited) await this.limits().grant();
     return "progress";
+  }
+
+  /**
+   * Runs the step's `onNoResult` when the runner made `outcome` itself. Called
+   * before the result is recorded: a crash in between runs the step's recovery
+   * with what the hook wrote already there. The wait for the hook ends at its
+   * time limit or when the run is cancelled.
+   */
+  private async tellNoResult(use: string, outcome: PluginStepResult): Promise<void> {
+    const missing = this.noResult.get(outcome);
+    if (missing === undefined) return;
+    const object = await this.runObject();
+    if (this.signalAborted()) return;
+    const controller = new AbortController();
+    const cancel = (): void => controller.abort(new Error("the run was cancelled"));
+    this.signal?.addEventListener("abort", cancel, { once: true });
+    const timer = new StepTimeout(
+      NO_RESULT_TIMEOUT_MS,
+      () => controller.abort(new Error(`it took longer than ${NO_RESULT_TIMEOUT_MS} ms`)),
+      this.timeoutClock,
+    );
+    try {
+      await this.registry.stepGaveNoResult(use, missing, {
+        runId: this.runId,
+        object,
+        cwd: this.cwd,
+        signal: controller.signal,
+      });
+    } finally {
+      timer.clear();
+      this.signal?.removeEventListener("abort", cancel);
+    }
   }
 
   private askHost: AskHost | undefined;
@@ -1223,11 +1263,14 @@ export class Runner {
   private failure(
     use: string,
     preferInterrupted: boolean,
-    data: { readonly reason: string; readonly message: string },
+    data: { readonly reason: "aborted" | "error" | "timeout"; readonly message: string },
   ): PluginStepResult {
-    return {
+    const outcome: PluginStepResult = {
       result: chooseFailure(use, this.registry, preferInterrupted),
       data,
     };
+    const { reason, message } = data;
+    if (reason !== "aborted") this.noResult.set(outcome, { reason, message });
+    return outcome;
   }
 }

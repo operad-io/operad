@@ -1692,3 +1692,27 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | T-0844-M4 | packages/engine/src/loop/code-watch.ts | a runtime still missing was reported at every later offer | `a reload whose runtime is missing > is reported once, after the retry period, when it never appears` (packages/cli/test/code-reload.test.ts) |
 | T-0844-M5 | packages/engine/src/loop/code-watch.ts | the retry period was kept after the change it was missing for was gone | `a reload whose runtime is missing > gets a whole new period after the change it was missing for is gone` (packages/cli/test/code-reload.test.ts) |
 | T-0844-M6 | packages/engine/src/loop/code-watch.ts | a stopped watch left the timer of the retry period | `a reload whose runtime is missing > leaves no timer when the watch stops during the wait` (packages/cli/test/code-reload.test.ts) |
+
+## T-0845 — a run loads the plugins installed into the home
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0845-M1 | packages/engine/src/plugin/load.ts | the registry told a step's worker each configured module name, not what was imported | `a run of an installed operad > loads the plugins installed into the home, and the reply is written` |
+| T-0845-M2 | packages/engine/src/plugin/load.ts | a package loaded from its file in the home was still reported by its module name | `the stand-in of a package that is not installed > a package found only in the home is told to another thread by its file there` |
+| T-0845-M3 | packages/engine/src/runner/runner.ts | the runner never called a step's `onNoResult` | `a step that gave no result > is told why before the run records the failure, when it threw` |
+| T-0845-M4 | packages/engine/src/runner/runner.ts | the failure was recorded before the hook ran | `a step that gave no result > is told why before the run records the failure, when it threw` |
+| T-0845-M5 | packages/engine/src/runner/runner.ts | only a throw counted, not a step that overran its time | `a step that gave no result > is told when it overran its time` |
+| T-0845-M6 | packages/engine/src/runner/runner.ts | a cancelled step's hook ran | `a step that gave no result > is not told when it was cancelled` |
+| T-0845-M7 | packages/engine/src/runner/runner.ts | any `failed` result called the hook, also one the step returned | `a step that gave no result > is not told of a failed result it returned` |
+| T-0845-M8 | packages/engine/src/plugin/registry.ts | a hook that threw ended the run's process | `a step that gave no result > a hook that fails is reported, and the run still records the failure` |
+| T-0845-M9 | packages/engine/src/plugin/validate.ts | an `onNoResult` that is no function was accepted | `a step that gave no result > a declaration whose hook is no function is refused` |
+
+## T-0847 — follow-ups to the plugin loading of a run
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0847-M1 | packages/engine/src/plugin/load.ts | the registry was not told the configured module names, so flows were listed under the file loaded | `the stand-in of a package that is not installed > is listed with its flows under the module that is configured, not the file loaded` |
+| T-0847-M2 | packages/engine/src/runner/runner.ts | a wait's check that gave no result did not call `onNoResult` | `a step that gave no result > is told when the check a wait asks threw` |
+| T-0847-M3 | packages/engine/src/runner/runner.ts | the time limit of `onNoResult` aborted nothing | `a step that gave no result > a hook that never settles is left at its time limit, and the run records the failure` |
+| T-0847-M4 | packages/engine/src/runner/runner.ts | a cancel did not reach a running `onNoResult` | `a step that gave no result > a hook that never settles is left when the run is cancelled` |
+| T-0847-M5 | packages/engine/src/plugin/registry.ts | the hook's context got a signal that never aborts | `a step that gave no result > a hook that never settles is left at its time limit, and the run records the failure` |

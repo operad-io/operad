@@ -211,6 +211,9 @@ export async function probeLoad(
   const cmd =
     options.command === undefined ? [process.execPath, CLI_ENTRY, "check-load"] : [...options.command];
   const spawn = () => {
+    // Looked for on both sides of the start: a runtime that comes back right
+    // after a start failed was still missing for it.
+    const there = programExists(cmd[0], home);
     try {
       return Bun.spawn({
         cmd,
@@ -221,7 +224,7 @@ export async function probeLoad(
         stderr: "pipe",
       });
     } catch (error) {
-      if (programExists(cmd[0], home)) throw error;
+      if (there && programExists(cmd[0], home)) throw error;
       throw new RuntimeMissingError(messageOf(error), { cause: error });
     }
   };
@@ -284,42 +287,28 @@ export interface CodeCheckOptions {
    * the check does not return until the files load or match what the process
    * loaded again. A run's process needs this, because the next step's code is
    * read from disk. A check whose runtime is missing is tried again at this
-   * interval too, and throws only once `DEFAULT_RETRY_MS` has passed.
+   * interval too, on the files as they are then, and throws only once `retryMs`
+   * has passed.
    */
   readonly waitPollMs?: number | undefined;
+  /**
+   * How long a process that waits in place waits for a missing runtime;
+   * defaults to `DEFAULT_RETRY_MS`.
+   */
+  readonly retryMs?: number | undefined;
   /** The command that loads the code; a test gives its own. */
   readonly command?: readonly string[] | undefined;
   /** The timers of the wait for a missing runtime; tests inject theirs. */
   readonly clock?: Clock | undefined;
 }
 
-/**
- * `probeLoad`, but a runtime that is missing is waited for, every `pollMs`, for
- * `DEFAULT_RETRY_MS`; after that its error is thrown.
- */
-async function probeOnceRuntimeIsThere(
-  home: string,
-  options: ProbeLoadOptions,
-  pollMs: number,
-): Promise<LoadProbe> {
-  const clock = options.clock ?? systemClock;
-  let timer: unknown;
-  let expired = false;
-  try {
-    for (;;) {
-      try {
-        return await probeLoad(home, options);
-      } catch (error) {
-        if (!(error instanceof RuntimeMissingError) || expired) throw error;
-        timer ??= clock.setTimeout(() => {
-          expired = true;
-        }, DEFAULT_RETRY_MS);
-        await clock.sleep(pollMs);
-      }
-    }
-  } finally {
-    if (timer !== undefined) clock.clearTimeout(timer);
-  }
+/** A period of time that starts now; `end` gives up its timer. */
+function startPeriod(clock: Clock, ms: number): { over(): boolean; end(): void } {
+  let over = false;
+  const timer = clock.setTimeout(() => {
+    over = true;
+  }, ms);
+  return { over: () => over, end: () => clock.clearTimeout(timer) };
 }
 
 /**
@@ -330,44 +319,59 @@ async function probeOnceRuntimeIsThere(
 export function codeChecker(
   options: CodeCheckOptions,
 ): () => Promise<string | undefined> {
+  const clock = options.clock ?? systemClock;
   return async () => {
     let current = fingerprintCode(options.snapshot.roots, options.snapshot.cache);
-    for (;;) {
-      // What the wait compares with is read before the load is tried, so a fix
-      // that lands during the try is not missed.
-      const watched = [...options.snapshot.roots, ...settingsRoots(options.home)];
-      const seen = fingerprintCode(watched, options.snapshot.cache);
-      const change = diffFingerprints(options.snapshot.baseline, current);
-      if (change === undefined) return undefined;
-      const probing: ProbeLoadOptions = {
-        command: options.command,
-        timeoutMs: options.probeTimeoutMs,
-        clock: options.clock,
-      };
-      // The watch of a serve waits for a missing runtime itself; a process that
-      // waits in place has to do it here.
-      const probe =
-        options.waitPollMs === undefined
-          ? await probeLoad(options.home, probing)
-          : await probeOnceRuntimeIsThere(options.home, probing, options.waitPollMs);
-      if (probe.finished && loadsAsWellAs(probe.problems, options.known)) {
-        return describeChange(change);
+    /** The retry period, from a try that found no runtime to one that finds it. */
+    let missing: ReturnType<typeof startPeriod> | undefined;
+    try {
+      for (;;) {
+        // What the wait compares with is read before the load is tried, so a fix
+        // that lands during the try is not missed.
+        const watched = [...options.snapshot.roots, ...settingsRoots(options.home)];
+        const seen = fingerprintCode(watched, options.snapshot.cache);
+        const change = diffFingerprints(options.snapshot.baseline, current);
+        if (change === undefined) return undefined;
+        let probe: LoadProbe;
+        try {
+          probe = await probeLoad(options.home, {
+            command: options.command,
+            timeoutMs: options.probeTimeoutMs,
+            clock: options.clock,
+          });
+        } catch (error) {
+          // The watch of a serve waits for a missing runtime itself; a process
+          // that waits in place has to do it here.
+          const waits = options.waitPollMs !== undefined && error instanceof RuntimeMissingError;
+          if (!waits || missing?.over()) throw error;
+          missing ??= startPeriod(clock, options.retryMs ?? DEFAULT_RETRY_MS);
+          await clock.sleep(options.waitPollMs);
+          current = fingerprintCode(options.snapshot.roots, options.snapshot.cache);
+          continue;
+        }
+        missing?.end();
+        missing = undefined;
+        if (probe.finished && loadsAsWellAs(probe.problems, options.known)) {
+          return describeChange(change);
+        }
+        options.onProblem(
+          probe.finished
+            ? `code changed (${describeChange(change)}) but does not load; the old code keeps running: ${probe.problems.join("; ")}`
+            : `code changed (${describeChange(change)}) but the load check did not finish; the old code keeps running: ${probe.problems.join("; ")}`,
+        );
+        if (options.waitPollMs === undefined) return undefined;
+        // A settings file that did not read may be fixed, so it wakes the wait
+        // too; the code is judged again either way.
+        await waitForCodeChange({
+          roots: watched,
+          since: seen,
+          cache: options.snapshot.cache,
+          pollMs: options.waitPollMs,
+        });
+        current = fingerprintCode(options.snapshot.roots, options.snapshot.cache);
       }
-      options.onProblem(
-        probe.finished
-          ? `code changed (${describeChange(change)}) but does not load; the old code keeps running: ${probe.problems.join("; ")}`
-          : `code changed (${describeChange(change)}) but the load check did not finish; the old code keeps running: ${probe.problems.join("; ")}`,
-      );
-      if (options.waitPollMs === undefined) return undefined;
-      // A settings file that did not read may be fixed, so it wakes the wait
-      // too; the code is judged again either way.
-      await waitForCodeChange({
-        roots: watched,
-        since: seen,
-        cache: options.snapshot.cache,
-        pollMs: options.waitPollMs,
-      });
-      current = fingerprintCode(options.snapshot.roots, options.snapshot.cache);
+    } finally {
+      missing?.end();
     }
   };
 }

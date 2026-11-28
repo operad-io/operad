@@ -55,7 +55,7 @@ import {
   type StopData,
   type WritingReply,
 } from "./model.ts";
-import { keepInterrupted, runReply, withLevelFileDeny, WORKTREE_ALLOW_ALWAYS, WORKTREE_ALLOW_ONCE, WORKTREE_CHOICES, WORKTREE_DENY, WORKTREE_REPLY_EVENT, WORKTREE_YES, worktreeChoiceInfo } from "./reply.ts";
+import { keepInterrupted, recordNoReply, runReply, withLevelFileDeny, WORKTREE_ALLOW_ALWAYS, WORKTREE_ALLOW_ONCE, WORKTREE_CHOICES, WORKTREE_DENY, WORKTREE_REPLY_EVENT, WORKTREE_YES, worktreeChoiceInfo } from "./reply.ts";
 import { syncQueuedLocked, withQueueLock } from "./queue.ts";
 import { chatCommands, findCommand, helpText, parseCommand, runCommand } from "./command.ts";
 import { AWAY_MINUTES_DEFAULT, recapIdOf, recapOf } from "./recap.ts";
@@ -1047,6 +1047,7 @@ export function createChatPlugin() {
         callsNamedByData: true,
         results: ["done", "failed"],
         run: keepInterrupted,
+        onNoResult: recordNoReply,
       },
       {
         name: "reply",
@@ -1058,6 +1059,7 @@ export function createChatPlugin() {
         // The harness runs inside this step and may take as long as a task's work.
         timeoutSecs: 8 * 3600,
         run: runReply,
+        onNoResult: recordNoReply,
       },
     ],
     flows: [replyFlow],
