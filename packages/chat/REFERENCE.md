@@ -152,7 +152,7 @@ Starts a new agent session in the chat (`/new`). It records a `chat.new` fact
 and clears the chat's session reference, and ends the chat's kept worker. The
 reply after it passes no `resumeSession`, so each agent starts a session of its
 own: `pi` creates a new session file, `claude` starts without `resume`, `codex`
-starts a thread (`thread/start`, not `thread/resume`) and `radian` runs without
+starts a thread (`thread/start`, not `thread/resume`) and `radian` (a package operad does not ship) runs without
 `--resume`. The transcript stays, the `context` view is empty until the next
 reply, and the bot's memory notes ride on that reply as on any new session.
 With a `goal`, the `chat.new` fact carries it and the old session's reference, and a reply round
@@ -270,7 +270,7 @@ text only. A message the attempt took is recorded as answered even when the
 attempt ends waiting, fails or is stopped; a harness answers false when it can
 no longer take a message, so one the run ended before queuing waits. A message
 that arrives after the harness has returned stays unanswered and the next round
-answers it. An agent without the capability (`radian`) gets no inbox and keeps
+answers it. An agent without the capability (`radian`, which operad does not ship) gets no inbox and keeps
 the next-round behaviour. A command is never
 a message fact, so it is never handed to the agent.
 
@@ -323,7 +323,7 @@ for the next round and stays below the finished turn. A tool call's time is its
 start; a text or thinking part's time is when its log line was received. An
 entry with no time keeps the recorded order, so an older chat reads as before.
 The message that started the turn stays above all its entries. A failed reply shows one line saying so and
-why, for every agent including radian. A stopped half reply is shown as stopped. A
+why, for every agent including radian (which operad does not ship). A stopped half reply is shown as stopped. A
 model request the agent is waiting to retry is a live `retry` item with its
 attempt, the time of the next try and the provider's reason; it leaves the live
 view when the retry succeeds or the retries run out. The Markdown shows no tool

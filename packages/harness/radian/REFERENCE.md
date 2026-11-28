@@ -4,6 +4,10 @@ The `radian` plugin: one `agent` step that runs `radian exec` in a
 directory and reads its closing result, and the `radian:prompt` flow
 that runs one prompt.
 
+operad does not ship this package (ADR 0012 D6). Add it with
+`operad plugin add @operad-io/harness-radian`, then
+`operad plugin enable radian`.
+
 ## Asking and resuming
 
 The step is `resumable: true`: its params may carry `resumeSession` (passed as

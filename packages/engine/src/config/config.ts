@@ -545,15 +545,32 @@ export interface PluginOffer {
 /**
  * Turns one configured plugin on or off, preserving the rest of the file.
  * A plugin in `offer.optional` that the file does not list is added.
- * The change takes effect at the next command or `serve` reload.
- * `hooks` lets a test stop the write before it replaces the file.
+ * The change takes effect at the next command or `serve` reload. The read and
+ * write take the config lock, so another writer's change is not lost.
+ * `options` lets a test stop the write before it replaces the file.
  */
 export async function setPluginEnabled(
   home: string,
   name: string,
   enabled: boolean,
   offer: PluginOffer = { optional: {} },
-  hooks: AsyncAtomicWriteOptions = {},
+  options: LockFileOptions & AsyncAtomicWriteOptions = {},
+): Promise<void> {
+  const file = configPath(home);
+  return withLockFile(
+    `${file}.lock`,
+    () => writePluginSwitch(home, name, enabled, offer, options),
+    options,
+  );
+}
+
+/** The read and write of `setPluginEnabled`, which holds the config lock. */
+async function writePluginSwitch(
+  home: string,
+  name: string,
+  enabled: boolean,
+  offer: PluginOffer,
+  hooks: AsyncAtomicWriteOptions,
 ): Promise<void> {
   const file = configPath(home);
   let raw: Record<string, unknown> = {};

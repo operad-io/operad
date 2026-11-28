@@ -4,7 +4,8 @@ import type { Actor, HarnessModels, MissingItem } from "../plugin/types.ts";
 
 /**
  * Where a plugin comes from: `builtin` is a package operad ships, `home` is
- * anything else the home's `config.json` names (a path or another package).
+ * anything else the home's `config.json` names (a path or another package,
+ * also one operad no longer ships and the home lacks).
  * Plugins of a project are not loaded yet, so there is no `project`.
  */
 export type PluginOrigin = "builtin" | "home";
@@ -40,7 +41,11 @@ export interface PluginInfo {
   readonly progress?: string | undefined;
   /** True when the plugin ships a setup guide (ADR 0010 D7): a client offers "Setup <name>". */
   readonly guide?: true | undefined;
-  /** One line saying what the plugin gives, from its package; absent when its package says none. */
+  /**
+   * One line saying what the plugin gives, from its package; absent when its
+   * package says none. For an entry that is on and skipped, the line that says
+   * why (ADR 0012 D6).
+   */
   readonly description?: string | undefined;
 }
 

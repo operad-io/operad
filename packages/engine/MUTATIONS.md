@@ -1723,3 +1723,9 @@ resume window`. Rows are append-only, so the old lines stay as history.
 |---|---|---|---|
 | T-0849-M1 | packages/engine/src/plugin/load.ts | an entry with a `.txt` stand-in was imported instead of skipped | ``an entry whose package has a `.txt` stand-in > is skipped with the file's line while the package is absent, and is no load problem`` (packages/engine/test/plugin/skipped.test.ts) |
 | T-0849-M2 | packages/engine/src/plugin/context.ts | the line of a skipped entry counted as a load problem | ``an entry whose package has a `.txt` stand-in > is skipped with the file's line while the package is absent, and is no load problem`` (packages/engine/test/plugin/skipped.test.ts) |
+
+## T-0853: the plugin switch takes the config lock
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0853-M6 | packages/engine/src/config/config.ts | `setPluginEnabled` did not share the config lock with other writers | `writing config.json whole > a second writer waits for the first, and both changes are kept` (packages/engine/test/heavy/config.test.ts) |

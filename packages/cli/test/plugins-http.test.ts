@@ -96,9 +96,9 @@ async function withRig(
       registry: context.registry,
       plugins: pluginAdminFor(
         context,
-        (module, base) => {
+        (module, base, installed) => {
           loaded.push(module);
-          return loadPlugin(module, base);
+          return loadPlugin(module, base, installed);
         },
         installRun,
         places,
@@ -366,6 +366,59 @@ describe("plugins over HTTP", () => {
       undefined,
       { later: { module, enabled: true } },
       { standIns: { [module]: standIn } },
+    );
+  });
+
+  test("an entry the load skips is not listed as shipped, and its row says why", async () => {
+    const module = "@operad-io/not-installed-anywhere";
+    const note = join(await tempRoot(), "skipped.txt");
+    writeFileSync(note, "old is not provided any more\n");
+    await withRig(
+      async (rig) => {
+        const rows = ((await (await call(rig, "GET")).json()) as { plugins: Row[] }).plugins;
+        expect(rows.find((row) => row.name === "old")).toEqual({
+          name: "old",
+          version: null,
+          enabled: true,
+          origin: "home",
+          description: "old is not provided any more",
+        });
+        // Off, it is not skipped, so it has no line; it is still not shipped.
+        expect(rows.find((row) => row.name === "off")).toEqual({
+          name: "off",
+          version: null,
+          enabled: false,
+          origin: "home",
+        });
+      },
+      undefined,
+      { old: { module, enabled: true }, off: { module, enabled: false } },
+      { standIns: { [module]: note } },
+    );
+  });
+
+  test("a skipped entry is not loaded by a list, so the next list reads a package that has arrived", async () => {
+    const module = "@operad-io/not-installed-anywhere";
+    const note = join(await tempRoot(), "skipped.txt");
+    writeFileSync(note, "old is not provided any more\n");
+    await withRig(
+      async (rig) => {
+        const old = async (): Promise<Row | undefined> =>
+          ((await (await call(rig, "GET")).json()) as { plugins: Row[] }).plugins.find((row) => row.name === "old");
+        expect((await old())?.version).toBeNull();
+        expect(rig.loaded).not.toContain(module);
+        // Another process puts the package into the home's project while `serve` runs.
+        const project = join(rig.home, "plugins");
+        mkdirSync(project, { recursive: true });
+        writeFileSync(join(project, "package.json"), "{}");
+        fakeInstall(module, "old")(project, ["add", module]);
+        const row = await old();
+        expect(row?.version).toBe("2.0.0");
+        expect(row).not.toHaveProperty("description");
+      },
+      undefined,
+      { old: { module, enabled: true } },
+      { standIns: { [module]: note } },
     );
   });
 

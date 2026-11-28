@@ -1,7 +1,7 @@
 /**
  * Enables or disables one plugin and stops just before the rename until the
- * parent releases both writers. The temporary path is written to `ready` so
- * the parent can see whether two writers shared one temporary file.
+ * parent releases the writers. It writes `ready` when it gets there, and
+ * `<ready>.waiting` when it waits for another writer's config lock.
  * Usage: bun config-two-writers-child.ts <home> <plugin> <ready> <go>
  */
 import { writeFileSync } from "node:fs";
@@ -15,6 +15,10 @@ if (home === undefined || name === undefined || ready === undefined || go === un
 await setPluginEnabled(home, name, false, { optional: {} }, {
   beforeRename: async (temporary) => {
     writeFileSync(ready, temporary);
+    await waitForFile(go);
+  },
+  wait: async () => {
+    writeFileSync(`${ready}.waiting`, "waiting\n");
     await waitForFile(go);
   },
 });

@@ -359,6 +359,8 @@ After them it lists each shipped optional plugin the file does not name (of `she
 
 The list also carries `progress`: the latest line a plugin's package install printed, while the plugin is being enabled. The line goes away when the install ends, and the next list shows the switched entry. An install that fails answers the switch with its reason; a line that says the package could not be downloaded means the network, and sending the same request again retries it.
 
+An entry that is on for a package operad no longer ships, while the home lacks it, is skipped: its row has `"origin": "home"`, a `null` version and, as `description`, the line that says why and what to do.
+
 A loaded harness plugin also answers `signedIn`, so the Agents page can show an installed agent that is not signed in without starting a session. `claude` reads `claude auth status` (kept for a short time), `pi` reads its own credentials file for a credential and never the secret, and `codex` reads `codex login status`. The answer is `true`, `false`, or absent when the harness cannot tell; a missing command, a file that cannot be read, or a plugin that is off gives absent. No endpoint shows a credential.
 
 The same list carries each loaded harness's `models`, with a description of each model beside its id: `name`, `provider`, the context `window` when known and the `capabilities` it truly knows. A client groups the models by `provider`, searches them and draws badges for `vision`, `reasoning`, `tools` and `web`. The client may label the search `Search models` and the badges `Vision`, `Reasoning`, `Tools` and `Web`; the server sends the data, not that text.
@@ -372,13 +374,13 @@ The same list carries each loaded harness's `models`, with a description of each
 | `409` | A disable without `"confirmed": true`. The command line has no such step; here a tap on a phone could switch off a plugin's commands, actions and automatic work for every client, so the client says it meant it. Turning a plugin on never asks. The run check comes first, so a plugin that is in use gets the run reason, not the confirmation. |
 | `400` | The body lacks a `name`, `enabled` is not true or false, or `confirmed` is not a boolean. |
 
-`POST /v1/plugins` with `{ "install": "<package>[@version]", "confirmed": true }` does what `operad plugin add` does: it installs the package into the home's plugin directory with its install scripts off, runs the check, and adds it to `config.json` turned off. `<package>` is a valid npm name with an exact `@version`, or no version for the latest. The answer is `{ "plugin": { ... } }`, the new entry with `"enabled": false`. Installing needs `"confirmed": true`, because it changes what the home can load and installs code from outside it. The refusals are the command line's, with its words:
+`POST /v1/plugins` with `{ "install": "<package>[@version]", "confirmed": true }` does what `operad plugin add` does: it installs the package into the home's plugin directory with its install scripts off, runs the check, and adds it to `config.json` turned off. `<package>` is a valid npm name with an exact `@version`, or no version for the latest. The answer is `{ "plugin": { ... } }`, the new entry with `"enabled": false`. One configured name is accepted: that of an entry, on or off, for a package operad no longer ships (radian) while the home lacks it. The package is installed for that entry, which keeps its settings and is left turned off. Installing needs `"confirmed": true`, because it changes what the home can load and installs code from outside it. The refusals are the command line's, with its words:
 
 | Status | When |
 |---|---|
 | `409` | An install without `"confirmed": true`. |
 | `400` | `install` is not a non-empty package name, or the package name or version is not valid npm syntax. |
-| `422` | The package cannot be installed, its default export is not a plugin declaration, its declared name is already configured, or its entry needs an install script that was not run. |
+| `422` | The package cannot be installed, its default export is not a plugin declaration, its declared name is already configured (other than the case above), or its entry needs an install script that was not run. |
 
 A change takes effect at the next load, as on the command line: the next `operad` command, or the next `serve` load. The answer shows the new `enabled` at once, but the running `serve` still has the plugin as it loaded it. `serve` watches `config.json`, and after the file has been quiet for a moment it reloads by itself and says so on its own output (`reloading: ...`). There is no field or event that says a reload is due; a client sees the reload as its event stream ending and reconnecting, and then refetches its lists (see [Events](#events)).
 

@@ -145,7 +145,7 @@ chat with no bot names the agent (`the agent "pi"`) in place of the bot. After
 signing in, `chat:retry` answers the message again. A client reads the same from
 the transcript's data and can offer a Log in button (see
 [A chat's failed replies](http.md#a-chats-failed-replies)). `claude`, `codex`
-and `pi` are recognised; with `radian`, or when pi cannot say whether an expired
+and `pi` are recognised; with `radian` (which operad does not ship), or when pi cannot say whether an expired
 credential or the network was at fault, the line carries the agent's text.
 
 Tool output is cut in the

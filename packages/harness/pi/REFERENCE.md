@@ -163,7 +163,8 @@ The plugin is not installed by `operad init`. Turn it on with:
 operad plugin enable pi
 ```
 
-A flow switches harness by changing `use` from `radian/agent` to
+operad does not ship radian (ADR 0012 D6); this page compares with it because
+the two steps have the same shape. A flow switches harness by changing `use` from `radian/agent` to
 `pi/agent`; `dev` does it with `worker.use` in `.operad/dev.json`. The
 params, the result names (`done`, `failed`, `interrupted`) and the facts
 (`exitCode`, `signal`, `sessionId`, `finalMessage`, `usage`, `log`,
