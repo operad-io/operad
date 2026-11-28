@@ -16,7 +16,7 @@ import {
   type PluginStepResult,
   type StepContext,
 } from "../../src/index.ts";
-import type { TimeoutClock } from "../../src/runner/runner.ts";
+import { NO_RESULT_TIMEOUT_MS, type TimeoutClock } from "../../src/runner/runner.ts";
 import { cleanupTempRoots, tempRoot } from "../plugin/support.ts";
 
 afterAll(cleanupTempRoots);
@@ -26,6 +26,16 @@ const flow = defineFlow({
   entry: "work",
   steps: [
     { id: "work", kind: "plugin", params: { use: "job/work", params: {} }, replay: "safe", next: { done: "done", failed: "failed" } },
+    { id: "done", kind: "end", params: { status: "done" }, replay: "safe" },
+    { id: "failed", kind: "end", params: { status: "failed" }, replay: "safe" },
+  ],
+});
+
+const waiting = defineFlow({
+  name: "job:wait",
+  entry: "watch",
+  steps: [
+    { id: "watch", kind: "wait", params: { check: "job/work" }, replay: "safe", next: { ready: "done", interrupted: "failed" } },
     { id: "done", kind: "end", params: { status: "done" }, replay: "safe" },
     { id: "failed", kind: "end", params: { status: "failed" }, replay: "safe" },
   ],
@@ -45,9 +55,11 @@ async function runStep(
   options: {
     readonly signal?: AbortSignal;
     readonly timeoutClock?: TimeoutClock;
-    readonly hook?: () => void;
+    readonly hook?: (ctx: NoResultContext) => void | Promise<void>;
+    readonly flow?: typeof flow | typeof waiting;
   } = {},
 ) {
+  const used = options.flow ?? flow;
   const root = await tempRoot();
   const log = openLog({ path: join(root, "log.sqlite") });
   const told: Told[] = [];
@@ -56,16 +68,16 @@ async function runStep(
     name: "job",
     kind: "domain",
     version: "0.0.0",
-    flows: [flow],
+    flows: [used],
     steps: [
       {
         name: "work",
-        results: ["done", "failed"],
+        results: used === waiting ? ["ready", "interrupted"] : ["done", "failed"],
         run,
         async onNoResult(ctx: NoResultContext, failure: NoResultFailure) {
           const state = await readState(log, ctx.runId);
           told.push({ failure, runId: ctx.runId, object: ctx.object?.id, recorded: state.status === "ended" });
-          options.hook?.();
+          await options.hook?.(ctx);
         },
       },
     ],
@@ -76,10 +88,10 @@ async function runStep(
     onLog: (message) => logged.push(message),
   });
   try {
-    const { runId } = await log.startRun(flow.name, "job:J-1");
+    const { runId } = await log.startRun(used.name, "job:J-1");
     await new Runner({
       log,
-      flow,
+      flow: used,
       runId,
       registry,
       object: { type: "job", id: "J-1" },
@@ -155,6 +167,72 @@ describe("a step that gave no result", () => {
     );
     expect(logged).toEqual(['step "job/work": onNoResult: the hook broke']);
     expect(ended).toBe("failed");
+  });
+
+  test("is told when the check a wait asks threw", async () => {
+    const { told, runId, ended } = await runStep(
+      async () => {
+        throw new Error("no answer");
+      },
+      { flow: waiting },
+    );
+    expect(told).toEqual([
+      { failure: { reason: "error", message: "no answer" }, runId, object: "J-1", recorded: false },
+    ]);
+    expect(ended).toBe("failed");
+  });
+
+  test("a hook that never settles is left at its time limit, and the run records the failure", async () => {
+    let fire: (() => void) | undefined;
+    let limit: number | undefined;
+    const clock: TimeoutClock = {
+      now: () => 0,
+      set: (run, ms) => {
+        fire = run;
+        limit = ms;
+        return 1;
+      },
+      clear: () => undefined,
+    };
+    let signal: AbortSignal | undefined;
+    const { logged, ended } = await runStep(
+      async () => {
+        throw new Error("it broke");
+      },
+      {
+        timeoutClock: clock,
+        hook: (ctx) => {
+          signal = ctx.signal;
+          // The last timer set is the hook's own.
+          expect(limit).toBe(NO_RESULT_TIMEOUT_MS);
+          queueMicrotask(() => fire?.());
+          return new Promise<void>(() => undefined);
+        },
+      },
+    );
+    expect(signal?.aborted).toBe(true);
+    expect(logged).toEqual([`step "job/work": onNoResult: it took longer than ${NO_RESULT_TIMEOUT_MS} ms`]);
+    expect(ended).toBe("failed");
+  });
+
+  test("a hook that never settles is left when the run is cancelled", async () => {
+    const controller = new AbortController();
+    let signal: AbortSignal | undefined;
+    const { logged } = await runStep(
+      async () => {
+        throw new Error("it broke");
+      },
+      {
+        signal: controller.signal,
+        hook: (ctx) => {
+          signal = ctx.signal;
+          queueMicrotask(() => controller.abort());
+          return new Promise<void>(() => undefined);
+        },
+      },
+    );
+    expect(signal?.aborted).toBe(true);
+    expect(logged).toEqual(['step "job/work": onNoResult: the run was cancelled']);
   });
 
   test("a declaration whose hook is no function is refused", () => {

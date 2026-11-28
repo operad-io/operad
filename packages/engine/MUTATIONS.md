@@ -1706,3 +1706,13 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | T-0845-M7 | packages/engine/src/runner/runner.ts | any `failed` result called the hook, also one the step returned | `a step that gave no result > is not told of a failed result it returned` |
 | T-0845-M8 | packages/engine/src/plugin/registry.ts | a hook that threw ended the run's process | `a step that gave no result > a hook that fails is reported, and the run still records the failure` |
 | T-0845-M9 | packages/engine/src/plugin/validate.ts | an `onNoResult` that is no function was accepted | `a step that gave no result > a declaration whose hook is no function is refused` |
+
+## T-0847 — follow-ups to the plugin loading of a run
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0847-M1 | packages/engine/src/plugin/load.ts | the registry was not told the configured module names, so flows were listed under the file loaded | `the stand-in of a package that is not installed > is listed with its flows under the module that is configured, not the file loaded` |
+| T-0847-M2 | packages/engine/src/runner/runner.ts | a wait's check that gave no result did not call `onNoResult` | `a step that gave no result > is told when the check a wait asks threw` |
+| T-0847-M3 | packages/engine/src/runner/runner.ts | the time limit of `onNoResult` aborted nothing | `a step that gave no result > a hook that never settles is left at its time limit, and the run records the failure` |
+| T-0847-M4 | packages/engine/src/runner/runner.ts | a cancel did not reach a running `onNoResult` | `a step that gave no result > a hook that never settles is left when the run is cancelled` |
+| T-0847-M5 | packages/engine/src/plugin/registry.ts | the hook's context got a signal that never aborts | `a step that gave no result > a hook that never settles is left at its time limit, and the run records the failure` |

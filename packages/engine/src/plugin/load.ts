@@ -339,12 +339,14 @@ export async function loadPluginRegistry(
 
   const definitions: unknown[] = [];
   const sources: string[] = [];
+  const modules: string[] = [];
   const settings: Record<string, unknown> = {};
   for (const { entry, definition, source } of config.loaded) {
     definitions.push(definition);
     // A step's worker imports these. A module name alone would be looked up
     // from the engine, which does not see the home's project.
     sources.push(source);
+    modules.push(entry.module);
     const name = definitionName(definition) ?? entry.name;
     if (name !== undefined) settings[name] = entry.settings;
   }
@@ -355,6 +357,7 @@ export async function loadPluginRegistry(
     home,
     keys: options.keys ?? keys,
     sources,
+    modules,
     settings: options.settings ?? settings,
     disabled: options.disabled ?? config.disabled,
     off: offNames(config.entries, options.optional ?? {}),

@@ -1017,12 +1017,14 @@ export interface StepTypeDefinition {
     params: unknown,
   ) => MaybePromise<PluginStepResult>;
   /**
-   * Runs in the run's own process when the step the flow runs gave no result:
-   * its worker could not load the plugins, it threw, its worker ended, or it
-   * overran its time. The run records the failure after this returns, so the
-   * step can first say what failed where its person looks. A result the step
-   * returns, a cancelled step and a call through `ctx.runStep` do not call it.
-   * It may run again for the same run.
+   * Runs in the run's own process when a step the flow runs, or the check a
+   * wait asks, gave no result: its worker could not load the plugins, it threw,
+   * its worker ended, or it overran its time. The run records the failure after
+   * this returns, so the step can first say what failed where its person looks.
+   * The run waits at most 30 seconds (`NO_RESULT_TIMEOUT_MS`), then aborts
+   * `ctx.signal` and records the failure; a cancel does the same at once. A
+   * result the step returns, a cancelled step and a call through `ctx.runStep`
+   * do not call it. It may run again for the same run.
    */
   readonly onNoResult?:
     | ((ctx: NoResultContext, failure: NoResultFailure) => MaybePromise<void>)
