@@ -9,7 +9,7 @@
  */
 
 import { messageOf, readVersionText } from "@operad-io/engine";
-import { findOnPath, type PathProgram } from "@operad-io/engine/platform";
+import { findOnPath, isDesktopWrapper, type PathProgram } from "@operad-io/engine/platform";
 import { shellWord, strictVersionCompare } from "@operad-io/harness-process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { devNull } from "node:os";
@@ -103,15 +103,6 @@ function runAs(command: string, located: PathProgram): string {
   return located.pastWrapper ? located.path : command;
 }
 
-/**
- * What runs `command` where `findPi` could not describe it: the full path of a
- * program behind a wrapper of the desktop app's, else the command as given.
- */
-export function pathCommand(command: string, options: FindPiOptions = {}): string {
-  const located = locate(command, options);
-  return located === undefined ? command : runAs(command, located);
-}
-
 /** `exports["."]` as a file path relative to the package; undefined if none. */
 export function entryOf(exportsField: unknown): string | undefined {
   const pick = (value: unknown): string | undefined => {
@@ -177,6 +168,40 @@ function programOf(packageDir: string): string {
     throw new PiInstallError(`${path}: bin names no pi program in the package`);
   }
   return join(packageDir, relative);
+}
+
+/** True when the bare name would start a wrapper of the desktop app's. */
+function startsWrapper(command: string, options: FindPiOptions): boolean {
+  const cwd = options.cwd ?? process.cwd();
+  const first = Bun.which(command, { PATH: options.path ?? process.env.PATH ?? "", cwd });
+  return first !== null && isDesktopWrapper(resolve(cwd, first));
+}
+
+/**
+ * What names a home pi that cannot be used: its program on Bun, or, when the
+ * package names none, a `pi` in the package directory, which starts nothing.
+ */
+function unusableHomePi(home: string): Pick<PiInstall, "command" | "args"> {
+  const dir = homePiPackageDir(home);
+  try {
+    return { command: process.execPath, args: [...BUN_FLAGS, programOf(dir)] };
+  } catch {
+    return { command: join(dir, DEFAULT_PI_COMMAND), args: [] };
+  }
+}
+
+/**
+ * What runs `command` where `findPi` could not describe it: the program on
+ * PATH, by its full path behind a wrapper of the desktop app's. With only a
+ * wrapper there, the home's pi; otherwise the command as given.
+ */
+export function unfoundCommand(command: string, options: FindPiOptions = {}): Pick<PiInstall, "command" | "args"> {
+  const located = locate(command, options);
+  if (located !== undefined) return { command: runAs(command, located), args: [] };
+  if (command === DEFAULT_PI_COMMAND && options.home !== undefined && startsWrapper(command, options)) {
+    return unusableHomePi(options.home);
+  }
+  return { command, args: [] };
 }
 
 /** Checks a package directory and describes it. */
@@ -281,10 +306,10 @@ function typedCommand(command: string, options: FindPiOptions): string {
       const own = findHomePi(options.home);
       if (own !== undefined) return commandLine(own);
     } catch {
-      // A home pi that cannot be used is not one to name.
+      // A home pi that cannot be used is named only in a wrapper's place.
     }
   }
-  return shellWord(command);
+  return commandLine(unfoundCommand(command, options));
 }
 
 /**

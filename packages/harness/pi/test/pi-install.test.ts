@@ -124,6 +124,27 @@ async function typedByPlugin(path: string, home: string): Promise<string | undef
   }
 }
 
+/**
+ * The models the plugin lists with the wrapper's directory as PATH, where the
+ * home's `program` and the wrapper each print a model of their own.
+ */
+async function listedByPlugin(wrapper: string, home: string, program: string): Promise<readonly string[]> {
+  writeFileSync(program, 'console.log("provider model\\nfrom home");\n');
+  writeFileSync(
+    join(wrapper, "pi"),
+    "#!/bin/sh\n# operad-desktop wrapper\necho provider model\necho from wrapper\n",
+  );
+  const previous = process.env.PATH;
+  process.env.PATH = wrapper;
+  try {
+    const plugin = createPiHarnessPlugin({ piSettingsPath: join(home, "settings.json") });
+    const models = await plugin.modelsReady?.({}, { home, log: () => undefined });
+    return models?.list ?? [];
+  } finally {
+    process.env.PATH = previous;
+  }
+}
+
 describe("the desktop app's pi wrapper on PATH", () => {
   test("alone, the pi operad installed in the home is used and typed", async () => {
     const root = await fresh();
@@ -164,6 +185,27 @@ describe("the desktop app's pi wrapper on PATH", () => {
     const user = installPi(root, "npm", { version: "1.4.9" });
     const path = [wrapperBin(root), user.bin].join(delimiter);
     expect(await typedByPlugin(path, join(root, "home"))).toBe(join(user.bin, "pi"));
+  });
+
+  test("alone and with a home pi that is too old, the home pi is listed and typed", async () => {
+    const root = await fresh();
+    const wrapper = wrapperBin(root);
+    const home = installHomePi(root, "1.4.9");
+    const program = join(home.dir, "dist", "bundle", "cli.js");
+    const typed = `${process.execPath} --no-env-file --config=/dev/null ${program}`;
+    expect(await typedByPlugin(wrapper, home.home)).toBe(typed);
+    expect(signInCommandFor("openai", "pi", { path: wrapper, home: home.home })).toBe(`${typed} auth login openai`);
+    expect(await listedByPlugin(wrapper, home.home, program)).toEqual(["from/home"]);
+  });
+
+  test("alone and with a home pi that names no program, the wrapper is not typed", async () => {
+    const root = await fresh();
+    const wrapper = wrapperBin(root);
+    const home = installHomePi(root);
+    writeFileSync(join(home.dir, "package.json"), JSON.stringify({ name: PI_PACKAGE, version: PI_VERSION }));
+    const named = join(home.dir, "pi");
+    expect(await typedByPlugin(wrapper, home.home)).toBe(named);
+    expect(signInCommandFor(undefined, "pi", { path: wrapper, home: home.home })).toBe(named);
   });
 
   test("with no wrapper, a pi on PATH keeps its name", async () => {

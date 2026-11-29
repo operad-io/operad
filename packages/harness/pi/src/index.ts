@@ -66,12 +66,12 @@ import {
   commandLine,
   DEFAULT_PI_COMMAND,
   findPi,
-  pathCommand,
   PI_FLOOR,
   PI_VERSION,
   piPresent,
   PiTooOldError,
   type PiInstall,
+  unfoundCommand,
 } from "./pi-install.ts";
 import { runLoginStep, type LoginRunOptions } from "./login.ts";
 import {
@@ -358,7 +358,7 @@ export function createPiHarnessPlugin(options: PiHarnessOptions = {}) {
     try {
       return findPi(command, { home });
     } catch {
-      return { command: pathCommand(command), args: [] };
+      return unfoundCommand(command, { home });
     }
   }
 

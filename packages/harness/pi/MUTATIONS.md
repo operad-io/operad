@@ -483,3 +483,11 @@ _The second "## T-0766" section above repeats the rows of the first; the rows of
 | T-0858-M4 | packages/harness/pi/src/index.ts | a pi behind a wrapper that could not be used was typed by its bare name | `the desktop app's pi wrapper on PATH > before a pi that cannot be used, that pi is still the one typed` |
 | T-0858-M5 | packages/harness/pi/src/pi-install.ts | telling whether pi is there counted a wrapper | `the desktop app's pi wrapper on PATH > alone and with no home pi, pi is not there` |
 | T-0858-M6 | packages/harness/pi/src/pi-install.ts | finding pi took a wrapper on PATH | `the desktop app's pi wrapper on PATH > alone, the pi operad installed in the home is used and typed` |
+
+## T-0859 — no pi but the desktop app's wrapper
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0859-M1 | packages/harness/pi/src/pi-install.ts | a home pi that cannot be used left the bare name, which starts the wrapper (the old behaviour) | `the desktop app's pi wrapper on PATH > alone and with a home pi that is too old, the home pi is listed and typed` |
+| T-0859-M2 | packages/harness/pi/src/pi-install.ts | the sign-in command fell back to the bare name | `the desktop app's pi wrapper on PATH > alone and with a home pi that is too old, the home pi is listed and typed` |
+| T-0859-M3 | packages/harness/pi/src/pi-install.ts | a home pi that names no program fell back to the bare name | `the desktop app's pi wrapper on PATH > alone and with a home pi that names no program, the wrapper is not typed` |
