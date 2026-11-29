@@ -42,7 +42,10 @@ export const CLAUDE_CONTEXT_WINDOWS: Readonly<Record<string, number>> = {
 /** The context window a model name names, when claude's list knows it. */
 export function claudeContextWindow(model: string | null | undefined): number | undefined {
   if (model === null || model === undefined) return undefined;
-  return CLAUDE_CONTEXT_WINDOWS[model.toLowerCase()];
+  const name = model.toLowerCase();
+  // A full model id says its window only when it names the 1M one.
+  if (name.startsWith("claude-") && name.endsWith("[1m]")) return 1_000_000;
+  return CLAUDE_CONTEXT_WINDOWS[name];
 }
 
 /** What the program reads from stdin. */

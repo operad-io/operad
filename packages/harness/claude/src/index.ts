@@ -56,7 +56,10 @@ import {
   sdkVersion,
   type ClaudeInstall,
 } from "./claude-install.ts";
-import { DEFAULT_BASH_TIMEOUT_SECS, CLAUDE_CONTEXT_WINDOWS, EFFORT_LEVELS } from "./protocol.ts";
+import { CLAUDE_MODELS_PROBE, createClaudeModelList } from "./models.ts";
+import { DEFAULT_BASH_TIMEOUT_SECS, EFFORT_LEVELS } from "./protocol.ts";
+
+export { CLAUDE_MODELS } from "./models.ts";
 
 export {
   DEFAULT_STALL_SECS,
@@ -85,8 +88,15 @@ export interface ClaudeHarnessOptions {
   readonly args?: readonly string[] | undefined;
   /** Test seam: where the worker program is; defaults to this package's `worker.ts`. */
   readonly workerPath?: string | undefined;
-  /** The time now in milliseconds; defaults to `Date.now`. It ages the login cache. */
+  /** The time now in milliseconds; defaults to `Date.now`. It ages the login and model caches. */
   readonly now?: (() => number) | undefined;
+  /**
+   * Test seam: the program that lists claude's models. It defaults to
+   * `models-probe.ts`; with `command` or `args` replaced nothing is asked.
+   */
+  readonly modelsProbe?: readonly string[] | undefined;
+  /** Test seam: how long claude may take to list its models. */
+  readonly modelsTimeoutMs?: number | undefined;
   /** Test seam: how long a chat's worker is kept after a reply. */
   readonly keepMs?: number | undefined;
   /** Test seam: how long a kept worker may take to answer its first line. */
@@ -94,48 +104,6 @@ export interface ClaudeHarnessOptions {
   /** Test seam: how many workers one home keeps. */
   readonly maxKept?: number | undefined;
 }
-
-/** What each model claude lists can do, as far as claude's own interface says. */
-const CLAUDE_MODEL_INFO = {
-  opus: {
-    id: "opus",
-    provider: "anthropic",
-    window: CLAUDE_CONTEXT_WINDOWS["opus"],
-    capabilities: ["vision", "reasoning", "tools"],
-  },
-  sonnet: {
-    id: "sonnet",
-    provider: "anthropic",
-    window: CLAUDE_CONTEXT_WINDOWS["sonnet"],
-    capabilities: ["vision", "reasoning", "tools"],
-  },
-  haiku: {
-    id: "haiku",
-    provider: "anthropic",
-    window: CLAUDE_CONTEXT_WINDOWS["haiku"],
-    capabilities: ["vision", "reasoning", "tools"],
-  },
-  "opus[1m]": {
-    id: "opus[1m]",
-    provider: "anthropic",
-    window: CLAUDE_CONTEXT_WINDOWS["opus[1m]"],
-    capabilities: ["vision", "reasoning", "tools"],
-  },
-  "sonnet[1m]": {
-    id: "sonnet[1m]",
-    provider: "anthropic",
-    window: CLAUDE_CONTEXT_WINDOWS["sonnet[1m]"],
-    capabilities: ["vision", "reasoning", "tools"],
-  },
-} as const;
-
-/** The models a chat may pick with this agent, the one used when none is set, and what each is. */
-export const CLAUDE_MODELS = {
-  list: ["opus", "sonnet", "haiku", "opus[1m]", "sonnet[1m]"],
-  default: "sonnet",
-  windows: CLAUDE_CONTEXT_WINDOWS,
-  info: CLAUDE_MODEL_INFO,
-} as const;
 
 function claudeEfforts(settings: Readonly<Record<string, unknown>>): HarnessEfforts {
   const configured = EFFORT_LEVELS.find((level) => level === settings.effort) ?? null;
@@ -216,6 +184,15 @@ export function createClaudeHarnessPlugin(options: ClaudeHarnessOptions = {}) {
     ttlMs: SIGNED_IN_CACHE_MS,
   });
 
+  const replaced = options.command !== undefined || options.args !== undefined;
+  const modelList = createClaudeModelList({
+    now,
+    probe: options.modelsProbe ?? (replaced ? undefined : CLAUDE_MODELS_PROBE),
+    timeoutMs: options.modelsTimeoutMs,
+  });
+  const commandOf = (settings: Readonly<Record<string, unknown>>): string | undefined =>
+    typeof settings.command === "string" && settings.command !== "" ? settings.command : undefined;
+
   async function claudeSignedInCached(settings: Readonly<Record<string, unknown>>): Promise<boolean | undefined> {
     const commandSetting = typeof settings.command === "string" ? settings.command : undefined;
     const key = commandSetting ?? "";
@@ -229,7 +206,9 @@ export function createClaudeHarnessPlugin(options: ClaudeHarnessOptions = {}) {
     name: HARNESS,
     kind: "harness",
     version: pkg.version,
-    models: CLAUDE_MODELS,
+    models: (settings, context) => modelList.read(context.home, commandOf(settings)),
+    // A reply waits for the first ask before it refuses a stored model.
+    modelsReady: (settings, context) => modelList.ready(context.home, commandOf(settings)),
     efforts: claudeEfforts,
     capabilities: { backgroundModel: "haiku", loadsSkills: true, takesMessagesMidRun: true, accessLevels: ["plan", "ask", "edits", "full"] },
     signedIn: (settings) => claudeSignedInCached(settings),
