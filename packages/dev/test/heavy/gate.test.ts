@@ -70,6 +70,7 @@ import {
   makeRemote,
   type RemoteSetup,
 } from "../git-support.ts";
+import { stageTrail } from "../stage-trail.ts";
 import {
   cleanupTempRoots,
   guardLockHandles,
@@ -4461,6 +4462,13 @@ describe("prepare", () => {
   });
 
   describe("a change spanning two packages", () => {
+    /** Set by a test that says where it was if it does not reach its end. */
+    let unfinished: (() => void) | undefined;
+    afterEach(() => {
+      unfinished?.();
+      unfinished = undefined;
+    });
+
     const base = {
       ".gitignore": "node_modules\n.operad-worktrees\n",
       "package.json": JSON.stringify({ name: "root", private: true, workspaces: ["packages/*"] }),
@@ -4512,19 +4520,29 @@ describe("prepare", () => {
     });
 
     test("with a prepare command that installs, the test passes in the review checkout", async () => {
+      // This test has timed out on the check host with one command still
+      // running; the trail says which, before the scratch directories go.
+      const trail = stageTrail();
+      const root = await osTempRoot();
       const outFile = join(await tempRoot(), "review-test");
+      unfinished = () => trail.report(root, [outFile]);
+      trail.mark("fixture");
       const state = await spanning({
+        home: root,
         prepare: ["bun install"],
         reviewerArgs: ["run-test", outFile, "bun", "test", "packages/b"],
       });
+      trail.mark("verify");
       const result = await verify(state);
       expect(String(result.data?.message ?? "")).toBe("");
       expect(result.result).toBe("pass");
+      trail.mark("review");
       expect((await review(state)).result).toBe("pass");
       // The test ran inside the review checkout itself.
       const [code] = readFileSync(outFile, "utf8").split("\n");
       expect(code).toBe("0");
       expect(state.reviewer.calls[0]?.cwd).toContain("-gate");
+      trail.end();
     });
 
     test("a prepare that installs nothing leaves the review checkout unable to resolve the branch's package", async () => {
