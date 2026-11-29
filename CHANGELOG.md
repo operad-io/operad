@@ -7,13 +7,43 @@ the same version.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-11-29
+
+The release makes a first start easier: operad installs pi whenever you have
+none, a chat whose agent is not signed in says how to sign in, and models are
+listed by name. It stops shipping radian, and fixes chat replies that failed
+with a plugin installed into your home.
+
 ### Changed
 
 - With no `pi` on your `PATH`, operad now installs its own pi also when you have another agent, such as Claude Code. With no Claude Code either, `operad init` and `operad` do it at once; otherwise `operad serve` does it once it is serving, so your first start does not wait. A home you already have gets it the same way, unless you turned pi off. A `pi` on your `PATH` is used as before.
-- A download of pi that fails, as with no network, no longer fails `operad init` or `operad`: they say why on a `pi:` line, pi is not set up, and the next start tries again. A fault on your machine, such as a `plugins/package.json` that is not valid or a refused permission, still fails them.
+- A download of pi that fails, as with no network, no longer fails `operad init` or `operad`: they say why on a `pi:` line and the next start tries again; with no earlier copy, pi is not set up until then. The same holds for an install that waited too long for another one, or that ended incomplete. A fault on your machine, such as a `plugins/package.json` that is not valid or a refused permission, still fails them.
 - operad no longer ships radian. A new home does not turn it on, `operad init` does not look for it, and installing `@operad-io/cli` no longer installs `@operad-io/harness-radian`.
 - A home that has radian on keeps starting. operad skips the plugin and says so in one line: ``radian is no longer shipped with operad, so it is skipped; to use it, run `operad plugin add @operad-io/harness-radian`, or turn it off with `operad plugin disable radian` ``. `operad init` and `operad doctor` do not fail for it. `plugin add` installs the package and turns the entry off, keeping its settings; `operad plugin enable radian` turns it on. A running `operad serve` takes up both without a restart.
 - radian is no longer an agent operad picks by itself. A repository that names no worker takes `claude`, `pi` or `codex`, and `pi` when none is enabled; to keep radian for it, write `radian/agent` as the `use` of its worker and reviewer in `.operad/dev.json`.
+- A chat reply that fails because the agent is not signed in to a model now says so and how to sign in, instead of showing the agent's own text: `operad bot:login <bot>` where operad can log the agent in, else the agent's own command, such as `claude auth login`. After signing in, `chat:retry` answers the message again. This works for `claude`, `codex` and `pi`; a client of `operad serve` can [offer a Log in button](docs/user/http.md#a-chats-failed-replies).
+- pi's login with an API key lists Anthropic, OpenAI, Google and OpenRouter first, links to the page where the provider's key is made when operad knows it, and says when a key is billed separately from a Claude or ChatGPT subscription. You have five minutes to choose a provider and ten from when the key question opens (`ask.graceSecs` can shorten both). A login that fails says why in the bot's history, and an unanswered question ends it as timed out, not as cancelled.
+- Model lists show names: pi's providers and, where pi gives one, its models by their display names, in the terminal client also in the lists you pick from, and as Telegram's model buttons.
+- `claude` models are listed by name, such as the product name of the model that `opus` stands for today, together with the full model ids your `claude` offers. Models your chats have stored are unchanged.
+- Over [HTTP](docs/user/http.md#installs), a request that has a plugin to install is answered at once (`202`) and `operad serve` finishes the install, so a long download no longer outlasts the request. `GET /v1/plugins` lists each install with its progress and, when it failed, why; turning the plugin off ends its install. A client that waited for the plugin in the answer must read the list instead.
+
+#### For plugin authors
+
+- A step type can declare [`onNoResult`](docs/plugins/steps.md#when-a-step-ends-without-a-result), to say what failed when a step ends without a result.
+- `@operad-io/engine/platform` has [`findOnPath`](docs/plugins/platform.md#programs-on-path), which looks a program up past the desktop app's launchers.
+- A program that serves the kernel over HTTP itself can [watch plugins start and stop](docs/plugins/events.md).
+
+### Fixed
+
+- With a plugin installed into your home, such as `terminal`, chat replies and other steps no longer fail because that plugin could not be loaded.
+- A chat reply that fails before the agent can answer now leaves a line in the chat saying why, and your message stays queued.
+- A `pi` chat with no model chosen no longer fails with "No API key found for the selected model", such as after signing in only to ChatGPT: it uses a model of a provider you are signed in to and keeps it as the chat's model. The model list is read again after you sign in.
+- operad's own pi runs with the Bun that operad runs on, so it needs no other JavaScript runtime on your machine.
+- The `pi` launcher the operad desktop app puts on your `PATH` is no longer taken for a `pi` you installed.
+- A client that connects while `operad serve` is still starting gets each plugin's events once that plugin runs, and a request to a plugin that is still starting is answered "try again" (`503`) instead of "not found".
+- `operad serve` reloads when another command installed the package it was about to install, such as that of `terminal`.
+- While the program that runs operad is being replaced, as during an update of the desktop app, a change of operad's files is no longer reported as failed at once; operad waits for the program to come back.
+- With options after `app-server` in codex's `command` setting, the command for you to run no longer includes them.
 
 ## [0.5.0] - 2026-11-27
 
@@ -488,7 +518,8 @@ The first public release. Install it with `bun add -g @operad-io/cli`; it needs
   `operad http token rotate` replaces it. The app itself is not in this
   repository.
 
-[Unreleased]: https://github.com/operad-io/operad/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/operad-io/operad/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/operad-io/operad/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/operad-io/operad/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/operad-io/operad/compare/49eb3b93...v0.4.1
 [0.4.0]: https://github.com/operad-io/operad/compare/v0.3.1...v0.4.0
