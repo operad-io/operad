@@ -3,7 +3,8 @@
  * A real `claude` process for the kept-worker tests. It speaks the SDK's
  * stream-json protocol, answers one result per user message, and stays alive
  * between turns. `FAKE_CLAUDE_PID` gets its pid; `FAKE_CLAUDE_RECORD` gets each
- * user message as one JSON line.
+ * user message as one JSON line. `FAKE_CLAUDE_MODELS` is the JSON list of
+ * models it says it offers; without it, none.
  */
 
 import { appendFileSync, writeFileSync } from "node:fs";
@@ -125,7 +126,7 @@ process.stdin.on("data", (chunk: Buffer) => {
                   agents: [],
                   output_style: "default",
                   available_output_styles: [],
-                  models: [],
+                  models: JSON.parse(process.env["FAKE_CLAUDE_MODELS"] ?? "[]") as unknown,
                   account: {},
                   claude_code_version: "2.1.319",
                 }

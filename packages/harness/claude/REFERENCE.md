@@ -53,6 +53,25 @@ stops, logs it and ends `failed` with reason `model_error` and a message that sa
 so; the first result's usage and session id are kept. Auto compaction and tool search are left on: a long run needs
 compaction.
 
+## Models
+
+The plugin lists the aliases `opus`, `sonnet`, `haiku`, `opus[1m]` and
+`sonnet[1m]`, then each full model id (`claude-...`) claude's own list offers.
+Each is described with the provider `Anthropic` and the name of the model it
+stands for today, such as `Claude Opus 5.5` or `Claude Sonnet 5.5 · 1M context`.
+
+`models-probe.ts` asks the `claude` of the `command` setting through the Agent
+SDK's `supportedModels()`, with no prompt, so no model is called. The name is
+spelled from the row's `resolvedModel`; a 1M alias claude does not list takes it
+from the row of the model it widens. The probe keeps the answer in
+`<home>/harness/claude/model-list.json`, so a later process lists it at once. A
+list that is missing, older than ten minutes or asked of another command starts
+the probe in the background, and a command that only reads the list does not wait
+for it. A failed ask leaves the file; the same process asks again after a minute.
+While no list is kept, the aliases carry the names of a table in `models.ts`,
+which also names an alias claude's list says nothing of. A reply waits for the
+probe only while no list is kept, before it refuses a stored model.
+
 ## stdin
 
 One JSON object, then EOF (the step may keep stdin open for `grant_ack` lines).
