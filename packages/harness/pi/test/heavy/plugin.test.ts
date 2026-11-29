@@ -126,6 +126,16 @@ function runAgent(
 }
 
 describe("pi/agent", () => {
+  test("a run with no model starts from pi's default provider and reports the model the worker chose", async () => {
+    const env = await setup("chosen");
+    writeFileSync(join(env.root, "pi-settings.json"), JSON.stringify({ defaultProvider: "openai-codex" }));
+    const result = await runAgent(env, { prompt: "hello", cwd: env.root });
+    expect(recorded(env).preferProvider).toBe("openai-codex");
+    expect(recorded(env).model).toBeUndefined();
+    expect(dataOf(result).chosenModel).toBe("openai-codex/gpt-test");
+    expect(dataOf(result).usage).toMatchObject({ model: "openai-codex/gpt-test" });
+  });
+
   test("a receiver gets each line the step writes to its log; without one the log is the same", async () => {
     const env = await setup("tools");
     const got: string[] = [];

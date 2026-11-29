@@ -136,6 +136,8 @@ export interface PiModelListOptions {
   readonly now: () => number;
   readonly timeoutMs?: number | undefined;
   readonly log?: ((message: string) => void) | undefined;
+  /** pi's credentials file; a list asked for before it last changed is stale. */
+  readonly authPath?: string | undefined;
   /** pi's registry store, beside its models file; the display names come from it. */
   readonly registryPath?: string | undefined;
   /** Test seam: reads a file as text; defaults to `readFileSync(path, "utf8")`. */
@@ -326,6 +328,8 @@ export function readPiModelList(options: PiModelListOptions): KeptRead | undefin
 const refreshing = new Map<string, Promise<readonly string[]>>();
 const failedAt = new Map<string, number>();
 const failedLogged = new Set<string>();
+/** When this process last got an empty list from pi, by key. */
+const emptyAt = new Map<string, number>();
 
 function keyOf(options: PiModelListOptions): string {
   return [options.home, ...argvOf(options)].join("\u0000");
@@ -483,6 +487,29 @@ async function writeKept(
   await writeJsonAtomic(path, kept);
 }
 
+/** Whether pi's credentials file changed after the kept list was asked for. */
+function authChanged(options: PiModelListOptions, at: number): boolean {
+  if (options.authPath === undefined) return false;
+  try {
+    return statSync(options.authPath).mtimeMs > at;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether the kept list is known to be wrong whatever its age: it is empty, or
+ * the credentials changed after it was asked for. An empty answer this process
+ * got itself is not asked again before `PI_LIST_RETRY_MS` passes, so a pi that
+ * nobody signed in to is not started by every read.
+ */
+function outdated(options: PiModelListOptions, known: KeptRead): boolean {
+  if (authChanged(options, known.at)) return true;
+  if (known.list.length > 0) return false;
+  const asked = emptyAt.get(keyOf(options));
+  return asked === undefined || options.now() - asked >= PI_LIST_RETRY_MS;
+}
+
 /**
  * Asks pi for its list in the background. Concurrent callers share one ask; a
  * failed or timed-out ask keeps the previous file and is not tried again until
@@ -496,6 +523,8 @@ export function refreshPiModelList(options: PiModelListOptions): Promise<readonl
   if (failed !== undefined && options.now() - failed < PI_LIST_RETRY_MS) {
     return Promise.resolve(readPiModelList(options)?.list ?? []);
   }
+  // The list is as old as the question: a sign-in made while pi answers is later.
+  const at = options.now();
   const loading = probe(options)
     .then(async (rows) => {
       if (rows === undefined) {
@@ -510,7 +539,8 @@ export function refreshPiModelList(options: PiModelListOptions): Promise<readonl
       }
       failedAt.delete(key);
       failedLogged.delete(key);
-      const at = options.now();
+      if (rows.length === 0) emptyAt.set(key, options.now());
+      else emptyAt.delete(key);
       await writeKept(options, rows, at).catch(() => undefined);
       return rows.map((row) => row.name);
     })
@@ -522,28 +552,32 @@ export function refreshPiModelList(options: PiModelListOptions): Promise<readonl
 }
 
 /**
- * The kept list, starting a background refresh when it is old enough. This
- * never waits for pi: a missing list is empty and a refresh fills it later.
+ * The kept list, starting a background refresh when it is old enough, empty, or
+ * older than the credentials. This never waits for pi: a missing list is empty
+ * and a refresh fills it later.
  */
 export function piModelList(
   options: PiModelListOptions,
   known: KeptRead | null = readPiModelList(options) ?? null,
 ): readonly string[] {
-  if (known !== null && options.now() - known.at < PI_LIST_CACHE_MS) return known.list;
+  if (known !== null && options.now() - known.at < PI_LIST_CACHE_MS && !outdated(options, known)) {
+    return known.list;
+  }
   void refreshPiModelList(options).catch(() => undefined);
   return known?.list ?? [];
 }
 
 /**
- * The kept list, waiting for one refresh only when there is none yet. A list
- * that exists is returned at once; an old one starts its refresh in the
- * background and the kept rows answer meanwhile.
+ * The kept list, waiting for one refresh when there is none yet, or when the
+ * kept one is empty or older than the credentials. Any other list is returned at
+ * once; an old one starts its refresh in the background and the kept rows answer
+ * meanwhile.
  */
 export async function piModelListReady(
   options: PiModelListOptions,
   known: KeptRead | null = readPiModelList(options) ?? null,
 ): Promise<readonly string[]> {
-  if (known !== null) {
+  if (known !== null && !outdated(options, known)) {
     if (options.now() - known.at >= PI_LIST_CACHE_MS) {
       void refreshPiModelList(options).catch(() => undefined);
     }

@@ -30,6 +30,8 @@ export interface AgentWorkerResult {
   readonly compaction?: AgentCompaction | undefined;
   /** The model that did the work, when the worker reports it. */
   readonly model?: string | null;
+  /** The model the worker chose for a run that was told none, to be kept. */
+  readonly chosenModel?: string | undefined;
   /** The context at the end of a finished reply, when the worker can tell. */
   readonly context?: {
     readonly used: number;
@@ -264,6 +266,7 @@ export function agentData(
     usage: standardUsage(who, result?.usage, cost),
     ...(context === undefined ? {} : { context }),
     ...(compaction === undefined ? {} : { compacted: true as const, compaction }),
+    ...(result?.chosenModel === undefined ? {} : { chosenModel: result.chosenModel }),
     log,
     durationMs,
     stderr: outcome.stderrTail,

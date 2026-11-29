@@ -312,3 +312,9 @@ _This section repeats the T-0766 rows above it; the rows above stand._
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0843-M2 | packages/harness/process/src/step.ts | the step result dropped the worker's `signInCommand` | `pi/agent > the step carries the worker's sign-in command, and only when the worker gave one` |
+
+## T-0860 — the model of a reply that names none
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0860-M12 | packages/harness/process/src/step.ts | the step's data dropped `chosenModel` | `pi/agent > a run with no model starts from pi's default provider and reports the model the worker chose` |

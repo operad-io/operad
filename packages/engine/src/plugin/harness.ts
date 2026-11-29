@@ -84,6 +84,8 @@ export interface AgentResultData {
   /** True when the run compacted the harness session; `compaction` says how. */
   readonly compacted?: true | undefined;
   readonly compaction?: AgentCompaction | undefined;
+  /** The model the harness chose for a run that was told none, to be kept. */
+  readonly chosenModel?: string | undefined;
   /** Set on `failed`: which limit or condition ended the run. */
   readonly reason?: string | undefined;
   readonly message?: string | undefined;
