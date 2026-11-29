@@ -1,11 +1,11 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { waitForChange } from "@operad-io/engine/platform";
 import { freePort } from "@operad-io/engine/testing";
 import { cleanupTempRoots, tempRoot } from "../../../engine/test/plugin/support.ts";
 import { testEnv } from "../env.ts";
+import { waitForServeFile } from "../serve-file.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -91,7 +91,8 @@ async function freshHome(agents: Readonly<Record<string, string>>, prepare: (hom
     // init did. Serve's install has ended when its log is written.
     if ("claude" in agents) {
       const log = join(home, "store", "logs", "pi", "install.log");
-      while (!existsSync(log)) await waitForChange(dirname(log), "install.log", 100);
+      // The limit is under the test's own, so a missing log ends in the finally.
+      await waitForServeFile(log, serve, Date.now() + 20_000);
     }
     expect(existsSync(cache)).toBe(true);
     const pending = JSON.parse(await run(["pending", "--json"])) as { runId: string }[];
