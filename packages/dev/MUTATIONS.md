@@ -1792,3 +1792,11 @@ the row fields.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0858-M9 | packages/dev/src/settings.ts | the default agent counted a wrapper as pi | `the agent of a repository that names no worker > does not take the desktop app's pi wrapper for pi, unless the home holds pi` |
+
+## T-0863 — a hung two-package prepare test says where it was
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0863-M1 | packages/dev/test/stage-trail.ts | the report was written even after the test reached its end | `the stage trail > a test that reached its end reports nothing` |
+| T-0863-M2 | packages/dev/test/stage-trail.ts | the report printed each log whole, not its last lines | `the stage trail > the report ends every log under the root, a named file and the disk wait` |
+| T-0863-M3 | packages/dev/test/heavy/gate.test.ts | the two-package test's `bun install` ran with the shared cache again (`BUN_INSTALL_CACHE_DIR` removed from the prepare line) | `prepare > a change spanning two packages > with a prepare command that installs, the test passes in the review checkout` |
