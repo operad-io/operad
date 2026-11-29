@@ -388,3 +388,21 @@ setup it depends on, in the order they were recorded. The root
 | T-0843-M4 | packages/harness/claude/src/worker.ts | a subagent's message set the run's sign-in state | `another failure, a subagent's authentication error or an earlier one names no sign-in command` |
 | T-0843-M13 | packages/harness/claude/src/worker.ts | a refused message's text was written as reply text | `a reply whose agent is not signed in > a signed-out claude chat shows only operad's line, and keeps what was said before it` |
 | T-0843-M14 | packages/harness/claude/src/worker.ts | a refused message's `message_end` kept its text | `a reply whose agent is not signed in > a signed-out claude chat shows only operad's line, and keeps what was said before it` |
+
+## T-0862 — claude's models are named
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0862-M1 | packages/harness/claude/src/models.ts | an alias was not named from claude's resolved model id | `name each alias by the model it stands for, with the ids unchanged` |
+| T-0862-M2 | packages/harness/claude/src/models.ts | an alias claude said nothing of had no table name | `every model is Anthropic's, with vision, reasoning and tools` |
+| T-0862-M3 | packages/harness/claude/src/models.ts | a 1M alias did not take its name from the model it widens | `name each alias by the model it stands for, with the ids unchanged` |
+| T-0862-M4 | packages/harness/claude/src/models.ts | claude's full model ids were not listed | `add the full model ids claude offers under the aliases, and nothing else` |
+| T-0862-M5 | packages/harness/claude/src/models.ts | the provider was the id `anthropic` | `every model is Anthropic's, with vision, reasoning and tools` |
+| T-0862-M6 | packages/harness/claude/src/protocol.ts | a full id naming the 1M context had no window | `a full id that does not name the 1M context has no window` |
+| T-0862-M7 | packages/harness/claude/src/models.ts | a failed refresh dropped the last list | `a failed refresh keeps the last list claude gave` |
+| T-0862-M8 | packages/harness/claude/src/models.ts | a failed ask was repeated at once | `it is asked again only after the retry time` |
+| T-0862-M9 | packages/harness/claude/src/models.ts | `modelsReady` did not wait for the first ask | `a read never waits, and readers share one ask` |
+| T-0862-M10 | packages/harness/claude/src/models.ts | a second reader started another ask | `a read never waits, and readers share one ask` |
+| T-0862-M11 | packages/harness/claude/src/index.ts | a replaced worker or command still asked claude | `nothing is asked when a test replaced the worker or the command` |
+| T-0862-M12 | packages/harness/claude/src/models.ts | the `command` setting was not passed to the probe | `are asked of the claude the command setting names` |
+| T-0862-M13 | packages/harness/claude/src/models-probe.ts | the probe had no time limit of its own, so its claude outlived it | `a claude that never answers is given up on, and ended` |
