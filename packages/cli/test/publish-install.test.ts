@@ -668,16 +668,26 @@ describe("terminal in a new home of the packed CLI", () => {
         return new Promise<Response>(() => undefined);
       },
     });
-    const env = { ...made.env, BUN_CONFIG_REGISTRY: `http://127.0.0.1:${String(registry.port)}/` };
+    // A cache only this serve is told of: its install is stopped before it adds
+    // an entry, so what shows which cache it uses is that it makes this one.
+    // Nothing is downloaded here, so the file's cache would save nothing.
+    const serveCache = join(scratchRoot, "serve-cache");
+    const env = {
+      ...made.env,
+      BUN_CONFIG_REGISTRY: `http://127.0.0.1:${String(registry.port)}/`,
+      BUN_INSTALL_CACHE_DIR: serveCache,
+    };
     made.name(ENGINE_VERSION);
     try {
       // `init` blocks this process, so the registry cannot answer it: it returns only if it asks for nothing.
       const init = made.init({ BUN_CONFIG_REGISTRY: env.BUN_CONFIG_REGISTRY });
       expect({ code: init.code, err: init.err }).toEqual({ code: 0, err: "" });
+      expect(existsSync(serveCache)).toBe(false);
       const serve = startServe(binary, scratchRoot, env);
       try {
         await serve.until((out) => out.includes("serving "));
         await requested;
+        expect(existsSync(serveCache)).toBe(true);
         expect(await serve.stop()).toEqual([0, 0]);
         await abandoned;
         expect(await serve.errors).toBe("");

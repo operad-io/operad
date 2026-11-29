@@ -30,7 +30,13 @@ export interface StageTrailOptions {
 
 function tail(path: string): string {
   if (!existsSync(path)) return `--- ${path}: not written`;
-  const lines = readFileSync(path, "utf8").trimEnd().split("\n");
+  let lines: string[];
+  try {
+    lines = readFileSync(path, "utf8").trimEnd().split("\n");
+  } catch (error) {
+    // A pressure file with the measure disabled exists and cannot be read.
+    return `--- ${path}: not read: ${error instanceof Error ? error.message : String(error)}`;
+  }
   return [`--- ${path}`, ...lines.slice(-TAIL_LINES)].join("\n");
 }
 

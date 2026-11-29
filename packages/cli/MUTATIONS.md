@@ -747,3 +747,11 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 | T-0865-M1 | packages/cli/test/publish-install.test.ts | `plugin enable claude` installed with the machine's cache again (`BUN_INSTALL_CACHE_DIR` removed from its environment) | `publishing and installing the packages > enabling claude from the packed tarballs installs the SDK without a platform package` |
 | T-0865-M2 | packages/cli/test/heavy/fresh-home-serve.test.ts | `init` and `serve` installed with the machine's cache again (`BUN_INSTALL_CACHE_DIR` removed from their environment) | `serve on a new home with nothing set up > with no agent but operad's pi and no token, only the bot's login waits` |
 | T-0865-M3 | packages/cli/test/init-agents.test.ts | `init` ran without the cache the test made (`BUN_INSTALL_CACHE_DIR` not set) | `` `operad init` finds the agent on PATH > with no agent, init installs its own pi and passes `` |
+
+## T-0866 — flaky-tests review findings
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0866-M2 | packages/cli/test/serve-file.ts | the wait did not look at whether serve had ended | `waiting for a file serve writes > throws once serve has exited without writing it` |
+| T-0866-M3 | packages/cli/test/serve-file.ts | the wait ignored its deadline | `waiting for a file serve writes > throws once the deadline is past while serve still runs` |
+| T-0866-M4 | packages/cli/test/publish-install.test.ts | `serve` was not told of the test's own cache (`BUN_INSTALL_CACHE_DIR` left as the file's) | `terminal in a new home of the packed CLI > init does not wait for the download, and a stop of serve ends it` |

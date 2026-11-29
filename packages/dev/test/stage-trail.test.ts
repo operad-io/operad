@@ -53,6 +53,23 @@ describe("the stage trail", () => {
     expect(seen.out).toContain(`--- ${pressure}\nsome avg10=12.00\n`);
   });
 
+  test("a file that cannot be read is named as such, and the rest is still reported", async () => {
+    const root = await tempRoot();
+    writeFileSync(join(root, "check.log"), "checked\n");
+    // A directory exists and cannot be read, whoever runs the test.
+    const unreadable = join(root, "unreadable");
+    const pressure = join(root, "pressure");
+    mkdirSync(unreadable);
+    mkdirSync(pressure);
+    const { seen, trail } = trailWith(pressure);
+    trail.mark("verify");
+    trail.report(root, [unreadable]);
+    expect(seen.out).toContain("+0ms verify\n");
+    expect(seen.out).toContain(`--- ${join(root, "check.log")}\nchecked\n`);
+    expect(seen.out).toContain(`--- ${unreadable}: not read: `);
+    expect(seen.out).toContain(`--- ${pressure}: not read: `);
+  });
+
   test("a test that reached its end reports nothing", async () => {
     const root = await tempRoot();
     const { seen, trail } = trailWith(join(root, "none"));
