@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadPluginRegistry, MemoryPluginStore, PluginRegistry } from "@operad-io/engine";
+import { loadPluginRegistry, MemoryPluginStore, PluginRegistry, type HarnessModels } from "@operad-io/engine";
 import { cleanupTempRoots, tempRoot, waitForFile } from "../../process/test/support.ts";
 import { createPiHarnessPlugin } from "../src/index.ts";
 import {
@@ -86,6 +86,7 @@ function registryFor(
     listTimeoutMs?: number;
     log?: (message: string) => void;
     readFile?: (path: string) => string;
+    providersProgram?: readonly string[];
   } = {},
 ): PluginRegistry {
   const plugin = createPiHarnessPlugin({
@@ -95,6 +96,7 @@ function registryFor(
     ...(extra.now === undefined ? {} : { now: extra.now }),
     ...(extra.listTimeoutMs === undefined ? {} : { listTimeoutMs: extra.listTimeoutMs }),
     ...(extra.readFile === undefined ? {} : { readFile: extra.readFile }),
+    ...(extra.providersProgram === undefined ? {} : { providersProgram: extra.providersProgram }),
   });
   return new PluginRegistry([plugin], {
     home: env.root,
@@ -169,6 +171,163 @@ describe("the models pi declares", () => {
       id: "opencode-go/deepseek-v4.1-flash",
       name: "DeepSeek V4.1 Flash",
       provider: "opencode-go",
+    });
+  });
+
+  /** The names the declared models carry, by provider/id, for those that carry one. */
+  function namesOf(registry: PluginRegistry): Record<string, string> {
+    const names: Record<string, string> = {};
+    for (const [id, model] of Object.entries(registry.loadedModels().pi?.info ?? {})) {
+      if (model.name !== undefined) names[id] = model.name;
+    }
+    return names;
+  }
+
+  test("with no registry store, the models are listed with no name", async () => {
+    const env = await fakePi(catalogueBody());
+    const registry = registryFor(env, {});
+    expect((await registry.loadedModelsReady()).pi?.list).toEqual(CATALOGUE);
+    expect(namesOf(registry)).toEqual({});
+  });
+
+  test.each([
+    ["not JSON", "{"],
+    ["null", "null"],
+    ["a list", '[{"models":[{"id":"gpt-5","name":"GPT-5"}]}]'],
+    ["a provider that is not an object", '{"openai":"GPT-5"}'],
+    ["models that are not a list", '{"openai":{"models":{"gpt-5":{"name":"GPT-5"}}}}'],
+    ["a model with no id and a name that is no string", '{"openai":{"models":[null,{"name":"GPT-5"},{"id":"gpt-5","name":5}]}}'],
+  ])("a registry store that is %s names no model", async (_shape, text) => {
+    const env = await fakePi(catalogueBody());
+    writeFileSync(join(env.root, "models-store.json"), text);
+    const registry = registryFor(env, {});
+    expect((await registry.loadedModelsReady()).pi?.list).toEqual(CATALOGUE);
+    expect(namesOf(registry)).toEqual({});
+  });
+
+  test("a registry store that cannot be read names no model", async () => {
+    const env = await fakePi(catalogueBody());
+    mkdirSync(join(env.root, "models-store.json"));
+    const registry = registryFor(env, {});
+    expect((await registry.loadedModelsReady()).pi?.list).toEqual(CATALOGUE);
+    expect(namesOf(registry)).toEqual({});
+  });
+
+  test("the store in the credentials file's folder names what the models file's store leaves out", async () => {
+    const env = await fakePi(catalogueBody());
+    writeKept(env, CATALOGUE, Date.now());
+    const other = join(env.root, "other");
+    mkdirSync(other);
+    writeFileSync(
+      join(other, "models-store.json"),
+      JSON.stringify({
+        openai: { models: [{ id: "gpt-5", name: "the credentials folder's GPT-5" }] },
+        zai: { models: [{ id: "glm-5", name: "GLM-5" }] },
+      }),
+    );
+    writeRegistry(env, { openai: { models: [{ id: "gpt-5", name: "GPT-5" }] } });
+    expect(namesOf(registryFor(env, { authPath: join(other, "auth.json") }))).toEqual({
+      "openai/gpt-5": "GPT-5",
+      "zai/glm-5": "GLM-5",
+    });
+  });
+
+  /** The registry of a pi whose providers child is a shell script running `body`. */
+  function namedRegistry(env: Env, body: string, extra: { now?: () => number } = {}): PluginRegistry {
+    const program = join(env.root, "providers");
+    writeFileSync(program, `#!/bin/sh\n${body}\n`);
+    chmodSync(program, 0o755);
+    return registryFor(env, {}, { ...extra, providersProgram: [program] });
+  }
+
+  function answering(providers: readonly { id: string; name: string }[]): string {
+    return `cat <<'EOT'\nnoise first\n${JSON.stringify({ providers })}\nEOT`;
+  }
+
+  /** The provider each declared model is described with, by provider/id. */
+  function providersOf(models: HarnessModels | undefined): Record<string, string | undefined> {
+    return Object.fromEntries(Object.entries(models?.info ?? {}).map(([id, model]) => [id, model.provider]));
+  }
+
+  const IDS = {
+    "openai/gpt-5": "openai",
+    "opencode-go/deepseek-v4.1-flash": "opencode-go",
+    "zai/glm-5": "zai",
+  };
+
+  test("a model's provider is the display name pi gives it, else the id", async () => {
+    const env = await fakePi(catalogueBody());
+    const registry = namedRegistry(
+      env,
+      answering([
+        { id: "openai", name: "OpenAI" },
+        { id: "zai", name: "Z.AI" },
+      ]),
+    );
+    const models = (await registry.loadedModelsReady()).pi;
+    expect(models?.list).toEqual(CATALOGUE);
+    expect(providersOf(models)).toEqual({ ...IDS, "openai/gpt-5": "OpenAI", "zai/glm-5": "Z.AI" });
+  });
+
+  test("a name two providers share is followed by each one's id", async () => {
+    const env = await fakePi(catalogueBody());
+    const registry = namedRegistry(
+      env,
+      answering([
+        { id: "openai", name: "Same" },
+        { id: "zai", name: "Same" },
+      ]),
+    );
+    expect(providersOf((await registry.loadedModelsReady()).pi)).toEqual({
+      ...IDS,
+      "openai/gpt-5": "Same (openai)",
+      "zai/glm-5": "Same (zai)",
+    });
+  });
+
+  test.each([
+    ["fails", `${answering([{ id: "openai", name: "OpenAI" }])}\nexit 1`],
+    ["prints no JSON", "echo OpenAI"],
+    ["prints another shape", `echo '{"providers":{"openai":"OpenAI"}}'`],
+    ["gives no usable name", `echo '{"providers":[null,{"id":"openai","name":""},{"id":"zai","name":5}]}'`],
+  ])("a providers child that %s leaves the ids and the list", async (_what, body) => {
+    const env = await fakePi(catalogueBody());
+    const models = (await namedRegistry(env, body).loadedModelsReady()).pi;
+    expect(models?.list).toEqual(CATALOGUE);
+    expect(providersOf(models)).toEqual(IDS);
+  });
+
+  test("names that cannot be read again are kept from the last list", async () => {
+    const env = await fakePi(catalogueBody());
+    const named = namedRegistry(env, answering([{ id: "openai", name: "OpenAI" }]), { now: () => 0 });
+    await named.loadedModelsReady();
+    const program = join(env.root, "providers");
+    writeFileSync(program, "#!/bin/sh\nexit 1\n");
+    const later = registryFor(env, {}, { now: () => PI_LIST_CACHE_MS, providersProgram: [program] });
+    later.loadedModels();
+    await refreshPiModelList({ home: env.root, command: env.fake, now: () => PI_LIST_CACHE_MS });
+    expect(providersOf(later.loadedModels().pi)["openai/gpt-5"]).toBe("OpenAI");
+  });
+
+  test("the providers child is told the home, the pi command and the configured files", async () => {
+    const env = await fakePi(catalogueBody());
+    const seen = join(env.root, "told");
+    await namedRegistry(env, `printf '%s' "$1" > "${seen}"`).loadedModelsReady();
+    expect(JSON.parse(readFileSync(seen, "utf8"))).toEqual({
+      home: env.root,
+      command: env.fake,
+      cwd: process.cwd(),
+    });
+    const other = await fakePi(catalogueBody());
+    const told = join(other.root, "told");
+    const program = join(other.root, "providers");
+    writeFileSync(program, `#!/bin/sh\nprintf '%s' "$1" > "${told}"\n`);
+    chmodSync(program, 0o755);
+    const authPath = join(other.root, "elsewhere.json");
+    await registryFor(other, { authPath }, { providersProgram: [program] }).loadedModelsReady();
+    expect(JSON.parse(readFileSync(told, "utf8"))).toMatchObject({
+      authPath,
+      modelsPath: join(other.root, "models.json"),
     });
   });
 

@@ -623,3 +623,12 @@ The rows above reused ids that other packages hold for T-0790 (T-0790-M1); they 
 | T-0850-M8 | packages/tui/src/state.ts | a form's answer dropped the command | `a pending form with an address, a code and a secret > shows the whole of a long prompt, and the command below it` |
 | T-0850-M9 | packages/tui/src/view/index.ts | the form drew its prompt unwrapped | `a pending form with an address, a code and a secret > shows the whole of a long prompt, and the command below it` |
 | T-0850-M10 | packages/tui/src/view/index.ts | a form's command no longer widened the box | `a pending form with an address, a code and a secret > widens the box past its usual width to keep a long command on one line` |
+
+## T-0861 — a pick shows a value's name
+
+| id | file | break | test that fails |
+|---|---|---|---|
+| T-0861-M6 | packages/tui/src/args.ts | a named value was labelled with the value | `choices the schema names > a named value shows its name, with the value when a name is shared, and sends the value` |
+| T-0861-M7 | packages/tui/src/args.ts | two choices with one name showed the name alone | `choices the schema names > a named value shows its name, with the value when a name is shared, and sends the value` |
+| T-0861-M8 | packages/tui/src/args.ts | the current choice was matched by label | `choices the schema names > a chosen branch's choices are named and its default value preselected` |
+| T-0861-M9 | packages/tui/src/args.ts | a typed value was no longer accepted for a named choice | `choices the schema names > codex/luna typed after the action name picks that value` |
