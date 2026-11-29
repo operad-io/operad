@@ -1756,3 +1756,4 @@ resume window`. Rows are append-only, so the old lines stay as history.
 |---|---|---|---|
 | T-0858-M1 | packages/engine/src/platform/path-program.ts | a file that only began with the two lines counted as a wrapper | `the desktop app's wrapper > is a file whose first two lines are exactly the mark` |
 | T-0858-M2 | packages/engine/src/platform/path-program.ts | a lookup that met a wrapper did not go on to the next directory of PATH | `a program looked up past the wrapper > is the next one on PATH, named by its full path` |
+| T-0865-M4 | packages/engine/test/plugin/install.test.ts | the file's installs ran without the cache the file made (`BUN_INSTALL_CACHE_DIR` not set) | `adding a package to the home project > installs a local tarball and runs none of its install script` |

@@ -184,7 +184,14 @@ function localTarball(root: string, name: string, extra: Record<string, unknown>
 // one the machine configures, which the preload kept.
 const realRegistry = { BUN_CONFIG_REGISTRY: process.env.TEST_MACHINE_REGISTRY, TEST_REAL_REGISTRY: "1" };
 
-/** Installs the CLI from the tarballs into a prefix of its own. */
+// Every install here gets a cache under its test's directory. A first install
+// renames a file into the cache directory, and on the check host that has waited
+// many seconds on the shared one while other installs wrote to it.
+
+/** True when an install left something in this cache. */
+const used = (cache: string): boolean => existsSync(cache) && readdirSync(cache).length > 0;
+
+/** Installs the CLI from the tarballs into a prefix and a cache of its own. */
 function cliPrefix(scratchRoot: string, tarballs: ReadonlyMap<string, string>): string {
   const prefix = join(scratchRoot, "prefix");
   mkdirSync(prefix, { recursive: true });
@@ -199,8 +206,14 @@ function cliPrefix(scratchRoot: string, tarballs: ReadonlyMap<string, string>): 
       overrides: overridesOf(tarballs, ["@operad-io/cli"]),
     }),
   );
-  const installed = run(["bun", "install", "--omit=optional", "--no-summary"], prefix, realRegistry);
+  // Not the home's cache, so a check of that one sees only operad's installs.
+  const cache = join(scratchRoot, "prefix-cache");
+  const installed = run(["bun", "install", "--omit=optional", "--no-summary"], prefix, {
+    ...realRegistry,
+    BUN_INSTALL_CACHE_DIR: cache,
+  });
   expect({ code: installed.code, err: installed.err.includes("error:") }).toEqual({ code: 0, err: false });
+  expect(used(cache)).toBe(true);
   return join(prefix, "node_modules", ".bin", "operad");
 }
 
@@ -255,7 +268,8 @@ describe("publishing and installing the packages", () => {
     const bin = join(scratchRoot, "bin");
     fakeClaude(bin);
     const path = `${bin}${delimiter}${process.env.PATH ?? ""}`;
-    const env = { ...realRegistry, OPERAD_HOME: home, PATH: path };
+    const cache = join(scratchRoot, "bun-cache");
+    const env = { ...realRegistry, OPERAD_HOME: home, PATH: path, BUN_INSTALL_CACHE_DIR: cache };
 
     const help = run([binary, "--help"], scratchRoot, env);
     expect({ code: help.code, err: help.err }).toEqual({ code: 0, err: "" });
@@ -278,6 +292,7 @@ describe("publishing and installing the packages", () => {
     expect(config.plugins.pool?.enabled).toBe(true);
     expect(config.plugins.claude?.enabled).toBe(true);
     expect(config.plugins.radian).toBeUndefined();
+    expect(used(cache)).toBe(true);
 
     const check = run([binary, "plugin", "check", "claude"], scratchRoot, env);
     expect({ code: check.code, err: check.err }).toEqual({ code: 0, err: "" });
@@ -313,7 +328,8 @@ describe("publishing and installing the packages", () => {
     const bin = join(scratchRoot, "bin");
     fakeClaude(bin);
     const path = `${bin}${delimiter}${process.env.PATH ?? ""}`;
-    const env = { ...realRegistry, OPERAD_HOME: home, PATH: path };
+    const cache = join(scratchRoot, "bun-cache");
+    const env = { ...realRegistry, OPERAD_HOME: home, PATH: path, BUN_INSTALL_CACHE_DIR: cache };
 
     const first = run([binary, "init"], scratchRoot, env);
     expect({ code: first.code, err: first.err.includes("missing.tgz") }).toEqual({ code: 1, err: true });
@@ -324,6 +340,7 @@ describe("publishing and installing the packages", () => {
     const second = run([binary, "init"], scratchRoot, env);
     expect({ code: second.code, err: second.err }).toEqual({ code: 0, err: "" });
     expect(second.out).toContain("using");
+    expect(used(cache)).toBe(true);
 
     const check = run([binary, "plugin", "check", "claude"], scratchRoot, env);
     expect({ code: check.code, err: check.err }).toEqual({ code: 0, err: "" });
@@ -398,16 +415,18 @@ describe("publishing and installing the packages", () => {
       }),
     );
     // Everything is a local tarball: an empty cache and a registry that cannot
-    // answer keep the test off the machine's cache and the network.
+    // answer keep operad's install off the machine's cache and the network.
+    const cache = join(scratchRoot, "bun-cache");
     const env = {
       OPERAD_HOME: home,
-      BUN_INSTALL_CACHE_DIR: join(scratchRoot, "bun-cache"),
+      BUN_INSTALL_CACHE_DIR: cache,
       BUN_CONFIG_REGISTRY: "http://127.0.0.1:9/",
     };
 
     const enabled = run([binary, "plugin", "enable", "terminal"], scratchRoot, env);
     expect({ code: enabled.code, err: enabled.err }).toEqual({ code: 0, err: "" });
     expect(enabled.out).toContain("terminal: enabled");
+    expect(used(cache)).toBe(true);
     for (const name of ["@operad-io/terminal", "@xterm/headless", "@xterm/addon-serialize"]) {
       expect({ name, installed: existsSync(join(project, "node_modules", name, "package.json")) }).toEqual({
         name,
@@ -445,9 +464,15 @@ describe("publishing and installing the packages", () => {
         }),
       );
 
-      const enabled = run([binary, "plugin", "enable", "claude"], scratchRoot, { ...realRegistry, OPERAD_HOME: home });
+      const cache = join(scratchRoot, "bun-cache");
+      const enabled = run([binary, "plugin", "enable", "claude"], scratchRoot, {
+        ...realRegistry,
+        OPERAD_HOME: home,
+        BUN_INSTALL_CACHE_DIR: cache,
+      });
       expect({ code: enabled.code, err: enabled.err }).toEqual({ code: 0, err: "" });
       expect(enabled.out).toContain("claude: enabled");
+      expect(used(cache)).toBe(true);
 
       const sdk = join(project, "node_modules", "@anthropic-ai", "claude-agent-sdk", "package.json");
       expect(existsSync(sdk)).toBe(true);
@@ -541,11 +566,12 @@ async function newTerminalHome(prefix: string) {
   };
   const bin = join(scratchRoot, "bin");
   fakePi(scratchRoot, bin);
+  const cache = join(scratchRoot, "bun-cache");
   const env = {
     OPERAD_HOME: home,
     HOME: scratchRoot,
     PATH: [bin, dirname(process.execPath), "/usr/bin", "/bin"].join(delimiter),
-    BUN_INSTALL_CACHE_DIR: join(scratchRoot, "bun-cache"),
+    BUN_INSTALL_CACHE_DIR: cache,
     // Cannot answer: everything but what a test serves is a local tarball.
     BUN_CONFIG_REGISTRY: "http://127.0.0.1:9/",
   };
@@ -559,7 +585,7 @@ async function newTerminalHome(prefix: string) {
     writeFileSync(path, JSON.stringify(config));
     return ran;
   };
-  return { scratchRoot, tarballs, binary, home, name, env, init };
+  return { scratchRoot, tarballs, binary, home, cache, name, env, init };
 }
 
 describe("terminal in a new home of the packed CLI", () => {
@@ -600,6 +626,7 @@ describe("terminal in a new home of the packed CLI", () => {
     try {
       const out = await second.until((text) => times(text, "serving ") === 2);
       expect(out).toContain("reloading: installed terminal");
+      expect(used(made.cache)).toBe(true);
       const check = run([binary, "plugin", "check", "terminal"], scratchRoot, env);
       expect({ code: check.code, err: check.err }).toEqual({ code: 0, err: "" });
       const again = run([binary, "init"], scratchRoot, env);
@@ -641,6 +668,8 @@ describe("terminal in a new home of the packed CLI", () => {
       try {
         await serve.until((out) => out.includes("serving "));
         await requested;
+        // The install that is asking has made its cache.
+        expect(existsSync(made.cache)).toBe(true);
         expect(await serve.stop()).toEqual([0, 0]);
         await abandoned;
         expect(await serve.errors).toBe("");
