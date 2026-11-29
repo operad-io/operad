@@ -248,6 +248,12 @@ folder holds, except its `.lock` entries, with `auth.json`, `models.json` and
 beside `modelsPath`. A configured file that does not exist yet is linked when
 its folder exists, so pi creates it there.
 
+Beside each `pi --list-models`, a child loads pi's library and reads the
+display name of each provider, custom ones of `modelsPath` included. The kept
+list keeps them, and a model's `provider` is that name (`OpenAI Codex`), with
+the id after a name two providers share. While no name has been read, it is the
+id; a child that fails or answers anything else leaves the names last read.
+
 ### How the step ends
 
 | condition | result | `reason` |

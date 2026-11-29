@@ -1233,7 +1233,7 @@ export interface HarnessModelInfo {
   readonly id: string;
   /** A display name, when the harness has one. */
   readonly name?: string | undefined;
-  /** The provider, such as `anthropic`, `openai` or `opencode-go`. */
+  /** The provider: its display name when the harness has one, else its id, such as `opencode-go`. */
   readonly provider?: string | undefined;
   /** The context window in tokens, when the harness knows it. */
   readonly window?: number | undefined;

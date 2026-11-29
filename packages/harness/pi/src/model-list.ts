@@ -119,12 +119,63 @@ export function parsePiCatalogue(output: string): readonly string[] {
   return parsePiCatalogueModels(output).map((row) => row.name);
 }
 
+/** What the providers child is started with, as one argument. */
+export interface ProviderNamesStart {
+  /** The operad home, where operad's own pi may be installed. */
+  readonly home: string;
+  /** The pi command or package path the settings name. */
+  readonly command: string;
+  /** The cwd a relative pi command is resolved from. */
+  readonly cwd: string;
+  /** Absent, like `modelsPath`, when pi finds the file in its own folder. */
+  readonly authPath?: string | undefined;
+  readonly modelsPath?: string | undefined;
+}
+
+/** How the display names of pi's providers are asked for. */
+export interface ProviderNamesAsk {
+  /** The program, to which the JSON of a `ProviderNamesStart` is added. */
+  readonly program: readonly string[];
+  /** The pi command or package path the settings name. */
+  readonly command: string;
+}
+
+/**
+ * The display name of each provider in the providers child's answer, by id. A
+ * name that two providers share is followed by the id, so they stay apart. An
+ * answer of another shape is undefined.
+ */
+export function parseProviderNames(output: string): Readonly<Record<string, string>> | undefined {
+  let value: unknown;
+  try {
+    value = JSON.parse(output.trim().split("\n").at(-1) ?? "");
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(value) || !Array.isArray(value["providers"])) return undefined;
+  const found: { readonly id: string; readonly name: string }[] = [];
+  for (const raw of value["providers"]) {
+    if (!isRecord(raw)) continue;
+    const id = raw["id"];
+    const name = raw["name"];
+    if (typeof id === "string" && id !== "" && typeof name === "string" && name !== "") found.push({ id, name });
+  }
+  return Object.fromEntries(
+    found.map(({ id, name }) => {
+      const shared = found.some((other) => other.name === name && other.id !== id);
+      return [id, shared ? `${name} (${id})` : name];
+    }),
+  );
+}
+
 /** What a file under the home holds: when it was read, the rows and their windows. */
 interface KeptList {
   readonly at: number;
   readonly list: readonly string[];
   readonly windows?: Readonly<Record<string, number>> | undefined;
   readonly info?: Readonly<Record<string, HarnessModelInfo>> | undefined;
+  /** Each provider's display name, by id. */
+  readonly providers?: Readonly<Record<string, string>> | undefined;
 }
 
 /** Where the list comes from and what a refresh may use. */
@@ -146,6 +197,8 @@ export interface PiModelListOptions {
   readonly readFile?: ((path: string) => string) | undefined;
   /** The files pi is made to read; absent when pi's own folder holds them. */
   readonly files?: PiListFiles | undefined;
+  /** Asked beside each list; absent leaves each provider as its id. */
+  readonly providerNames?: ProviderNamesAsk | undefined;
 }
 
 /** What `pi --list-models` reads when pi's own folder is not where they are. */
@@ -161,6 +214,7 @@ interface KeptRead {
   readonly list: readonly string[];
   readonly windows?: Readonly<Record<string, number>> | undefined;
   readonly info?: Readonly<Record<string, HarnessModelInfo>> | undefined;
+  readonly providers?: Readonly<Record<string, string>> | undefined;
 }
 
 const MODEL_CAPABILITY_ORDER = ["vision", "reasoning", "tools", "web"] as const;
@@ -172,6 +226,14 @@ function readCapabilities(value: unknown): readonly HarnessModelCapability[] | u
     if (item === "vision" || item === "reasoning" || item === "tools" || item === "web") found.push(item);
   }
   return found.length === 0 ? undefined : found;
+}
+
+function readProviders(value: unknown): Readonly<Record<string, string>> | undefined {
+  if (!isRecord(value)) return undefined;
+  const found = Object.entries(value).filter(
+    (entry): entry is [string, string] => typeof entry[1] === "string" && entry[1] !== "",
+  );
+  return found.length === 0 ? undefined : Object.fromEntries(found);
 }
 
 function readInfo(value: unknown): Readonly<Record<string, HarnessModelInfo>> | undefined {
@@ -303,9 +365,11 @@ function keptOf(value: unknown): KeptList | undefined {
     }
   }
   const info = readInfo(value["info"]);
+  const providers = readProviders(value["providers"]);
   return {
     at,
     list,
+    ...(providers === undefined ? {} : { providers }),
     ...(Object.keys(windows).length === 0 ? {} : { windows }),
     ...(info === undefined ? {} : { info }),
   };
@@ -323,6 +387,7 @@ export function readPiModelList(options: PiModelListOptions): KeptRead | undefin
           list: kept.list,
           ...(kept.windows === undefined ? {} : { windows: kept.windows }),
           ...(kept.info === undefined ? {} : { info: kept.info }),
+          ...(kept.providers === undefined ? {} : { providers: kept.providers }),
         };
   } catch {
     return undefined;
@@ -423,15 +488,18 @@ function listAgentDir(home: string, files: PiListFiles): string {
   return dir;
 }
 
-/** Asks pi once. Undefined means it failed, was killed, or answered with an error. */
-async function probe(options: PiModelListOptions): Promise<readonly PiCatalogueRow[] | undefined> {
+/**
+ * Runs one short child to its end, within the list's time limit. Undefined means
+ * it could not start, failed, was killed, or answered with an error.
+ */
+async function answerOf(
+  options: PiModelListOptions,
+  argv: readonly string[],
+  env?: Record<string, string | undefined>,
+): Promise<{ readonly out: string; readonly err: string } | undefined> {
   let child: ReturnType<typeof Bun.spawn>;
   try {
-    const env =
-      options.files === undefined
-        ? undefined
-        : { ...process.env, PI_CODING_AGENT_DIR: listAgentDir(options.home, options.files) };
-    child = Bun.spawn([...argvOf(options), "--list-models"], {
+    child = Bun.spawn([...argv], {
       ...(env === undefined ? {} : { env }),
       stdin: "ignore",
       stdout: "pipe",
@@ -454,8 +522,7 @@ async function probe(options: PiModelListOptions): Promise<readonly PiCatalogueR
       textOf(child.stderr),
       child.exited,
     ]);
-    if (timedOut || exitCode !== 0) return undefined;
-    return parsePiCatalogueModels(out.trim() === "" ? err : out);
+    return timedOut || exitCode !== 0 ? undefined : { out, err };
   } catch {
     return undefined;
   } finally {
@@ -464,10 +531,44 @@ async function probe(options: PiModelListOptions): Promise<readonly PiCatalogueR
   }
 }
 
+/** Asks pi once. Undefined means it failed, was killed, or answered with an error. */
+async function probe(options: PiModelListOptions): Promise<readonly PiCatalogueRow[] | undefined> {
+  let env: Record<string, string | undefined> | undefined;
+  try {
+    env =
+      options.files === undefined
+        ? undefined
+        : { ...process.env, PI_CODING_AGENT_DIR: listAgentDir(options.home, options.files) };
+  } catch {
+    return undefined;
+  }
+  const answer = await answerOf(options, [...argvOf(options), "--list-models"], env);
+  if (answer === undefined) return undefined;
+  return parsePiCatalogueModels(answer.out.trim() === "" ? answer.err : answer.out);
+}
+
+/** Asks once for the providers' display names; undefined when they cannot be told. */
+async function askProviderNames(
+  options: PiModelListOptions,
+): Promise<Readonly<Record<string, string>> | undefined> {
+  const ask = options.providerNames;
+  if (ask === undefined) return undefined;
+  const start: ProviderNamesStart = {
+    home: options.home,
+    command: ask.command,
+    cwd: process.cwd(),
+    authPath: options.files?.authPath,
+    modelsPath: options.files?.modelsPath,
+  };
+  const answer = await answerOf(options, [...ask.program, JSON.stringify(start)]);
+  return answer === undefined ? undefined : parseProviderNames(answer.out);
+}
+
 async function writeKept(
   options: PiModelListOptions,
   rows: readonly PiCatalogueRow[],
   at: number,
+  providers: Readonly<Record<string, string>> | undefined,
 ): Promise<void> {
   const path = piModelListPath(options.home);
   const windows: Record<string, number> = {};
@@ -487,6 +588,7 @@ async function writeKept(
     list: rows.map((row) => row.name),
     ...(Object.keys(windows).length === 0 ? {} : { windows }),
     ...(Object.keys(info).length === 0 ? {} : { info }),
+    ...(providers === undefined ? {} : { providers }),
   };
   await writeJsonAtomic(path, kept);
 }
@@ -529,8 +631,8 @@ export function refreshPiModelList(options: PiModelListOptions): Promise<readonl
   }
   // The list is as old as the question: a sign-in made while pi answers is later.
   const at = options.now();
-  const loading = probe(options)
-    .then(async (rows) => {
+  const loading = Promise.all([probe(options), askProviderNames(options)])
+    .then(async ([rows, providers]) => {
       if (rows === undefined) {
         failedAt.set(key, options.now());
         if (!failedLogged.has(key)) {
@@ -545,7 +647,9 @@ export function refreshPiModelList(options: PiModelListOptions): Promise<readonl
       failedLogged.delete(key);
       if (rows.length === 0) emptyAt.set(key, options.now());
       else emptyAt.delete(key);
-      await writeKept(options, rows, at).catch(() => undefined);
+      // Names that could not be read again are kept as they were.
+      const named = providers ?? readPiModelList(options)?.providers;
+      await writeKept(options, rows, at, named).catch(() => undefined);
       return rows.map((row) => row.name);
     })
     .finally(() => {
@@ -600,8 +704,9 @@ export function piModelWindows(
 
 /**
  * What the kept model list and pi's registry say about each model, by
- * provider/id; the kept list wins where both know a field. Empty when neither
- * knows any model.
+ * provider/id; the kept list wins where both know a field. A model's `provider`
+ * is its display name when the kept list has one, else its id. Empty when
+ * neither knows any model.
  */
 export function piModelInfo(
   options: PiModelListOptions,
@@ -615,5 +720,10 @@ export function piModelInfo(
     }
   }
   for (const [id, model] of Object.entries(kept)) info[id] = mergeInfo(info[id], { ...model, id });
+  const names = new Map(Object.entries(known?.providers ?? {}));
+  for (const [id, model] of Object.entries(info)) {
+    const name = model.provider === undefined ? undefined : names.get(model.provider);
+    if (name !== undefined) info[id] = { ...model, provider: name };
+  }
   return info;
 }

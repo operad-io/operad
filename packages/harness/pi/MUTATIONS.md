@@ -518,3 +518,9 @@ _The second "## T-0766" section above repeats the rows of the first; the rows of
 | T-0861-M3 | packages/harness/pi/src/model-list.ts | a store that cannot be parsed threw | `the models pi declares > a registry store that is not JSON names no model` |
 | T-0861-M4 | packages/harness/pi/src/model-list.ts | the credentials file's folder store was not read | `the models pi declares > the store in the credentials file's folder names what the models file's store leaves out` |
 | T-0861-M5 | packages/harness/pi/src/model-list.ts | the credentials file's folder store won over the models file's store | `the models pi declares > the store in the credentials file's folder names what the models file's store leaves out` |
+| T-0861-M10 | packages/harness/pi/src/model-list.ts | a model's provider stayed its id | `the models pi declares > a model's provider is the display name pi gives it, else the id` |
+| T-0861-M11 | packages/harness/pi/src/model-list.ts | two providers with one name were shown alike | `the models pi declares > a name two providers share is followed by each one's id` |
+| T-0861-M12 | packages/harness/pi/src/model-list.ts | a child that exited with an error was believed | `the models pi declares > a providers child that fails leaves the ids and the list` |
+| T-0861-M13 | packages/harness/pi/src/model-list.ts | names that could not be read again were dropped | `the models pi declares > names that cannot be read again are kept from the last list` |
+| T-0861-M14 | packages/harness/pi/src/model-list.ts | the providers child was not told the configured files | `the models pi declares > the providers child is told the home, the pi command and the configured files` |
+| T-0861-M15 | packages/harness/pi/src/providers-worker.ts | pi was created without the configured models file | `a refresh names pi's own providers and a custom one from the models file` |

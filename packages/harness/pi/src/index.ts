@@ -96,6 +96,7 @@ export const DEFAULT_AUTH_PATH = "~/.pi/agent/auth.json";
 export const DEFAULT_MODELS_PATH = "~/.pi/agent/models.json";
 
 const WORKER_PATH = fileURLToPath(new URL("./worker.ts", import.meta.url));
+const PROVIDERS_WORKER_PATH = fileURLToPath(new URL("./providers-worker.ts", import.meta.url));
 
 /** What a test injects: the clock and the program the step starts. */
 export interface PiHarnessOptions {
@@ -110,6 +111,8 @@ export interface PiHarnessOptions {
   readonly loginCommand?: string | undefined;
   /** Test seam: the arguments before a login's input; defaults to `login-worker.ts`. */
   readonly loginArgs?: readonly string[] | undefined;
+  /** Test seam: the program that names pi's providers; defaults to Bun on `providers-worker.ts`. */
+  readonly providersProgram?: readonly string[] | undefined;
   /** Test seam: the limit of a login's provider choice; defaults to `LOGIN_TIMEOUT_MS`. */
   readonly loginTimeoutMs?: number | undefined;
   /** The time now in milliseconds; defaults to `Date.now`. It ages the cached catalogue. */
@@ -287,6 +290,7 @@ export function createPiHarnessPlugin(options: PiHarnessOptions = {}) {
     now,
   };
   const listTimeoutMs = options.listTimeoutMs ?? PI_LIST_TIMEOUT_MS;
+  const providersProgram = options.providersProgram ?? [process.execPath, PROVIDERS_WORKER_PATH];
   const readFile = options.readFile ?? ((path: string) => readFileSync(path, "utf8"));
   const piSettingsPath =
     options.piSettingsPath ?? join(homedir(), ".pi", "agent", "settings.json");
@@ -330,6 +334,7 @@ export function createPiHarnessPlugin(options: PiHarnessOptions = {}) {
       command: pi.command,
       commandArgs: pi.args,
       files: listFilesOf(settings),
+      providerNames: { program: providersProgram, command: piCommandOf(settings) },
       authPath: expandHome(
         typeof settings.authPath === "string" && settings.authPath !== ""
           ? settings.authPath
