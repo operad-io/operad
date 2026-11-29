@@ -172,6 +172,64 @@ describe("the models pi declares", () => {
     });
   });
 
+  /** The names the declared models carry, by provider/id, for those that carry one. */
+  function namesOf(registry: PluginRegistry): Record<string, string> {
+    const names: Record<string, string> = {};
+    for (const [id, model] of Object.entries(registry.loadedModels().pi?.info ?? {})) {
+      if (model.name !== undefined) names[id] = model.name;
+    }
+    return names;
+  }
+
+  test("with no registry store, the models are listed with no name", async () => {
+    const env = await fakePi(catalogueBody());
+    const registry = registryFor(env, {});
+    expect((await registry.loadedModelsReady()).pi?.list).toEqual(CATALOGUE);
+    expect(namesOf(registry)).toEqual({});
+  });
+
+  test.each([
+    ["not JSON", "{"],
+    ["null", "null"],
+    ["a list", '[{"models":[{"id":"gpt-5","name":"GPT-5"}]}]'],
+    ["a provider that is not an object", '{"openai":"GPT-5"}'],
+    ["models that are not a list", '{"openai":{"models":{"gpt-5":{"name":"GPT-5"}}}}'],
+    ["a model with no id and a name that is no string", '{"openai":{"models":[null,{"name":"GPT-5"},{"id":"gpt-5","name":5}]}}'],
+  ])("a registry store that is %s names no model", async (_shape, text) => {
+    const env = await fakePi(catalogueBody());
+    writeFileSync(join(env.root, "models-store.json"), text);
+    const registry = registryFor(env, {});
+    expect((await registry.loadedModelsReady()).pi?.list).toEqual(CATALOGUE);
+    expect(namesOf(registry)).toEqual({});
+  });
+
+  test("a registry store that cannot be read names no model", async () => {
+    const env = await fakePi(catalogueBody());
+    mkdirSync(join(env.root, "models-store.json"));
+    const registry = registryFor(env, {});
+    expect((await registry.loadedModelsReady()).pi?.list).toEqual(CATALOGUE);
+    expect(namesOf(registry)).toEqual({});
+  });
+
+  test("the store in the credentials file's folder names what the models file's store leaves out", async () => {
+    const env = await fakePi(catalogueBody());
+    writeKept(env, CATALOGUE, Date.now());
+    const other = join(env.root, "other");
+    mkdirSync(other);
+    writeFileSync(
+      join(other, "models-store.json"),
+      JSON.stringify({
+        openai: { models: [{ id: "gpt-5", name: "the credentials folder's GPT-5" }] },
+        zai: { models: [{ id: "glm-5", name: "GLM-5" }] },
+      }),
+    );
+    writeRegistry(env, { openai: { models: [{ id: "gpt-5", name: "GPT-5" }] } });
+    expect(namesOf(registryFor(env, { authPath: join(other, "auth.json") }))).toEqual({
+      "openai/gpt-5": "GPT-5",
+      "zai/glm-5": "GLM-5",
+    });
+  });
+
   test("a table without a name column still gives each row's provider and known capabilities", () => {
     expect(parsePiCatalogueModels(TABLE)).toEqual([
       {

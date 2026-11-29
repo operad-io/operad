@@ -39,7 +39,7 @@ export function piModelListPath(home: string): string {
 export interface PiCatalogueRow {
   /** The provider/id a chat stores. */
   readonly name: string;
-  /** A display name, when the table has a name column. */
+  /** A display name, when the table has a name column; pi's registry store names the others. */
   readonly displayName?: string | undefined;
   readonly provider?: string | undefined;
   readonly window?: number | undefined;
@@ -138,6 +138,8 @@ export interface PiModelListOptions {
   readonly log?: ((message: string) => void) | undefined;
   /** pi's registry store, beside its models file; the display names come from it. */
   readonly registryPath?: string | undefined;
+  /** A store in the credentials file's folder; it fills only what `registryPath` leaves out. */
+  readonly authRegistryPath?: string | undefined;
   /** Test seam: reads a file as text; defaults to `readFileSync(path, "utf8")`. */
   readonly readFile?: ((path: string) => string) | undefined;
   /** The files pi is made to read; absent when pi's own folder holds them. */
@@ -242,9 +244,11 @@ function readText(options: PiModelListOptions, path: string): string {
   return (options.readFile ?? ((file: string) => readFileSync(file, "utf8")))(path);
 }
 
-function registryOf(options: PiModelListOptions): Readonly<Record<string, HarnessModelInfo>> {
-  if (options.registryPath === undefined) return {};
-  const path = options.registryPath;
+function registryOf(
+  options: PiModelListOptions,
+  path: string | undefined,
+): Readonly<Record<string, HarnessModelInfo>> {
+  if (path === undefined) return {};
   try {
     const stat = statSync(path);
     const kept = registryCache.get(path);
@@ -570,9 +574,12 @@ export function piModelInfo(
   known: KeptRead | null = readPiModelList(options) ?? null,
 ): Readonly<Record<string, HarnessModelInfo>> {
   const kept = known?.info ?? {};
-  const registry = registryOf(options);
   const info: Record<string, HarnessModelInfo> = {};
-  for (const [id, model] of Object.entries(registry)) info[id] = mergeInfo(undefined, model);
+  for (const path of [options.authRegistryPath, options.registryPath]) {
+    for (const [id, model] of Object.entries(registryOf(options, path))) {
+      info[id] = mergeInfo(info[id], model);
+    }
+  }
   for (const [id, model] of Object.entries(kept)) info[id] = mergeInfo(info[id], { ...model, id });
   return info;
 }

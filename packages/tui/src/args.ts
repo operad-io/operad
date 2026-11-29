@@ -39,6 +39,33 @@ export interface ArgField {
   readonly skipped?: boolean | undefined;
 }
 
+type ArgProperty = NonNullable<NonNullable<ViewAction["args"]>["properties"]>[string];
+
+/**
+ * The choices an enum lists. A value the schema's `info` names is labelled with
+ * that name, followed by the value when two choices share the name.
+ */
+function enumOptions(prop: ArgProperty, values: NonNullable<ArgProperty["enum"]>): ArgOption[] {
+  const named = values.map((value) => {
+    const key = String(value);
+    const name = prop.info !== undefined && Object.hasOwn(prop.info, key) ? prop.info[key]?.name : undefined;
+    return { value, name: name === undefined ? "" : sanitize(name) };
+  });
+  return named.map(({ value, name }) => {
+    const text = sanitize(String(value));
+    if (name === "") return { value, label: text };
+    const shared = named.filter((one) => one.name === name).length > 1;
+    return { value, label: shared ? `${name} (${text})` : name };
+  });
+}
+
+/** Where the first of `texts` that is a choice's value is; undefined when none is. */
+function indexOfValue(options: readonly ArgOption[], texts: readonly (string | undefined)[]): number | undefined {
+  return texts
+    .map((text) => (text === undefined ? -1 : options.findIndex((o) => sanitize(String(o.value)) === text)))
+    .find((at) => at >= 0);
+}
+
 /** The choices of a field once an earlier field has been answered. */
 export interface ArgVariant {
   readonly by: string;
@@ -66,9 +93,9 @@ function variantsOf(schema: NonNullable<ViewAction["args"]>, name: string, seen:
       found.push({ by: condition[0], is: condition[1].const, options: [], skip: true });
       continue;
     }
-    const options = prop.enum.map((value) => ({ value, label: sanitize(String(value)) }));
+    const options = enumOptions(prop, prop.enum);
     const texts = [...seen.slice(0, 2), prop.default === undefined ? undefined : String(prop.default)];
-    const at = texts.map((text) => (text === undefined ? -1 : options.findIndex((o) => o.label === text))).find((i) => i >= 0);
+    const at = indexOfValue(options, texts);
     found.push({ by: condition[0], is: condition[1].const, options, current: at });
   }
   return found;
@@ -98,10 +125,8 @@ export function argFields(action: ViewAction, row: ViewRow | undefined): readonl
     const given = prop.default;
     const seen = [row?.state, row?.badge, given === undefined ? undefined : String(given)];
     if (prop.enum !== undefined && prop.enum.length > 0) {
-      const options = prop.enum.map((value) => ({ value, label: sanitize(String(value)) }));
-      const found = seen
-        .map((text) => (text === undefined ? -1 : options.findIndex((o) => o.label === text)))
-        .find((at) => at >= 0);
+      const options = enumOptions(prop, prop.enum);
+      const found = indexOfValue(options, seen);
       const optional = !(schema.required ?? []).includes(name);
       const variants = variantsOf(schema, name, seen);
       fields.push({
@@ -178,9 +203,12 @@ export function parseArg(field: ArgField, text: string): ArgParse {
   if (field.kind === "pick") {
     const wanted = trimmed.toLowerCase();
     const aliases: Record<string, string> = { y: "yes", n: "no", true: "yes", false: "no" };
-    const option = field.options.find(
-      (o) => o.label.toLowerCase() === wanted || (o.label === "yes" || o.label === "no" ? o.label === aliases[wanted] : false),
-    );
+    // The stored value is accepted too, since a name may stand in its place as the label.
+    const option =
+      field.options.find((o) => String(o.value).toLowerCase() === wanted) ??
+      field.options.find(
+        (o) => o.label.toLowerCase() === wanted || (o.label === "yes" || o.label === "no" ? o.label === aliases[wanted] : false),
+      );
     return option === undefined ? refuse() : { ok: true, value: option.value };
   }
   if (field.kind === "number") {

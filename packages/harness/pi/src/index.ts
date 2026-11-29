@@ -297,6 +297,11 @@ export function createPiHarnessPlugin(options: PiHarnessOptions = {}) {
       : DEFAULT_MODELS_PATH;
   }
 
+  /** pi's registry store in the folder of `file`. */
+  function registryBeside(file: string): string {
+    return join(dirname(expandHome(file)), "models-store.json");
+  }
+
   /**
    * The files the model list is read from, which a login and a step use too.
    * Undefined when they are the two in pi's own folder (the one
@@ -328,7 +333,12 @@ export function createPiHarnessPlugin(options: PiHarnessOptions = {}) {
       now,
       timeoutMs: listTimeoutMs,
       log: context.log,
-      registryPath: join(dirname(expandHome(modelsPathOf(settings))), "models-store.json"),
+      registryPath: registryBeside(modelsPathOf(settings)),
+      authRegistryPath: registryBeside(
+        typeof settings.authPath === "string" && settings.authPath !== ""
+          ? settings.authPath
+          : DEFAULT_AUTH_PATH,
+      ),
       readFile,
     };
   }

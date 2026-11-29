@@ -230,3 +230,52 @@ describe("arguments of an action", () => {
     expect(paletteEntries(bad)[0]?.refusal).toBe("hold: yes, no");
   });
 });
+
+describe("choices the schema names", () => {
+  const MODELS = ["codex/luna", "openai/sol", "opencode/sol", "zai/bare"] as const;
+  const INFO = {
+    "codex/luna": { id: "codex/luna", name: "Luna" },
+    "openai/sol": { id: "openai/sol", name: "Sol" },
+    "opencode/sol": { id: "opencode/sol", name: "Sol" },
+  };
+  const MODEL = { type: "string", enum: MODELS, info: INFO } as const;
+  const LABELS = ["Luna", "Sol (openai/sol)", "Sol (opencode/sol)", "zai/bare"];
+  const PICK = action("devtest:model", {
+    args: { type: "object", properties: { model: MODEL }, required: ["model"] },
+  });
+
+  test("a named value shows its name, with the value when a name is shared, and sends the value", () => {
+    let state = press(opened("openai/sol", undefined, [PICK]), ":", ...typeText("model"), "enter");
+    expect(state.input?.kind).toBe("args");
+    if (state.input?.kind !== "args") return;
+    expect(state.input.fields[0]?.options.map((o) => o.label)).toEqual(LABELS);
+    expect(state.input.cursor).toBe(1);
+    state = press(state, "k", "enter");
+    expect(state.actionRequest?.args).toEqual({ model: "codex/luna" });
+  });
+
+  test("a chosen branch's choices are named and its default value preselected", () => {
+    const chat = action("devtest:chat", {
+      args: {
+        type: "object",
+        properties: { agent: HARNESS, model: { type: "string", enum: ["zai/bare"] } },
+        required: ["agent", "model"],
+        allOf: [
+          {
+            if: { properties: { agent: { const: "pi" } } },
+            then: { properties: { model: { ...MODEL, default: "opencode/sol" } } },
+          },
+        ],
+      },
+    });
+    const start = press(opened("run", undefined, [chat]), ":", ...typeText("devtest:chat"), "enter");
+    const state = press(start, "j", "enter");
+    expect(state.input?.kind === "args" && state.input.fields[1]?.options.map((o) => o.label)).toEqual(LABELS);
+    expect(state.input?.kind === "args" && state.input.cursor).toBe(2);
+  });
+
+  test.each(["luna", "codex/luna"])("%s typed after the action name picks that value", (typed) => {
+    const state = press(opened("run", undefined, [PICK]), ":", ...typeText(`devtest:model ${typed}`), "enter");
+    expect(state.actionRequest?.args).toEqual({ model: "codex/luna" });
+  });
+});

@@ -491,3 +491,13 @@ _The second "## T-0766" section above repeats the rows of the first; the rows of
 | T-0859-M1 | packages/harness/pi/src/pi-install.ts | a home pi that cannot be used left the bare name, which starts the wrapper (the old behaviour) | `the desktop app's pi wrapper on PATH > alone and with a home pi that is too old, the home pi is listed and typed` |
 | T-0859-M2 | packages/harness/pi/src/pi-install.ts | the sign-in command fell back to the bare name | `the desktop app's pi wrapper on PATH > alone and with a home pi that is too old, the home pi is listed and typed` |
 | T-0859-M3 | packages/harness/pi/src/pi-install.ts | a home pi that names no program fell back to the bare name | `the desktop app's pi wrapper on PATH > alone and with a home pi that names no program, the wrapper is not typed` |
+
+## T-0861 — pi's display names from its registry store
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0861-M1 | packages/harness/pi/src/model-list.ts | a store model's name was dropped | `the models pi declares > the kept list and the registry together describe each offered model` |
+| T-0861-M2 | packages/harness/pi/src/model-list.ts | a row with no name was named by its provider/id | `the models pi declares > with no registry store, the models are listed with no name` |
+| T-0861-M3 | packages/harness/pi/src/model-list.ts | a store that cannot be parsed threw | `the models pi declares > a registry store that is not JSON names no model` |
+| T-0861-M4 | packages/harness/pi/src/model-list.ts | the credentials file's folder store was not read | `the models pi declares > the store in the credentials file's folder names what the models file's store leaves out` |
+| T-0861-M5 | packages/harness/pi/src/model-list.ts | the credentials file's folder store won over the models file's store | `the models pi declares > the store in the credentials file's folder names what the models file's store leaves out` |
