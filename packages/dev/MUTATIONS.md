@@ -1800,3 +1800,9 @@ the row fields.
 | T-0863-M1 | packages/dev/test/stage-trail.ts | the report was written even after the test reached its end | `the stage trail > a test that reached its end reports nothing` |
 | T-0863-M2 | packages/dev/test/stage-trail.ts | the report printed each log whole, not its last lines | `the stage trail > the report ends every log under the root, a named file and the disk wait` |
 | T-0863-M3 | packages/dev/test/heavy/gate.test.ts | the two-package test's `bun install` ran with the shared cache again (`BUN_INSTALL_CACHE_DIR` removed from the prepare line) | `prepare > a change spanning two packages > with a prepare command that installs, the test passes in the review checkout` |
+
+## T-0866 — flaky-tests review findings
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0866-M1 | packages/dev/test/stage-trail.ts | a file that could not be read threw out of the report again | `the stage trail > a file that cannot be read is named as such, and the rest is still reported` |
