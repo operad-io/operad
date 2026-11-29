@@ -21,9 +21,11 @@ import { cleanupTempRoots, tempRoot } from "./support.ts";
 // or on the network; a local install that tried either would fail here.
 const previousCache = process.env.BUN_INSTALL_CACHE_DIR;
 const previousRegistry = process.env.BUN_CONFIG_REGISTRY;
+let fileCache = "";
 
 beforeAll(async () => {
-  process.env.BUN_INSTALL_CACHE_DIR = await tempRoot("operad-bun-cache-");
+  fileCache = await tempRoot("operad-bun-cache-");
+  process.env.BUN_INSTALL_CACHE_DIR = fileCache;
   process.env.BUN_CONFIG_REGISTRY = "http://127.0.0.1:9/";
 });
 
@@ -370,6 +372,8 @@ describe("adding a package to the home project", () => {
 
     const added = await addPackage({ home, specifier: `file:${tarball}` });
 
+    // The install used this file's cache, not the machine's.
+    expect(readdirSync(fileCache)).not.toEqual([]);
     expect(added).toMatchObject({
       name: "@operad-io/add-fixture",
       version: "1.2.3",

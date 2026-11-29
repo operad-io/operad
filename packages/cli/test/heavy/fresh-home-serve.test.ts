@@ -1,7 +1,8 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { waitForChange } from "@operad-io/engine/platform";
 import { freePort } from "@operad-io/engine/testing";
 import { cleanupTempRoots, tempRoot } from "../../../engine/test/plugin/support.ts";
 import { testEnv } from "../env.ts";
@@ -51,10 +52,14 @@ async function freshHome(agents: Readonly<Record<string, string>>, prepare: (hom
   symlinkSync(process.execPath, join(bin, "bun"));
   for (const [name, script] of Object.entries(agents)) executable(join(bin, name), script);
   prepare(home);
+  // pi's install fails here, but a first install still writes in the cache
+  // directory: this one is the test's own, not the machine's.
+  const cache = join(root, "bun-cache");
   const env = {
     // A registry that cannot answer: a home with no pi downloads nothing, as offline.
     ...testEnv({ PATH: `${bin}:/usr/bin:/bin`, HOME: root, BUN_CONFIG_REGISTRY: "http://127.0.0.1:9/" }),
     OPERAD_HOME: home,
+    BUN_INSTALL_CACHE_DIR: cache,
     OPERAD_SERVE_INTERVAL_MS: "200",
   };
   const run = async (args: readonly string[], codes: readonly number[] = [0]): Promise<string> => {
@@ -82,6 +87,13 @@ async function freshHome(agents: Readonly<Record<string, string>>, prepare: (hom
       seen += decoder.decode(read.value, { stream: true });
     }
     reader.releaseLock();
+    // With a claude on PATH, serve installs pi once it is serving; with none,
+    // init did. Serve's install has ended when its log is written.
+    if ("claude" in agents) {
+      const log = join(home, "store", "logs", "pi", "install.log");
+      while (!existsSync(log)) await waitForChange(dirname(log), "install.log", 100);
+    }
+    expect(existsSync(cache)).toBe(true);
     const pending = JSON.parse(await run(["pending", "--json"])) as { runId: string }[];
     const doctor = await run(["doctor"], [0, 1]);
     await run(["serve", "stop"]);

@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { PI_CODING_AGENT_VERSION } from "../src/defaults.ts";
 import { main, type CliIo } from "../src/main.ts";
@@ -127,6 +127,8 @@ async function initWith(
   readonly code: number;
   readonly output: Output;
   readonly plugins: readonly string[];
+  /** The Bun cache `init` ran with. */
+  readonly cache: string;
 }> {
   const home = join(root, "home");
   const bin = join(root, "bin");
@@ -153,7 +155,8 @@ async function initWith(
   }
   // The pi install is a local tarball; an empty cache and a registry that
   // cannot answer keep the test off both the machine's cache and the network.
-  process.env.BUN_INSTALL_CACHE_DIR = mkdtempSync(join(root, "bun-cache-"));
+  const cache = mkdtempSync(join(root, "bun-cache-"));
+  process.env.BUN_INSTALL_CACHE_DIR = cache;
   process.env.BUN_CONFIG_REGISTRY = "http://127.0.0.1:9/";
   try {
     const output = capture();
@@ -165,7 +168,7 @@ async function initWith(
     const config = JSON.parse(readFileSync(join(home, "config.json"), "utf8")) as {
       plugins: Record<string, { enabled: boolean }>;
     };
-    return { code, output, plugins: Object.keys(config.plugins) };
+    return { code, output, plugins: Object.keys(config.plugins), cache };
   } finally {
     if (previous === undefined) delete process.env.PATH;
     else process.env.PATH = previous;
@@ -231,7 +234,8 @@ describe("`operad init` finds the agent on PATH", () => {
 
   test("with no agent, init installs its own pi and passes", async () => {
     const root = await tempRoot();
-    const { code, output, plugins } = await initWith(root, [], { piTarball: packPiFixture(root) });
+    const { code, output, plugins, cache } = await initWith(root, [], { piTarball: packPiFixture(root) });
+    expect(readdirSync(cache)).not.toEqual([]);
     expect(code).toBe(0);
     expect(plugins).toEqual([...FIXED, "pi", "codex"]);
     expect(output.text()).toContain("telegram: not set up: ");
