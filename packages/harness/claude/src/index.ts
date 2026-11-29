@@ -97,6 +97,8 @@ export interface ClaudeHarnessOptions {
   readonly modelsProbe?: readonly string[] | undefined;
   /** Test seam: how long claude may take to list its models. */
   readonly modelsTimeoutMs?: number | undefined;
+  /** Test seam: how long past that a waited-for list program may take to end. */
+  readonly modelsKillGraceMs?: number | undefined;
   /** Test seam: how long a chat's worker is kept after a reply. */
   readonly keepMs?: number | undefined;
   /** Test seam: how long a kept worker may take to answer its first line. */
@@ -189,6 +191,7 @@ export function createClaudeHarnessPlugin(options: ClaudeHarnessOptions = {}) {
     now,
     probe: options.modelsProbe ?? (replaced ? undefined : CLAUDE_MODELS_PROBE),
     timeoutMs: options.modelsTimeoutMs,
+    killGraceMs: options.modelsKillGraceMs,
   });
   const commandOf = (settings: Readonly<Record<string, unknown>>): string | undefined =>
     typeof settings.command === "string" && settings.command !== "" ? settings.command : undefined;

@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { MemoryPluginStore, PluginRegistry } from "@operad-io/engine";
 import { cleanupTempRoots, tempRoot, waitForFile } from "../../process/test/support.ts";
 import { createPiHarnessPlugin } from "../src/index.ts";
-import { PI_LIST_RETRY_MS, piModelListPath } from "../src/model-list.ts";
+import { PI_LIST_RETRY_MS, piModelListPath, refreshPiModelList } from "../src/model-list.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -97,6 +97,74 @@ describe("the kept model list", () => {
     await waitForFile(join(env.root, "started"));
     expect((await registry.loadedModelsReady()).pi?.list).toEqual(CATALOGUE);
     expect(askedTimes(env)).toBe(1);
+  });
+
+  test("a reader after a sign-in does not take the answer to an older question", async () => {
+    // The first ask answers only once released, with the list from before the sign-in.
+    const env = await fakePi(
+      [
+        'dir="$(dirname "$0")"',
+        'if [ "$(wc -l < "$dir/asked")" -eq 1 ]; then',
+        '  while [ ! -f "$dir/release" ]; do sleep 0.01; done',
+        "  printf 'provider model\\nold one\\n'",
+        "  exit 0",
+        "fi",
+        CATALOGUE_BODY,
+      ].join("\n"),
+    );
+    writeAuth(env, NOW - 5_000);
+    let now = NOW;
+    const registry = registryFor(env, () => now);
+    const before = registry.loadedModelsReady();
+    await waitForFile(env.asked);
+    writeAuth(env, NOW + 5_000);
+    now = NOW + 10_000;
+    const after = registry.loadedModelsReady();
+    writeFileSync(join(env.root, "release"), "");
+    expect((await before).pi?.list).toEqual(["old/one"]);
+    expect((await after).pi?.list).toEqual(CATALOGUE);
+    expect(askedTimes(env)).toBe(2);
+  });
+
+  test("once an ask made after a sign-in failed, its rows answer a new process at once", async () => {
+    // The first ask fails; a later one answers only once released.
+    const env = await fakePi(
+      [
+        'dir="$(dirname "$0")"',
+        'if [ "$(wc -l < "$dir/asked")" -eq 1 ]; then exit 3; fi',
+        'while [ ! -f "$dir/release" ]; do sleep 0.01; done',
+        CATALOGUE_BODY,
+      ].join("\n"),
+    );
+    writeKept(env, ["kept/one"], NOW);
+    writeAuth(env, NOW + 5_000);
+    let now = NOW + 10_000;
+    const registry = registryFor(env, () => now);
+    expect((await registry.loadedModelsReady()).pi?.list).toEqual(["kept/one"]);
+    // Past the retry time this process remembers no more than a new one does.
+    now += PI_LIST_RETRY_MS;
+    try {
+      expect((await registry.loadedModelsReady()).pi?.list).toEqual(["kept/one"]);
+    } finally {
+      writeFileSync(join(env.root, "release"), "");
+    }
+    await refreshPiModelList({ home: env.root, command: env.fake, now: () => now });
+    expect(registry.loadedModels().pi?.list).toEqual(CATALOGUE);
+    expect(askedTimes(env)).toBe(2);
+  });
+
+  test("a sign-in after a failed ask makes a waiting reader wait for the next one", async () => {
+    const env = await fakePi(
+      ['if [ "$(wc -l < "$(dirname "$0")/asked")" -eq 1 ]; then exit 3; fi', CATALOGUE_BODY].join("\n"),
+    );
+    writeKept(env, ["kept/one"], NOW);
+    writeAuth(env, NOW + 5_000);
+    let now = NOW + 10_000;
+    const registry = registryFor(env, () => now);
+    await registry.loadedModelsReady();
+    now += PI_LIST_RETRY_MS;
+    writeAuth(env, now - 1);
+    expect((await registry.loadedModelsReady()).pi?.list).toEqual(CATALOGUE);
   });
 
   test("stays when the credentials are older than it", async () => {

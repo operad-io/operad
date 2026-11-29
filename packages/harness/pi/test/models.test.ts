@@ -87,12 +87,15 @@ function registryFor(
     log?: (message: string) => void;
     readFile?: (path: string) => string;
     providersProgram?: readonly string[];
+    listNamesGraceMs?: number;
   } = {},
 ): PluginRegistry {
   const plugin = createPiHarnessPlugin({
     piSettingsPath: env.settingsPath,
     // pi's own folder, so no test reaches the user's.
     piAgentDir: env.root,
+    // A test of the names waits for them however loaded the machine is.
+    listNamesGraceMs: extra.listNamesGraceMs ?? 60_000,
     ...(extra.now === undefined ? {} : { now: extra.now }),
     ...(extra.listTimeoutMs === undefined ? {} : { listTimeoutMs: extra.listTimeoutMs }),
     ...(extra.readFile === undefined ? {} : { readFile: extra.readFile }),
@@ -233,7 +236,11 @@ describe("the models pi declares", () => {
   });
 
   /** The registry of a pi whose providers child is a shell script running `body`. */
-  function namedRegistry(env: Env, body: string, extra: { now?: () => number } = {}): PluginRegistry {
+  function namedRegistry(
+    env: Env,
+    body: string,
+    extra: { now?: () => number; listNamesGraceMs?: number } = {},
+  ): PluginRegistry {
     const program = join(env.root, "providers");
     writeFileSync(program, `#!/bin/sh\n${body}\n`);
     chmodSync(program, 0o755);
@@ -297,6 +304,24 @@ describe("the models pi declares", () => {
     expect(providersOf(models)).toEqual(IDS);
   });
 
+  test("an answered list does not wait out a slow providers child, whose names are added later", async () => {
+    const env = await fakePi(catalogueBody());
+    const release = join(env.root, "release");
+    const registry = namedRegistry(
+      env,
+      `while [ ! -f "${release}" ]; do sleep 0.01; done\n${answering([{ id: "openai", name: "OpenAI" }])}`,
+      { listNamesGraceMs: 1 },
+    );
+    try {
+      const models = (await registry.loadedModelsReady()).pi;
+      expect(models?.list).toEqual(CATALOGUE);
+      expect(providersOf(models)).toEqual(IDS);
+    } finally {
+      writeFileSync(release, "");
+    }
+    while (providersOf(registry.loadedModels().pi)["openai/gpt-5"] !== "OpenAI") await Bun.sleep(5);
+  });
+
   test("names that cannot be read again are kept from the last list", async () => {
     const env = await fakePi(catalogueBody());
     const named = namedRegistry(env, answering([{ id: "openai", name: "OpenAI" }]), { now: () => 0 });
@@ -325,8 +350,11 @@ describe("the models pi declares", () => {
     chmodSync(program, 0o755);
     const authPath = join(other.root, "elsewhere.json");
     await registryFor(other, { authPath }, { providersProgram: [program] }).loadedModelsReady();
-    expect(JSON.parse(readFileSync(told, "utf8"))).toMatchObject({
-      authPath,
+    // The names need no credential, so the child is not told where one is.
+    expect(JSON.parse(readFileSync(told, "utf8"))).toEqual({
+      home: other.root,
+      command: other.fake,
+      cwd: process.cwd(),
       modelsPath: join(other.root, "models.json"),
     });
   });

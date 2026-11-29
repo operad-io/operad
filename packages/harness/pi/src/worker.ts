@@ -213,7 +213,8 @@ function signInOf(message: string, input: WorkerInput): string | undefined {
  * The model of a run that was told none, when pi would find none by itself: the
  * catalogue's default model of the first signed-in provider that has models,
  * else that provider's first. The preferred provider goes first, then the one
- * pi's auth file got last. Undefined leaves the choice to pi: nobody is signed
+ * pi's auth file got last. A usable model the `models` setting offers goes
+ * before any it leaves out. Undefined leaves the choice to pi: nobody is signed
  * in, or the session or pi's own settings name a model pi can use. Asking pi
  * what is available is also what lets pi restore either of those, because the
  * runtime is made without a refresh.
@@ -243,16 +244,19 @@ async function signedInModel(
   if (usable(known.own.provider, known.own.modelId)) return undefined;
   const defaults = await known.defaults();
   const preferred = input.preferProvider === undefined ? [] : [input.preferProvider];
-  for (const provider of [...preferred, ...signedIn.toReversed()]) {
-    if (!signedIn.includes(provider)) continue;
-    const models = available.filter((model) => model.provider === provider);
-    const found = models.find((model) => model.id === defaults[provider]) ?? models[0];
-    if (found !== undefined) {
-      known.log(`no model was named; using ${found.provider}/${found.id}`);
-      return found;
+  const order = [...preferred, ...signedIn.toReversed()].filter((provider) => signedIn.includes(provider));
+  const firstOf = (candidates: typeof available) => {
+    for (const provider of order) {
+      const models = candidates.filter((model) => model.provider === provider);
+      const found = models.find((model) => model.id === defaults[provider]) ?? models[0];
+      if (found !== undefined) return found;
     }
-  }
-  return undefined;
+    return undefined;
+  };
+  const offered = new Set(input.offeredModels);
+  const found = firstOf(available.filter((model) => offered.has(`${model.provider}/${model.id}`))) ?? firstOf(available);
+  if (found !== undefined) known.log(`no model was named; using ${found.provider}/${found.id}`);
+  return found;
 }
 
 /** A failed Result; `input` is given where the failure may be a missing sign-in. */

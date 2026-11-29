@@ -119,6 +119,8 @@ export interface PiHarnessOptions {
   readonly now?: (() => number) | undefined;
   /** How long `pi --list-models` may take; defaults to `PI_LIST_TIMEOUT_MS`. */
   readonly listTimeoutMs?: number | undefined;
+  /** Test seam: how long an answered list waits for the names; defaults to `PI_NAMES_GRACE_MS`. */
+  readonly listNamesGraceMs?: number | undefined;
   /** Test seam: pi's own agent folder; defaults to `PI_CODING_AGENT_DIR`, else `~/.pi/agent`. */
   readonly piAgentDir?: string | undefined;
   /** pi's settings file, where its default model is; defaults to `~/.pi/agent/settings.json`. */
@@ -342,6 +344,7 @@ export function createPiHarnessPlugin(options: PiHarnessOptions = {}) {
       ),
       now,
       timeoutMs: listTimeoutMs,
+      namesGraceMs: options.listNamesGraceMs,
       log: context.log,
       registryPath: registryBeside(modelsPathOf(settings)),
       authRegistryPath: registryBeside(
@@ -631,6 +634,7 @@ export function createPiHarnessPlugin(options: PiHarnessOptions = {}) {
           // provider `signedIn` asks about.
           const preferProvider = model === undefined ? piProvider(undefined, piSettings) : undefined;
           const runValues = model === undefined ? values : { ...values, model };
+          const offeredModels = model === undefined ? stringList(ctx.settings.models) : undefined;
           const agentDir = join(ctx.home, "harness", "pi");
           const sessionDir = join(agentDir, "sessions");
 
@@ -646,6 +650,7 @@ export function createPiHarnessPlugin(options: PiHarnessOptions = {}) {
             ...(resumeSession === undefined ? {} : { resumeSession }),
             ...(model === undefined ? {} : { model }),
             ...(preferProvider === undefined ? {} : { preferProvider }),
+            ...(offeredModels === undefined ? {} : { offeredModels }),
             ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
             ...(bashTimeoutSecs === undefined ? {} : { bashTimeoutSecs }),
             ...(operadTools === undefined ? {} : { operadTools }),

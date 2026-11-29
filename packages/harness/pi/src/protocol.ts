@@ -48,6 +48,8 @@ export interface WorkerInput {
   readonly model?: string | undefined;
   /** With no model: the provider to choose one from first, when it is signed in (D4). */
   readonly preferProvider?: string | undefined;
+  /** With no model: the `models` setting, whose usable ones are chosen first (D4). */
+  readonly offeredModels?: readonly string[] | undefined;
   readonly thinkingLevel?: WorkerThinkingLevel | undefined;
   readonly access?: Readonly<Record<string, unknown>> | undefined;
   /** The longest one bash call may run, in seconds; unset means `DEFAULT_BASH_TIMEOUT_SECS`. */
@@ -206,6 +208,8 @@ export function parseInput(value: unknown): ParsedInput {
   if (!piHome.ok) return piHome;
   const preferProvider = readOptionalString(value, "preferProvider");
   if (!preferProvider.ok) return preferProvider;
+  const offeredModels = readStringList(value, "offeredModels");
+  if (!offeredModels.ok) return offeredModels;
   const model = readOptionalString(value, "model");
   if (!model.ok) return model;
   if (model.value !== undefined && !/^[^/]+\/.+$/.test(model.value)) {
@@ -269,6 +273,7 @@ export function parseInput(value: unknown): ParsedInput {
       piHome: piHome.value,
       model: model.value,
       preferProvider: preferProvider.value,
+      offeredModels: offeredModels.value,
       thinkingLevel,
       access: access.value,
       bashTimeoutSecs: bashTimeoutSecs.value,

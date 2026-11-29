@@ -549,6 +549,8 @@ export interface MessageData {
   readonly session?: string | undefined;
   /** An assistant message: the model that answered, when the harness reported it. */
   readonly model?: string | undefined;
+  /** An assistant message: the model the agent chose for a reply that named none. */
+  readonly chosenModel?: string | undefined;
   /** An assistant message: what it cost in millionths of a dollar, when reported. */
   readonly costMicros?: number | undefined;
   readonly costQuality?: CostQuality | undefined;
@@ -1245,6 +1247,7 @@ function messageOfFact(fact: PluginFact): Message | undefined {
     ...(typeof data.runId === "string" && data.runId.length > 0 ? { runId: data.runId } : {}),
     ...(typeof data.session === "string" ? { session: data.session } : {}),
     ...(typeof data.model === "string" && data.model.length > 0 ? { model: data.model } : {}),
+    ...(typeof data.chosenModel === "string" && data.chosenModel.length > 0 ? { chosenModel: data.chosenModel } : {}),
     ...(typeof data.costMicros === "number" && Number.isFinite(data.costMicros) ? { costMicros: data.costMicros } : {}),
     ...(isCostQuality(data.costQuality) ? { costQuality: data.costQuality } : {}),
     ...(tokens === undefined ? {} : { tokens }),

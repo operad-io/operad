@@ -449,6 +449,32 @@ describe("a command in a Telegram chat", () => {
     await w.close();
   });
 
+  test("a model the agent names shows the name, and a tap sends the id, also after a restart", async () => {
+    const modelNames = { m0: "Zero", m1: "Same", m2: "Same" };
+    const w = await world({ users: [42], models: ["m0", "m1", "m2", "m3"], modelNames });
+    const api = new FakeApi();
+    const { source } = rig(w, api);
+    const chat = await bound(w, api, source);
+
+    api.updates = [update(100, 42, 555, "/model")];
+    await source.poll();
+    expect(api.sent[0]?.keyboard).toEqual([
+      [{ text: "Zero", data: "c:0" }],
+      [{ text: "Same (m1)", data: "c:1" }],
+      [{ text: "Same (m2)", data: "c:2" }],
+      [{ text: "m3", data: "c:3" }],
+    ]);
+
+    const restarted = new CommandSender(w.ctx, { api });
+    const sourceAgain = new TelegramSource(w.ctx, { api, commands: restarted });
+    api.updates = [tap(101, 42, 555, 9_001, "c:2")];
+    await sourceAgain.poll();
+    expect(api.edits[0]?.text).toEndWith("chosen: Same (m2)");
+    const stored = await w.store.get(CHAT_TYPE, chat);
+    expect(chatData(stored?.data ?? {}).model).toBe("m2");
+    await w.close();
+  });
+
   test("the keyboard state file keeps only the newest answered keyboards", async () => {
     const w = await world({ users: [42], models: MODELS });
     const api = new FakeApi();

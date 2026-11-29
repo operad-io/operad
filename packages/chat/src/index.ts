@@ -442,20 +442,24 @@ const modelAction: ActionTypeDefinition = {
         `the agent "${chat.harness}" cannot use the model "${model}"; it offers: ${offered.join(", ") || "none"}`,
       );
     }
-    if (chat.model === model) return `chat ${ctx.object.id} already uses ${model}`;
-    const changed: ModelChangedData = {
-      by: { via: ctx.actor.via, id: ctx.actor.id },
-      from: chat.model ?? null,
-      to: model,
-    };
-    await ctx.facts.append({
-      type: MODEL_FACT,
-      object: chatRef(ctx.object.id),
-      data: changed,
+    // A reply that records the model its agent chose holds the same lock.
+    return withQueueLock(ctx.home, ctx.object.id, async () => {
+      const current = chatData((await openChat(ctx, "its model cannot change")).data).model;
+      if (current === model) return `chat ${ctx.object.id} already uses ${model}`;
+      const changed: ModelChangedData = {
+        by: { via: ctx.actor.via, id: ctx.actor.id },
+        from: current ?? null,
+        to: model,
+      };
+      await ctx.facts.append({
+        type: MODEL_FACT,
+        object: chatRef(ctx.object.id),
+        data: changed,
+      });
+      // Read again: a reply may have moved the session while the fact was written.
+      await changeChat(ctx, "action:chat/model", (data) => ({ ...data, model }));
+      return `chat ${ctx.object.id} now uses ${model}; the next reply uses it`;
     });
-    // Read again: a reply may have moved the session while the fact was written.
-    await changeChat(ctx, "action:chat/model", (data) => ({ ...data, model }));
-    return `chat ${ctx.object.id} now uses ${model}; the next reply uses it`;
   },
 };
 

@@ -1,10 +1,16 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cleanupTempRoots, tempRoot } from "../../process/test/support.ts";
 import { CLAUDE_MODELS, createClaudeHarnessPlugin, type ClaudeHarnessOptions } from "../src/index.ts";
-import { CLAUDE_LIST_CACHE_MS, CLAUDE_LIST_RETRY_MS, claudeModelListPath, claudeModelName } from "../src/models.ts";
+import {
+  CLAUDE_LIST_CACHE_MS,
+  CLAUDE_LIST_RETRY_MS,
+  CLAUDE_MODELS_PROBE,
+  claudeModelListPath,
+  claudeModelName,
+} from "../src/models.ts";
 import { claudeContextWindow } from "../src/protocol.ts";
 
 const FAKE_CLAUDE = fileURLToPath(new URL("./fake-claude-process.ts", import.meta.url));
@@ -192,6 +198,18 @@ describe("the names claude's own list gives", () => {
     ]);
   });
 
+  test.each([
+    ["its 1M row", "opus[1m]", "claude-opus-7[1m]"],
+    ["default", "default", "claude-opus-7"],
+  ])("name an alias with no row of its own from %s", async (_what, value, resolvedModel) => {
+    const probe = await fakeProbe([{ value, resolvedModel }]);
+    const models = await (await harness({ modelsProbe: probe.argv })).ready();
+    expect(models.info?.["opus"]?.name).toBe("Claude Opus 7");
+    expect(models.info?.["opus[1m]"]?.name).toBe("Claude Opus 7 · 1M context");
+    // `default` names only the family it is a model of.
+    expect(models.info?.["sonnet"]?.name).toBe("Claude Sonnet 5.5");
+  });
+
   test("are asked of the claude the command setting names", async () => {
     const probe = await fakeProbe(ROWS);
     const claude = await harness({ modelsProbe: probe.argv, modelsTimeoutMs: 1234 });
@@ -214,7 +232,8 @@ describe("when claude cannot list its models", () => {
     const probe = await fakeProbe(ROWS);
     writeFileSync(join(probe.dir, "hold"), "");
     try {
-      expect(await (await harness({ modelsProbe: probe.argv, modelsTimeoutMs: 1 })).ready()).toEqual(CLAUDE_MODELS);
+      const claude = await harness({ modelsProbe: probe.argv, modelsTimeoutMs: 1, modelsKillGraceMs: 1 });
+      expect(await claude.ready()).toEqual(CLAUDE_MODELS);
     } finally {
       writeFileSync(join(probe.dir, "release"), "");
     }
@@ -236,6 +255,19 @@ describe("when claude cannot list its models", () => {
     probe.answer(ROWS);
     clock += 1;
     expect(names(await claude.ready())[0]).toBe("Claude Opus 6.1");
+    expect(probe.asked().length).toBe(2);
+  });
+
+  test("a new process asks again only after the retry time", async () => {
+    const probe = await fakeProbe(undefined);
+    const first = await harness({ modelsProbe: probe.argv, now: () => 1_000 });
+    await first.ready();
+    probe.answer(ROWS);
+    const soon = await harness({ modelsProbe: probe.argv, now: () => 999 + CLAUDE_LIST_RETRY_MS }, first.home);
+    expect(await soon.ready()).toEqual(CLAUDE_MODELS);
+    expect(probe.asked().length).toBe(1);
+    const later = await harness({ modelsProbe: probe.argv, now: () => 1_000 + CLAUDE_LIST_RETRY_MS }, first.home);
+    expect(names(await later.ready())[0]).toBe("Claude Opus 6.1");
     expect(probe.asked().length).toBe(2);
   });
 
@@ -367,6 +399,35 @@ describe("the program that lists claude's models", () => {
     const models = await (await harness({})).ready({ command: await fakeClaude() });
     expect(models.list).toEqual([...ALIASES, "claude-fable-5-2[1m]"]);
     expect(names(models)[0]).toBe("Claude Opus 6.1");
+  });
+
+  test("an answer with no model is not kept, and counts as a failed ask", async () => {
+    process.env["FAKE_CLAUDE_MODELS"] = "[]";
+    const claude = await harness({ now: () => 1_000 });
+    const command = await fakeClaude();
+    expect(await claude.ready({ command })).toEqual(CLAUDE_MODELS);
+    expect(existsSync(claudeModelListPath(claude.home))).toBe(false);
+    const failed = join(dirname(claudeModelListPath(claude.home)), "model-list-failed.json");
+    expect(JSON.parse(readFileSync(failed, "utf8"))).toEqual({ at: 1_000, command });
+  });
+
+  test.each([
+    ["exits with an error", "#!/bin/sh\nexit 1\n"],
+    ["is not there", undefined],
+  ])("a probe that outlives its command records its own failure when claude %s", async (_what, script) => {
+    const home = await tempRoot();
+    const command = join(await tempRoot(), "claude");
+    if (script !== undefined) {
+      writeFileSync(command, script);
+      chmodSync(command, 0o755);
+    }
+    const probe = Bun.spawn(
+      [...CLAUDE_MODELS_PROBE, "--timeout-ms", "10000", "--at", "7", "--out", claudeModelListPath(home), command],
+      { stdout: "ignore", stderr: "ignore" },
+    );
+    expect(await probe.exited).toBe(1);
+    const failed = join(dirname(claudeModelListPath(home)), "model-list-failed.json");
+    expect(JSON.parse(readFileSync(failed, "utf8"))).toEqual({ at: 7, command });
   });
 
   test("a claude that is not there leaves the table", async () => {

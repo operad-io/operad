@@ -143,14 +143,14 @@ function pageData(page: number): string {
 
 /** The rows of one page: its choices, then the way to the other pages. */
 function keyboardFor(
-  choices: readonly string[],
+  labels: readonly string[],
   page: number,
 ): readonly (readonly InlineButton[])[] {
   const start = page * COMMAND_PAGE_SIZE;
-  const rows: InlineButton[][] = choices
+  const rows: InlineButton[][] = labels
     .slice(start, start + COMMAND_PAGE_SIZE)
-    .map((choice, offset) => [{ text: choice, data: choiceData(start + offset) }]);
-  const pages = Math.ceil(choices.length / COMMAND_PAGE_SIZE);
+    .map((label, offset) => [{ text: label, data: choiceData(start + offset) }]);
+  const pages = Math.ceil(labels.length / COMMAND_PAGE_SIZE);
   if (pages > 1) {
     const arrows: InlineButton[] = [];
     if (page > 0) arrows.push({ text: "«", data: pageData(page - 1) });
@@ -160,18 +160,37 @@ function keyboardFor(
   return rows;
 }
 
-/** The one choice a command takes, when that is all it takes; empty otherwise. */
-function choicesOf(command: ChatCommand): readonly string[] {
+/** The choices of a command, and what the button of each says. */
+interface Choices {
+  readonly choices: readonly string[];
+  readonly labels: readonly string[];
+}
+
+/**
+ * The one choice a command takes, when that is all it takes; empty otherwise. A
+ * value the schema's `info` names is labelled with that name, followed by the
+ * value when two choices share the name.
+ */
+function choicesOf(command: ChatCommand): Choices {
+  const none: Choices = { choices: [], labels: [] };
   const args = command.info.args;
   const names = Object.keys(args?.properties ?? {});
-  if (names.length !== 1) return [];
+  if (names.length !== 1) return none;
   const name = names[0];
-  if (name === undefined || !(args?.required ?? []).includes(name)) return [];
+  if (name === undefined || !(args?.required ?? []).includes(name)) return none;
   const property = args?.properties?.[name];
-  if (property?.enum === undefined) return [];
-  return property.enum.filter(
+  if (property?.enum === undefined) return none;
+  const choices = property.enum.filter(
     (value): value is string => typeof value === "string" && value.length > 0,
   );
+  const info = property.info ?? {};
+  const named = choices.map((value) => (Object.hasOwn(info, value) ? info[value]?.name : undefined));
+  const labels = choices.map((value, index) => {
+    const label = named[index];
+    if (label === undefined || label === "") return value;
+    return named.filter((one) => one === label).length > 1 ? `${label} (${value})` : label;
+  });
+  return { choices, labels };
 }
 
 /** The one line the menu shows for a command. */
@@ -309,14 +328,14 @@ export class CommandSender implements CommandResponder {
   }
 
   async offer(command: ChatCommand, text: string, chatId: string, target: number): Promise<boolean> {
-    const choices = choicesOf(command);
+    const { choices, labels } = choicesOf(command);
     const parsed = parseCommand(text);
     if (choices.length === 0 || parsed === undefined || parsed.rest.length > 0) return false;
     const message = descriptionOf(command);
     const messageId = await this.api.sendMessage({
       chatId: target,
       text: message,
-      keyboard: keyboardFor(choices, 0),
+      keyboard: keyboardFor(labels, 0),
       signal: this.controller.signal,
     });
     this.remember(keyOf(target, messageId), {
@@ -326,6 +345,7 @@ export class CommandSender implements CommandResponder {
       text: message,
       name: command.name,
       choices,
+      labels,
       page: 0,
     });
     return true;
@@ -415,7 +435,8 @@ export class CommandSender implements CommandResponder {
         await this.tell(callback.id, undefined);
         return true;
       }
-      const words = await this.run(sent, choice, callback.from.id);
+      const label = sent.labels?.[Number(position)] ?? choice;
+      const words = await this.run(sent, choice, label, callback.from.id);
       await this.edit(sent, `${sent.text}\n\n${words}`);
       this.remember(key, { ...sent, chosen: choice });
       await this.tell(callback.id, undefined);
@@ -432,7 +453,7 @@ export class CommandSender implements CommandResponder {
         chatId: sent.target,
         messageId: sent.messageId,
         text: sent.text,
-        keyboard: keyboardFor(sent.choices, shown),
+        keyboard: keyboardFor(sent.labels ?? sent.choices, shown),
         signal: this.controller.signal,
       });
     } catch (error) {
@@ -445,14 +466,14 @@ export class CommandSender implements CommandResponder {
   }
 
   /** Runs the command with the chosen value as its text; the words the message ends with. */
-  private async run(sent: SentCommand, choice: string, userId: number): Promise<string> {
+  private async run(sent: SentCommand, choice: string, label: string, userId: number): Promise<string> {
     try {
       const result = await this.ctx.client.act("chat:send", `chat:${sent.chatId}`, {
         args: { note: `/${sent.name} ${choice}` },
         actor: { via: VIA, id: String(userId) },
       });
       const outcome = typeof result.value === "string" ? result.value.trim() : "";
-      return outcome.startsWith("refused:") ? outcome : `chosen: ${choice}`;
+      return outcome.startsWith("refused:") ? outcome : `chosen: ${label}`;
     } catch (error) {
       return `refused: ${messageOf(error)}`;
     }

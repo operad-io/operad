@@ -266,6 +266,8 @@ export interface SentCommand {
   readonly name: string;
   /** The choices, in order, as the action's schema lists them. */
   readonly choices: readonly string[];
+  /** What each choice's button says; a keyboard kept without them shows the choices. */
+  readonly labels?: readonly string[] | undefined;
   /** The page of choices the keyboard shows now. */
   readonly page: number;
   /** The choice the command ran with; set once the message was changed. */
@@ -294,6 +296,9 @@ function commandOf(value: unknown): SentCommand | undefined {
     return undefined;
   }
   const choices = value.choices.filter((choice): choice is string => typeof choice === "string");
+  const labels = Array.isArray(value.labels)
+    ? value.labels.filter((label): label is string => typeof label === "string")
+    : undefined;
   return {
     chatId: value.chatId,
     target: value.target,
@@ -301,6 +306,7 @@ function commandOf(value: unknown): SentCommand | undefined {
     text: value.text,
     name: value.name,
     choices,
+    ...(labels?.length === choices.length ? { labels } : {}),
     page: Number.isInteger(value.page) && value.page >= 0 ? value.page : 0,
     ...(typeof value.chosen === "string" ? { chosen: value.chosen } : {}),
   };

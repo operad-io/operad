@@ -4,7 +4,7 @@
  */
 
 import { afterAll, expect, test } from "bun:test";
-import { chmodSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cleanupTempRoots, tempRoot } from "../../../process/test/support.ts";
@@ -43,10 +43,13 @@ test("a refresh names pi's own providers and a custom one from the models file",
     command: fake,
     now: () => 0,
     timeoutMs: 20_000,
-    files: { agentDir: join(root, "agent"), authPath: join(root, "auth.json"), modelsPath },
+    namesGraceMs: 20_000,
+    files: { agentDir: join(root, "agent"), authPath: join(root, "agent", "auth.json"), modelsPath },
     providerNames: { program: [process.execPath, WORKER], command: DEV_PI },
   };
   await refreshPiModelList(options);
+  // Names need no credential, so no credentials file or folder is made for them.
+  expect(existsSync(join(root, "agent"))).toBe(false);
   const info = piModelInfo(options);
   expect(info["openai-codex/gpt-5.6-luna"]?.provider).toBe("OpenAI Codex");
   expect(info["mine/local-1"]?.provider).toBe("My Machine");
