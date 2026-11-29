@@ -42,6 +42,8 @@ with a plugin installed into your home.
 - The `pi` launcher the operad desktop app puts on your `PATH` is no longer taken for a `pi` you installed.
 - A client that connects while `operad serve` is still starting gets each plugin's events once that plugin runs, and a request to a plugin that is still starting is answered "try again" (`503`) instead of "not found".
 - `operad serve` reloads when another command installed the package it was about to install, such as that of `terminal`.
+- A plugin install that the npm registry answers with "not found" now says so, and that the name, the version or the registry is wrong, instead of reading as a network failure.
+- Turning a plugin on or off no longer loses a change another command made to `config.json` at the same moment.
 - While the program that runs operad is being replaced, as during an update of the desktop app, a change of operad's files is no longer reported as failed at once; operad waits for the program to come back.
 - With options after `app-server` in codex's `command` setting, the command for you to run no longer includes them.
 
