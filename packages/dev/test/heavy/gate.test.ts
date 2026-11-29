@@ -4520,16 +4520,20 @@ describe("prepare", () => {
     });
 
     test("with a prepare command that installs, the test passes in the review checkout", async () => {
-      // This test has timed out on the check host with one command still
-      // running; the trail says which, before the scratch directories go.
+      // If this test does not finish, the trail says which command it was in,
+      // before the scratch directories go.
       const trail = stageTrail();
       const root = await osTempRoot();
       const outFile = join(await tempRoot(), "review-test");
       unfinished = () => trail.report(root, [outFile]);
+      // The install gets a cache of its own. A first install renames a file
+      // into the cache directory, and on the check host that has waited more
+      // than 20 s on the shared one while other installs wrote to it.
+      const cache = join(root, "bun-cache");
       trail.mark("fixture");
       const state = await spanning({
         home: root,
-        prepare: ["bun install"],
+        prepare: [`BUN_INSTALL_CACHE_DIR='${cache}' bun install`],
         reviewerArgs: ["run-test", outFile, "bun", "test", "packages/b"],
       });
       trail.mark("verify");
@@ -4542,6 +4546,8 @@ describe("prepare", () => {
       const [code] = readFileSync(outFile, "utf8").split("\n");
       expect(code).toBe("0");
       expect(state.reviewer.calls[0]?.cwd).toContain("-gate");
+      // The install used it.
+      expect(existsSync(cache)).toBe(true);
       trail.end();
     });
 
