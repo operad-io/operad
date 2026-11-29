@@ -208,7 +208,7 @@ param (`wallTimeSecs`, `stallSecs`) overrides the setting of the same name.
 | setting | type | default | meaning |
 |---|---|---|---|
 | `model` | string `provider/id` | unset | the model; unset uses the user's pi default model, the `defaultProvider` and `defaultModel` of pi's settings file |
-| `models` | list of `provider/id` | unset | the models a chat may pick; unset offers every model `pi --list-models` prints. The kept list also keeps each model's context window from its `context` column, and pi's registry store beside `modelsPath` adds its display name, provider, vision (input includes `image`) and reasoning |
+| `models` | list of `provider/id` | unset | the models a chat may pick; unset offers every model `pi --list-models` prints. The kept list also keeps each model's context window from its `context` column, and pi's registry store beside `modelsPath` adds its display name, provider, vision (input includes `image`) and reasoning. A store in the folder of `authPath` fills what that one leaves out; a store that is missing, unreadable or of another shape adds nothing |
 | `thinkingLevel` | `off`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max` | unset | the reasoning level; unset uses pi's default |
 | `command` | string | `pi` | the pi command: a name on PATH or a path; it must lead into an installed `@earendil-works/pi-coding-agent` at the floor version or newer |
 | `authPath` | string | `~/.pi/agent/auth.json` | pi's credentials file; the plugin passes the path and never reads the file |
@@ -247,6 +247,12 @@ folder holds, except its `.lock` entries, with `auth.json`, `models.json` and
 `models-store.json` leading to `authPath`, `modelsPath` and the registry store
 beside `modelsPath`. A configured file that does not exist yet is linked when
 its folder exists, so pi creates it there.
+
+Beside each `pi --list-models`, a child loads pi's library and reads the
+display name of each provider, custom ones of `modelsPath` included. The kept
+list keeps them, and a model's `provider` is that name (`OpenAI Codex`), with
+the id after a name two providers share. While no name has been read, it is the
+id; a child that fails or answers anything else leaves the names last read.
 
 ### How the step ends
 
