@@ -406,3 +406,11 @@ setup it depends on, in the order they were recorded. The root
 | T-0862-M11 | packages/harness/claude/src/index.ts | a replaced worker or command still asked claude | `nothing is asked when a test replaced the worker or the command` |
 | T-0862-M12 | packages/harness/claude/src/models.ts | the `command` setting was not passed to the probe | `are asked of the claude the command setting names` |
 | T-0862-M13 | packages/harness/claude/src/models-probe.ts | the probe had no time limit of its own, so its claude outlived it | `a claude that never answers is given up on, and ended` |
+| T-0862-M14 | packages/harness/claude/src/models.ts | a kept list never expired, so a moved alias was not picked up | `is asked again once it is old, and not before` |
+| T-0862-M15 | packages/harness/claude/src/models.ts | a new process did not use the kept list until its own ask ended | `answers a new process at once, a listed full id among it` |
+| T-0862-M16 | packages/harness/claude/src/models-probe.ts | the probe did not keep claude's answer | `reads the Agent SDK's answer from the user's claude` |
+| T-0862-M17 | packages/harness/claude/src/models.ts | a list kept for another command was used | `is not another command's` |
+| T-0862-M18 | packages/harness/claude/src/models.ts | the probe's output was piped and its spawn had a time limit | `a command that only reads ends while claude is still asked, and the answer is kept` |
+| T-0862-M19 | packages/harness/claude/src/models.ts | the probe was not unreferenced | `a command that only reads ends while claude is still asked, and the answer is kept` |
+| T-0862-M20 | packages/harness/claude/src/models.ts | the timer of a waiting read did not hold the process | `a command that waits for the first list gets it before it ends` |
+| T-0862-M21 | packages/harness/claude/src/models.ts | a waiting read did not end a probe past its time limit | `a waiter ends a probe that outlives its time limit, and the table answers` |

@@ -206,9 +206,9 @@ export function createClaudeHarnessPlugin(options: ClaudeHarnessOptions = {}) {
     name: HARNESS,
     kind: "harness",
     version: pkg.version,
-    models: (settings) => modelList.read(commandOf(settings)),
+    models: (settings, context) => modelList.read(context.home, commandOf(settings)),
     // A reply waits for the first ask before it refuses a stored model.
-    modelsReady: (settings) => modelList.ready(commandOf(settings)),
+    modelsReady: (settings, context) => modelList.ready(context.home, commandOf(settings)),
     efforts: claudeEfforts,
     capabilities: { backgroundModel: "haiku", loadsSkills: true, takesMessagesMidRun: true, accessLevels: ["plan", "ask", "edits", "full"] },
     signedIn: (settings) => claudeSignedInCached(settings),

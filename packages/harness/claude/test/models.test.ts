@@ -4,10 +4,12 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cleanupTempRoots, tempRoot } from "../../process/test/support.ts";
 import { CLAUDE_MODELS, createClaudeHarnessPlugin, type ClaudeHarnessOptions } from "../src/index.ts";
-import { CLAUDE_LIST_CACHE_MS, CLAUDE_LIST_RETRY_MS, claudeModelName } from "../src/models.ts";
+import { CLAUDE_LIST_CACHE_MS, CLAUDE_LIST_RETRY_MS, claudeModelListPath, claudeModelName } from "../src/models.ts";
 import { claudeContextWindow } from "../src/protocol.ts";
 
 const FAKE_CLAUDE = fileURLToPath(new URL("./fake-claude-process.ts", import.meta.url));
+const FAKE_PROBE = fileURLToPath(new URL("./fake-models-probe.ts", import.meta.url));
+const SHORT_COMMAND = fileURLToPath(new URL("./short-models-command.ts", import.meta.url));
 
 const ALIASES = ["opus", "sonnet", "haiku", "opus[1m]", "sonnet[1m]"];
 
@@ -34,6 +36,8 @@ afterEach(() => {
 });
 
 interface Probe {
+  /** The folder the stand-in reads and writes. */
+  readonly dir: string;
   readonly argv: readonly string[];
   /** Sets what the next asks print; undefined makes them fail. */
   answer(rows: readonly unknown[] | undefined): void;
@@ -43,19 +47,13 @@ interface Probe {
 
 /** A stand-in for the program that lists claude's models. */
 async function fakeProbe(rows: readonly unknown[] | undefined): Promise<Probe> {
-  const root = await tempRoot();
-  const script = join(root, "probe");
-  const answerFile = join(root, "answer");
-  const log = join(root, "asked");
-  writeFileSync(
-    script,
-    `#!/bin/sh\necho "$*" >> ${JSON.stringify(log)}\ncat ${JSON.stringify(answerFile)} 2>/dev/null || exit 1\n`,
-  );
-  chmodSync(script, 0o755);
+  const dir = await tempRoot();
+  const log = join(dir, "asked");
   const probe: Probe = {
-    argv: [script],
+    dir,
+    argv: [process.execPath, FAKE_PROBE, dir],
     answer(next) {
-      writeFileSync(answerFile, next === undefined ? "not json" : JSON.stringify(next));
+      writeFileSync(join(dir, "answer"), next === undefined ? "not json" : JSON.stringify(next));
     },
     asked: () => (existsSync(log) ? readFileSync(log, "utf8").trimEnd().split("\n") : []),
   };
@@ -63,13 +61,16 @@ async function fakeProbe(rows: readonly unknown[] | undefined): Promise<Probe> {
   return probe;
 }
 
-function harness(options: ClaudeHarnessOptions) {
+/** The harness's model hooks in one home; each call makes the plugin a new process would. */
+async function harness(options: ClaudeHarnessOptions, home?: string) {
   const plugin = createClaudeHarnessPlugin(options);
+  const context = { home: home ?? (await tempRoot()), log: () => undefined };
   const { models, modelsReady } = plugin;
   if (typeof models !== "function" || modelsReady === undefined) throw new Error("claude declares no model hooks");
   return {
-    read: (settings: Record<string, string> = {}) => models(settings),
-    ready: async (settings: Record<string, string> = {}) => await modelsReady(settings),
+    home: context.home,
+    read: (settings: Record<string, string> = {}) => models(settings, context),
+    ready: async (settings: Record<string, string> = {}) => await modelsReady(settings, context),
   };
 }
 
@@ -133,7 +134,7 @@ describe("the models claude declares", () => {
 describe("the names claude's own list gives", () => {
   test("name each alias by the model it stands for, with the ids unchanged", async () => {
     const probe = await fakeProbe(ROWS);
-    const models = await harness({ modelsProbe: probe.argv }).ready();
+    const models = await (await harness({ modelsProbe: probe.argv })).ready();
     expect(models.list.slice(0, ALIASES.length)).toEqual(ALIASES);
     for (const id of ALIASES) expect(models.info?.[id]?.id).toBe(id);
     expect(names(models)).toEqual([
@@ -148,7 +149,7 @@ describe("the names claude's own list gives", () => {
 
   test("add the full model ids claude offers under the aliases, and nothing else", async () => {
     const probe = await fakeProbe(ROWS);
-    const models = await harness({ modelsProbe: probe.argv }).ready();
+    const models = await (await harness({ modelsProbe: probe.argv })).ready();
     expect(models.list).toEqual([...ALIASES, "claude-fable-5-2[1m]"]);
     expect(models.info?.["claude-fable-5-2[1m]"]).toEqual({
       id: "claude-fable-5-2[1m]",
@@ -162,7 +163,7 @@ describe("the names claude's own list gives", () => {
 
   test("a full id that does not name the 1M context has no window", async () => {
     const probe = await fakeProbe([{ value: "claude-fable-5-2" }]);
-    const models = await harness({ modelsProbe: probe.argv }).ready();
+    const models = await (await harness({ modelsProbe: probe.argv })).ready();
     expect(models.info?.["claude-fable-5-2"]?.name).toBe("Claude Fable 5.2");
     expect(models.info?.["claude-fable-5-2"]?.window).toBeUndefined();
     expect(Object.keys(models.windows ?? {})).not.toContain("claude-fable-5-2");
@@ -175,13 +176,13 @@ describe("the names claude's own list gives", () => {
       { value: "opus", resolvedModel: "claude-opus-6-1" },
       { value: "opus[1m]", resolvedModel: "claude-opus-6[1m]" },
     ]);
-    const models = await harness({ modelsProbe: probe.argv }).ready();
+    const models = await (await harness({ modelsProbe: probe.argv })).ready();
     expect(models.info?.["opus[1m]"]?.name).toBe("Claude Opus 6 · 1M context");
   });
 
   test("an alias claude leaves out takes the table's name, one it cannot be read for takes none", async () => {
     const probe = await fakeProbe([{ value: "opus", resolvedModel: "us.anthropic.claude-opus-v9" }, { value: "haiku" }]);
-    const models = await harness({ modelsProbe: probe.argv }).ready();
+    const models = await (await harness({ modelsProbe: probe.argv })).ready();
     expect(names(models)).toEqual([
       undefined,
       "Claude Sonnet 5.5",
@@ -193,7 +194,7 @@ describe("the names claude's own list gives", () => {
 
   test("are asked of the claude the command setting names", async () => {
     const probe = await fakeProbe(ROWS);
-    const claude = harness({ modelsProbe: probe.argv, modelsTimeoutMs: 1234 });
+    const claude = await harness({ modelsProbe: probe.argv, modelsTimeoutMs: 1234 });
     await claude.ready();
     await claude.ready({ command: "/opt/my claude" });
     expect(probe.asked()).toEqual(["--timeout-ms 1234", "--timeout-ms 1234 /opt/my claude"]);
@@ -204,20 +205,30 @@ describe("when claude cannot list its models", () => {
   test("the table answers", async () => {
     for (const rows of [undefined, []]) {
       const probe = await fakeProbe(rows);
-      expect(await harness({ modelsProbe: probe.argv }).ready()).toEqual(CLAUDE_MODELS);
+      expect(await (await harness({ modelsProbe: probe.argv })).ready()).toEqual(CLAUDE_MODELS);
       expect(probe.asked().length).toBe(1);
+    }
+  });
+
+  test("a waiter ends a probe that outlives its time limit, and the table answers", async () => {
+    const probe = await fakeProbe(ROWS);
+    writeFileSync(join(probe.dir, "hold"), "");
+    try {
+      expect(await (await harness({ modelsProbe: probe.argv, modelsTimeoutMs: 1 })).ready()).toEqual(CLAUDE_MODELS);
+    } finally {
+      writeFileSync(join(probe.dir, "release"), "");
     }
   });
 
   test("the table answers a probe that cannot be started", async () => {
     const root = await tempRoot();
-    expect(await harness({ modelsProbe: [join(root, "none")] }).ready()).toEqual(CLAUDE_MODELS);
+    expect(await (await harness({ modelsProbe: [join(root, "none")] })).ready()).toEqual(CLAUDE_MODELS);
   });
 
   test("it is asked again only after the retry time", async () => {
     const probe = await fakeProbe(undefined);
     let clock = 1_000;
-    const claude = harness({ modelsProbe: probe.argv, now: () => clock });
+    const claude = await harness({ modelsProbe: probe.argv, now: () => clock });
     await claude.ready();
     clock += CLAUDE_LIST_RETRY_MS - 1;
     await claude.ready();
@@ -231,7 +242,7 @@ describe("when claude cannot list its models", () => {
   test("a failed refresh keeps the last list claude gave", async () => {
     const probe = await fakeProbe(ROWS);
     let clock = 1_000;
-    const claude = harness({ modelsProbe: probe.argv, now: () => clock });
+    const claude = await harness({ modelsProbe: probe.argv, now: () => clock });
     await claude.ready();
     probe.answer(undefined);
     clock += CLAUDE_LIST_CACHE_MS;
@@ -251,10 +262,10 @@ describe("when claude cannot list its models", () => {
 describe("the kept list", () => {
   test("a read never waits, and readers share one ask", async () => {
     const probe = await fakeProbe(ROWS);
-    const claude = harness({ modelsProbe: probe.argv });
+    const claude = await harness({ modelsProbe: probe.argv });
     expect(claude.read()).toEqual(CLAUDE_MODELS);
     const [first, second] = await Promise.all([claude.ready(), claude.ready()]);
-    expect(first).toBe(second);
+    expect(first).toEqual(second);
     expect(names(claude.read())[0]).toBe("Claude Opus 6.1");
     expect(probe.asked().length).toBe(1);
   });
@@ -262,7 +273,7 @@ describe("the kept list", () => {
   test("is asked again once it is old, and not before", async () => {
     const probe = await fakeProbe(ROWS);
     let clock = 1_000;
-    const claude = harness({ modelsProbe: probe.argv, now: () => clock });
+    const claude = await harness({ modelsProbe: probe.argv, now: () => clock });
     await claude.ready();
     probe.answer([{ value: "opus", resolvedModel: "claude-opus-7" }]);
     clock += CLAUDE_LIST_CACHE_MS - 1;
@@ -274,8 +285,69 @@ describe("the kept list", () => {
   });
 
   test("nothing is asked when a test replaced the worker or the command", async () => {
-    expect(await harness({ args: ["unused"] }).ready()).toEqual(CLAUDE_MODELS);
-    expect(await harness({ command: "unused" }).ready()).toEqual(CLAUDE_MODELS);
+    expect(await (await harness({ args: ["unused"] })).ready()).toEqual(CLAUDE_MODELS);
+    expect(await (await harness({ command: "unused" })).ready()).toEqual(CLAUDE_MODELS);
+  });
+});
+
+describe("the list kept under the home", () => {
+  test("answers a new process at once, a listed full id among it", async () => {
+    const probe = await fakeProbe(ROWS);
+    const first = await harness({ modelsProbe: probe.argv, now: () => 1_000 });
+    await first.ready();
+    const next = await harness({ modelsProbe: probe.argv, now: () => 2_000 }, first.home);
+    expect(next.read().list).toContain("claude-fable-5-2[1m]");
+    expect(probe.asked().length).toBe(1);
+  });
+
+  test("stays when a new process's ask fails", async () => {
+    const probe = await fakeProbe(ROWS);
+    const first = await harness({ modelsProbe: probe.argv, now: () => 1_000 });
+    await first.ready();
+    probe.answer(undefined);
+    const next = await harness({ modelsProbe: probe.argv, now: () => 1_000 + CLAUDE_LIST_CACHE_MS }, first.home);
+    expect((await next.ready()).list).toContain("claude-fable-5-2[1m]");
+    await readUntil(next.read, () => probe.asked().length === 2);
+    expect(next.read().list).toContain("claude-fable-5-2[1m]");
+  });
+
+  test("is not another command's", async () => {
+    const probe = await fakeProbe(ROWS);
+    const claude = await harness({ modelsProbe: probe.argv });
+    await claude.ready();
+    expect(claude.read({ command: "/opt/claude" })).toEqual(CLAUDE_MODELS);
+    expect(await claude.ready({ command: "/opt/claude" })).not.toEqual(CLAUDE_MODELS);
+    expect(probe.asked().length).toBe(2);
+  });
+
+  /** Runs a process that reads the models once, and returns what it printed. */
+  async function shortCommand(how: "read" | "ready", home: string, probe: Probe): Promise<unknown> {
+    const child = Bun.spawn([process.execPath, SHORT_COMMAND, how, home, ...probe.argv], {
+      stdout: "pipe",
+      stderr: "inherit",
+    });
+    const [out, code] = await Promise.all([new Response(child.stdout).text(), child.exited]);
+    expect(code).toBe(0);
+    return JSON.parse(out);
+  }
+
+  test("a command that only reads ends while claude is still asked, and the answer is kept", async () => {
+    const probe = await fakeProbe(ROWS);
+    const home = await tempRoot();
+    writeFileSync(join(probe.dir, "hold"), "");
+    try {
+      // The probe is held until after the command has ended.
+      expect(await shortCommand("read", home, probe)).toEqual(ALIASES);
+      expect(existsSync(claudeModelListPath(home))).toBe(false);
+    } finally {
+      writeFileSync(join(probe.dir, "release"), "");
+    }
+    while (!existsSync(claudeModelListPath(home))) await Bun.sleep(5);
+  });
+
+  test("a command that waits for the first list gets it before it ends", async () => {
+    const probe = await fakeProbe(ROWS);
+    expect(await shortCommand("ready", await tempRoot(), probe)).toEqual([...ALIASES, "claude-fable-5-2[1m]"]);
   });
 });
 
@@ -292,14 +364,14 @@ describe("the program that lists claude's models", () => {
     process.env["FAKE_CLAUDE_MODELS"] = JSON.stringify(
       ROWS.map((row) => ({ ...row, displayName: "A model", description: "A model" })),
     );
-    const models = await harness({}).ready({ command: await fakeClaude() });
+    const models = await (await harness({})).ready({ command: await fakeClaude() });
     expect(models.list).toEqual([...ALIASES, "claude-fable-5-2[1m]"]);
     expect(names(models)[0]).toBe("Claude Opus 6.1");
   });
 
   test("a claude that is not there leaves the table", async () => {
     const root = await tempRoot();
-    expect(await harness({}).ready({ command: join(root, "claude") })).toEqual(CLAUDE_MODELS);
+    expect(await (await harness({})).ready({ command: join(root, "claude") })).toEqual(CLAUDE_MODELS);
   });
 
   test("a claude that never answers is given up on, and ended", async () => {
@@ -308,7 +380,7 @@ describe("the program that lists claude's models", () => {
     const pidFile = join(root, "pid");
     writeFileSync(command, `#!/bin/sh\necho $$ > ${JSON.stringify(pidFile)}\nexec sleep 60\n`);
     chmodSync(command, 0o755);
-    expect(await harness({ modelsTimeoutMs: 1_000 }).ready({ command })).toEqual(CLAUDE_MODELS);
+    expect(await (await harness({ modelsTimeoutMs: 1_000 })).ready({ command })).toEqual(CLAUDE_MODELS);
     const pid = Number(readFileSync(pidFile, "utf8"));
     while (isAlive(pid)) await Bun.sleep(5);
   });

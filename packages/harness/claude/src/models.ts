@@ -1,10 +1,13 @@
 /**
  * The models a claude chat may pick (ADR 0022 D11): the aliases, each named by
  * the model it stands for today, then the full model ids claude itself offers.
- * The names come from claude's own list, read by `models-probe.ts` in a child
- * and kept for a while; `CLAUDE_MODELS` answers while claude has given none.
+ * The names come from claude's own list, which `models-probe.ts` reads in a
+ * child and keeps as a file under the operad home; `CLAUDE_MODELS` answers while
+ * no list is kept.
  */
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isRecord, type HarnessModelInfo, type HarnessModels } from "@operad-io/engine";
 import { CLAUDE_CONTEXT_WINDOWS, claudeContextWindow } from "./protocol.ts";
@@ -18,7 +21,7 @@ export const CLAUDE_LIST_RETRY_MS = 60_000;
 /** How long claude may take to list its models. */
 export const CLAUDE_LIST_TIMEOUT_MS = 10_000;
 
-/** How long past its own timeout the child may take to end before it is killed. */
+/** How long past its own timeout a child that is waited for may take to end. */
 const KILL_GRACE_MS = 5_000;
 
 const PROBE_PATH = fileURLToPath(new URL("./models-probe.ts", import.meta.url));
@@ -104,17 +107,25 @@ export function claudeModelsOf(rows: readonly ClaudeModelRow[]) {
   return { list: [...ALIASES, ...full], default: "sonnet", windows, info } satisfies HarnessModels;
 }
 
-/** The models declared while claude has not listed its own. */
+/** The models declared while no list of claude's is kept. */
 export const CLAUDE_MODELS = claudeModelsOf([]);
 
-/** The rows the probe printed; undefined when it printed no model. */
-function rowsOf(stdout: string): readonly ClaudeModelRow[] | undefined {
-  let value: unknown;
-  try {
-    value = JSON.parse(stdout);
-  } catch {
-    return undefined;
-  }
+/** The file under the operad home that keeps claude's model list. */
+export function claudeModelListPath(home: string): string {
+  return join(home, "harness", "claude", "model-list.json");
+}
+
+/** What that file holds. */
+export interface KeptClaudeModels {
+  /** When claude was asked. */
+  readonly at: number;
+  /** The `command` setting it was asked with; null when unset. */
+  readonly command: string | null;
+  readonly rows: readonly ClaudeModelRow[];
+}
+
+/** The rows of a kept list; undefined when it holds no model. */
+function rowsOf(value: unknown): readonly ClaudeModelRow[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const rows: ClaudeModelRow[] = [];
   for (const entry of value as readonly unknown[]) {
@@ -134,74 +145,102 @@ export interface ClaudeModelListOptions {
   readonly timeoutMs?: number | undefined;
 }
 
-interface Kept {
-  /** When the last ask ended. */
-  at: number;
-  /** Whether that ask got no list. */
-  failed: boolean;
-  /** The last list claude gave. */
-  models?: HarnessModels | undefined;
-  asking?: Promise<void> | undefined;
-}
-
-async function ask(argv: readonly string[], timeoutMs: number): Promise<readonly ClaudeModelRow[] | undefined> {
+/** The list the home keeps for this command, or undefined when there is none. */
+function readKept(home: string, command: string | undefined): KeptClaudeModels | undefined {
+  let value: unknown;
   try {
-    const child = Bun.spawn([...argv], {
-      stdin: "ignore",
-      stdout: "pipe",
-      stderr: "ignore",
-      env: { ...process.env },
-      timeout: timeoutMs + KILL_GRACE_MS,
-      killSignal: "SIGKILL",
-    });
-    // A refresh from a short command must not keep that command alive.
-    child.unref();
-    const [stdout, exitCode] = await Promise.all([new Response(child.stdout).text(), child.exited]);
-    return exitCode === 0 ? rowsOf(stdout) : undefined;
+    value = JSON.parse(readFileSync(claudeModelListPath(home), "utf8"));
   } catch {
     return undefined;
   }
+  if (!isRecord(value) || typeof value.at !== "number" || value.command !== (command ?? null)) return undefined;
+  const rows = rowsOf(value.rows);
+  return rows === undefined ? undefined : { at: value.at, command: command ?? null, rows };
+}
+
+interface Asked {
+  /** When this process last saw an ask fail. */
+  failedAt: number;
+  running?: { readonly child: Bun.Subprocess; readonly done: Promise<void> } | undefined;
 }
 
 /**
- * The kept model list of each claude command. Asking never blocks the event
- * loop and concurrent readers share one ask. A failed ask keeps the last list
- * claude gave and is not tried again until `CLAUDE_LIST_RETRY_MS` passes.
+ * The model list of each home and claude command. A read never waits: a missing
+ * or old list starts one child that asks claude and keeps the answer, and that
+ * does not hold this process open. A failed ask leaves the kept list and is not
+ * tried again by this process until `CLAUDE_LIST_RETRY_MS` passes.
  */
 export function createClaudeModelList(options: ClaudeModelListOptions) {
   const timeoutMs = options.timeoutMs ?? CLAUDE_LIST_TIMEOUT_MS;
-  const kept = new Map<string, Kept>();
+  const asks = new Map<string, Asked>();
 
-  /** What is kept for a command, with a refresh started when one is due. */
-  function entry(command: string | undefined): Kept | undefined {
-    const { probe } = options;
-    if (probe === undefined) return undefined;
-    const key = command ?? "";
-    const found: Kept = kept.get(key) ?? { at: Number.NEGATIVE_INFINITY, failed: false };
-    kept.set(key, found);
-    const ttl = found.failed ? CLAUDE_LIST_RETRY_MS : CLAUDE_LIST_CACHE_MS;
-    if (found.asking === undefined && options.now() - found.at >= ttl) {
-      const argv = [...probe, "--timeout-ms", String(timeoutMs), ...(command === undefined ? [] : [command])];
-      found.asking = ask(argv, timeoutMs).then((rows) => {
-        found.at = options.now();
-        found.failed = rows === undefined;
-        if (rows !== undefined) found.models = claudeModelsOf(rows);
-        found.asking = undefined;
+  function start(probe: readonly string[], home: string, command: string | undefined, asked: Asked): void {
+    const argv = [
+      ...probe,
+      "--timeout-ms",
+      String(timeoutMs),
+      "--at",
+      String(options.now()),
+      "--out",
+      claudeModelListPath(home),
+      ...(command === undefined ? [] : [command]),
+    ];
+    try {
+      // No pipe and no spawn timeout: either would keep a short command alive.
+      const child = Bun.spawn(argv, {
+        stdin: "ignore",
+        stdout: "ignore",
+        stderr: "ignore",
+        env: { ...process.env },
       });
+      child.unref();
+      const done = child.exited.then((code) => {
+        if (code !== 0) asked.failedAt = options.now();
+        asked.running = undefined;
+      });
+      asked.running = { child, done };
+    } catch {
+      asked.failedAt = options.now();
     }
-    return found;
+  }
+
+  /** The kept list and the running ask, with a refresh started when one is due. */
+  function look(home: string, command: string | undefined) {
+    const { probe } = options;
+    if (probe === undefined) return { kept: undefined, running: undefined };
+    const key = `${home}\u0000${command ?? ""}`;
+    const asked: Asked = asks.get(key) ?? { failedAt: Number.NEGATIVE_INFINITY };
+    asks.set(key, asked);
+    const kept = readKept(home, command);
+    const now = options.now();
+    const old = kept === undefined || now - kept.at >= CLAUDE_LIST_CACHE_MS;
+    if (old && asked.running === undefined && now - asked.failedAt >= CLAUDE_LIST_RETRY_MS) {
+      start(probe, home, command, asked);
+    }
+    return { kept, running: asked.running };
+  }
+
+  function modelsOf(kept: KeptClaudeModels | undefined): HarnessModels {
+    return kept === undefined ? CLAUDE_MODELS : claudeModelsOf(kept.rows);
   }
 
   return {
-    /** The list as it is known now; it never waits. */
-    read(command: string | undefined): HarnessModels {
-      return entry(command)?.models ?? CLAUDE_MODELS;
+    /** The list as it is kept now; it never waits. */
+    read(home: string, command: string | undefined): HarnessModels {
+      return modelsOf(look(home, command).kept);
     },
-    /** As `read`, after waiting for the running ask when claude has given no list yet. */
-    async ready(command: string | undefined): Promise<HarnessModels> {
-      const found = entry(command);
-      if (found !== undefined && found.models === undefined) await found.asking;
-      return found?.models ?? CLAUDE_MODELS;
+    /** As `read`, after waiting for the running ask when no list is kept. */
+    async ready(home: string, command: string | undefined): Promise<HarnessModels> {
+      const { kept, running } = look(home, command);
+      if (kept !== undefined || running === undefined) return modelsOf(kept);
+      // Someone waits now, so this timer holds the process while the child runs.
+      const backstop = setTimeout(() => running.child.kill("SIGKILL"), timeoutMs + KILL_GRACE_MS);
+      try {
+        await running.done;
+      } finally {
+        clearTimeout(backstop);
+      }
+      return modelsOf(readKept(home, command));
     },
   };
 }

@@ -63,11 +63,14 @@ stands for today, such as `Claude Opus 5.5` or `Claude Sonnet 5.5 · 1M context`
 `models-probe.ts` asks the `claude` of the `command` setting through the Agent
 SDK's `supportedModels()`, with no prompt, so no model is called. The name is
 spelled from the row's `resolvedModel`; a 1M alias claude does not list takes it
-from the row of the model it widens. The list is kept for ten minutes and asked
-again in the background; a failed ask keeps the last list and is tried again
-after a minute. Until claude has given a list, the aliases carry the names of a
-table in `models.ts`, which also names an alias claude's list says nothing of.
-A reply waits for the first ask before it refuses a stored model.
+from the row of the model it widens. The probe keeps the answer in
+`<home>/harness/claude/model-list.json`, so a later process lists it at once. A
+list that is missing, older than ten minutes or asked of another command starts
+the probe in the background, and a command that only reads the list does not wait
+for it. A failed ask leaves the file; the same process asks again after a minute.
+While no list is kept, the aliases carry the names of a table in `models.ts`,
+which also names an alias claude's list says nothing of. A reply waits for the
+probe only while no list is kept, before it refuses a stored model.
 
 ## stdin
 
