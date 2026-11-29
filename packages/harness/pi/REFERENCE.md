@@ -66,7 +66,8 @@ this table.
 | `piCommand` | string, non-empty | no | the pi command, a name on PATH or a path; absent means `pi` |
 | `sessionDir` | string, non-empty | yes | directory for session files |
 | `resumeSession` | string, non-empty | no | session file path from an earlier `Result.sessionId`; the prompt is sent into it |
-| `model` | string `provider/id` | no | model to use; absent means pi's own default |
+| `model` | string `provider/id` | no | model to use; absent, the worker chooses one of a signed-in provider (ADR 0023 D4) |
+| `preferProvider` | string | no | with no `model`, the provider chosen first when pi's auth file holds its credential; the step sends pi's `defaultProvider` |
 | `thinkingLevel` | `off`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max` | no | reasoning level; absent means pi's default |
 | `skills` | array of strings | no | skill directories to load, each with a `SKILL.md`; with `useOwnSettings` off nothing else is discovered. A directory whose `SKILL.md` cannot be read or has no name is skipped with one `log` line, not a failed run. Absent: no skills |
 | `useOwnSettings` | boolean | no | load the owner's own pi settings and resources (ADR 0023 D3); absent or false keeps the explicit, in-memory child |
@@ -126,6 +127,8 @@ when the run stops, what is still held is written before the Result.
 | `finalMessage` | string or null | yes | `getLastAssistantText()` |
 | `reason` | string | on `failed` | a short condition name: `invalid_input`, `session_missing`, `model_missing`, `model_error` (also used for an unexpected error) |
 | `message` | string | on `failed` | human text; names the field or path at fault |
+| `model` | string `provider/id` | no | on `done` and `cancelled`, the model that answered a run whose input named none |
+| `chosenModel` | string `provider/id` | no | on `done`, that model when the worker chose it; the step's data carries it too |
 | `signInCommand` | string | no | on `failed`, when pi's message starts `No API key found for`: `pi auth login <provider>`, for the provider of the message or else of the run's model; `pi` alone when neither names one. `pi` is the whole command that runs operad's own install when none is on `PATH`. A chat words such a failure itself (ADR 0027 D7) |
 
 ## Exit codes
@@ -231,7 +234,10 @@ user configuration. Session files are in `<operad home>/harness/pi/sessions`
 does not see them. The step's log, one JSON line per worker line, is in the
 store like every step log. The model list `pi --list-models` printed is kept in
 `<operad home>/harness/pi/model-list.json`; a read older than ten minutes starts
-one background refresh, and no process waits for that refresh at load.
+one background refresh, and no process waits for that refresh at load. A kept
+list that is empty, or older than the last change of `authPath`, is asked for
+again on the next read, which a reader that can wait waits for; a process that
+got an empty list itself waits a minute before it asks again.
 
 When `authPath` or `modelsPath` is not the file pi's own agent folder holds
 (`~/.pi/agent`, or what `PI_CODING_AGENT_DIR` names), `pi --list-models` runs

@@ -492,6 +492,23 @@ _The second "## T-0766" section above repeats the rows of the first; the rows of
 | T-0859-M2 | packages/harness/pi/src/pi-install.ts | the sign-in command fell back to the bare name | `the desktop app's pi wrapper on PATH > alone and with a home pi that is too old, the home pi is listed and typed` |
 | T-0859-M3 | packages/harness/pi/src/pi-install.ts | a home pi that names no program fell back to the bare name | `the desktop app's pi wrapper on PATH > alone and with a home pi that names no program, the wrapper is not typed` |
 
+## T-0860 — the model of a reply that names none
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0860-M16 | packages/harness/pi/src/worker.ts | a run told no model never asked pi what is available (the old behaviour) | `a run that names no model > with pi signed in to ChatGPT only, replies with pi's default codex model` |
+| T-0860-M1 | packages/harness/pi/src/worker.ts | the chosen model was not given to the session | `a run that names no model > starts with the provider signed in last` |
+| T-0860-M2 | packages/harness/pi/src/worker.ts | the providers were taken from the first of the auth file | `a run that names no model > starts with the provider signed in last` |
+| T-0860-M3 | packages/harness/pi/src/worker.ts | the preferred provider was ignored | `a run that names no model > starts with the preferred provider when it is signed in` |
+| T-0860-M4 | packages/harness/pi/src/worker.ts | a resumed session's model was replaced by a chosen one | `a run that names no model > a resumed session keeps its model and chooses none` |
+| T-0860-M5 | packages/harness/pi/src/worker.ts | a model was chosen with nothing signed in | `a run that names no model > with nothing signed in, fails as not signed in` |
+| T-0860-M6 | packages/harness/pi/src/model-list.ts | a change of the credentials did not outdate the list | `the kept model list > is asked again when the credentials changed after it, and a waiting reader gets the new one` |
+| T-0860-M7 | packages/harness/pi/src/model-list.ts | an empty list did not count as stale | `the kept model list > an empty one is asked again on the next read` |
+| T-0860-M8 | packages/harness/pi/src/model-list.ts | an empty answer was asked again at once | `the kept model list > an empty answer is asked again only after the retry time` |
+| T-0860-M9 | packages/harness/pi/src/model-list.ts | the list was dated when pi answered | `the kept model list > is as old as the question, so a sign-in made while pi answers outdates it` |
+| T-0860-M10 | packages/harness/pi/src/index.ts | the step did not send pi's default provider | `pi/agent > a run with no model starts from pi's default provider and reports the model the worker chose` |
+| T-0860-M11 | packages/harness/pi/src/index.ts | the step's usage did not take the model from the worker's result | `pi/agent > a run with no model starts from pi's default provider and reports the model the worker chose` |
+
 ## T-0861 — pi's display names from its registry store
 
 | id | file | mutation | failing test |

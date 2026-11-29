@@ -2,7 +2,7 @@
  * Reads pi's auth file as a shape, never as values: a credential's secret
  * strings are replaced as they stream past, so no secret reaches a string or
  * an object operad keeps. Only the top-level keys and which values are objects
- * survive, which is all `signedIn` needs.
+ * survive, which is all `signedIn` and the choice of a model need.
  */
 
 import { isMissingFile, isRecord } from "@operad-io/engine";
@@ -308,20 +308,40 @@ function hasCredential(auth: Record<string, unknown>, provider: string | undefin
 }
 
 /**
- * Whether pi's auth file holds a credential for the provider it will use. The
- * file is streamed and its values are dropped as they pass, so no credential
- * value is kept or returned; a missing file means no credential (false), and
- * an unreadable or malformed one means it cannot tell (undefined).
+ * Whether pi's auth file holds a credential for the provider it will use. A
+ * missing file means no credential (false), and an unreadable or malformed one
+ * means it cannot tell (undefined).
  */
 export async function authFileHasCredential(
   authPath: string,
   provider: string | undefined,
 ): Promise<boolean | undefined> {
+  const auth = await readAuthShape(authPath);
+  if (auth === undefined) return undefined;
+  return auth !== null && hasCredential(auth, provider);
+}
+
+/**
+ * The providers pi's auth file holds a credential for, in the file's order: pi
+ * adds a new one at the end. Empty for a missing file or one that cannot be read.
+ */
+export async function authFileProviders(authPath: string): Promise<readonly string[]> {
+  const auth = await readAuthShape(authPath);
+  if (auth === undefined || auth === null) return [];
+  return Object.keys(auth).filter((provider) => hasCredential(auth, provider));
+}
+
+/**
+ * pi's auth file with its values emptied. The file is streamed and its values
+ * are dropped as they pass, so no credential value is kept or returned; null
+ * for a missing file, undefined for an unreadable or malformed one.
+ */
+async function readAuthShape(authPath: string): Promise<Record<string, unknown> | null | undefined> {
   let handle: Awaited<ReturnType<typeof open>>;
   try {
     handle = await open(authPath, "r");
   } catch (error) {
-    return isMissingFile(error) ? false : undefined;
+    return isMissingFile(error) ? null : undefined;
   }
   const redactor = new JsonRedactor();
   try {
@@ -345,6 +365,5 @@ export async function authFileHasCredential(
   } catch {
     return undefined;
   }
-  if (!isRecord(value)) return undefined;
-  return hasCredential(value, provider);
+  return isRecord(value) ? value : undefined;
 }

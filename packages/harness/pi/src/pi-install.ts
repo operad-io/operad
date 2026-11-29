@@ -338,6 +338,22 @@ export function chatgptLoginCommand(command: string = DEFAULT_PI_COMMAND, option
 /** The library's own module type, for the call sites. */
 export type PiLibrary = typeof import("@earendil-works/pi-coding-agent");
 
+/**
+ * pi's own table of the model each provider starts with. The library does not
+ * export it, so it is read from the file beside the library's entry; empty when
+ * that file or the table is not there.
+ */
+export async function loadPiDefaultModels(install: PiInstall): Promise<Readonly<Record<string, unknown>>> {
+  try {
+    const url = new URL("./core/model-resolver.js", pathToFileURL(install.entry));
+    const found: unknown = await import(url.href);
+    const table = isRecord(found) ? found["defaultModelPerProvider"] : undefined;
+    return isRecord(table) ? table : {};
+  } catch {
+    return {};
+  }
+}
+
 /** Loads the library file of an install with a dynamic import. */
 export async function loadPi(install: PiInstall): Promise<PiLibrary> {
   return (await import(pathToFileURL(install.entry).href)) as PiLibrary;

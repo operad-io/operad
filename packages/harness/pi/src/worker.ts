@@ -44,7 +44,8 @@ import {
   type WorkerIo as SharedWorkerIo,
   type WorkerPorts,
 } from "@operad-io/harness-process";
-import { findPi, loadPi, signInCommandFor } from "./pi-install.ts";
+import { authFileProviders } from "./auth-file.ts";
+import { findPi, loadPi, loadPiDefaultModels, signInCommandFor } from "./pi-install.ts";
 import {
   DEFAULT_CACHE_TTL_MS,
   DEFAULT_KEEP_TURNS,
@@ -208,6 +209,52 @@ function signInOf(message: string, input: WorkerInput): string | undefined {
   });
 }
 
+/**
+ * The model of a run that was told none, when pi would find none by itself: the
+ * catalogue's default model of the first signed-in provider that has models,
+ * else that provider's first. The preferred provider goes first, then the one
+ * pi's auth file got last. Undefined leaves the choice to pi: nobody is signed
+ * in, or the session or pi's own settings name a model pi can use. Asking pi
+ * what is available is also what lets pi restore either of those, because the
+ * runtime is made without a refresh.
+ */
+async function signedInModel(
+  input: WorkerInput,
+  runtime: ModelRuntime,
+  known: {
+    readonly saved: { readonly provider: string; readonly modelId: string } | null;
+    readonly own: { readonly provider: string | undefined; readonly modelId: string | undefined };
+    readonly defaults: () => Promise<Readonly<Record<string, unknown>>>;
+    readonly log: (message: string) => void;
+  },
+): Promise<ReturnType<ModelRuntime["getModel"]>> {
+  const signedIn = await authFileProviders(input.authPath);
+  if (signedIn.length === 0) return undefined;
+  let available: Awaited<ReturnType<ModelRuntime["getAvailable"]>>;
+  try {
+    available = await runtime.getAvailable();
+  } catch (error) {
+    known.log(`pi could not list the models it can use: ${messageOf(error)}`);
+    return undefined;
+  }
+  const usable = (provider: string | undefined, id: string | undefined): boolean =>
+    available.some((model) => model.provider === provider && model.id === id);
+  if (known.saved !== null && usable(known.saved.provider, known.saved.modelId)) return undefined;
+  if (usable(known.own.provider, known.own.modelId)) return undefined;
+  const defaults = await known.defaults();
+  const preferred = input.preferProvider === undefined ? [] : [input.preferProvider];
+  for (const provider of [...preferred, ...signedIn.toReversed()]) {
+    if (!signedIn.includes(provider)) continue;
+    const models = available.filter((model) => model.provider === provider);
+    const found = models.find((model) => model.id === defaults[provider]) ?? models[0];
+    if (found !== undefined) {
+      known.log(`no model was named; using ${found.provider}/${found.id}`);
+      return found;
+    }
+  }
+  return undefined;
+}
+
 /** A failed Result; `input` is given where the failure may be a missing sign-in. */
 function failure(reason: FailureReason, message: string, input?: WorkerInput): WorkerResult {
   const signInCommand = input === undefined ? undefined : signInOf(message, input);
@@ -251,8 +298,9 @@ export async function runWorker(
   // pi is the user's own install, or the one operad put in the home: found at
   // start, never imported into the hub.
   let pi: Awaited<ReturnType<typeof loadPi>>;
+  let install: ReturnType<typeof findPi>;
   try {
-    const install = findPi(input.piCommand, {
+    install = findPi(input.piCommand, {
       ...(input.piHome === undefined ? {} : { home: input.piHome }),
     });
     io.log(`pi ${install.version} loaded from ${install.dir}`);
@@ -554,6 +602,20 @@ export async function runWorker(
           };
         });
 
+  const chosen =
+    model === undefined
+      ? await signedInModel(input, runtime, {
+          saved: sessionManager.buildSessionContext().model,
+          own: {
+            provider: settingsManager.getDefaultProvider(),
+            modelId: settingsManager.getDefaultModel(),
+          },
+          defaults: () => loadPiDefaultModels(install),
+          log: (message) => io.log(message),
+        })
+      : undefined;
+  model ??= chosen;
+
   const { session } = await createAgentSession({
     ...(customTools === undefined ? {} : { customTools }),
     cwd: input.cwd,
@@ -567,6 +629,12 @@ export async function runWorker(
   });
 
   sessionFile = session.sessionFile ?? null;
+  // A run told no model says which one it runs with: the one chosen here, or the
+  // one pi took from the session or from its own settings.
+  const answering =
+    input.model === undefined && session.model !== undefined
+      ? `${session.model.provider}/${session.model.id}`
+      : undefined;
   const tally = new Tally();
   const now = hooks.now ?? Date.now;
   const increments = new Increments(io, now, input.secretValues ?? []);
@@ -701,6 +769,8 @@ export async function runWorker(
       cost: tally.cost,
       finalMessage: heldFinal !== undefined ? heldFinal : (session.getLastAssistantText() ?? null),
       ...(compaction === undefined ? {} : { compaction }),
+      ...(answering === undefined ? {} : { model: answering }),
+      ...(chosen === undefined || name !== "done" ? {} : { chosenModel: `${chosen.provider}/${chosen.id}` }),
       ...(used === undefined
         ? {}
         : {
@@ -786,7 +856,7 @@ export async function runWorker(
   io.line({
     type: "session",
     sessionId: session.sessionFile ?? null,
-    ...(input.model === undefined ? {} : { model: input.model }),
+    ...(input.model !== undefined ? { model: input.model } : answering === undefined ? {} : { model: answering }),
   });
 
   try {

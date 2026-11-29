@@ -50,6 +50,8 @@ import {
   type CommandData,
   IMAGE_TYPES,
   chatData,
+  MODEL_FACT,
+  type ModelChangedData,
   chosenEffort,
   type ChatData,
   type ChatNoteHashes,
@@ -154,6 +156,27 @@ async function syncChat(
   if (JSON.stringify(next) !== JSON.stringify(fresh.data)) {
     await ctx.store.put(CHAT_TYPE, id, next, "step:chat/reply");
   }
+}
+
+/**
+ * Records the model the agent chose for a reply as the chat's model, the way a
+ * person's choice is recorded. A chat that has a model by now keeps it, and a
+ * model the agent does not offer is not kept, because no later reply could use it.
+ */
+async function keepChosenModel(ctx: StepContext, id: string, harness: string, model: string): Promise<void> {
+  const models =
+    ctx.harnessModelsReady !== undefined ? await ctx.harnessModelsReady(harness) : ctx.harnessModels?.(harness);
+  if (!modelIds(models).includes(model)) return;
+  const unnamed = async (): Promise<Readonly<Record<string, unknown>> | undefined> => {
+    const fresh = await ctx.store.get(CHAT_TYPE, id);
+    return fresh === undefined || chatData(fresh.data).model !== undefined ? undefined : fresh.data;
+  };
+  if ((await unnamed()) === undefined) return;
+  const changed: ModelChangedData = { by: { via: harness, id: harness }, from: null, to: model };
+  await ctx.facts.append({ type: MODEL_FACT, object: chatRef(id), data: changed });
+  // Read again: the chat may have moved while the fact was written.
+  const data = await unnamed();
+  if (data !== undefined) await ctx.store.put(CHAT_TYPE, id, { ...data, model }, "step:chat/reply");
 }
 
 /** What the agent is asked when a new session needs a brief. */
@@ -2179,6 +2202,9 @@ async function replyOnce(
     await recordCompactionLine(ctx, object.id, chat.harness, compaction, compactAsked);
     await recordCompacted(ctx, object.id, stillFull(compaction.after ?? replyContext?.used, window));
   }
+
+  // A model the agent chose for a chat that named none is the chat's from now on.
+  if (typeof data.chosenModel === "string") await keepChosenModel(ctx, object.id, chat.harness, data.chosenModel);
 
   // The chat's own reference follows; read again, so a change made meanwhile stays.
   await syncChat(ctx, object.id, sessionId, live.context === undefined ? undefined : live.cwd);

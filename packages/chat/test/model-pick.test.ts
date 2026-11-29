@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { Views } from "@operad-io/engine";
+import { Views, type PluginStepResult } from "@operad-io/engine";
 import { allMessages, CHAT_TYPE, chatData, chatViews, MODEL_FACT, startingModel } from "../src/index.ts";
 import { cleanupRoots, reply, rig } from "./support.ts";
 
@@ -153,6 +153,51 @@ describe("the reply and the model", () => {
     expect(result.result).toBe("failed");
     expect(JSON.stringify(result.data)).toContain("huge");
     expect(r.calls).toHaveLength(0);
+  });
+});
+
+describe("a model the agent chose", () => {
+  const chose = (model: string): PluginStepResult => {
+    const done = reply("ok");
+    return { ...done, data: { ...(done.data as Record<string, unknown>), chosenModel: model } };
+  };
+  const modelOf = async (r: Rig, chat: string) => chatData((await r.store.get(CHAT_TYPE, chat))?.data ?? {}).model;
+  const changes = (r: Rig, chat: string) =>
+    r.store
+      .facts({ type: CHAT_TYPE, id: chat })
+      .facts.filter((fact) => fact.type === MODEL_FACT)
+      .map((fact) => fact.data);
+
+  test("is recorded as the chat's model, and the next reply names it", async () => {
+    const r = await rig(() => chose("large"), MODELS);
+    const chat = await r.chat();
+    await r.say(chat, "one");
+    await r.round(chat);
+    expect(await modelOf(r, chat)).toBe("large");
+    expect(changes(r, chat)).toEqual([{ by: { via: "fake", id: "fake" }, from: null, to: "large" }]);
+
+    await r.say(chat, "two");
+    await r.round(chat);
+    expect(r.calls[1]?.params.args).toEqual(["--model", "large"]);
+    expect(changes(r, chat)).toHaveLength(1);
+  });
+
+  test("does not replace the model a chat has", async () => {
+    const r = await rig(() => chose("large"), MODELS);
+    const chat = await r.chat({ model: "small" });
+    await r.say(chat, "one");
+    await r.round(chat);
+    expect(await modelOf(r, chat)).toBe("small");
+    expect(changes(r, chat)).toEqual([]);
+  });
+
+  test("is not kept when the agent does not offer it", async () => {
+    const r = await rig(() => chose("huge"), MODELS);
+    const chat = await r.chat();
+    await r.say(chat, "one");
+    await r.round(chat);
+    expect(await modelOf(r, chat)).toBeUndefined();
+    expect(changes(r, chat)).toEqual([]);
   });
 });
 

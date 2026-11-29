@@ -812,3 +812,11 @@ The rows above reused ids that other packages hold for T-0790 (T-0790-M1, T-0790
 | T-0850-M3 | packages/chat/src/reply.ts | the brief of `/new` kept the agent's own not-signed-in text | `a reply whose agent is not signed in > the brief of /new says it in operad's words too` |
 | T-0850-M6 | packages/chat/src/sign-in.ts | the chat did not name its own bot | `a reply whose agent is not signed in > says in operad's words that the bot is not signed in and names bot:login` |
 | T-0850-M7 | packages/chat/src/sign-in.ts | `default` was offered when the bot plugin named no bot | `a reply whose agent is not signed in > names the agent's own command for a bot whose agent operad cannot log in` |
+
+## T-0860 — the model of a reply that names none
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0860-M13 | packages/chat/src/reply.ts | the chosen model was not recorded on the chat | `a model the agent chose > is recorded as the chat's model, and the next reply names it` |
+| T-0860-M14 | packages/chat/src/reply.ts | a model the agent does not offer was kept | `a model the agent chose > is not kept when the agent does not offer it` |
+| T-0860-M15 | packages/chat/src/reply.ts | the chosen model replaced the chat's own | `a model the agent chose > does not replace the model a chat has` |
