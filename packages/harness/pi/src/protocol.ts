@@ -46,6 +46,8 @@ export interface WorkerInput {
   readonly sessionDir: string;
   readonly resumeSession?: string | undefined;
   readonly model?: string | undefined;
+  /** With no model: the provider to choose one from first, when it is signed in (D4). */
+  readonly preferProvider?: string | undefined;
   readonly thinkingLevel?: WorkerThinkingLevel | undefined;
   readonly access?: Readonly<Record<string, unknown>> | undefined;
   /** The longest one bash call may run, in seconds; unset means `DEFAULT_BASH_TIMEOUT_SECS`. */
@@ -122,6 +124,10 @@ export interface WorkerResult {
   readonly message?: string;
   /** Set when pi found no key for the model: pi's command that signs in. */
   readonly signInCommand?: string;
+  /** The model that answered, on a done or cancelled result of a run told none. */
+  readonly model?: string;
+  /** The same, when the worker chose it from a signed-in provider (D4). */
+  readonly chosenModel?: string;
 }
 
 export type WorkerLine =
@@ -198,6 +204,8 @@ export function parseInput(value: unknown): ParsedInput {
   if (!piCommand.ok) return piCommand;
   const piHome = readOptionalString(value, "piHome");
   if (!piHome.ok) return piHome;
+  const preferProvider = readOptionalString(value, "preferProvider");
+  if (!preferProvider.ok) return preferProvider;
   const model = readOptionalString(value, "model");
   if (!model.ok) return model;
   if (model.value !== undefined && !/^[^/]+\/.+$/.test(model.value)) {
@@ -260,6 +268,7 @@ export function parseInput(value: unknown): ParsedInput {
       piCommand: piCommand.value,
       piHome: piHome.value,
       model: model.value,
+      preferProvider: preferProvider.value,
       thinkingLevel,
       access: access.value,
       bashTimeoutSecs: bashTimeoutSecs.value,

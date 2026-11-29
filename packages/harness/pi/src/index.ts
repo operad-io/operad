@@ -325,6 +325,11 @@ export function createPiHarnessPlugin(options: PiHarnessOptions = {}) {
       command: pi.command,
       commandArgs: pi.args,
       files: listFilesOf(settings),
+      authPath: expandHome(
+        typeof settings.authPath === "string" && settings.authPath !== ""
+          ? settings.authPath
+          : DEFAULT_AUTH_PATH,
+      ),
       now,
       timeoutMs: listTimeoutMs,
       log: context.log,
@@ -433,8 +438,9 @@ export function createPiHarnessPlugin(options: PiHarnessOptions = {}) {
     const first = readPiModelList(asked) ?? null;
     if (configured !== undefined) return declaredModels(settings, asked, first, configured);
     if (!ready) return declaredModels(settings, asked, first, piModelList(asked, first));
+    // A refresh that was waited for left another file behind.
     return piModelListReady(asked, first).then((list) =>
-      declaredModels(settings, asked, first ?? readPiModelList(asked) ?? null, list),
+      declaredModels(settings, asked, list === first?.list ? first : (readPiModelList(asked) ?? null), list),
     );
   }
 
@@ -604,7 +610,11 @@ export function createPiHarnessPlugin(options: PiHarnessOptions = {}) {
           // With the own-settings switch off the child's settings are in memory
           // and hold no default model (D3), so pi's own default is resolved here
           // and named to it (D4). A child told no model selects none.
-          const model = values.model ?? piDefaultModel(readPiSettings(piSettingsPath, readFile));
+          const piSettings = values.model === undefined ? readPiSettings(piSettingsPath, readFile) : undefined;
+          const model = values.model ?? piDefaultModel(piSettings);
+          // With no model at all the child chooses one (D4), and starts with the
+          // provider `signedIn` asks about.
+          const preferProvider = model === undefined ? piProvider(undefined, piSettings) : undefined;
           const runValues = model === undefined ? values : { ...values, model };
           const agentDir = join(ctx.home, "harness", "pi");
           const sessionDir = join(agentDir, "sessions");
@@ -620,6 +630,7 @@ export function createPiHarnessPlugin(options: PiHarnessOptions = {}) {
             ...(piCommand === undefined ? {} : { piCommand }),
             ...(resumeSession === undefined ? {} : { resumeSession }),
             ...(model === undefined ? {} : { model }),
+            ...(preferProvider === undefined ? {} : { preferProvider }),
             ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
             ...(bashTimeoutSecs === undefined ? {} : { bashTimeoutSecs }),
             ...(operadTools === undefined ? {} : { operadTools }),
@@ -658,6 +669,7 @@ export function createPiHarnessPlugin(options: PiHarnessOptions = {}) {
             clock,
             now,
             toolEvent: toolExecutionEvent,
+            modelFromResult: true,
           });
         },
       },

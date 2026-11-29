@@ -108,6 +108,10 @@ switch (mode) {
     process.exit(0);
     break;
   }
+  case "chosen":
+    line(result({ model: "openai-codex/gpt-test", chosenModel: "openai-codex/gpt-test" }));
+    process.exit(0);
+    break;
   case "grant": {
     // Asks to use up a one-time permission, as the real program does before a
     // call the profile refuses, and records the host's answer.
