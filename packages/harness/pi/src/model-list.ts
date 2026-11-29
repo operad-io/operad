@@ -28,7 +28,16 @@ export const PI_LIST_CACHE_MS = 10 * 60_000;
 /** How soon a failed refresh is tried again. */
 export const PI_LIST_RETRY_MS = 60_000;
 
+/** How long an answered list waits for the providers' names before it goes on without them. */
+export const PI_NAMES_GRACE_MS = 2_000;
+
 const MODEL_LIST_FILE = "model-list.json";
+const FAILED_ASK_FILE = "model-list-failed.json";
+
+/** The file under the operad home that says when pi last failed to give its list. */
+function failedAskPath(home: string): string {
+  return join(home, "harness", "pi", FAILED_ASK_FILE);
+}
 
 /** The file under the operad home that keeps pi's model list. */
 export function piModelListPath(home: string): string {
@@ -127,8 +136,7 @@ export interface ProviderNamesStart {
   readonly command: string;
   /** The cwd a relative pi command is resolved from. */
   readonly cwd: string;
-  /** Absent, like `modelsPath`, when pi finds the file in its own folder. */
-  readonly authPath?: string | undefined;
+  /** Absent when pi finds the file in its own folder. */
   readonly modelsPath?: string | undefined;
 }
 
@@ -186,6 +194,8 @@ export interface PiModelListOptions {
   readonly commandArgs?: readonly string[] | undefined;
   readonly now: () => number;
   readonly timeoutMs?: number | undefined;
+  /** How long an answered list waits for the names; defaults to `PI_NAMES_GRACE_MS`. */
+  readonly namesGraceMs?: number | undefined;
   readonly log?: ((message: string) => void) | undefined;
   /** pi's credentials file; a list asked for before it last changed is stale. */
   readonly authPath?: string | undefined;
@@ -394,7 +404,8 @@ export function readPiModelList(options: PiModelListOptions): KeptRead | undefin
   }
 }
 
-const refreshing = new Map<string, Promise<readonly string[]>>();
+/** The running ask of each key, with the time its question was put. */
+const refreshing = new Map<string, { readonly at: number; readonly done: Promise<readonly string[]> }>();
 const failedAt = new Map<string, number>();
 const failedLogged = new Set<string>();
 /** When this process last got an empty list from pi, by key. */
@@ -557,7 +568,6 @@ async function askProviderNames(
     home: options.home,
     command: ask.command,
     cwd: process.cwd(),
-    authPath: options.files?.authPath,
     modelsPath: options.files?.modelsPath,
   };
   const answer = await answerOf(options, [...ask.program, JSON.stringify(start)]);
@@ -616,25 +626,84 @@ function outdated(options: PiModelListOptions, known: KeptRead): boolean {
   return asked === undefined || options.now() - asked >= PI_LIST_RETRY_MS;
 }
 
+/** Records for other processes that the question put at `at` got no list. */
+async function writeFailedAsk(options: PiModelListOptions, at: number): Promise<void> {
+  await writeJsonAtomic(failedAskPath(options.home), { at, command: argvOf(options) }).catch(() => undefined);
+}
+
 /**
- * Asks pi for its list in the background. Concurrent callers share one ask; a
- * failed or timed-out ask keeps the previous file and is not tried again until
- * `PI_LIST_RETRY_MS` passes. It is logged once until an ask succeeds.
+ * Whether an ask of this command has failed that was made after the kept list
+ * and after the credentials last changed.
+ */
+function failedSince(options: PiModelListOptions, known: KeptRead): boolean {
+  try {
+    const value: unknown = JSON.parse(readFileSync(failedAskPath(options.home), "utf8"));
+    if (!isRecord(value)) return false;
+    const at = value["at"];
+    return (
+      typeof at === "number" &&
+      JSON.stringify(value["command"]) === JSON.stringify(argvOf(options)) &&
+      at >= known.at &&
+      !authChanged(options, at)
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** The names, or undefined once the grace has passed without them. */
+async function withinGrace<T>(names: Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), ms);
+    unref(timer);
+  });
+  try {
+    return await Promise.race([names, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Adds names that came late to the list asked for at `at`, if that is still the kept one. */
+async function addProviderNames(
+  options: PiModelListOptions,
+  at: number,
+  providers: Readonly<Record<string, string>>,
+): Promise<void> {
+  const known = readPiModelList(options);
+  if (known?.at !== at) return;
+  await writeJsonAtomic(piModelListPath(options.home), { ...known, providers });
+}
+
+/**
+ * Asks pi for its list in the background. Concurrent callers share one ask,
+ * except that a caller who comes after the credentials changed does not take the
+ * answer to an older question: another ask follows it. A failed or timed-out ask
+ * keeps the previous file and is not tried again until `PI_LIST_RETRY_MS`
+ * passes. It is logged once until an ask succeeds. The providers' names are asked
+ * beside the list; an answered list waits for them `PI_NAMES_GRACE_MS` at most,
+ * and later names are added to the kept file.
  */
 export function refreshPiModelList(options: PiModelListOptions): Promise<readonly string[]> {
   const key = keyOf(options);
   const pending = refreshing.get(key);
-  if (pending !== undefined) return pending;
+  if (pending !== undefined) {
+    if (!authChanged(options, pending.at)) return pending.done;
+    return pending.done.then(() => refreshPiModelList(options));
+  }
   const failed = failedAt.get(key);
   if (failed !== undefined && options.now() - failed < PI_LIST_RETRY_MS) {
     return Promise.resolve(readPiModelList(options)?.list ?? []);
   }
   // The list is as old as the question: a sign-in made while pi answers is later.
   const at = options.now();
-  const loading = Promise.all([probe(options), askProviderNames(options)])
-    .then(async ([rows, providers]) => {
+  const names = askProviderNames(options);
+  const done = probe(options)
+    .then(async (rows) => {
       if (rows === undefined) {
         failedAt.set(key, options.now());
+        await writeFailedAsk(options, at);
         if (!failedLogged.has(key)) {
           failedLogged.add(key);
           options.log?.(
@@ -647,16 +716,22 @@ export function refreshPiModelList(options: PiModelListOptions): Promise<readonl
       failedLogged.delete(key);
       if (rows.length === 0) emptyAt.set(key, options.now());
       else emptyAt.delete(key);
+      const providers = await withinGrace(names, options.namesGraceMs ?? PI_NAMES_GRACE_MS);
       // Names that could not be read again are kept as they were.
       const named = providers ?? readPiModelList(options)?.providers;
       await writeKept(options, rows, at, named).catch(() => undefined);
+      if (providers === undefined) {
+        void names
+          .then((late) => (late === undefined ? undefined : addProviderNames(options, at, late)))
+          .catch(() => undefined);
+      }
       return rows.map((row) => row.name);
     })
     .finally(() => {
       refreshing.delete(key);
     });
-  refreshing.set(key, loading);
-  return loading;
+  refreshing.set(key, { at, done });
+  return done;
 }
 
 /**
@@ -679,17 +754,21 @@ export function piModelList(
  * The kept list, waiting for one refresh when there is none yet, or when the
  * kept one is empty or older than the credentials. Any other list is returned at
  * once; an old one starts its refresh in the background and the kept rows answer
- * meanwhile.
+ * meanwhile. So do the rows of a list older than the credentials, once an ask
+ * made after they changed has failed.
  */
 export async function piModelListReady(
   options: PiModelListOptions,
   known: KeptRead | null = readPiModelList(options) ?? null,
 ): Promise<readonly string[]> {
-  if (known !== null && !outdated(options, known)) {
-    if (options.now() - known.at >= PI_LIST_CACHE_MS) {
-      void refreshPiModelList(options).catch(() => undefined);
+  if (known !== null) {
+    const old = outdated(options, known);
+    if (!old || (known.list.length > 0 && failedSince(options, known))) {
+      if (old || options.now() - known.at >= PI_LIST_CACHE_MS) {
+        void refreshPiModelList(options).catch(() => undefined);
+      }
+      return known.list;
     }
-    return known.list;
   }
   return await refreshPiModelList(options);
 }

@@ -12,7 +12,13 @@ if (text === undefined) process.exit(1);
 const start = JSON.parse(text) as ProviderNamesStart;
 const pi = await loadPi(findPi(start.command, { home: start.home, cwd: start.cwd }));
 const runtime = await pi.ModelRuntime.create({
-  ...(start.authPath === undefined ? {} : { authPath: start.authPath }),
+  // A name needs no credential, and pi's file store creates a missing file.
+  credentials: {
+    read: async () => undefined,
+    list: async () => [],
+    modify: async () => undefined,
+    delete: async () => undefined,
+  },
   ...(start.modelsPath === undefined ? {} : { modelsPath: start.modelsPath }),
   allowModelNetwork: false,
   refreshOnCreate: false,

@@ -7,9 +7,10 @@
  */
 
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isRecord, type HarnessModelInfo, type HarnessModels } from "@operad-io/engine";
+import { writeJsonAtomic } from "@operad-io/engine/platform";
 import { CLAUDE_CONTEXT_WINDOWS, claudeContextWindow } from "./protocol.ts";
 
 /** How old the kept list may get before a read starts a background refresh. */
@@ -69,16 +70,22 @@ function withContext(id: string, name: string | undefined): string | undefined {
 }
 
 /**
- * The name of an alias: from its own row, or for a 1M alias from the row of the
- * model it widens. The table answers only when claude says nothing of either;
- * a model id of an unknown shape leaves the alias unnamed.
+ * The name of an alias: from its own row, else from the row of the same model in
+ * the other context (the base of a 1M alias, the 1M one of a base alias), else
+ * from `default` when that is a model of the alias's family. The table answers
+ * only when claude says none of these; a model id of an unknown shape leaves the
+ * alias unnamed.
  */
 function aliasName(alias: Alias, rows: readonly ClaudeModelRow[]): string | undefined {
   const base = alias.replace(LONG_CONTEXT, "");
-  const resolved = (
-    rows.find((row) => row.value === alias && row.resolvedModel !== undefined) ??
-    rows.find((row) => row.value === base && row.resolvedModel !== undefined)
-  )?.resolvedModel;
+  const sibling = alias === base ? `${base}${LONG_CONTEXT}` : base;
+  const resolvedOf = (value: string): string | undefined =>
+    rows.find((row) => row.value === value && row.resolvedModel !== undefined)?.resolvedModel;
+  const byDefault = resolvedOf("default");
+  const resolved =
+    resolvedOf(alias) ??
+    resolvedOf(sibling) ??
+    (byDefault?.startsWith(`claude-${base}-`) === true ? byDefault : undefined);
   return resolved === undefined ? FALLBACK_NAMES[alias] : withContext(alias, claudeModelName(resolved));
 }
 
@@ -115,6 +122,27 @@ export function claudeModelListPath(home: string): string {
   return join(home, "harness", "claude", "model-list.json");
 }
 
+/** The file that says when claude last failed to list its models, beside the list at `list`. */
+function failedAskPath(list: string): string {
+  return join(dirname(list), "model-list-failed.json");
+}
+
+/** Records for other processes that the ask of this command made at `at` failed. */
+export async function writeFailedAsk(list: string, at: number, command: string | undefined): Promise<void> {
+  await writeJsonAtomic(failedAskPath(list), { at, command: command ?? null }).catch(() => undefined);
+}
+
+/** When the last failed ask of this command, by any process, was made. */
+function readFailedAsk(home: string, command: string | undefined): number {
+  try {
+    const value: unknown = JSON.parse(readFileSync(failedAskPath(claudeModelListPath(home)), "utf8"));
+    if (isRecord(value) && typeof value.at === "number" && value.command === (command ?? null)) return value.at;
+  } catch {
+    // None has failed, or the file cannot be read.
+  }
+  return Number.NEGATIVE_INFINITY;
+}
+
 /** What that file holds. */
 export interface KeptClaudeModels {
   /** When claude was asked. */
@@ -143,6 +171,8 @@ export interface ClaudeModelListOptions {
   readonly probe: readonly string[] | undefined;
   /** How long claude may take; defaults to `CLAUDE_LIST_TIMEOUT_MS`. */
   readonly timeoutMs?: number | undefined;
+  /** How long past that a waited-for child may take to end; defaults to `KILL_GRACE_MS`. */
+  readonly killGraceMs?: number | undefined;
 }
 
 /** The list the home keeps for this command, or undefined when there is none. */
@@ -168,19 +198,24 @@ interface Asked {
  * The model list of each home and claude command. A read never waits: a missing
  * or old list starts one child that asks claude and keeps the answer, and that
  * does not hold this process open. A failed ask leaves the kept list and is not
- * tried again by this process until `CLAUDE_LIST_RETRY_MS` passes.
+ * tried again, by any process of the home, until `CLAUDE_LIST_RETRY_MS` passes.
  */
 export function createClaudeModelList(options: ClaudeModelListOptions) {
   const timeoutMs = options.timeoutMs ?? CLAUDE_LIST_TIMEOUT_MS;
   const asks = new Map<string, Asked>();
 
   function start(probe: readonly string[], home: string, command: string | undefined, asked: Asked): void {
+    const at = options.now();
+    const failed = async (): Promise<void> => {
+      asked.failedAt = at;
+      await writeFailedAsk(claudeModelListPath(home), at, command);
+    };
     const argv = [
       ...probe,
       "--timeout-ms",
       String(timeoutMs),
       "--at",
-      String(options.now()),
+      String(at),
       "--out",
       claudeModelListPath(home),
       ...(command === undefined ? [] : [command]),
@@ -194,13 +229,13 @@ export function createClaudeModelList(options: ClaudeModelListOptions) {
         env: { ...process.env },
       });
       child.unref();
-      const done = child.exited.then((code) => {
-        if (code !== 0) asked.failedAt = options.now();
+      const done = child.exited.then(async (code) => {
+        if (code !== 0) await failed();
         asked.running = undefined;
       });
       asked.running = { child, done };
     } catch {
-      asked.failedAt = options.now();
+      void failed();
     }
   }
 
@@ -214,7 +249,9 @@ export function createClaudeModelList(options: ClaudeModelListOptions) {
     const kept = readKept(home, command);
     const now = options.now();
     const old = kept === undefined || now - kept.at >= CLAUDE_LIST_CACHE_MS;
-    if (old && asked.running === undefined && now - asked.failedAt >= CLAUDE_LIST_RETRY_MS) {
+    const rested = (): boolean =>
+      now - Math.max(asked.failedAt, readFailedAsk(home, command)) >= CLAUDE_LIST_RETRY_MS;
+    if (old && asked.running === undefined && rested()) {
       start(probe, home, command, asked);
     }
     return { kept, running: asked.running };
@@ -234,7 +271,7 @@ export function createClaudeModelList(options: ClaudeModelListOptions) {
       const { kept, running } = look(home, command);
       if (kept !== undefined || running === undefined) return modelsOf(kept);
       // Someone waits now, so this timer holds the process while the child runs.
-      const backstop = setTimeout(() => running.child.kill("SIGKILL"), timeoutMs + KILL_GRACE_MS);
+      const backstop = setTimeout(() => running.child.kill("SIGKILL"), timeoutMs + (options.killGraceMs ?? KILL_GRACE_MS));
       try {
         await running.done;
       } finally {

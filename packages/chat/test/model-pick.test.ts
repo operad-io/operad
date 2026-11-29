@@ -1,6 +1,9 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { Views, type PluginStepResult } from "@operad-io/engine";
 import { allMessages, CHAT_TYPE, chatData, chatViews, MODEL_FACT, startingModel } from "../src/index.ts";
+import { queueLockPath } from "../src/queue.ts";
 import { cleanupRoots, reply, rig } from "./support.ts";
 
 afterAll(cleanupRoots);
@@ -180,6 +183,80 @@ describe("a model the agent chose", () => {
     await r.round(chat);
     expect(r.calls[1]?.params.args).toEqual(["--model", "large"]);
     expect(changes(r, chat)).toHaveLength(1);
+  });
+
+  /** A done reply of session `session` that `model` answered. */
+  const answered = (model: string, session = "s-1"): PluginStepResult => ({
+    result: "done",
+    data: { finalMessage: "ok", sessionId: session, usage: { model } },
+  });
+  /** An agent whose list lacks the chosen model until `offer` adds it. */
+  const growing = async (script: () => PluginStepResult) => {
+    let list: readonly string[] = ["small"];
+    const r = await rig(script, MODELS_SMALL, undefined, "fake", [], undefined, async () => ({ list, default: "small" }));
+    return {
+      r,
+      offer: () => {
+        list = ["small", "large"];
+      },
+    };
+  };
+  const MODELS_SMALL = { list: ["small"], default: "small" } as const;
+
+  test("that the list lacked is recorded by a later reply of the session it answers", async () => {
+    let next: PluginStepResult = answered("large");
+    next = { ...next, data: { ...(next.data as Record<string, unknown>), chosenModel: "large" } };
+    const { r, offer } = await growing(() => next);
+    const chat = await r.chat();
+    await r.say(chat, "one");
+    await r.round(chat);
+    expect(await modelOf(r, chat)).toBeUndefined();
+
+    // The session is resumed, so the agent chooses nothing now.
+    offer();
+    next = answered("large");
+    await r.say(chat, "two");
+    await r.round(chat);
+    expect(await modelOf(r, chat)).toBe("large");
+    expect(changes(r, chat)).toEqual([{ by: { via: "fake", id: "fake" }, from: null, to: "large" }]);
+  });
+
+  test.each([
+    ["another model of the session", answered("small")],
+    ["the model in another session", answered("large", "s-2")],
+  ])("that the list lacked is not taken from %s", async (_what, later) => {
+    let next: PluginStepResult = {
+      result: "done",
+      data: { finalMessage: "ok", sessionId: "s-1", usage: { model: "large" }, chosenModel: "large" },
+    };
+    const { r, offer } = await growing(() => next);
+    const chat = await r.chat();
+    await r.say(chat, "one");
+    await r.round(chat);
+    offer();
+    next = later;
+    await r.say(chat, "two");
+    await r.round(chat);
+    expect(await modelOf(r, chat)).toBeUndefined();
+  });
+
+  test("the agent's record and a person's are each written under the chat's lock", async () => {
+    const r = await rig(() => chose("large"), MODELS);
+    const chat = await r.chat();
+    const lock = queueLockPath(join(r.root, "home"), chat);
+    const held: boolean[] = [];
+    const stop = r.store.subscribe({ type: CHAT_TYPE, id: chat }, {}, (fact) => {
+      if (fact.type === MODEL_FACT) held.push(existsSync(lock));
+    });
+    await r.say(chat, "one");
+    await r.round(chat);
+    await act(r, chat, { model: "small" });
+    stop();
+    expect(held).toEqual([true, true]);
+    expect(changes(r, chat)).toEqual([
+      { by: { via: "fake", id: "fake" }, from: null, to: "large" },
+      { by: { via: "cli", id: "me" }, from: "large", to: "small" },
+    ]);
   });
 
   test("does not replace the model a chat has", async () => {

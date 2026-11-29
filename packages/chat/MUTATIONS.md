@@ -820,3 +820,12 @@ The rows above reused ids that other packages hold for T-0790 (T-0790-M1, T-0790
 | T-0860-M13 | packages/chat/src/reply.ts | the chosen model was not recorded on the chat | `a model the agent chose > is recorded as the chat's model, and the next reply names it` |
 | T-0860-M14 | packages/chat/src/reply.ts | a model the agent does not offer was kept | `a model the agent chose > is not kept when the agent does not offer it` |
 | T-0860-M15 | packages/chat/src/reply.ts | the chosen model replaced the chat's own | `a model the agent chose > does not replace the model a chat has` |
+
+## T-0864 — what the first-login reviews left
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0864-M1 | packages/chat/src/reply.ts | an earlier reply's choice was never looked at again | `a model the agent chose > that the list lacked is recorded by a later reply of the session it answers` |
+| T-0864-M2 | packages/chat/src/reply.ts | any earlier choice of the session, or any choice, gave the chat the answering model | `a model the agent chose > that the list lacked is not taken from another model of the session` |
+| T-0864-M3 | packages/chat/src/reply.ts | the agent's record took no lock | `a model the agent chose > the agent's record and a person's are each written under the chat's lock` |
+| T-0864-M4 | packages/chat/src/index.ts | a person's model change took no lock | `a model the agent chose > the agent's record and a person's are each written under the chat's lock` |

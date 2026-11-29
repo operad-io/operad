@@ -159,24 +159,36 @@ async function syncChat(
 }
 
 /**
+ * The model the agent chose, as a done reply tells it: the one it reports now,
+ * or the one answering now that it chose for an earlier reply of the same
+ * session, which the chat did not take then.
+ */
+function chosenModelOf(earlier: readonly MessageData[], reply: MessageData): string | undefined {
+  if (reply.chosenModel !== undefined) return reply.chosenModel;
+  const { model, session } = reply;
+  if (model === undefined || session === undefined) return undefined;
+  return earlier.some((message) => message.session === session && message.chosenModel === model) ? model : undefined;
+}
+
+/**
  * Records the model the agent chose for a reply as the chat's model, the way a
  * person's choice is recorded. A chat that has a model by now keeps it, and a
  * model the agent does not offer is not kept, because no later reply could use it.
+ * A person's change waits on the same lock, so the history and the chat agree.
  */
 async function keepChosenModel(ctx: StepContext, id: string, harness: string, model: string): Promise<void> {
   const models =
     ctx.harnessModelsReady !== undefined ? await ctx.harnessModelsReady(harness) : ctx.harnessModels?.(harness);
   if (!modelIds(models).includes(model)) return;
-  const unnamed = async (): Promise<Readonly<Record<string, unknown>> | undefined> => {
+  await withQueueLock(ctx.home, id, async () => {
+    const before = await ctx.store.get(CHAT_TYPE, id);
+    if (before === undefined || chatData(before.data).model !== undefined) return;
+    const changed: ModelChangedData = { by: { via: harness, id: harness }, from: null, to: model };
+    await ctx.facts.append({ type: MODEL_FACT, object: chatRef(id), data: changed });
+    // Read again: the chat may have moved while the fact was written.
     const fresh = await ctx.store.get(CHAT_TYPE, id);
-    return fresh === undefined || chatData(fresh.data).model !== undefined ? undefined : fresh.data;
-  };
-  if ((await unnamed()) === undefined) return;
-  const changed: ModelChangedData = { by: { via: harness, id: harness }, from: null, to: model };
-  await ctx.facts.append({ type: MODEL_FACT, object: chatRef(id), data: changed });
-  // Read again: the chat may have moved while the fact was written.
-  const data = await unnamed();
-  if (data !== undefined) await ctx.store.put(CHAT_TYPE, id, { ...data, model }, "step:chat/reply");
+    if (fresh !== undefined) await ctx.store.put(CHAT_TYPE, id, { ...fresh.data, model }, "step:chat/reply");
+  });
 }
 
 /** What the agent is asked when a new session needs a brief. */
@@ -2190,6 +2202,7 @@ async function replyOnce(
     runId: ctx.runId,
     ...(sessionId === undefined ? {} : { session: sessionId }),
     ...usage,
+    ...(typeof data.chosenModel === "string" && data.chosenModel !== "" ? { chosenModel: data.chosenModel } : {}),
     ...(replyContext === undefined
       ? {}
       : { context: { used: replyContext.used, ...(window === undefined ? {} : { window }) } }),
@@ -2204,7 +2217,8 @@ async function replyOnce(
   }
 
   // A model the agent chose for a chat that named none is the chat's from now on.
-  if (typeof data.chosenModel === "string") await keepChosenModel(ctx, object.id, chat.harness, data.chosenModel);
+  const chosen = chosenModelOf(messages, reply);
+  if (chosen !== undefined) await keepChosenModel(ctx, object.id, chat.harness, chosen);
 
   // The chat's own reference follows; read again, so a change made meanwhile stays.
   await syncChat(ctx, object.id, sessionId, live.context === undefined ? undefined : live.cwd);

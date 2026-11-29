@@ -136,6 +136,12 @@ describe("pi/agent", () => {
     expect(dataOf(result).usage).toMatchObject({ model: "openai-codex/gpt-test" });
   });
 
+  test("a run with no model is told what the models setting offers", async () => {
+    const env = await setup("chosen", { models: ["openai-codex/gpt-test"] });
+    await runAgent(env, { prompt: "hello", cwd: env.root });
+    expect(recorded(env).offeredModels).toEqual(["openai-codex/gpt-test"]);
+  });
+
   test("a receiver gets each line the step writes to its log; without one the log is the same", async () => {
     const env = await setup("tools");
     const got: string[] = [];

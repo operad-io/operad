@@ -524,3 +524,17 @@ _The second "## T-0766" section above repeats the rows of the first; the rows of
 | T-0861-M13 | packages/harness/pi/src/model-list.ts | names that could not be read again were dropped | `the models pi declares > names that cannot be read again are kept from the last list` |
 | T-0861-M14 | packages/harness/pi/src/model-list.ts | the providers child was not told the configured files | `the models pi declares > the providers child is told the home, the pi command and the configured files` |
 | T-0861-M15 | packages/harness/pi/src/providers-worker.ts | pi was created without the configured models file | `a refresh names pi's own providers and a custom one from the models file` |
+
+## T-0864 — what the first-login reviews left
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0864-M5 | packages/harness/pi/src/model-list.ts | a reader after a sign-in joined the older ask | `the kept model list > a reader after a sign-in does not take the answer to an older question` |
+| T-0864-M6 | packages/harness/pi/src/model-list.ts | a waiting reader waited again after a failed ask | `the kept model list > once an ask made after a sign-in failed, its rows answer a new process at once` |
+| T-0864-M7 | packages/harness/pi/src/model-list.ts | a failed ask older than a sign-in still answered from the kept rows | `the kept model list > a sign-in after a failed ask makes a waiting reader wait for the next one` |
+| T-0864-M8 | packages/harness/pi/src/worker.ts | the offered models were not looked at first | `a run that names no model > takes a model the models setting offers before one it leaves out` |
+| T-0864-M9 | packages/harness/pi/src/worker.ts | no model was chosen when none offered was usable | `a run that names no model > with no usable model the models setting offers, chooses as without it` |
+| T-0864-M10 | packages/harness/pi/src/index.ts | the step did not send the offered models | `pi/agent > a run with no model is told what the models setting offers` |
+| T-0864-M11 | packages/harness/pi/src/model-list.ts | the list waited for the providers child to end | `the models pi declares > an answered list does not wait out a slow providers child, whose names are added later` |
+| T-0864-M12 | packages/harness/pi/src/model-list.ts | late names were dropped | `the models pi declares > an answered list does not wait out a slow providers child, whose names are added later` |
+| T-0864-M13 | packages/harness/pi/src/providers-worker.ts | the child used pi's credentials file store, which creates the file | `a refresh names pi's own providers and a custom one from the models file` |

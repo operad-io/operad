@@ -414,3 +414,14 @@ setup it depends on, in the order they were recorded. The root
 | T-0862-M19 | packages/harness/claude/src/models.ts | the probe was not unreferenced | `a command that only reads ends while claude is still asked, and the answer is kept` |
 | T-0862-M20 | packages/harness/claude/src/models.ts | the timer of a waiting read did not hold the process | `a command that waits for the first list gets it before it ends` |
 | T-0862-M21 | packages/harness/claude/src/models.ts | a waiting read did not end a probe past its time limit | `a waiter ends a probe that outlives its time limit, and the table answers` |
+
+## T-0864 — what the first-login reviews left
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0864-M14 | packages/harness/claude/src/models.ts | a base alias did not take its name from its 1M row | `name an alias with no row of its own from its 1M row` |
+| T-0864-M15 | packages/harness/claude/src/models.ts | `default` named an alias of another family | `name an alias with no row of its own from default` |
+| T-0864-M16 | packages/harness/claude/src/models.ts | the injected kill grace was ignored (the test then exceeds the default 5 s limit) | `a waiter ends a probe that outlives its time limit, and the table answers` |
+| T-0864-M17 | packages/harness/claude/src/models-probe.ts | the probe did not refuse an empty answer | `an answer with no model is not kept, and counts as a failed ask` |
+| T-0864-M18 | packages/harness/claude/src/models-probe.ts | the probe did not record its own failure | `a probe that outlives its command records its own failure` |
+| T-0864-M19 | packages/harness/claude/src/models.ts | only this process remembered a failed ask | `a new process asks again only after the retry time` |

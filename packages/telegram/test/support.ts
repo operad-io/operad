@@ -210,13 +210,15 @@ function fakeHarness(
   agent: AgentScript | undefined,
   models: readonly string[],
   efforts: { readonly list: readonly string[]; readonly default: string | null },
+  modelNames: Readonly<Record<string, string>>,
 ) {
+  const info = Object.fromEntries(Object.entries(modelNames).map(([id, name]) => [id, { id, name }]));
   return definePlugin({
     name: "test-agent",
     kind: "harness",
     version: "0.0.0",
     capabilities: { accessLevels: ["plan", "ask", "edits", "full"] },
-    models: { list: [...models], default: models[0] ?? null },
+    models: { list: [...models], default: models[0] ?? null, info },
     efforts: { list: [...efforts.list], default: efforts.default },
     ...(agent === undefined
       ? {}
@@ -265,6 +267,8 @@ export interface WorldOptions {
   readonly plugins?: readonly unknown[] | undefined;
   /** The models the harness lists; one when absent. */
   readonly models?: readonly string[] | undefined;
+  /** The display name of a listed model, by id; none when absent. */
+  readonly modelNames?: Readonly<Record<string, string>> | undefined;
   /** The efforts the harness lists; none when absent. */
   readonly efforts?: { readonly list: readonly string[]; readonly default: string | null } | undefined;
 }
@@ -288,6 +292,7 @@ export async function createTelegramWorld(options: WorldOptions): Promise<Telegr
       options.agent,
       options.models ?? ["test-model"],
       options.efforts ?? { list: [], default: null },
+      options.modelNames ?? {},
     ), ...(options.plugins ?? [])], {
     home,
     cwd: options.root,

@@ -237,3 +237,10 @@ T-0588 added the `bot-tidy` type, which stores one object per bot under the bot'
 |---|---|---|---|
 | T-0816-M13 | packages/telegram/src/index.ts | start threw without a token | `serve on a new home with nothing set up > with no agent but operad's pi and no token, only the bot's login waits` |
 | T-0816-M14 | packages/telegram/src/index.ts | the check passed without a token | `the telegram source > the check reports a missing token as not set up, and passes with one` |
+
+## T-0864 — what the first-login reviews left
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0864-M20 | packages/telegram/src/commands.ts | the buttons showed the ids | `a model the agent names shows the name, and a tap sends the id, also after a restart` |
+| T-0864-M21 | packages/telegram/src/state.ts | the kept keyboard lost its labels | `a model the agent names shows the name, and a tap sends the id, also after a restart` |
