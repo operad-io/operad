@@ -23,21 +23,11 @@ const noPrompt: AsyncIterable<SDKUserMessage> = {
   [Symbol.asyncIterator]: () => ({ next: () => new Promise<never>(() => undefined) }),
 };
 
-const session = query({
-  prompt: noPrompt,
-  options: {
-    pathToClaudeCodeExecutable: findClaude(command),
-    settingSources: [],
-    persistSession: false,
-    tools: [],
-    strictMcpConfig: true,
-    env: { ...process.env, ...ISOLATION_ENV },
-  },
-});
+let session: ReturnType<typeof query> | undefined;
 
 /** Closing the session ends the claude it started. */
 function end(code: number): never {
-  session.close();
+  session?.close();
   process.exit(code);
 }
 
@@ -49,7 +39,19 @@ async function fail(list: string): Promise<never> {
 
 setTimeout(() => void fail(out), Number(timeout));
 
+// A claude that cannot be found or started is a failed ask like any other.
 try {
+  session = query({
+    prompt: noPrompt,
+    options: {
+      pathToClaudeCodeExecutable: findClaude(command),
+      settingSources: [],
+      persistSession: false,
+      tools: [],
+      strictMcpConfig: true,
+      env: { ...process.env, ...ISOLATION_ENV },
+    },
+  });
   const models = await session.supportedModels();
   const rows = models.map(({ value, resolvedModel }) => ({ value, resolvedModel }));
   if (rows.length === 0) await fail(out);

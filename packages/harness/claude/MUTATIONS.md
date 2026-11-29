@@ -425,3 +425,4 @@ setup it depends on, in the order they were recorded. The root
 | T-0864-M17 | packages/harness/claude/src/models-probe.ts | the probe did not refuse an empty answer | `an answer with no model is not kept, and counts as a failed ask` |
 | T-0864-M18 | packages/harness/claude/src/models-probe.ts | the probe did not record its own failure | `a probe that outlives its command records its own failure` |
 | T-0864-M19 | packages/harness/claude/src/models.ts | only this process remembered a failed ask | `a new process asks again only after the retry time` |
+| T-0864-M22 | packages/harness/claude/src/models-probe.ts | claude was looked for outside the try that records a failed ask (the old code) | `a probe that outlives its command records its own failure when claude is not there` |

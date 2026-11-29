@@ -411,11 +411,16 @@ describe("the program that lists claude's models", () => {
     expect(JSON.parse(readFileSync(failed, "utf8"))).toEqual({ at: 1_000, command });
   });
 
-  test("a probe that outlives its command records its own failure", async () => {
+  test.each([
+    ["exits with an error", "#!/bin/sh\nexit 1\n"],
+    ["is not there", undefined],
+  ])("a probe that outlives its command records its own failure when claude %s", async (_what, script) => {
     const home = await tempRoot();
     const command = join(await tempRoot(), "claude");
-    writeFileSync(command, "#!/bin/sh\nexit 1\n");
-    chmodSync(command, 0o755);
+    if (script !== undefined) {
+      writeFileSync(command, script);
+      chmodSync(command, 0o755);
+    }
     const probe = Bun.spawn(
       [...CLAUDE_MODELS_PROBE, "--timeout-ms", "10000", "--at", "7", "--out", claudeModelListPath(home), command],
       { stdout: "ignore", stderr: "ignore" },
