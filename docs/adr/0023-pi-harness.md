@@ -38,7 +38,7 @@ The child that is told no model uses a provider that pi's auth file holds a cred
 
 A done reply reports a model chosen this way as `chosenModel` in the step's data, beside the model in its usage. A model the session or pi's settings gave is only in the usage.
 
-The kept model list (`pi --list-models`) is wrong, whatever its age, when it is empty or when the auth file changed after pi was asked for it, as after a login in a terminal. The next read asks pi again, and a reader that can wait gets the new list: one who comes after the auth file changed does not take the answer to an ask begun before the change, and another ask follows that one. Once an ask made after the change has failed, a kept list with models in it answers every process at once, while the later asks run behind it; a file under the home says when the last ask failed. A process that got an empty list from pi itself asks again only after the wait that follows a failed ask, or when the auth file changes.
+The kept model list (`pi --list-models`) is wrong, whatever its age, when it is empty or when the auth file changed after pi was asked for it, as after a login in a terminal. The next read asks pi again, and a reader that can wait gets the new list: one who comes after the auth file changed does not take the answer to an ask begun before the change, and another ask follows that one. Once an ask made after the change has failed, a kept list with models in it answers every process at once, while further asks run behind it; a file under the home says when the last ask failed. A process that got an empty list from pi itself asks again only after the wait that follows a failed ask, or when the auth file changes.
 
 ### D5: Where the facts come from
 
