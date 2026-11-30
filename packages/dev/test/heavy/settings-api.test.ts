@@ -77,7 +77,7 @@ describe("dev settings through operad settings", () => {
       editable: true,
       confirm: true,
     });
-    expect(byName.get("dev.autoDefault")).toMatchObject({ editable: true, confirm: true, default: "off" });
+    expect(byName.get("dev.autoDefault")).toMatchObject({ editable: true, confirm: true, default: "run" });
     expect(byName.get("dev.concurrency")?.default).toBeUndefined();
     expect(project.out).not.toContain("dev.dev.");
     for (const item of items) {
@@ -136,7 +136,7 @@ describe("dev settings through operad settings", () => {
   test("a new plan starts at the auto level the repository sets", async () => {
     const { home, repository, name } = await setup();
     const set = await run(home, repository, [
-      "settings", "set", "dev.autoDefault", "run", "--repo", name, "--yes",
+      "settings", "set", "dev.autoDefault", "merge", "--repo", name, "--yes",
     ]);
     expect(set.code).toBe(0);
     const bad = await run(home, repository, [
@@ -147,8 +147,8 @@ describe("dev settings through operad settings", () => {
     expect(plan.code).toBe(0);
     const listed = await run(home, repository, ["list", "plan"]);
     const line = listed.out.split("\n")[0] ?? "";
-    expect(line).toContain("  run  ");
-    expect(line.match(/run/g)).toHaveLength(1);
-    expect(line).not.toContain(" · run · ");
+    expect(line).toContain("  merge  ");
+    expect(line.match(/merge/g)).toHaveLength(1);
+    expect(line).not.toContain(" · merge · ");
   });
 });

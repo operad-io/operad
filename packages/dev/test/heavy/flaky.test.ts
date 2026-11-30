@@ -348,7 +348,7 @@ describe("a flaky test proposes a task", () => {
     expect(plans).toHaveLength(1);
     const plan = planData(plans[0]?.data ?? {});
     expect(idOfKey(plans[0]?.id ?? "")).toMatch(/^P-\d{4}-flaky-tests$/);
-    expect([plan.title, plan.status, plan.auto, plan.priority]).toEqual(["Flaky tests", "confirmed", "off", "P3"]);
+    expect([plan.title, plan.status, plan.auto, plan.priority]).toEqual(["Flaky tests", "confirmed", "run", "P3"]);
     expect(await s.flaky()).toHaveLength(2);
     expect(s.notices).toEqual([]);
   });

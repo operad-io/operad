@@ -70,7 +70,7 @@ describe("dev views", () => {
       scope: "repository",
       final: false,
       mark: "proposed",
-      badge: "off",
+      badge: "run",
       parent: "repo:repository",
     });
     await setTaskPhase(store, task.id, "merged");

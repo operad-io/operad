@@ -70,9 +70,8 @@ operad plugin enable dev    # only for a home made earlier with dev off; also tu
 operad dev repo add .       # register this repository
 operad dev plan add --slug hello --title "Add a greeting" < request.md
 operad dev task add --plan P-0001-hello --slug greet --title "Print the greeting" < task.md
-operad dev:confirm P-0001-hello
-operad dev:auto P-0001-hello --level run   # a new plan's auto level is off, which starts nothing; run lets serve start its tasks
-operad serve                # run the loop
+operad dev:confirm P-0001-hello   # its tasks may start now
+operad serve                # run the loop; it starts them, and each one waits for you at the merge
 
 operad pending              # what waits for you
 operad dev:merge T-0001-greet --yes
