@@ -7,7 +7,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { isRecord } from "@operad-io/engine";
+import { isRecord, type AskQuestionAnswer } from "@operad-io/engine";
 import { writeJsonAtomicSync } from "@operad-io/engine/platform";
 
 /** The directory the plugin keeps its own files in. */
@@ -136,7 +136,17 @@ export interface SentOption {
   readonly note?: "required" | "optional" | undefined;
 }
 
-/** One pending item as it was sent to one Telegram chat. */
+/** The question of a form one message asks. */
+export interface SentQuestion {
+  /** What an answer names the question by. */
+  readonly id: string;
+  /** A reply to the message is the person's own answer. */
+  readonly freeText: boolean;
+  /** How many questions, and so messages, the form has. */
+  readonly parts: number;
+}
+
+/** One message of a pending item as it was sent to one Telegram chat. */
 export interface SentItem {
   readonly runId: string;
   readonly waitId?: string | undefined;
@@ -153,6 +163,10 @@ export interface SentItem {
   readonly answered?: string | undefined;
   /** The question takes a secret: a reply to its message is dropped. */
   readonly secret?: true | undefined;
+  /** The question of a form the message asks. */
+  readonly question?: SentQuestion | undefined;
+  /** The answer kept until the form's other questions have one. */
+  readonly given?: AskQuestionAnswer | undefined;
 }
 
 /** What the pending side remembers, by the item and Telegram chat it was sent to. */
@@ -180,6 +194,20 @@ function optionOf(value: unknown): SentOption | undefined {
   };
 }
 
+function questionOf(value: unknown): SentQuestion | undefined {
+  if (!isRecord(value) || typeof value.id !== "string") return undefined;
+  if (typeof value.freeText !== "boolean" || typeof value.parts !== "number") return undefined;
+  return { id: value.id, freeText: value.freeText, parts: value.parts };
+}
+
+function givenOf(value: unknown): AskQuestionAnswer | undefined {
+  if (!isRecord(value) || typeof value.id !== "string") return undefined;
+  if (typeof value.text === "string") return { id: value.id, text: value.text };
+  if (!Array.isArray(value.choices)) return undefined;
+  const choices = value.choices.filter((label: unknown): label is string => typeof label === "string");
+  return { id: value.id, choices };
+}
+
 function itemOf(value: unknown): SentItem | undefined {
   if (
     !isRecord(value) ||
@@ -196,6 +224,8 @@ function itemOf(value: unknown): SentItem | undefined {
     const option = optionOf(entry);
     return option === undefined ? [] : [option];
   });
+  const question = questionOf(value.question);
+  const given = givenOf(value.given);
   return {
     runId: value.runId,
     chatId: value.chatId,
@@ -207,6 +237,8 @@ function itemOf(value: unknown): SentItem | undefined {
     ...(typeof value.object === "string" ? { object: value.object } : {}),
     ...(typeof value.answered === "string" ? { answered: value.answered } : {}),
     ...(value.secret === true ? { secret: true as const } : {}),
+    ...(question === undefined ? {} : { question }),
+    ...(given === undefined ? {} : { given }),
   };
 }
 

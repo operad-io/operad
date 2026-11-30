@@ -81,8 +81,19 @@ A user whose id is in `telegram.users`, writing in a private chat with the bot:
   in the app. A reply to its message is not passed on to anything, and you are
   asked to delete it. Do not send a secret as an ordinary message: that goes to
   the chat.
-- Answers an item that needs words, such as a reject or a question with no
-  choices, by replying to its message. With several such actions, begin the reply
+- Answers a question that takes your own words, such as a login step that asks
+  for text, by replying to its message; the reply is the answer. When it also
+  offers choices, tap one or reply. A form with several questions arrives as one
+  message per question: answer each on its own message, in any order. Each
+  message then ends `answered: X`, and the form is sent when the last question
+  has an answer. Until then the item still waits, and an answer you gave in
+  Telegram cannot be changed there; answering the form in the app replaces all
+  of them. A reply holds at most 4000 characters.
+  Telegram cannot pick several choices at once: such a question that also takes
+  your own words lists its choices and takes a reply as those words, and one
+  that takes only choices makes its whole form say to answer it in the app.
+- Answers an item that needs words, such as a reject, by replying to its
+  message. With several such actions, begin the reply
   with the action's name and a colon, such as `reject:`. Text that is not a reply
   to such an item is an ordinary message to the chat.
 - Answers the items of the plugins in `telegram.pending`. With `["dev"]` the
@@ -146,7 +157,8 @@ listed user's command runs; one from anyone else is dropped without a reply.
   proposal its agent made, the login its message waits for, or a question that
   login asks), and each item of a
   plugin listed in `telegram.pending` (to every listed user). It is one message
-  with a button for each choice. A button that answers nothing, such as a
+  with a button for each choice, or one message per question for a form with
+  several. A button that answers nothing, such as a
   proposal's `review`, sends what it shows and the buttons stay. After an answer from anywhere (Telegram, the app, the command line)
   the buttons go and the message ends `answered: X`, X being the choice. A tap on an
   item that was already answered says so and changes nothing.

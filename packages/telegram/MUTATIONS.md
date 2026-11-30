@@ -261,3 +261,26 @@ T-0588 added the `bot-tidy` type, which stores one object per bot under the bot'
 | T-0885-M6 | packages/telegram/src/pending.ts | a reply to a closed secret question was handled as any reply | `pending items go to Telegram > a secret question has no button, and a reply to it reaches no answer, chat or record` |
 | T-0885-M7 | packages/telegram/src/source.ts | a dropped reply's text was recorded as the event summary | `pending items go to Telegram > a secret question has no button, and a reply to it reaches no answer, chat or record` |
 | T-0885-M8 | packages/telegram/src/state.ts | the secret mark was not read back from the state file | `pending items go to Telegram > a secret question has no button, and a reply to it reaches no answer, chat or record` |
+
+## T-0892: free-text answers by reply
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0892-M1 | packages/telegram/src/pending.ts | a form of one free-text question was built from the item's actions and choices | `free-text questions in Telegram > a text question has no action button, and a reply to it is the answer` |
+| T-0892-M2 | packages/telegram/src/pending.ts | a reply to a free-text question was an ordinary message | `free-text questions in Telegram > a text question has no action button, and a reply to it is the answer` |
+| T-0892-M3 | packages/telegram/src/pending.ts | a tap on a form question's choice answered it with `choice` instead of the form's answers | `free-text questions in Telegram > a form of several questions is one message each, and the last answer sends them all` |
+| T-0892-M4 | packages/telegram/src/pending.ts | the first answer sent the form without waiting for the other questions | `free-text questions in Telegram > a form of several questions is one message each, and the last answer sends them all` |
+| T-0892-M5 | packages/telegram/src/state.ts | a kept answer was not read back from the state file | `free-text questions in Telegram > a form of several questions is one message each, and the last answer sends them all` |
+| T-0892-M6 | packages/telegram/src/pending.ts | a question with a kept answer was answered again | `free-text questions in Telegram > a form of several questions is one message each, and the last answer sends them all` |
+| T-0892-M7 | packages/telegram/src/pending.ts | a message with a kept answer was not closed when the form was answered elsewhere | `free-text questions in Telegram > a form answered elsewhere closes every message, also one with a kept answer` |
+| T-0892-M8 | packages/telegram/src/pending.ts | the last answer was kept before the client took it | `free-text questions in Telegram > a refused form leaves the last question open to answer again` |
+| T-0892-M9 | packages/telegram/src/pending.ts | an answer longer than the kernel takes was kept | `free-text questions in Telegram > an answer too long for a form is refused and not kept` |
+| T-0892-M10 | packages/telegram/src/pending.ts | an item with one question's message sent counted as sent | `free-text questions in Telegram > a question's message that did not go is sent by the next pass, and no other is sent again` |
+| T-0892-M11 | packages/telegram/src/pending.ts | a form with several choices to pick and no free text was asked question by question | `free-text questions in Telegram > a form with several choices to pick and no free text is answered in the app` |
+| T-0892-M12 | packages/telegram/src/pending.ts | a question of several choices did not list a choice without a description | `free-text questions in Telegram > a question of several choices with free text lists them and takes a reply` |
+| T-0892-M13 | packages/telegram/src/pending.ts, packages/telegram/src/source.ts | a message that replied to nothing answered the open text question | `free-text questions in Telegram > a plain message while a text question waits goes to the chat` |
+| T-0892-M14 | packages/telegram/src/pending.ts | only a form of secret questions alone was treated as secret | `free-text questions in Telegram > a form with a secret question among others is one message whose reply is dropped` |
+| T-0892-M15 | packages/telegram/src/pending.ts | a question's code was left out of its message | `free-text questions in Telegram > a text question has no action button, and a reply to it is the answer` |
+| T-0892-M16 | packages/telegram/src/pending.ts | the first message of a form showed a prompt that holds every question's text | `free-text questions in Telegram > a message of a form whose prompt joins the questions asks only its own` |
+| T-0892-M17 | packages/telegram/src/pending.ts | an answer was shown whole after "answered:" | `free-text questions in Telegram > a long answer is cut to 200 characters wherever it is shown` |
+| T-0892-M18 | packages/telegram/src/pending.ts | a message of a multi-question form answered elsewhere was labelled from the object's history | `free-text questions in Telegram > a form of several questions answered elsewhere takes no message's words from the history` |

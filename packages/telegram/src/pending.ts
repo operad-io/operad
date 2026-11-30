@@ -15,6 +15,12 @@
  * button, and a reply to it is dropped, so the text reaches no chat and no
  * record.
  *
+ * A form with free text, or with several questions, is sent as one message per
+ * question: a choice is a button, own words are a reply. The answers are kept
+ * until each question has one and then go to the client as one answer. A form
+ * with a question that cannot be answered here (several choices to pick and no
+ * free text) is answered in the app.
+ *
  * An action that needs a note, and a free answer, are answered by replying to
  * the item's message. After an answer, from Telegram or anywhere else, the
  * buttons go and the message reads "answered: X".
@@ -28,9 +34,12 @@
 
 import { CHAT_TYPE, chatData } from "@operad-io/chat";
 import {
+  MAX_QUESTION_ANSWER_TEXT,
   messageOf,
   parseObjectId,
   type Actor,
+  type AskQuestion,
+  type AskQuestionAnswer,
   type ClientApi,
   type PendingItem,
   type SourceContext,
@@ -43,7 +52,15 @@ import { telegramChunks } from "./format.ts";
 import { telegramChatsOf } from "./replies.ts";
 import { delay } from "./source.ts";
 import { telegramSettings, type TelegramSettings } from "./settings.ts";
-import { prunePending, readPending, writePending, type PendingState, type SentItem, type SentOption } from "./state.ts";
+import {
+  prunePending,
+  readPending,
+  writePending,
+  type PendingState,
+  type SentItem,
+  type SentOption,
+  type SentQuestion,
+} from "./state.ts";
 
 /** The `via` of every answer this plugin gives. */
 const VIA = "telegram";
@@ -53,6 +70,12 @@ const TEXT_MAX = 3_500;
 
 /** What a secret question's message says in place of buttons. */
 const ANSWER_IN_APP = "Answer this in the app. Do not send it here.";
+
+/** What a form that cannot be answered here says in place of buttons. */
+const FORM_IN_APP = "Answer this in the app.";
+
+/** The longest answer shown after "answered:", so the message stays within Telegram's limit. */
+const ANSWERED_MAX = 200;
 
 /** What a reply to a secret question's message gets. */
 const SECRET_DROPPED = "That was not passed on. Answer this in the app, and delete your message here.";
@@ -97,22 +120,19 @@ function itemKey(item: { readonly runId: string; readonly waitId?: string | unde
   return `${item.runId}/${item.waitId ?? ""}`;
 }
 
-/** The part of a state key that names the item, without the Telegram chat. */
-function itemKeyOf(key: string): string {
-  return key.slice(0, key.lastIndexOf("/"));
-}
-
 /** The message that shows one item. */
 interface ItemMessage {
   readonly text: string;
   readonly options: readonly SentOption[];
   readonly secret?: true | undefined;
+  /** The question of a form this message asks. */
+  readonly question?: SentQuestion | undefined;
 }
 
-/** An item and the message `/pending` will send for it. */
+/** An item and the messages `/pending` will send for it. */
 interface PlannedItem {
   readonly item: PendingItem;
-  readonly message: ItemMessage;
+  readonly messages: readonly ItemMessage[];
 }
 
 /** The items `/pending` prepared for one Telegram chat, and the way to let the pass go. */
@@ -160,6 +180,79 @@ function bounded(lines: readonly string[]): string {
 function secretMessage(item: PendingItem): ItemMessage {
   const urls = (item.questions ?? []).flatMap((question) => (question.url === undefined ? [] : [question.url]));
   return { text: bounded([...headLines(item), ...urls, ANSWER_IN_APP]), options: [], secret: true };
+}
+
+function takesOneChoice(question: AskQuestion): boolean {
+  return question.multiple !== true && (question.choices?.length ?? 0) > 0;
+}
+
+/**
+ * The form this side asks question by question, or `"app"` for one that cannot
+ * be answered here. Undefined for a secret question, for no form, and for one
+ * question that only takes one choice, which is asked as any choice is.
+ */
+function formOf(item: PendingItem): readonly AskQuestion[] | "app" | undefined {
+  const questions = item.questions ?? [];
+  const first = questions[0];
+  if (item.waitId === undefined || first === undefined) return undefined;
+  if (questions.some((question) => question.secret === true)) return undefined;
+  if (questions.length === 1 && first.freeText !== true && takesOneChoice(first)) return undefined;
+  const here = questions.every((question) => question.freeText === true || takesOneChoice(question));
+  return here ? questions : "app";
+}
+
+/** The state keys of the messages an item has in one chat: one, or one per question of a form. */
+function keysOf(item: PendingItem, chatId: number): readonly string[] {
+  const key = stateKey(item, chatId);
+  const form = formOf(item);
+  if (form === undefined || form === "app" || form.length === 1) return [key];
+  return form.map((_, index) => `${key}/${index}`);
+}
+
+/** The message that asks one question of a form; the first one also says what the item is. */
+function questionMessage(item: PendingItem, form: readonly AskQuestion[], question: AskQuestion, index: number): ItemMessage {
+  const head = index === 0 ? headLines(item) : [];
+  // A harness's prompt is every question's text joined; a message asks only its own.
+  const asksOthers = form.some((other) => other.id !== question.id && item.prompt.includes(other.text));
+  const lines = asksOthers ? head.filter((line) => line !== item.prompt) : head;
+  if (!lines.some((line) => line.includes(question.text))) lines.push(question.text);
+  if (question.url !== undefined) lines.push(question.url);
+  if (question.code !== undefined) lines.push(question.code);
+  const choices = question.choices ?? [];
+  for (const choice of choices) {
+    // A question that takes several choices has no buttons, so each is listed.
+    if (choice.description !== undefined) lines.push(`${choice.label}: ${choice.description}`);
+    else if (question.multiple === true) lines.push(choice.label);
+  }
+  const options: readonly SentOption[] = takesOneChoice(question)
+    ? choices.map((choice) => ({ label: choice.label, how: "choice", choice: choice.label }))
+    : [];
+  if (question.freeText === true) {
+    lines.push(
+      options.length === 0
+        ? "Reply to this message with your answer."
+        : "Reply to this message to answer in your own words.",
+    );
+  }
+  return {
+    text: bounded(lines),
+    options,
+    question: { id: question.id, freeText: question.freeText === true, parts: form.length },
+  };
+}
+
+/** The words an answer to one question shows after "answered:". */
+function wordsOf(answer: AskQuestionAnswer): string {
+  return answer.text ?? answer.choices?.join(", ") ?? "";
+}
+
+function clipped(words: string): string {
+  return words.length > ANSWERED_MAX ? `${words.slice(0, ANSWERED_MAX)}…` : words;
+}
+
+/** What a message was already answered with, whether or not its form is sent yet. */
+function answeredAlready(sent: SentItem): string | undefined {
+  return sent.answered ?? (sent.given === undefined ? undefined : clipped(wordsOf(sent.given)));
 }
 
 /** The name a fact carries for an option: a raw choice or an action's own name. */
@@ -286,18 +379,17 @@ export class PendingSender implements PendingResponder {
       if (!this.answerable(item)) continue;
       waiting.add(itemKey(item));
       const targets = await this.targetsOf(item);
-      const fresh = targets.filter((chatId) => this.state[stateKey(item, chatId)] === undefined);
+      const fresh = targets.filter((chatId) => !this.wasSent(item, chatId));
       if (fresh.length === 0) continue;
-      const built = await this.build(item);
-      if (built === undefined) continue;
+      const messages = await this.build(item);
       for (const chatId of fresh) {
         if (this.stopped) return;
-        await this.send(item, chatId, built);
+        await this.sendMissing(item, chatId, messages);
       }
     }
     for (const [key, sent] of Object.entries(this.state)) {
       if (this.stopped) return;
-      if (sent.answered !== undefined || waiting.has(itemKeyOf(key))) continue;
+      if (sent.answered !== undefined || waiting.has(itemKey(sent))) continue;
       await this.settle(key, sent, await this.answeredWith(sent));
     }
   }
@@ -322,13 +414,13 @@ export class PendingSender implements PendingResponder {
       let already = 0;
       for (const item of await this.client.pending()) {
         if (!this.answerable(item)) continue;
-        if (this.state[stateKey(item, target)] !== undefined) {
+        if (this.wasSent(item, target)) {
           already += 1;
           continue;
         }
-        const built = await this.build(item);
-        if (built === undefined) continue;
-        items.push({ item, message: built });
+        const messages = await this.build(item);
+        if (messages.length === 0) continue;
+        items.push({ item, messages });
       }
       const total = items.length + already;
       const line =
@@ -397,8 +489,21 @@ export class PendingSender implements PendingResponder {
   private async sendPlanned(target: number, items: readonly PlannedItem[]): Promise<void> {
     for (const entry of items) {
       if (this.stopped) return;
-      if (this.state[stateKey(entry.item, target)] !== undefined) continue;
-      await this.send(entry.item, target, entry.message);
+      await this.sendMissing(entry.item, target, entry.messages);
+    }
+  }
+
+  private wasSent(item: PendingItem, chatId: number): boolean {
+    return keysOf(item, chatId).every((key) => this.state[key] !== undefined);
+  }
+
+  /** Sends the item's messages this chat does not have yet, in order; a failed one stops the rest. */
+  private async sendMissing(item: PendingItem, chatId: number, messages: readonly ItemMessage[]): Promise<void> {
+    const keys = keysOf(item, chatId);
+    for (const [index, message] of messages.entries()) {
+      const key = keys[index];
+      if (key === undefined || this.state[key] !== undefined) continue;
+      if (this.stopped || !(await this.send(key, item, chatId, message))) return;
     }
   }
 
@@ -437,9 +542,12 @@ export class PendingSender implements PendingResponder {
     return [...targets];
   }
 
-  /** The text of an item's message and what it offers. */
-  private async build(item: PendingItem): Promise<ItemMessage | undefined> {
-    if (item.questions?.some((question) => question.secret === true) === true) return secretMessage(item);
+  /** The messages of an item and what each offers; none when there is nothing to offer. */
+  private async build(item: PendingItem): Promise<readonly ItemMessage[]> {
+    if (item.questions?.some((question) => question.secret === true) === true) return [secretMessage(item)];
+    const form = formOf(item);
+    if (form === "app") return [{ text: bounded([...headLines(item), FORM_IN_APP]), options: [] }];
+    if (form !== undefined) return form.map((question, index) => questionMessage(item, form, question, index));
     const infos = await this.actionsOf(item);
     const names = item.choices.length > 0 ? item.choices : item.actions.map((action) => action.action);
     const built: BuiltOption[] = [];
@@ -481,7 +589,7 @@ export class PendingSender implements PendingResponder {
     if (built.length === 0 && item.waitId !== undefined) {
       built.push({ option: { label: "answer", how: "free", note: "required" } });
     }
-    if (built.length === 0) return undefined;
+    if (built.length === 0) return [];
     const ordered = orderedOptions(built);
     const options = ordered.map((entry) => entry.option);
 
@@ -499,7 +607,7 @@ export class PendingSender implements PendingResponder {
             : `Reply to this message to ${option.label}; your reply is the note.`,
       );
     }
-    return { text: bounded(lines), options };
+    return [{ text: bounded(lines), options }];
   }
 
   /** The actions an item's object offers, with what each needs; none when they cannot be read. */
@@ -512,8 +620,9 @@ export class PendingSender implements PendingResponder {
     }
   }
 
-  private async send(item: PendingItem, chatId: number, message: ItemMessage): Promise<void> {
-    const { text, options, secret } = message;
+  /** Sends one message of an item and remembers it under `key`; false when it did not go. */
+  private async send(key: string, item: PendingItem, chatId: number, message: ItemMessage): Promise<boolean> {
+    const { text, options, secret, question } = message;
     const keyboard: InlineButton[][] = [];
     options.forEach((option, index) => {
       if (option.note !== "required") keyboard.push([{ text: option.label, data: buttonData(index) }]);
@@ -527,11 +636,11 @@ export class PendingSender implements PendingResponder {
         signal: this.controller.signal,
       });
     } catch (error) {
-      if (this.stopped) return;
+      if (this.stopped) return false;
       await this.ctx.logger.write(`could not send pending item ${item.runId} to ${chatId}: ${messageOf(error)}`);
-      return;
+      return false;
     }
-    this.remember(stateKey(item, chatId), {
+    this.remember(key, {
       runId: item.runId,
       ...(item.waitId === undefined ? {} : { waitId: item.waitId }),
       ...(item.object === undefined ? {} : { object: item.object }),
@@ -541,12 +650,15 @@ export class PendingSender implements PendingResponder {
       options,
       at: this.clock(),
       ...(secret === undefined ? {} : { secret }),
+      ...(question === undefined ? {} : { question }),
     });
+    return true;
   }
 
   /** What an item answered somewhere else was answered with: the latest action run on its object since it was sent. */
   private async answeredWith(sent: SentItem): Promise<string | undefined> {
-    if (sent.object === undefined) return undefined;
+    // What one question of several was answered with cannot be told from outside.
+    if (sent.object === undefined || (sent.question?.parts ?? 1) > 1) return undefined;
     const ref = parseObjectId(sent.object, { allowEmptyId: true });
     if (ref === undefined) return undefined;
     let latest: string | undefined;
@@ -598,15 +710,58 @@ export class PendingSender implements PendingResponder {
 
   /** Changes the other copies of an item that was answered in one chat, with the same words. */
   private async settleSiblings(key: string, label: string): Promise<void> {
-    for (const [other, copy] of Object.entries(this.state)) {
-      if (other === key || copy.answered !== undefined || itemKeyOf(other) !== itemKeyOf(key)) continue;
+    const answered = this.state[key];
+    if (answered === undefined) return;
+    for (const [other, copy] of this.copiesOf(answered)) {
+      if (other === key || copy.answered !== undefined) continue;
       await this.settle(other, copy, label);
     }
   }
 
+  /** Every sent message of the same item, in every chat. */
+  private copiesOf(sent: SentItem): [string, SentItem][] {
+    return Object.entries(this.state).filter(([, copy]) => itemKey(copy) === itemKey(sent));
+  }
+
+  /**
+   * Takes one question's answer. It is kept until every question of the form has
+   * one in this chat; the last one sends them all as the item's answer. Returns
+   * the client's refusal, and then that question stays open.
+   */
+  private async give(key: string, sent: SentItem, answer: AskQuestionAnswer, actor: Actor): Promise<string | undefined> {
+    const others = this.copiesOf(sent).flatMap(([other, copy]) =>
+      other !== key && copy.chatId === sent.chatId && copy.given !== undefined ? [copy.given] : [],
+    );
+    const answers = [...others, answer];
+    if (answers.length < (sent.question?.parts ?? 1)) {
+      this.remember(key, { ...sent, given: answer });
+      await this.rewrite(sent, `answered: ${clipped(wordsOf(answer))}`);
+      return undefined;
+    }
+    if (sent.waitId === undefined) return "this item names no question";
+    try {
+      await this.client.answer({ runId: sent.runId, waitId: sent.waitId, choice: undefined, answers, actor });
+    } catch (error) {
+      return messageOf(error);
+    }
+    // Every copy reads what its own question was answered with.
+    const words = new Map(answers.map((entry) => [entry.id, wordsOf(entry)]));
+    for (const [other, copy] of this.copiesOf(sent)) {
+      if (copy.answered !== undefined || copy.question === undefined) continue;
+      await this.settle(other, copy, words.get(copy.question.id));
+    }
+    return undefined;
+  }
+
   /** Changes the message of an answered item: the buttons go, the text ends "answered: X". */
   private async settle(key: string, sent: SentItem, label: string | undefined): Promise<void> {
-    const words = label === undefined ? "answered" : `answered: ${label}`;
+    const shown = label === undefined ? undefined : clipped(label);
+    await this.rewrite(sent, shown === undefined ? "answered" : `answered: ${shown}`);
+    this.remember(key, { ...sent, answered: shown ?? "answered" });
+  }
+
+  /** Changes a sent message: the buttons go and `words` follow its text. */
+  private async rewrite(sent: SentItem, words: string): Promise<void> {
     try {
       await this.api.editMessage({
         chatId: sent.chatId,
@@ -618,7 +773,6 @@ export class PendingSender implements PendingResponder {
       if (this.stopped) return;
       await this.ctx.logger.write(`could not change the message of pending item ${sent.runId}: ${messageOf(error)}`);
     }
-    this.remember(key, { ...sent, answered: label ?? "answered" });
   }
 
   private remember(key: string, item: SentItem): void {
@@ -656,8 +810,9 @@ export class PendingSender implements PendingResponder {
         return true;
       }
       const { key, sent } = found;
-      if (sent.answered !== undefined) {
-        await this.tell(callback.id, `already answered: ${sent.answered}`);
+      const earlier = answeredAlready(sent);
+      if (earlier !== undefined) {
+        await this.tell(callback.id, `already answered: ${earlier}`);
         return true;
       }
       const index = /^o:(\d+)$/.exec(callback.data ?? "")?.[1];
@@ -666,7 +821,15 @@ export class PendingSender implements PendingResponder {
         await this.tell(callback.id, "this button is no longer valid");
         return true;
       }
-      const { refusal, value } = await this.answer(sent, option, { via: VIA, id: String(callback.from.id) }, undefined);
+      const actor: Actor = { via: VIA, id: String(callback.from.id) };
+      if (sent.question !== undefined) {
+        const picked = { id: sent.question.id, choices: [option.choice ?? option.label] };
+        const refused = await this.give(key, sent, picked, actor);
+        await this.tell(callback.id, refused);
+        if (refused !== undefined) await this.pass().catch(() => undefined);
+        return true;
+      }
+      const { refusal, value } = await this.answer(sent, option, actor, undefined);
       if (refusal === undefined && (await this.stillWaits(sent))) {
         // The action answered nothing, such as a proposal's review: show what
         // it gave and leave the buttons.
@@ -700,11 +863,26 @@ export class PendingSender implements PendingResponder {
       }
       const noted = sent.options.filter((option) => option.note !== undefined);
       // A reply to an item with nothing to say in a reply is an ordinary message.
-      if (noted.length === 0) return false;
+      if (noted.length === 0 && sent.question?.freeText !== true) return false;
       const reply = (words: string): Promise<number> =>
         this.api.sendMessage({ chatId: message.chat.id, text: words, signal: this.controller.signal });
-      if (sent.answered !== undefined) {
-        await reply(`already answered: ${sent.answered}`).catch(() => undefined);
+      const earlier = answeredAlready(sent);
+      if (earlier !== undefined) {
+        await reply(`already answered: ${earlier}`).catch(() => undefined);
+        return true;
+      }
+      if (sent.question !== undefined) {
+        // Checked now: a kept answer the client later refused could not be given again.
+        if (text.length > MAX_QUESTION_ANSWER_TEXT) {
+          await reply(`An answer holds at most ${MAX_QUESTION_ANSWER_TEXT} characters.`).catch(() => undefined);
+          return true;
+        }
+        const actor: Actor = { via: VIA, id: String(message.from?.id) };
+        const refused = await this.give(key, sent, { id: sent.question.id, text }, actor);
+        if (refused !== undefined) {
+          await reply(refused).catch(() => undefined);
+          await this.pass().catch(() => undefined);
+        }
         return true;
       }
       let option = noted[0];

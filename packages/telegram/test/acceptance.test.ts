@@ -330,6 +330,48 @@ test("from the first Telegram message to an answered pending item", async () => 
   await w.close();
 });
 
+test("a form the agent asks is answered by a tap and a reply, and the agent gets both answers", async () => {
+  const root = await mkdtemp(join(tmpdir(), "telegram-form-"));
+  roots.push(root);
+  const w = await createTelegramWorld({
+    root,
+    users: [42],
+    follow: true,
+    agent: async (ctx, params) => {
+      if (!String(params.prompt).includes("deploy")) return { result: "done", data: { finalMessage: "Hi", sessionId: "s-1" } };
+      const answer = await ctx.ask({
+        prompt: "About the deploy",
+        questions: [
+          { id: "where", text: "Where to?", choices: [{ label: "staging" }, { label: "production" }] },
+          { id: "tag", text: "Which tag?", freeText: true },
+        ],
+        graceSecs: 600,
+      });
+      return { result: "done", data: { finalMessage: JSON.stringify(answer.answers), sessionId: "s-1" } };
+    },
+  });
+  const { ctx, runners } = serveLoop(w, root);
+  const api = new LongPollApi();
+  const plugin = startPlugin(ctx, api);
+  await plugin.ready;
+  api.deliver(update(100, 42, 555, "please deploy"));
+  await api.until(() => api.sent.length === 2);
+  const [where, tag] = api.sent;
+  const button = where?.keyboard?.flat()[0];
+  if (where === undefined || tag === undefined || button === undefined) throw new Error("no questions");
+  expect(tag.keyboard).toBeUndefined();
+
+  api.deliver(tap(101, 42, 555, where.messageId, button.data), replyUpdate(102, 42, 555, "v1.2", tag.messageId));
+  await api.until(() => api.sent.length === 3);
+  await Promise.all(runners);
+  const text = api.sent[2]?.text ?? "";
+  expect(text).toContain("staging");
+  expect(text).toContain("v1.2");
+  expect(await w.views.pending()).toEqual([]);
+  await plugin.stop();
+  await w.close();
+});
+
 test("the telegram plugin starts and stops typing through a real chat reply run", async () => {
   const root = await mkdtemp(join(tmpdir(), "telegram-typing-plugin-"));
   roots.push(root);
