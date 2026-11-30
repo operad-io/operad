@@ -12,6 +12,7 @@ import {
   isRecord,
   messageOf,
   type ActionTypeDefinition,
+  type CoveredWait,
   type JsonValue,
   type ObjectRef,
   type ObjectStore,
@@ -32,6 +33,9 @@ export const LOGIN_EVENT = "login";
 
 /** The source of that event; the bot plugin owns the login, not a client. */
 export const LOGIN_SOURCE = "bot";
+
+/** The flow that runs a bot's login. */
+const LOGIN_FLOW = "bot:login";
 
 /**
  * The harness whose login a bot uses: the agent it names when that agent
@@ -163,7 +167,7 @@ export async function runLogin(ctx: StepContext, _params: unknown): Promise<Plug
 
 /** The flow a person's login starts: the step, then the matching end. */
 export const loginFlow = defineFlow({
-  name: "bot:login",
+  name: LOGIN_FLOW,
   entry: "login",
   steps: [
     {
@@ -207,7 +211,7 @@ export const loginAction: ActionTypeDefinition = {
       throw new BotError("this host cannot start a login");
     }
     const active = await ctx.runLookup?.active(`${BOT_TYPE}:${ctx.object.id}`);
-    if (active?.some((run) => run.flow === "bot:login") === true) {
+    if (active?.some((run) => run.flow === LOGIN_FLOW) === true) {
       return "a login is already waiting";
     }
     const harness =
@@ -234,11 +238,14 @@ export const loginAction: ActionTypeDefinition = {
 
 /**
  * The open bot chats with a message no reply answered, by the bot whose login
- * would sign their agent in (`botFor`, as a failed reply names it, ADR 0027 D7).
+ * would sign their agent in (as a failed reply names it, ADR 0027 D7). They are
+ * read from the stored chats alone: no client or agent argument names one.
  */
 async function chatsWaiting(
   store: ObjectStore,
-  botFor: (agent: string, own: string) => string | undefined,
+  bots: Readonly<Record<string, unknown>>,
+  loaded: readonly string[],
+  canLogin: ((harness: string) => boolean) | undefined,
 ): Promise<ReadonlyMap<string, readonly ObjectRef[]>> {
   const found = new Map<string, ObjectRef[]>();
   let cursor: string | undefined;
@@ -248,7 +255,7 @@ async function chatsWaiting(
       const chat = chatData(object.data);
       const parent = chat.parent ?? "";
       if (chat.closed || chat.run === true || !parent.startsWith(`${BOT_TYPE}:`)) continue;
-      const bot = botFor(chat.harness, parent.slice(BOT_TYPE.length + 1));
+      const bot = loginBotFor(chat.harness, bots, loaded, canLogin, parent.slice(BOT_TYPE.length + 1));
       if (bot === undefined) continue;
       const read = readChat(store, object.id);
       if (unanswered(read.messages, read.facts).length === 0) continue;
@@ -272,7 +279,7 @@ export async function loginItems(ctx: StandingContext): Promise<readonly Standin
     const harness = loginHarness(settings.harness, loaded, canLogin);
     if (harness === undefined) continue;
     const active = await ctx.runLookup?.active(`${BOT_TYPE}:${name}`);
-    if (active?.some((run) => run.flow === "bot:login") === true) continue;
+    if (active?.some((run) => run.flow === LOGIN_FLOW) === true) continue;
     if ((await ctx.signedIn?.(harness)) !== false) continue;
     items.push({
       id: `login:${name}`,
@@ -283,9 +290,21 @@ export async function loginItems(ctx: StandingContext): Promise<readonly Standin
     });
   }
   if (items.length === 0) return items;
-  const waiting = await chatsWaiting(ctx.store, (agent, own) => loginBotFor(agent, bots, loaded, canLogin, own));
+  const waiting = await chatsWaiting(ctx.store, bots, loaded, canLogin);
   return items.map((item) => {
     const covers = waiting.get(item.object?.id ?? "");
     return covers === undefined ? item : { ...item, covers };
   });
+}
+
+/**
+ * A login's questions cover the chats that wait for that bot's login, as the
+ * login item did before the run started.
+ */
+export async function loginWaitCovers(ctx: StandingContext, wait: CoveredWait): Promise<readonly ObjectRef[]> {
+  if (wait.flow !== LOGIN_FLOW || wait.object.type !== BOT_TYPE) return [];
+  const loaded = ctx.harnesses ?? ctx.loaded;
+  const bots = readBots(ctx.home, ctx.settings);
+  const waiting = await chatsWaiting(ctx.store, bots, loaded, stepCanLogin(ctx.stepLoaded));
+  return waiting.get(wait.object.id) ?? [];
 }

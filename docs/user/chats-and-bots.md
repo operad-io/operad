@@ -394,7 +394,10 @@ bound to it gets it with buttons. Answering it there or in Pending is the same
 action, and both drop it. A proposal you make yourself, or a routine's run
 makes, shows only in Pending. While a bot is not logged in, the login item shows
 in the same way with each chat whose message waits for it; there the failed
-reply's line says how to log in.
+reply's line says how to log in. Once the login runs, its questions (the
+provider, the API key, the model) show in those chats too, and answering one
+there or in Pending is the same answer. The key is a secret: it never appears in
+a chat or in history.
 
 `bot:approve` applies a pending proposal and `bot:reject` rejects it. A proposal
 that is not pending still shows its state.

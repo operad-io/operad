@@ -37,7 +37,7 @@ import {
 } from "./bot.ts";
 import { MEMORY_COMMIT_STEP, memoryNotes, wikiDirectoryOfHome } from "@operad-io/memory";
 import { createBot, knownMcpServers, knownSkills } from "./create.ts";
-import { LOGIN_EVENT, LOGIN_SOURCE, loginAction, loginFlow, loginItems, runLogin as runLoginStep, runLoginTarget } from "./login.ts";
+import { LOGIN_EVENT, LOGIN_SOURCE, loginAction, loginFlow, loginItems, loginWaitCovers, runLogin as runLoginStep, runLoginTarget } from "./login.ts";
 import { chatSetupAction, runSetup, setupDevPrompt, setupPrompt, setupTitle } from "./setup.ts";
 import { ingestReports, runMcpCommand } from "./mcp-proposals.ts";
 import {
@@ -933,6 +933,7 @@ export function createBotPlugin() {
       await syncBots(ctx.store, ctx.home, ctx.settings);
       return [...(await proposalItems(ctx.store)), ...(await tidyItems(ctx.store)), ...(await loginItems(ctx))];
     },
+    waitCovers: loginWaitCovers,
     // The bot is its own source for its scheduled prompts and its nightly
     // memory tidy. It declares `start` while staying a domain plugin, so
     // `serve` starts it like any source.
