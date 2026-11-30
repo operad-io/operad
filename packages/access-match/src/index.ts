@@ -949,8 +949,18 @@ function matchMcp(profile: AccessProfile, call: ToolCall): Verdict {
  */
 function levelAsksWrite(level: AccessLevel | undefined, normal: string, cwd: string): boolean {
   if (level === "ask") return true;
-  if (level === "edits") return !isUnder(normal, posix.resolve(cwd));
+  if (level === "edits") return !isUnder(normal, posix.resolve(cwd)) || claudeConfiguration(normal, cwd);
   return false;
+}
+
+/**
+ * Whether a path below the working directory is one claude reads as its own
+ * configuration: anything in a `.claude` directory, or an `.mcp.json`. Those can
+ * add commands that run outside the profile.
+ */
+function claudeConfiguration(normal: string, cwd: string): boolean {
+  const segments = segmentsBelow(normal, cwd);
+  return segments.includes(".claude") || segments.at(-1) === ".mcp.json";
 }
 
 export function match(given: AccessProfile, call: ToolCall, options: MatchOptions = {}): Verdict {

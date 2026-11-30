@@ -97,6 +97,10 @@ profile, so some files are held back there, at any depth:
   known to only read counts as a write when it names one. Reading stays allowed;
   commands such as `git commit` that name no such path are judged as before.
 
+claude's own configuration can name hooks, allow rules and servers. At `plan`,
+`ask` and `edits`, a write to anything in a `.claude` directory, or to an
+`.mcp.json`, asks, at any depth in the working directory. `full` does not ask.
+
 operad's own git commands do not run what an agent may have configured. In the
 memory and wiki repositories they turn off the file monitor, hooks, commit
 signing, external diffs, text conversions and the repository's own filters. A

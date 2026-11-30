@@ -259,6 +259,10 @@ for reads and writes, at every level. At `plan`, `ask` and `edits`, a `write` or
 command not known to only read that names one. An `alwaysAllow` entry lifts
 neither.
 
+At `edits`, a `write` or `edit` to anything in a `.claude` directory, or to an
+`.mcp.json`, at any depth asks, as at `plan` and `ask`; an `alwaysAllow` entry
+for the exact call lifts it.
+
 ## What it cannot see
 
 Lexical means the file system is never asked. These pass:
