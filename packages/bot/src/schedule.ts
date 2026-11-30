@@ -472,9 +472,13 @@ export function followUpInstruction(chat: string): string {
   return `To look at something again later in this chat (chat ${chat}), set a follow-up: call the operad \`command\` tool with plugin \`bot\`, verb \`follow-up\`, args [\`${chat}\`, \`--at\`, <a time such as "2026-12-01 09:00" or "+2h">, \`--do\`, <one sentence of what to do>]. It takes effect at once; at most 5 not yet due per chat and at most 30 days ahead. Verb \`follow-ups\` with args [\`${chat}\`] lists them, and with \`--cancel\`, <id> cancels one. When it is due you are sent that sentence here.`;
 }
 
+/** The line telling the agent how a change asked for in a chat becomes a task (ADR 0030 D17). */
+export const TASK_INSTRUCTION =
+  'When I ask for a change in a repository, such as "add a greeting to <repository>", do not change its files: make it a task. Call the operad `command` tool with plugin `dev`: verb `repo`, args [`list`] finds the repository; verb `plan`, args [`add`, `--repo`, <name>, `--slug`, <short-name>, `--title`, <title>], with my request as input, answers with the plan\'s id; verb `task`, args [`add`, `--repo`, <name>, `--plan`, <plan id>, `--slug`, <short-name>, `--title`, <title>], with a brief you write as input: what to change and how to tell it is done. A short name is a-z, 0-9 and -. Then tell me what the brief says. Nothing starts until I confirm the plan, here or in Pending; leave that to me. A repository that is not listed needs Setup Dev first.';
+
 /** The text and place a bot chat starts with. */
 export function scheduledChatContext(chat: string): { readonly text: string; readonly where: string } {
-  const line = `${SCHEDULE_INSTRUCTION} ${followUpInstruction(chat)} ${SETUP_DEV_INSTRUCTION} ${SETUP_GIT_INSTRUCTION} ${SETUP_INSTRUCTION}`;
+  const line = `${SCHEDULE_INSTRUCTION} ${followUpInstruction(chat)} ${TASK_INSTRUCTION} ${SETUP_DEV_INSTRUCTION} ${SETUP_GIT_INSTRUCTION} ${SETUP_INSTRUCTION}`;
   return { text: line, where: line };
 }
 

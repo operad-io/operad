@@ -30,6 +30,7 @@ import {
   type TaskActionName,
 } from "./refusals.ts";
 import { waitAccepts, type WaitAction } from "./waits.ts";
+import { rereadChats } from "./chat-confirm.ts";
 import {
   cancelPlan,
   cancelTask,
@@ -471,7 +472,7 @@ export const actions: readonly ActionTypeDefinition[] = [
     why: planWhy("confirm"),
     settled: planSettled("confirm"),
     async run(ctx) {
-      await confirmPlan(ctx.store, ctx.object.id);
+      await rereadChats(ctx, await confirmPlan(ctx.store, ctx.object.id));
     },
   },
   {
@@ -488,7 +489,7 @@ export const actions: readonly ActionTypeDefinition[] = [
     why: taskWhy("confirm"),
     settled: taskSettled("confirm"),
     async run(ctx) {
-      await confirmTask(ctx.store, ctx.object.id);
+      await rereadChats(ctx, await confirmTask(ctx.store, ctx.object.id));
     },
   },
   {
@@ -507,6 +508,7 @@ export const actions: readonly ActionTypeDefinition[] = [
         runs: ctx.runs,
         home: ctx.home,
       });
+      await rereadChats(ctx, cancelled.plan);
       const lines = [
         ...(cancelled.merged.length === 0
           ? []
@@ -533,6 +535,7 @@ export const actions: readonly ActionTypeDefinition[] = [
         runs: ctx.runs,
         home: ctx.home,
       });
+      await rereadChats(ctx, cancelled.task);
       return cancelled.alreadyMerged ?? cancelled.note;
     },
   },

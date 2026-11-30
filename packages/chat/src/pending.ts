@@ -6,8 +6,8 @@
  * the object's plugin shows.
  */
 
-import { isRecord, parseObjectId, type FactWriter, type JsonValue, type ObjectStore, type PluginFact } from "@operad-io/engine";
-import { chatRef } from "./model.ts";
+import { isRecord, parseObjectId, type CommandContext, type FactWriter, type JsonValue, type ObjectStore, type PluginFact } from "@operad-io/engine";
+import { CHAT_TYPE, chatData, chatRef } from "./model.ts";
 
 /** The fact that refers a chat to an object; written again when the object is decided, so the chat is read again. */
 export const PENDING_FACT = "chat.pending";
@@ -26,6 +26,18 @@ export interface ChatPending extends ChatReference {
   readonly object: string;
   readonly title: string;
   readonly actions: string[];
+}
+
+/**
+ * The chat whose agent runs this command (ADR 0013 D4). Undefined when a person
+ * or another client runs it, and for a run of a routine, which is not a chat.
+ */
+export async function callingChat(ctx: Pick<CommandContext, "caller" | "store">): Promise<string | undefined> {
+  const prefix = `${CHAT_TYPE}:`;
+  if (ctx.caller === undefined || !ctx.caller.startsWith(prefix)) return undefined;
+  const chat = ctx.caller.slice(prefix.length);
+  const stored = await ctx.store.get(CHAT_TYPE, chat);
+  return stored === undefined || chatData(stored.data).run === true ? undefined : chat;
 }
 
 /** Records that `reference` was caused by chat `chatId`, or that it changed. */
