@@ -741,6 +741,36 @@ describe("the channel's sources", () => {
       }
     });
 
+    test("a wait carries its own item's reason, not that of an item that only covers it", async () => {
+      const s = await setup();
+      put(s, "task", "t-1", { title: "One", phase: "ready" });
+      const sent = new Sent();
+      const item = (object: string, prompt: string, covers?: readonly string[]): PendingItem => ({
+        runId: prompt,
+        flow: "demo-flow",
+        step: "gate",
+        prompt,
+        choices: [],
+        actions: [],
+        object,
+        ...(covers === undefined ? {} : { covers }),
+      });
+      const pending = async (): Promise<readonly PendingItem[]> => [
+        item("bot:default", "choose a provider", ["task:t-1"]),
+        item("task:t-1", "ready to merge"),
+      ];
+      const channel = await open(s, sent, { pending });
+      try {
+        const info = await s.log.startRun("demo-flow", "task:t-1");
+        await s.log.append(info.runId, 0, [waitFact("wait:1")]);
+        const waiting = await sent.next();
+        expect(waiting.content).toContain("ready to merge");
+        expect(waiting.content).not.toContain("choose a provider");
+      } finally {
+        await shut(s, channel);
+      }
+    });
+
     test("a block for a state change of a waiting object still carries the wait's prompt", async () => {
       const s = await setup();
       put(s, "task", "t-1", { title: "One", phase: "ready" });

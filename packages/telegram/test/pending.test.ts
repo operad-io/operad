@@ -207,6 +207,86 @@ describe("pending items go to Telegram", () => {
     await w.close();
   });
 
+  test("a login's provider question that covers a bound chat goes there as buttons, and a tap answers it", async () => {
+    const { w, api, chat, client, sender, source } = await setup();
+    client.items = [
+      item({
+        runId: "r-login",
+        waitId: "w-provider",
+        flow: "bot:login",
+        kind: "run",
+        prompt: "Choose a provider",
+        choices: ["one", "two"],
+        object: "bot:default",
+        covers: [`chat:${chat}`],
+      }),
+    ];
+    await sender.sync();
+    expect(api.sent.map((request) => request.chatId)).toEqual([555]);
+    expect(api.sent[0]?.keyboard?.map((row) => row.map((button) => button.text))).toEqual([["one"], ["two"]]);
+    api.updates = [tap(201, 42, 555, 9_000 + api.sent.length, "o:1")];
+    await source.poll();
+    expect(client.answers).toMatchObject([{ runId: "r-login", waitId: "w-provider", choice: "two" }]);
+    await w.close();
+  });
+
+  test("a secret question has no button, and a reply to it reaches no answer, chat or record", async () => {
+    const { w, api, chat, client, ctx } = await setup();
+    const events: unknown[] = [];
+    const watched: SourceContext = {
+      ...ctx,
+      emit: async (event) => {
+        events.push(event);
+        await ctx.emit(event);
+      },
+    };
+    const sender = new PendingSender(watched, { api });
+    const source = new TelegramSource(watched, { api, pending: sender });
+    client.items = [
+      item({
+        runId: "r-login",
+        waitId: "w-key",
+        flow: "bot:login",
+        kind: "run",
+        prompt: "Give the key",
+        questions: [{ id: "value", text: "Key", freeText: true, secret: true, url: "https://example.com/keys" }],
+        object: "bot:default",
+        actions: [ACT_MERGE],
+        covers: [`chat:${chat}`],
+      }),
+    ];
+    await sender.sync();
+    expect(api.sent.map((request) => request.chatId)).toEqual([555]);
+    expect(api.sent[0]?.keyboard).toBeUndefined();
+    expect(api.sent[0]?.text).toBe(
+      "Give the key\n\nhttps://example.com/keys\n\nAnswer this in the app. Do not send it here.",
+    );
+    const card = 9_000 + api.sent.length;
+    const chatFacts = (): string => JSON.stringify(w.store.facts({ type: "chat", id: chat ?? "" }, { limit: 500 }).facts);
+    const before = chatFacts();
+
+    const dropped = async (id: number): Promise<void> => {
+      api.updates = [replyUpdate(id, 42, 555, "sk-secret-0885", card)];
+      await source.poll();
+      expect(api.sent.at(-1)?.text).toBe("That was not passed on. Answer this in the app, and delete your message here.");
+    };
+    await dropped(301);
+    // The question closed, and a new process reads what was sent: still dropped.
+    client.items = [];
+    await sender.sync();
+    expect(readPending(w.home)["r-login/w-key/555"]?.secret).toBe(true);
+    const later = new PendingSender(watched, { api });
+    const reply = replyUpdate(302, 42, 555, "sk-secret-0885", card).message;
+    expect(reply === undefined ? false : await later.handleReply(reply)).toBe("withheld");
+
+    expect(client.answers).toEqual([]);
+    expect(client.acts).toEqual([]);
+    expect(chatFacts()).toBe(before);
+    expect(events.length).toBeGreaterThan(0);
+    expect(JSON.stringify(events)).not.toContain("sk-secret-0885");
+    await w.close();
+  });
+
   test("an item of a bound chat goes to that chat, one button per choice; nothing else goes", async () => {
     const { w, api, chat, client, sender } = await setup();
     client.items = [

@@ -252,3 +252,12 @@ T-0588 added the `bot-tidy` type, which stores one object per bot under the bot'
 | T-0872-M12 | packages/telegram/src/pending.ts | a covering item did not go to the bound chat | `pending items go to Telegram > an item that covers a bound chat goes to that chat, and a review there shows its text and keeps the buttons` |
 | T-0872-M13 | packages/telegram/src/pending.ts | a review settled the item as answered | `pending items go to Telegram > an item that covers a bound chat goes to that chat, and a review there shows its text and keeps the buttons` |
 | T-0872-M14 | packages/telegram/src/progress.ts | the progress message showed what waits | `the progress message of a reply > what waits in the chat is not progress: it goes as its own message with buttons` |
+
+## T-0885: a login's questions in the chat
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0885-M5 | packages/telegram/src/pending.ts | a secret question was built like any other question | `pending items go to Telegram > a secret question has no button, and a reply to it reaches no answer, chat or record` |
+| T-0885-M6 | packages/telegram/src/pending.ts | a reply to a closed secret question was handled as any reply | `pending items go to Telegram > a secret question has no button, and a reply to it reaches no answer, chat or record` |
+| T-0885-M7 | packages/telegram/src/source.ts | a dropped reply's text was recorded as the event summary | `pending items go to Telegram > a secret question has no button, and a reply to it reaches no answer, chat or record` |
+| T-0885-M8 | packages/telegram/src/state.ts | the secret mark was not read back from the state file | `pending items go to Telegram > a secret question has no button, and a reply to it reaches no answer, chat or record` |

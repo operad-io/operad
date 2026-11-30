@@ -183,3 +183,9 @@ All fail in `packages/mcp/test/web-read.test.ts`.
 | T-0875-M16 | packages/mcp/src/web.ts | the text did not say it is material | `the read tool > reads a web page without the memory plugin and says it is material` |
 | T-0875-M17 | packages/mcp/src/web.ts | a read had no time limit | `reading a web page > ends a read when its time limit of 30 seconds passes` |
 | T-0875-M18 | packages/mcp/src/web.ts | the title was not cut | `reading a web page > cuts a long title, which counts toward the size cap` |
+
+## T-0885: a login's questions in the chat
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0885-M4 | packages/mcp/src/channel.ts | an item that only covers the object was taken before its own | `the channel's sources > what the default sends > a wait carries its own item's reason, not that of an item that only covers it` |

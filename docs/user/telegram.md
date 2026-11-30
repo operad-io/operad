@@ -77,6 +77,10 @@ A user whose id is in `telegram.users`, writing in a private chat with the bot:
   your Telegram user id, and as the confirmation when the action asks to confirm.
   A question that carries a command for you to run, such as pi's login, shows it
   in a paragraph of its own under the question.
+  A question that takes a secret, such as an API key, has no button: answer it
+  in the app. A reply to its message is not passed on to anything, and you are
+  asked to delete it. Do not send a secret as an ordinary message: that goes to
+  the chat.
 - Answers an item that needs words, such as a reject or a question with no
   choices, by replying to its message. With several such actions, begin the reply
   with the action's name and a colon, such as `reject:`. Text that is not a reply
@@ -139,7 +143,8 @@ listed user's command runs; one from anyone else is dropped without a reply.
   there is something to show, and a failed progress edit never keeps the reply
   from arriving.
 - Each item waiting in a chat bound to Telegram (a question of the chat, a
-  proposal its agent made, or the login its message waits for), and each item of a
+  proposal its agent made, the login its message waits for, or a question that
+  login asks), and each item of a
   plugin listed in `telegram.pending` (to every listed user). It is one message
   with a button for each choice. A button that answers nothing, such as a
   proposal's `review`, sends what it shows and the buttons stay. After an answer from anywhere (Telegram, the app, the command line)
