@@ -247,3 +247,7 @@ The four rows above reused the ids T-0775-M1 to M4, which the chat package alrea
 | T-0870-M3 | packages/memory/src/index.ts | `memory search` did not declare that it takes stdin | `stdin of a plugin command > memory search finds by the text of a query given as JSON on stdin` |
 | T-0870-M4 | packages/memory/src/index.ts | `memory read` took stdin whatever its arguments | `stdin of a plugin command > memory search and read leave stdin unread when the command line has the arguments` |
 | T-0870-M5 | packages/memory/src/search/command.ts | JSON on stdin won over arguments on the command line | `the memory search commands > words on the command line win over JSON on stdin` |
+| T-0874-M4 | packages/memory/src/memory.ts | the file monitor was not turned off | `operad's git calls in a memory directory > a file monitor written into the repository's settings does not run` |
+| T-0874-M5 | packages/memory/src/memory.ts | hooks were not turned off | `operad's git calls in a memory directory > a hook does not run, in the hooks directory or in one the settings name` |
+| T-0874-M6 | packages/memory/src/memory.ts | a diff ran the configured external diff | `operad's git calls in a memory directory > an external diff and a text conversion do not run` |
+| T-0874-M7 | packages/memory/src/memory.ts | the repository's own filters stayed on | `operad's git calls in a memory directory > a filter of the repository's own settings does not run, and its file is not stored unfiltered` |

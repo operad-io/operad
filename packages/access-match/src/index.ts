@@ -564,6 +564,41 @@ function checkPath(denied: Denied, path: string, cwd: string = denied.cwd, writt
   return ALLOW;
 }
 
+/** The levels at which every write under a git directory is refused. */
+const GIT_WRITE_LEVELS: ReadonlySet<AccessLevel> = new Set(["plan", "ask", "edits"]);
+
+/** The parts of a git directory that can name a command to run; the default denies them. */
+const GIT_DENIED_PARTS = ["config", "hooks"] as const;
+
+/** The segments of `normal` below `cwd`, in lower case; none when it is not below. */
+function segmentsBelow(normal: string, cwd: string): readonly string[] {
+  // A file system that ignores case reads `.GIT` as `.git`.
+  const relative = posix.relative(posix.resolve(cwd).toLowerCase(), normal.toLowerCase());
+  return relative === "" || relative === ".." || relative.startsWith("../") ? [] : relative.split("/");
+}
+
+/**
+ * The refusal of a path in a git directory at any depth below the working
+ * directory. A `.git/config` or `.git/hooks` entry of `denyPaths` covers every
+ * such directory, not only the one at the top, at every level, reads included.
+ * Below `full` every write to a `.git` directory or file is refused too.
+ */
+function nestedGit(profile: AccessProfile, normal: string, cwd: string, writes: boolean, written: string): Verdict {
+  const segments = segmentsBelow(normal, cwd);
+  for (const [at, segment] of segments.entries()) {
+    if (segment !== ".git") continue;
+    const part = GIT_DENIED_PARTS.find((name) => name === segments.at(at + 1));
+    const entry = part === undefined ? undefined : `.git/${part}`;
+    if (entry !== undefined && (profile.denyPaths ?? []).includes(entry)) {
+      return { allow: false, reason: `path "${written}" is under denyPaths entry "${entry}", which counts at any depth`, rule: entry };
+    }
+    if (writes && profile.level !== undefined && GIT_WRITE_LEVELS.has(profile.level)) {
+      return { allow: false, reason: `path "${written}" is in a git directory, which is not written below the access level "full"`, rule: ".git" };
+    }
+  }
+  return ALLOW;
+}
+
 const PATH_TOOLS = new Set(["read", "write", "edit", "grep", "find", "ls"]);
 const REDIRECT = /^(?:\d*|&)(?:>>|>|<)&?/;
 
@@ -749,6 +784,7 @@ function checkBash(profile: AccessProfile, command: string, denied: Denied | und
     let unresolved = unresolvedCd ? "a cd target" : substitution === undefined ? undefined : `a command substitution (${substitution})`;
     if (extglob) unresolved ??= "an extended glob";
     if (ansiC) unresolved ??= "a $'…' word with escapes";
+    const writes = !isReadOnlyCommand(command);
     for (const { word, index, dir } of words) {
       if (dir === undefined && (index > 0 ? !word.startsWith("-") : word.includes("/")) && !expandWord(word, denied.home).text.startsWith("/")) {
         unresolved ??= `"${word}" after a directory change it cannot follow`;
@@ -763,6 +799,11 @@ function checkBash(profile: AccessProfile, command: string, denied: Denied | und
           ? checkGlob(denied, expanded.text, dir ?? denied.cwd, reading)
           : checkPath(denied, expanded.text, dir ?? denied.cwd, reading);
         if (!verdict.allow) return verdict;
+        const normal = normalise(expanded.text, dir ?? denied.cwd, denied.home);
+        if (!denied.readable.some((entry) => isUnder(normal, entry))) {
+          const git = nestedGit(profile, normal, denied.cwd, writes, reading);
+          if (!git.allow) return git;
+        }
       }
     }
     // A deny wins over this ask: it is only reached when no path was denied.
@@ -1030,6 +1071,12 @@ export function match(given: AccessProfile, call: ToolCall, options: MatchOption
       if (denied !== undefined) {
         const verdict = checkPath(denied, path);
         if (!verdict.allow) return verdict;
+      }
+      const writes = call.tool === "write" || call.tool === "edit";
+      const normalPath = normalise(path, call.cwd, home);
+      if (!readable.some((entry) => isUnder(normalPath, entry))) {
+        const git = nestedGit(given, normalPath, call.cwd, writes, path);
+        if (!git.allow) return git;
       }
       // An always-allowed entry lifts the ask, never a deny.
       if (given.background !== true && alwaysAllowed(profile, call)) return ALLOW;

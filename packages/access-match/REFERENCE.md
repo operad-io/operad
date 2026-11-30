@@ -249,12 +249,23 @@ one under `cwd`). A path is refused when it equals an entry or is below it
 reason is `path "<path>" is under denyPaths entry "<entry>"`, with the path as
 written in the call.
 
+## Git directories
+
+These apply to paths below the call's working directory, with letter case
+ignored. A `.git/config` entry in `denyPaths` refuses `config` inside a `.git`
+directory at any depth, and a `.git/hooks` entry refuses `hooks` the same way,
+for reads and writes, at every level. At `plan`, `ask` and `edits`, a `write` or
+`edit` to a `.git` directory or file at any depth is refused, and so is a `bash`
+command not known to only read that names one. An `alwaysAllow` entry lifts
+neither.
+
 ## What it cannot see
 
 Lexical means the file system is never asked. These pass:
 
 - a symlink, hard link or mount that leads into a denied path;
-- case differences on a case-insensitive disk;
+- case differences on a case-insensitive disk, outside the git rules above;
+- a bare repository laid out under another name;
 - shell variables and globs (`$HOME/.ssh`, `~/.s*`), and `~name`;
 - a path built by a program the command starts, or read from a file;
 - paths in a script the agent wrote and then runs.

@@ -85,6 +85,29 @@ run of a routine, which starts at `full`; `/access <level>` changes it; see
 `readPaths` lets a read reach a directory under an ancestor in `denyPaths`. It
 does not allow a write: a write there asks.
 
+## Files that can run a command
+
+A file inside the working directory can make a later command run outside the
+profile, so some files are held back there, at any depth:
+
+- A `config` file or a `hooks` directory inside any `.git` directory is refused
+  at every level, `full` included, for reading and for writing.
+- At `plan`, `ask` and `edits`, every write to a `.git` directory or file is
+  refused, with no question and no `Always allow`. A shell command that is not
+  known to only read counts as a write when it names one. Reading stays allowed;
+  commands such as `git commit` that name no such path are judged as before.
+
+operad's own git commands do not run what an agent may have configured. In the
+memory and wiki repositories they turn off the file monitor, hooks, commit
+signing, external diffs, text conversions and the repository's own filters. A
+file that needs such a filter is not committed: the commit fails and says so.
+Filters in your global git settings still run. In your repositories, `dev` turns
+off the file monitor, external diffs and text conversions; your hooks and
+filters run as before.
+
+This matches text, like the rest of the profile. It does not see a git
+repository laid out without a `.git` name, or a link that leads into one.
+
 ## The default profile
 
 The default profile lives in `@operad-io/access-match` and is what every chat and

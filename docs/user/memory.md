@@ -119,6 +119,10 @@ The skill asks the bot to read its memory before answering, to write without
 asking, and to keep the index short. A person reviews what changed afterwards in
 the git history rather than approving each write.
 
+The plugin's git commands run no file monitor, hook or filter that the memory's
+or the wiki's own git settings name; see [Files that can run a
+command](access.md#files-that-can-run-a-command).
+
 ## Search
 
 The plugin keeps a full-text index of the wiki, each bot's memory and the chat
