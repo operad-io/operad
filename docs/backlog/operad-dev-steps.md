@@ -19,7 +19,7 @@ dev 今天的基本形态是多 agent 加 git worktree：每个任务一个 work
    4. 提高并发：今天的工作方式。
 3. **"在哪里工作"这个设置的两个值是：主 clone 里的新分支，或 worktree**（owner 2026-11-22）。就地的任务不直接改当前分支：dev 在主 clone 里为任务开一个新分支，任务在那个分支上工作；worktree 照今天的做法。对话在第 1 步不开分支（第 10 条）。
 4. **用词**（owner 2026-11-22，待决 1 已定）：设置 `workIn`，写在 `.operad/dev.json`，标题 Work in / 工作位置；值 `branch`（A branch in this folder / 本目录的新分支）和 `worktree`（A separate worktree / 独立的 worktree）。四步不单独起名。
-5. **Setup Dev 不问**（owner 2026-11-30，替换 2026-11-22 的待决 6）：直接用主 clone 里的新分支，结果里用一句话说选了哪种、以后怎么换（ADR 0030 D15）。
+5. **Setup Dev 不问**（owner 2026-11-30，替换 2026-11-22 的待决 6）：已有的 `dev.json` 写了 `workIn` 就保留，没有才用主 clone 里的新分支；结果里用一句话说现在是哪种、以后怎么换（ADR 0030 D15）。
 6. **就地的任务开始时工作区不干净就拒绝**（owner 2026-11-22，原待决 2）：不开始，并说出是哪些文件。
 7. **就地的任务被 reject 或 cancel 时任务分支留着**（原待决 3），和 worktree 的任务一致。
 8. **任务占着主 clone 时，仓库对话的回复只读，并说明原因**（原待决 4）。
