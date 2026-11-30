@@ -761,3 +761,6 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0869-M1 | packages/cli/src/main.ts | the text read from stdin was not passed to the command | `stdin of a plugin command > memory search finds by the text of a query given as JSON on stdin` |
+| T-0869-M3 | packages/cli/src/main.ts | the real command did not look whether stdin is a terminal | `stdin of a plugin command > the real command reads nothing from a terminal` |
+| T-0869-M4 | packages/cli/src/stdin.ts | a silent pipe gave an empty text, not no input | `stdin of a plugin command > a stream that stays silent is no input and is released` |
+| T-0869-M5 | packages/cli/src/stdin.ts | a pipe that ended empty gave an empty text, not no input | `stdin of a plugin command > a stream is read to its end, and an empty one is no input` |
