@@ -55,7 +55,7 @@ export interface WorkerInput {
   /** The longest one bash call may run, in seconds; unset means `DEFAULT_BASH_TIMEOUT_SECS`. */
   readonly bashTimeoutSecs?: number | undefined;
   /** Operad's own tools, registered with pi as custom tools that read this home. */
-  readonly operadTools?: { readonly home: string } | undefined;
+  readonly operadTools?: { readonly home: string; readonly caller?: string | undefined } | undefined;
   /** Secret values of the operad secret store; a log line shows `***` where one appears. */
   readonly secretValues?: readonly string[] | undefined;
   /** Images given to pi with the prompt, read from these files. */

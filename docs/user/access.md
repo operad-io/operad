@@ -78,12 +78,46 @@ under `readPaths` asks. `askCommands`, `askPaths` and an unlisted MCP tool do no
 ask at `full`; they still apply at `plan`, `ask` and `edits`. An outward-write
 question does not apply at `full`; in a background run at `plan`, `ask` or `edits` it still asks.
 A chat starts at `plan` on a repository and at the bot's `accessLevel` setting
-on a bot (`ask` unless set; `full` asks nothing but the deny rules), except a
+on a bot (`edits` unless set; `full` asks nothing but the deny rules), except a
 run of a routine, which starts at `full`; `/access <level>` changes it; see
 [Chats and bots](chats-and-bots.md#access-level).
 
+A bot chat at `edits` therefore writes files in the bot's own working directory
+without asking, and asks about a write outside it and a command not known to
+only read. That includes `memory/instructions.md`, your long-standing
+instructions to the bot: the bot can change it without a question. Set the
+bot's `accessLevel` to `ask` to be asked about every write. Some files are
+[held back](#files-that-can-run-a-command) even there.
+
 `readPaths` lets a read reach a directory under an ancestor in `denyPaths`. It
 does not allow a write: a write there asks.
+
+## Files that can run a command
+
+A file inside the working directory can make a later command run outside the
+profile, so some files are held back there, at any depth:
+
+- A `config` file or a `hooks` directory inside any `.git` directory is refused
+  at every level, `full` included, for reading and for writing.
+- At `plan`, `ask` and `edits`, every write to a `.git` directory or file is
+  refused, with no question and no `Always allow`. A shell command that is not
+  known to only read counts as a write when it names one. Reading stays allowed;
+  commands such as `git commit` that name no such path are judged as before.
+
+claude's own configuration can name hooks, allow rules and servers. At `plan`,
+`ask` and `edits`, a write to anything in a `.claude` directory, or to an
+`.mcp.json`, asks, at any depth in the working directory. `full` does not ask.
+
+operad's own git commands do not run what an agent may have configured. In the
+memory and wiki repositories they turn off the file monitor, hooks, commit
+signing, external diffs, text conversions and the repository's own filters. A
+file that needs such a filter is not committed: the commit fails and says so.
+Filters in your global git settings still run. In your repositories, `dev` turns
+off the file monitor, external diffs and text conversions; your hooks and
+filters run as before.
+
+This matches text, like the rest of the profile. It does not see a git
+repository laid out without a `.git` name, or a link that leads into one.
 
 ## The default profile
 

@@ -115,9 +115,18 @@ and the wiki instead of copying them. It also says that rules the bot must obey
 do not belong in memory: they live in the bot's instructions and its access
 profile, and changing one is a proposal for a person.
 
+A bot chat starts at the access level `edits`, so a write in the bot's memory,
+`instructions.md` included, runs without a question; the wiki is outside the
+bot's directory, so a write there asks at `edits` ([Access
+level](chats-and-bots.md#access-level)).
+
 The skill asks the bot to read its memory before answering, to write without
 asking, and to keep the index short. A person reviews what changed afterwards in
 the git history rather than approving each write.
+
+The plugin's git commands run no file monitor, hook or filter that the memory's
+or the wiki's own git settings name; see [Files that can run a
+command](access.md#files-that-can-run-a-command).
 
 ## Search
 

@@ -25,20 +25,24 @@ import {
   prepareSettings,
   type ActionTypeDefinition,
   type CommandContext,
+  type FactWriter,
   type JsonValue,
   type ObjectRow,
   type ObjectStore,
   type ObjectViews,
   type SectionContent,
+  type StandingItem,
   type StoredObject,
 } from "@operad-io/engine";
 import { withLockFile, writeFileAtomic } from "@operad-io/engine/platform";
+import { CHAT_TYPE, chatData, referInChat } from "@operad-io/chat";
 import {
   BOT_SETTINGS,
   BOT_TYPE,
   BotError,
   listedSkills,
   readBots,
+  refuseSharedDirectory,
   workingDirectory,
   type BotSettings,
   type McpServerSettings,
@@ -93,6 +97,8 @@ export interface ProposalData {
   readonly title: string;
   readonly state: ProposalState;
   readonly createdAt: number;
+  /** The id of the chat whose agent proposed it; absent for one no chat caused. */
+  readonly chat?: string | undefined;
   readonly skill?: {
     readonly name: string;
     readonly before: SkillSnapshot | null;
@@ -112,6 +118,46 @@ export interface McpChange {
   readonly reason: "new" | "upgrade" | "changed";
   readonly before: McpServerSettings | null;
   readonly after: McpServerSettings;
+}
+
+/** The chat a proposal came from, and the writer that refers that chat to it. */
+export interface ProposalOrigin {
+  readonly chat: string;
+  readonly facts: FactWriter;
+}
+
+/** The actions a person answers a proposal with, as a chat names them. */
+const ANSWERS: readonly string[] = ["bot:approve", "bot:reject", "bot:review"];
+
+/**
+ * The chat whose agent runs this command. Undefined when a person or another
+ * client runs it, and for a run of a routine, which is not a chat.
+ */
+export async function proposalOrigin(ctx: CommandContext): Promise<ProposalOrigin | undefined> {
+  const prefix = `${CHAT_TYPE}:`;
+  if (ctx.caller === undefined || !ctx.caller.startsWith(prefix)) return undefined;
+  const chat = ctx.caller.slice(prefix.length);
+  const stored = await ctx.store.get(CHAT_TYPE, chat);
+  if (stored === undefined || chatData(stored.data).run === true) return undefined;
+  return { chat, facts: ctx.facts };
+}
+
+async function referToProposal(facts: FactWriter, chat: string, id: string): Promise<void> {
+  await referInChat({ facts }, chat, { object: `${PROPOSAL_TYPE}:${id}`, actions: ANSWERS });
+}
+
+/** Stores a new pending proposal and, when a chat caused it, refers that chat to it. */
+export async function storeProposal(
+  store: ObjectStore,
+  data: ProposalData,
+  cause: string,
+  origin?: ProposalOrigin | undefined,
+): Promise<string> {
+  const id = `p-${randomUUID()}`;
+  const stored: ProposalData = origin === undefined ? data : { ...data, chat: origin.chat };
+  await store.put(PROPOSAL_TYPE, id, stored as unknown as Record<string, JsonValue>, cause);
+  if (origin !== undefined) await referToProposal(origin.facts, origin.chat, id);
+  return id;
 }
 
 const NAME = /^[a-z0-9][a-z0-9_-]*$/;
@@ -664,6 +710,7 @@ export async function proposeSkill(
   bot: string,
   name: string,
   options: { readonly from?: string | undefined; readonly input?: SkillInput | undefined } = {},
+  origin?: ProposalOrigin | undefined,
 ): Promise<string> {
   validateName(name, "skill");
   if (readBots(home)[bot] === undefined) throw new BotError(`there is no bot "${bot}"`);
@@ -688,8 +735,7 @@ export async function proposeSkill(
       after,
     },
   };
-  const id = `p-${randomUUID()}`;
-  await store.put(PROPOSAL_TYPE, id, data as unknown as Record<string, JsonValue>, "command:bot/skill");
+  await storeProposal(store, data, "command:bot/skill", origin);
   return `proposed skill "${name}" for bot ${bot}; review it in pending`;
 }
 
@@ -699,6 +745,7 @@ export async function proposeSettings(
   home: string,
   bot: string,
   patch: unknown,
+  origin?: ProposalOrigin | undefined,
 ): Promise<string> {
   validateName(bot, "bot");
   const written = readBots(home)[bot];
@@ -717,6 +764,9 @@ export async function proposeSettings(
     throw new BotError("MCP servers are registered with `operad bot mcp`, which shows what the server offers; a settings change cannot add or edit one");
   }
   validateBots({ [bot]: after });
+  if (change.cwd !== undefined) {
+    refuseSharedDirectory(home, bot, workingDirectory(home, bot, after as BotSettings), readBots(home));
+  }
   const data: ProposalData = {
     bot,
     kind: "settings",
@@ -725,8 +775,7 @@ export async function proposeSettings(
     createdAt: Date.now(),
     settings: { before, after },
   };
-  const id = `p-${randomUUID()}`;
-  await store.put(PROPOSAL_TYPE, id, data as unknown as Record<string, JsonValue>, "command:bot/setting");
+  await storeProposal(store, data, "command:bot/setting", origin);
   return `proposed settings for bot ${bot}; review it in pending`;
 }
 
@@ -755,6 +804,7 @@ export async function proposeSchedule(
   home: string,
   bot: string,
   input: ScheduleProposalInput,
+  origin?: ProposalOrigin | undefined,
 ): Promise<string> {
   if (readBots(home)[bot] === undefined) throw new BotError(`there is no bot "${bot}"`);
   const object = await store.get(BOT_TYPE, bot);
@@ -845,8 +895,7 @@ export async function proposeSchedule(
     createdAt: Date.now(),
     schedule: change,
   };
-  const id = `p-${randomUUID()}`;
-  await store.put(PROPOSAL_TYPE, id, data as unknown as Record<string, JsonValue>, "command:bot/schedule");
+  await storeProposal(store, data, "command:bot/schedule", origin);
   return `proposed routine "${name}" for bot ${bot}; review it in pending`;
 }
 
@@ -922,6 +971,7 @@ export async function applyProposal(
   store: ObjectStore,
   home: string,
   id: string,
+  facts?: FactWriter | undefined,
 ): Promise<string> {
   const object = await store.get(PROPOSAL_TYPE, id);
   if (object === undefined) throw new BotError(`there is no proposal "${id}"`);
@@ -961,11 +1011,17 @@ export async function applyProposal(
     { ...data, state: "applied", appliedAt: Date.now() } as unknown as Record<string, JsonValue>,
     "action:bot/approve",
   );
+  // The chat that caused it is read again, so it drops the item at once.
+  if (facts !== undefined && data.chat !== undefined) await referToProposal(facts, data.chat, id);
   return `applied proposal ${id}`;
 }
 
 /** Rejects a pending proposal, changing no file or setting. */
-export async function rejectProposal(store: ObjectStore, id: string): Promise<string> {
+export async function rejectProposal(
+  store: ObjectStore,
+  id: string,
+  facts?: FactWriter | undefined,
+): Promise<string> {
   const object = await store.get(PROPOSAL_TYPE, id);
   if (object === undefined) throw new BotError(`there is no proposal "${id}"`);
   const data = dataOf(object);
@@ -978,6 +1034,7 @@ export async function rejectProposal(store: ObjectStore, id: string): Promise<st
     { ...data, state: "rejected", rejectedAt: Date.now() } as unknown as Record<string, JsonValue>,
     "action:bot/reject",
   );
+  if (facts !== undefined && data.chat !== undefined) await referToProposal(facts, data.chat, id);
   return `rejected proposal ${id}`;
 }
 
@@ -1004,19 +1061,15 @@ export async function pendingProposals(
 }
 
 /** The pending items a bot's proposals make. */
-export async function proposalItems(
-  store: ObjectStore,
-): Promise<readonly {
-  readonly id: string;
-  readonly prompt: string;
-  readonly object: { readonly type: string; readonly id: string };
-}[]> {
+export async function proposalItems(store: ObjectStore): Promise<readonly StandingItem[]> {
   return (await pendingProposals(store)).map((object) => {
     const data = dataOf(object);
     return {
       id: object.id,
       prompt: data.kind === "git" ? gitPrompt(data.bot, gitChangeOf(data.git)) : data.kind === "dev" ? `${data.title} (proposed by bot ${data.bot}) is waiting for your review` : `${data.title} for bot ${data.bot} is waiting for your review`,
       object: { type: PROPOSAL_TYPE, id: object.id },
+      // The chat that caused it shows the same item.
+      ...(data.chat === undefined ? {} : { covers: [{ type: CHAT_TYPE, id: data.chat }] }),
     };
   });
 }
@@ -1042,11 +1095,16 @@ export async function runSkillCommand(ctx: CommandContext, argv: readonly string
     throw new BotError("usage: operad bot skill <bot> <name> [--from <dir>]");
   }
   if (from !== undefined) {
-    return proposeSkill(ctx.store, ctx.home, bot, name, {
-      from: isAbsolute(from) ? from : resolve(ctx.cwd, from),
-    });
+    return proposeSkill(
+      ctx.store,
+      ctx.home,
+      bot,
+      name,
+      { from: isAbsolute(from) ? from : resolve(ctx.cwd, from) },
+      await proposalOrigin(ctx),
+    );
   }
-  return proposeSkill(ctx.store, ctx.home, bot, name, { input: parseSkillInput(ctx) });
+  return proposeSkill(ctx.store, ctx.home, bot, name, { input: parseSkillInput(ctx) }, await proposalOrigin(ctx));
 }
 
 /** Parses `<bot>` and a JSON patch from stdin for the `bot setting` command. */
@@ -1063,7 +1121,7 @@ export async function runSettingCommand(ctx: CommandContext, argv: readonly stri
   } catch (error) {
     throw new BotError(`the settings change is not JSON: ${messageOf(error)}`);
   }
-  return proposeSettings(ctx.store, ctx.home, bot, patch);
+  return proposeSettings(ctx.store, ctx.home, bot, patch, await proposalOrigin(ctx));
 }
 
 /** The `bot setup-dev` command: the steps for the agent, or with `dev.json` on stdin the proposal (ADR 0030 D15). */
@@ -1077,8 +1135,7 @@ export async function runSetupDev(ctx: CommandContext, argv: readonly string[]):
       createdAt: Date.now(),
       dev: change,
     };
-    const id = `p-${randomUUID()}`;
-    await ctx.store.put(PROPOSAL_TYPE, id, data as unknown as Record<string, JsonValue>, "command:bot/setup-dev");
+    await storeProposal(ctx.store, data, "command:bot/setup-dev", await proposalOrigin(ctx));
     return `proposed Setup Dev for ${change.repo}; review it in pending`;
   });
 }
@@ -1094,8 +1151,7 @@ export async function runSetupGit(ctx: CommandContext, argv: readonly string[]):
       createdAt: Date.now(),
       git: change,
     };
-    const id = `p-${randomUUID()}`;
-    await ctx.store.put(PROPOSAL_TYPE, id, data as unknown as Record<string, JsonValue>, "command:bot/setup-git");
+    await storeProposal(ctx.store, data, "command:bot/setup-git", await proposalOrigin(ctx));
     return `proposed ${SETUP_GIT_TITLE} for ${change.repo}; review it in pending`;
   });
 }
@@ -1159,7 +1215,7 @@ export async function runScheduleCommand(
     prompt,
     model,
     effort,
-  });
+  }, await proposalOrigin(ctx));
 }
 
 /**
@@ -1173,7 +1229,7 @@ export const proposalActions: readonly ActionTypeDefinition[] = [
     on: PROPOSAL_TYPE,
     when: (state) => state.state === "pending",
     async run(ctx) {
-      return applyProposal(ctx.store, ctx.home, ctx.object.id);
+      return applyProposal(ctx.store, ctx.home, ctx.object.id, ctx.facts);
     },
   },
   {
@@ -1181,7 +1237,7 @@ export const proposalActions: readonly ActionTypeDefinition[] = [
     on: PROPOSAL_TYPE,
     when: (state) => state.state === "pending",
     async run(ctx) {
-      return rejectProposal(ctx.store, ctx.object.id);
+      return rejectProposal(ctx.store, ctx.object.id, ctx.facts);
     },
   },
   {

@@ -479,8 +479,8 @@ describe("bot:chat", () => {
     expect(chat.parent).toBe("bot:default");
     expect(chat.title).toBe("Morning");
     expect(chat.cwd).toBe(join(r.home, "bot", "default"));
-    expect(chat.accessLevel).toBe("ask");
-    expect(chat.accessDefault).toBe("ask");
+    expect(chat.accessLevel).toBe("edits");
+    expect(chat.accessDefault).toBe("edits");
     expect(existsSync(chat.cwd)).toBe(true);
     const row = r.registry.viewsFor("chat")?.views.row((await r.store.get(CHAT_TYPE, id)) as never);
     expect(row?.parent).toBe("bot:default");
@@ -765,7 +765,7 @@ describe("a reply reads the bot again", () => {
     const id = await r.open("default");
     await r.say(id, "hi");
     await r.reply(id);
-    expect(r.calls[0]?.params.operadTools).toEqual({ home: r.home });
+    expect(r.calls[0]?.params.operadTools).toEqual({ home: r.home, caller: `chat:${id}` });
     expect(r.calls[0]?.params.cwd).toBe(join(r.home, "bot", "default"));
     expect(defaultAccess(r.home).denyCommands).toContain("operad");
   });
@@ -791,14 +791,40 @@ describe("a bot's accessLevel setting", () => {
     expect(match(profile, { tool: "write", input: { path: outside }, cwd: chat.cwd }, { home: r.home })).toEqual({ allow: true });
   });
 
-  test("unset stays ask, and the same write asks", async () => {
+  test("unset starts at edits: a note in the bot's directory runs without a question, a write outside asks", async () => {
     const r = await rig({ plain: {} });
     const id = await r.open("plain");
+    const chat = chatData((await r.store.get(CHAT_TYPE, id))?.data ?? {});
+    expect([chat.accessLevel, chat.accessDefault]).toEqual(["edits", "edits"]);
+    const profile = await replyAt(r, id);
+    const cwd = String(r.calls[0]?.cwd);
+    expect(cwd).toBe(join(r.home, "bot", "plain"));
+    const judge = (tool: string, input: Record<string, string>) => match(profile, { tool, input, cwd }, { home: r.home });
+    expect(judge("write", { path: join(cwd, "note.md") })).toEqual({ allow: true });
+    expect(judge("write", { path: join(r.root, "elsewhere", "note.md") })).toMatchObject({ allow: false, ask: true });
+    expect(judge("bash", { command: "touch note.md" })).toMatchObject({ allow: false, ask: true });
+    expect(judge("write", { path: join(r.home, "config.json") }).allow).toBe(false);
+  });
+
+  test("a bot set to ask still asks about a write in its own directory", async () => {
+    const r = await rig({ careful: { accessLevel: "ask" } });
+    const id = await r.open("careful");
     expect(await level(r, id)).toBe("ask");
     const profile = await replyAt(r, id);
-    const outside = join(r.root, "elsewhere", "note.md");
     const cwd = String(r.calls[0]?.cwd);
-    expect(match(profile, { tool: "write", input: { path: outside }, cwd }, { home: r.home })).toMatchObject({ allow: false, ask: true });
+    expect(match(profile, { tool: "write", input: { path: join(cwd, "note.md") }, cwd }, { home: r.home })).toMatchObject({
+      allow: false,
+      ask: true,
+    });
+  });
+
+  test("a chat that followed the old default moves to edits at its next reply", async () => {
+    const r = await rig({ big: {} });
+    const id = await r.open("big");
+    const stored = await r.store.get(CHAT_TYPE, id);
+    await r.store.put(CHAT_TYPE, id, { ...stored?.data, accessLevel: "ask", accessDefault: "ask" }, "test");
+    await replyAt(r, id);
+    expect(await level(r, id)).toBe("edits");
   });
 
   test("a chat that ran /access ask stays ask under a full setting", async () => {
@@ -815,28 +841,28 @@ describe("a bot's accessLevel setting", () => {
   test("naming the level a chat already follows is a choice too", async () => {
     const r = await rig({ big: {} });
     const id = await r.open("big");
-    await r.act("chat", id, "chat/access", { level: "ask" });
+    await r.act("chat", id, "chat/access", { level: "edits" });
     writeBotConfig(r.home, { big: { accessLevel: "full" } });
     await replyAt(r, id);
-    expect(await level(r, id)).toBe("ask");
+    expect(await level(r, id)).toBe("edits");
   });
 
   test("a chat with no choice moves when the setting changes", async () => {
     const r = await rig({ big: {} });
     const id = await r.open("big");
-    expect(await level(r, id)).toBe("ask");
+    expect(await level(r, id)).toBe("edits");
     writeBotConfig(r.home, { big: { accessLevel: "full" } });
     await replyAt(r, id);
     expect(await level(r, id)).toBe("full");
-    writeBotConfig(r.home, { big: { accessLevel: "edits" } });
+    writeBotConfig(r.home, { big: { accessLevel: "ask" } });
     await replyAt(r, id);
-    expect(await level(r, id)).toBe("edits");
+    expect(await level(r, id)).toBe("ask");
   });
 
   test("a new chat takes the first agent that carries the level, and refuses one that cannot", async () => {
     const r = await rig({ big: {}, picky: { harness: "radian" }, loose: { harness: "radian", accessLevel: "full" } });
     const capabilities = {
-      radian: { accessLevels: ["edits", "full"] },
+      radian: { accessLevels: ["ask", "full"] },
       claude: { accessLevels: ["plan", "ask", "edits", "full"] },
     };
     const open = (bot: string, harnesses: readonly string[], extra: { harness?: string } = {}) =>
@@ -850,12 +876,12 @@ describe("a bot's accessLevel setting", () => {
         cause: "test",
         ...extra,
       });
-    // radian is loaded first and cannot carry ask: the chat gets claude.
+    // radian is loaded first and cannot carry edits: the chat gets claude.
     const id = await open("big", ["radian", "claude"]);
     expect(chatData((await r.store.get(CHAT_TYPE, id))?.data ?? {}).harness).toBe("claude");
-    // Only radian loaded, level ask: refused at creation, naming what it carries.
+    // Only radian loaded, level edits: refused at creation, naming what it carries.
     await expect(open("big", ["radian"])).rejects.toThrow(
-      'the agent "radian" cannot carry the access level "ask"; it carries edits, full',
+      'the agent "radian" cannot carry the access level "edits"; it carries ask, full',
     );
     await expect(open("big", ["radian", "claude"], { harness: "radian" })).rejects.toThrow(/cannot carry/);
     await expect(open("picky", ["radian", "claude"])).rejects.toThrow(/cannot carry/);

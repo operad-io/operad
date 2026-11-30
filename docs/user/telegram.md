@@ -138,9 +138,11 @@ listed user's command runs; one from anyone else is dropped without a reply.
   reply removes it or replaces it with the failure line. Nothing is shown before
   there is something to show, and a failed progress edit never keeps the reply
   from arriving.
-- Each item waiting in a chat bound to Telegram, and each item of a plugin listed
-  in `telegram.pending` (to every listed user). It is one message with a button for
-  each choice. After an answer from anywhere (Telegram, the app, the command line)
+- Each item waiting in a chat bound to Telegram (a question of the chat, a
+  proposal its agent made, or the login its message waits for), and each item of a
+  plugin listed in `telegram.pending` (to every listed user). It is one message
+  with a button for each choice. A button that answers nothing, such as a
+  proposal's `review`, sends what it shows and the buttons stay. After an answer from anywhere (Telegram, the app, the command line)
   the buttons go and the message ends `answered: X`, X being the choice. A tap on an
   item that was already answered says so and changes nothing.
 - What `/pending` sends: one short line with how many items wait, then each

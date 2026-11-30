@@ -585,6 +585,7 @@ export async function runWorker(
   if (input.operadTools !== undefined) {
     operad = await openMcpTools({
       home: input.operadTools.home,
+      ...(input.operadTools.caller === undefined ? {} : { caller: input.operadTools.caller }),
       cwd: input.cwd,
       onLog: (message) => io.log(message),
     });

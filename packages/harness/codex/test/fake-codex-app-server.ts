@@ -29,7 +29,9 @@
  * `bad-effort`, `auth`, `cancel`, `cancel-ignored`, `silent-image`, `steer`,
  * `no-load` (a resume fails), `silent` (no line after the turn starts),
  * `exited-early` (the process exits after the turn starts), `no-app-server`
- * (the help/check probe fails).
+ * (the help/check probe fails), `question` (asks `FAKE_CODEX_QUESTIONS`, a
+ * JSON list, with `item/tool/requestUserInput`, then ends the turn),
+ * `question-silent` (the same, but the turn never ends after the answer).
  */
 
 import { appendFileSync, writeFileSync } from "node:fs";
@@ -302,6 +304,35 @@ async function permissionTurn(): Promise<void> {
   finish();
 }
 
+async function questionTurn(): Promise<void> {
+  const questions = JSON.parse(
+    process.env.FAKE_CODEX_QUESTIONS ??
+      JSON.stringify([
+        {
+          id: "loader",
+          header: "Loader",
+          question: "How should it load?",
+          isOther: true,
+          options: [
+            { label: "Built-in", description: "use the built-in loader" },
+            { label: "Dynamic", description: "load it dynamically" },
+          ],
+        },
+      ]),
+  ) as unknown;
+  const response = await ask("item/tool/requestUserInput", {
+    threadId: SESSION,
+    turnId: TURN,
+    itemId: "q1",
+    isBlocking: true,
+    questions,
+  });
+  if (recordPath !== undefined) appendFileSync(recordPath, `${JSON.stringify({ questionResponse: response.result })}\n`);
+  notify("serverRequest/resolved", { threadId: SESSION, requestId: response.id });
+  agentDelta("m1", "answered");
+  if (mode !== "question-silent") finish();
+}
+
 let interrupted: (() => void) | undefined;
 let steered: ((text: string) => void) | undefined;
 
@@ -313,6 +344,10 @@ async function runTurn(): Promise<void> {
   });
   switch (mode) {
     case "silent":
+      return;
+    case "question":
+    case "question-silent":
+      await questionTurn();
       return;
     case "exited-early":
       process.exit(1);

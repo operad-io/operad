@@ -122,13 +122,25 @@ export interface GitResult {
   readonly err: string;
 }
 
-/** Runs git without a shell; output is trimmed. */
-export function memoryGit(cwd: string, args: readonly string[]): GitResult {
-  const env = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
-  const program = findMemoryGit(env);
-  if (program === undefined) return { ok: false, out: "", err: GIT_NOT_INSTALLED };
-  const result = Bun.spawnSync({
-    cmd: [program, "-C", cwd, ...args],
+// A bot writes inside these directories, so nothing a repository's
+// configuration names may run as a command in any git run here.
+const NO_COMMANDS = [
+  "core.fsmonitor=false",
+  "core.hooksPath=/dev/null",
+  "commit.gpgSign=false",
+  "log.showSignature=false",
+  "gc.auto=0",
+  "maintenance.auto=false",
+].flatMap((setting) => ["-c", setting]);
+
+/** The subcommands that can run an external diff or a text conversion. */
+const DIFFING: ReadonlySet<string> = new Set(["diff", "log", "show"]);
+
+type Environment = Readonly<Record<string, string | undefined>>;
+
+function spawnGit(program: string, cwd: string, args: readonly string[], env: Environment) {
+  return Bun.spawnSync({
+    cmd: [program, "-C", cwd, ...NO_COMMANDS, ...args],
     stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",
@@ -136,6 +148,54 @@ export function memoryGit(cwd: string, args: readonly string[]): GitResult {
     timeout: 20_000,
     killSignal: "SIGKILL",
   });
+}
+
+/**
+ * `env` with the filters and configured hooks of the repository's own settings
+ * turned off; the ones in the person's global settings stay. A filter turned off
+ * is marked required, so git refuses a file that needs it instead of storing it
+ * unfiltered (a file meant to be encrypted would otherwise be committed in the
+ * clear). Passed through the environment, which takes any name as written.
+ */
+function withoutLocalCommands(program: string, cwd: string, env: Environment): Environment {
+  const listed = spawnGit(
+    program,
+    cwd,
+    ["config", "--includes", "--show-scope", "--name-only", "--null", "--get-regexp", "^(filter|hook)\\."],
+    env,
+  );
+  const fields = listed.stdout.toString().split("\0");
+  const settings = new Map<string, string>();
+  for (let index = 0; index + 1 < fields.length; index += 2) {
+    const scope = fields[index];
+    if (scope !== "local" && scope !== "worktree") continue;
+    const key = fields[index + 1] ?? "";
+    const name = key.slice(0, key.lastIndexOf("."));
+    if (key.startsWith("hook.")) {
+      settings.set(`${name}.enabled`, "false");
+      continue;
+    }
+    for (const part of ["clean", "smudge", "process"]) settings.set(`${name}.${part}`, "");
+    settings.set(`${name}.required`, "true");
+  }
+  if (settings.size === 0) return env;
+  const first = Number(env["GIT_CONFIG_COUNT"] ?? 0);
+  const next: Record<string, string | undefined> = { ...env, GIT_CONFIG_COUNT: String(first + settings.size) };
+  [...settings].forEach(([key, value], index) => {
+    next[`GIT_CONFIG_KEY_${first + index}`] = key;
+    next[`GIT_CONFIG_VALUE_${first + index}`] = value;
+  });
+  return next;
+}
+
+/** Runs git without a shell; output is trimmed. */
+export function memoryGit(cwd: string, args: readonly string[]): GitResult {
+  const env = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
+  const program = findMemoryGit(env);
+  if (program === undefined) return { ok: false, out: "", err: GIT_NOT_INSTALLED };
+  const [command = "", ...rest] = args;
+  const plain = DIFFING.has(command) ? [command, "--no-ext-diff", "--no-textconv", ...rest] : args;
+  const result = spawnGit(program, cwd, plain, withoutLocalCommands(program, cwd, env));
   return {
     ok: result.exitCode === 0,
     out: result.stdout.toString().trim(),

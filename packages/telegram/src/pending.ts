@@ -2,8 +2,8 @@
  * The pending side of the Telegram plugin: what waits for a person goes to
  * Telegram as one message per item, with one button per option.
  *
- * What is sent (ADR 0033 D7): an item waiting in a chat bound to Telegram goes
- * to that Telegram chat; an item of a plugin listed in the `pending` setting
+ * What is sent (ADR 0033 D7): an item waiting in a chat bound to Telegram, or
+ * covering one, goes to that Telegram chat; an item of a plugin listed in the `pending` setting
  * goes to every listed user; nothing else. The plugin reads the items from the
  * client API's `pending()` whenever `events()` wakes it, and answers through the
  * same client: `act` for an item an action backs, `answer` for a wait no action
@@ -35,6 +35,7 @@ import {
 import { BotApiError, type BotApi, type InlineButton, type TelegramCallback, type TelegramMessage } from "./api.ts";
 import { PENDING_NOTHING } from "./commands.ts";
 import { TelegramEvents, type TelegramEvent } from "./events.ts";
+import { telegramChunks } from "./format.ts";
 import { telegramChatsOf } from "./replies.ts";
 import { delay } from "./source.ts";
 import { telegramSettings, type TelegramSettings } from "./settings.ts";
@@ -372,11 +373,15 @@ export class PendingSender implements PendingResponder {
     return item.waitId !== undefined || (item.object !== undefined && item.actions.length > 0);
   }
 
-  /** The Telegram chats an item goes to: its bound chat, and every listed user when its plugin is listed. */
+  /**
+   * The Telegram chats an item goes to: those bound to its chat or to a chat it
+   * covers (ADR 0014 D8), and every listed user when its plugin is listed.
+   */
   private async targetsOf(item: PendingItem): Promise<readonly number[]> {
     const targets = new Set<number>();
-    if (item.object?.startsWith("chat:") === true) {
-      const stored = await this.ctx.store.get(CHAT_TYPE, item.object.slice("chat:".length));
+    for (const key of [item.object, ...(item.covers ?? [])]) {
+      if (key?.startsWith("chat:") !== true) continue;
+      const stored = await this.ctx.store.get(CHAT_TYPE, key.slice("chat:".length));
       if (stored !== undefined) {
         for (const chatId of telegramChatsOf(chatData(stored.data).channels)) targets.add(chatId);
       }
@@ -621,8 +626,13 @@ export class PendingSender implements PendingResponder {
         await this.tell(callback.id, "this button is no longer valid");
         return true;
       }
-      const refusal = await this.answer(sent, option, { via: VIA, id: String(callback.from.id) }, undefined);
-      if (refusal === undefined) {
+      const { refusal, value } = await this.answer(sent, option, { via: VIA, id: String(callback.from.id) }, undefined);
+      if (refusal === undefined && (await this.stillWaits(sent))) {
+        // The action answered nothing, such as a proposal's review: show what
+        // it gave and leave the buttons.
+        await this.tell(callback.id, undefined);
+        await this.say(sent.chatId, value);
+      } else if (refusal === undefined) {
         await this.settle(key, sent, option.label);
         await this.settleSiblings(key, option.label);
         await this.tell(callback.id, undefined);
@@ -665,7 +675,7 @@ export class PendingSender implements PendingResponder {
         note = text.slice(named.label.length + 1).trim();
       }
       if (option === undefined) return false;
-      const refusal = await this.answer(sent, option, { via: VIA, id: String(message.from?.id) }, note);
+      const { refusal } = await this.answer(sent, option, { via: VIA, id: String(message.from?.id) }, note);
       if (refusal === undefined) {
         const words = option.how === "free" ? note : option.label;
         await this.settle(key, sent, words);
@@ -678,19 +688,50 @@ export class PendingSender implements PendingResponder {
     });
   }
 
-  /** Gives the answer through the client; the refusal in words, or undefined when it was taken. */
-  private async answer(sent: SentItem, option: SentOption, actor: Actor, note: string | undefined): Promise<string | undefined> {
+  /** True when an item that asks no question is still pending: the action on it left it so. */
+  private async stillWaits(sent: SentItem): Promise<boolean> {
+    if (sent.waitId !== undefined) return false;
+    try {
+      return (await this.client.pending()).some((item) => item.runId === sent.runId && item.waitId === undefined);
+    } catch {
+      return false;
+    }
+  }
+
+  /** Sends an action's text to one chat, split to Telegram's size. */
+  private async say(chatId: number, value: unknown): Promise<void> {
+    if (typeof value !== "string" || value.length === 0) return;
+    for (const chunk of telegramChunks(value)) {
+      try {
+        // Plain text: Telegram never refuses it for its markup.
+        await this.api.sendMessage({ chatId, text: chunk.plain, signal: this.controller.signal });
+      } catch (error) {
+        if (this.stopped) return;
+        await this.ctx.logger.write(`could not send an action's text to ${chatId}: ${messageOf(error)}`);
+        return;
+      }
+    }
+  }
+
+  /** Gives the answer through the client: the refusal in words, or what the action returned. */
+  private async answer(
+    sent: SentItem,
+    option: SentOption,
+    actor: Actor,
+    note: string | undefined,
+  ): Promise<{ readonly refusal?: string | undefined; readonly value?: unknown }> {
     try {
       if (option.how === "act") {
-        if (sent.object === undefined || option.action === undefined) return "this item has no object to act on";
-        await this.client.act(option.action, sent.object, {
+        if (sent.object === undefined || option.action === undefined) return { refusal: "this item has no object to act on" };
+        const run = await this.client.act(option.action, sent.object, {
           ...(note === undefined ? {} : { note }),
           // A tap on the button of an action that asks to confirm is the confirmation.
           yes: true,
           actor,
         });
+        return { value: run.value };
       } else {
-        if (sent.waitId === undefined) return "this item names no question";
+        if (sent.waitId === undefined) return { refusal: "this item names no question" };
         await this.client.answer({
           runId: sent.runId,
           waitId: sent.waitId,
@@ -699,9 +740,9 @@ export class PendingSender implements PendingResponder {
           actor,
         });
       }
-      return undefined;
+      return {};
     } catch (error) {
-      return messageOf(error);
+      return { refusal: messageOf(error) };
     }
   }
 

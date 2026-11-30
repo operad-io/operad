@@ -232,12 +232,12 @@ export class CodexLog {
 
   /**
    * Classifies one raw line of the app-server for the stall timer. A tool item
-   * that is open, and a permission request nobody has answered, are silence
-   * the agent is allowed: an image generation may print nothing for minutes.
-   * Only the wall limit watches them.
+   * that is open, and a permission request or a question nobody has answered,
+   * are silence the agent is allowed: an image generation may print nothing for
+   * minutes. Only the wall limit watches them.
    */
   toolEvent(line: string): ToolEvent | undefined {
-    if (!this.options.active() || !line.includes("item")) return undefined;
+    if (!this.options.active() || !(line.includes("item") || line.includes("serverRequest/resolved"))) return undefined;
     let message: unknown;
     try {
       message = JSON.parse(line);
@@ -267,6 +267,17 @@ export class CodexLog {
       if (typeof id !== "string" || this.watching.has(id)) return undefined;
       this.watching.add(id);
       return "tool-start";
+    }
+    // A question has no item that completes: the app-server says its request is
+    // resolved. Request ids and item ids are kept apart.
+    if (method === "item/tool/requestUserInput") {
+      const key = `request:${String(message["id"])}`;
+      if (this.watching.has(key)) return undefined;
+      this.watching.add(key);
+      return "tool-start";
+    }
+    if (method === "serverRequest/resolved") {
+      return this.watching.delete(`request:${String(params["requestId"])}`) ? "tool-end" : undefined;
     }
     if (method === "execCommandApproval" || method === "applyPatchApproval") {
       const id = params["callId"];

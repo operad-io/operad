@@ -102,6 +102,8 @@ class StubClient {
         if (name.startsWith("chat:") || name.startsWith("bot:")) return w.views.act(name, id, options);
         if (this.refuse) throw new ViewError("not-available", "already answered");
         this.acts.push({ name, id, note: options.note, actor: options.actor });
+        // A review answers nothing: the item stays.
+        if (name.endsWith(":review")) return { plugin: "dev", action: name, name, value: "## What would change" };
         this.items = this.items.filter((item) => item.object !== id);
         return { plugin: "dev", action: name, name, value: null };
       },
@@ -175,6 +177,36 @@ async function setup(options: { pending?: readonly string[]; bind?: boolean; wai
 }
 
 describe("pending items go to Telegram", () => {
+  test("an item that covers a bound chat goes to that chat, and a review there shows its text and keeps the buttons", async () => {
+    const { w, api, chat, client, sender, source } = await setup();
+    const proposal = item({
+      runId: "bot:p-1",
+      flow: "bot",
+      kind: "standing",
+      prompt: "Skill brain for bot default is waiting for your review",
+      object: "bot-proposal:p-1",
+      actions: [ACT_MERGE, { plugin: "dev", action: "review" }],
+      covers: [`chat:${chat}`],
+    });
+    client.items = [proposal, item({ runId: "bot:p-2", object: "bot-proposal:p-2", actions: [ACT_MERGE], kind: "standing" })];
+    await sender.sync();
+    expect(api.sent.map((request) => request.chatId)).toEqual([555]);
+    expect(api.sent[0]?.keyboard?.map((row) => row.map((button) => button.text))).toEqual([["merge"], ["review"]]);
+    const card = 9_000 + api.sent.length;
+
+    api.updates = [tap(201, 42, 555, card, "o:1")];
+    await source.poll();
+    expect(api.sent.at(-1)).toMatchObject({ chatId: 555, text: "## What would change" });
+    expect(api.edits).toEqual([]);
+
+    // The buttons still answer it.
+    api.updates = [tap(202, 42, 555, card, "o:0")];
+    await source.poll();
+    expect(client.acts.map((act) => act.name)).toEqual(["dev:review", "dev:merge"]);
+    expect(api.edits[0]?.text).toEndWith("answered: merge");
+    await w.close();
+  });
+
   test("an item of a bound chat goes to that chat, one button per choice; nothing else goes", async () => {
     const { w, api, chat, client, sender } = await setup();
     client.items = [

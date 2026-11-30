@@ -19,13 +19,16 @@ export const OPERAD_TOOL_PREFIX = `mcp__${OPERAD_SERVER}__`;
 export interface OperadTools {
   /** The operad home the tools read and write. */
   readonly home: string;
+  /** The object, as `<type>:<id>`, whose agent is given the tools. */
+  readonly caller?: string | undefined;
 }
 
 /** The tools a step's params ask for, or undefined when they ask for none. */
 export function operadToolsOf(value: unknown): OperadTools | undefined {
   if (!isRecord(value)) return undefined;
-  const home = value.home;
-  return typeof home === "string" && home.length > 0 ? { home } : undefined;
+  const { home, caller } = value;
+  if (typeof home !== "string" || home.length === 0) return undefined;
+  return { home, ...(typeof caller === "string" && caller.length > 0 ? { caller } : {}) };
 }
 
 /**
@@ -39,7 +42,8 @@ export function serverCommand(tools: OperadTools): { readonly command: string; r
   const offered = optional === undefined ? [] : ["--optional", JSON.stringify(optional)];
   const standIns = sharedStandInPlugins();
   const standing = standIns === undefined ? [] : ["--stand-ins", JSON.stringify(standIns)];
-  return { command: process.execPath, args: [script, ...offered, ...standing, "--home", tools.home] };
+  const caller = tools.caller === undefined ? [] : ["--caller", tools.caller];
+  return { command: process.execPath, args: [script, ...offered, ...standing, ...caller, "--home", tools.home] };
 }
 
 /** A server a bot's settings list, started as this command; its name is the one its tools go by. */

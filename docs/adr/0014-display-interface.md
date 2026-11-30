@@ -68,3 +68,6 @@ value, and the client neither shows it again nor keeps it. A one-question form
 of choices is still answered with a `choice`; any other answer goes as
 `answers`, unchanged from D4.
 
+### D8: A pending item can show with other objects
+
+A pending item is about one object, whose actions it offers, and may name others it `covers` (`<type>:<id>`). A client shows an item with its object and with every object it covers, such as the chat that caused it. It is one item: its action is run on its own object, wherever the person ran it, and it leaves every place together. A plugin's standing item may also name which of the object's actions it offers; the kernel still offers only those that hold.

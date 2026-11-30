@@ -329,3 +329,9 @@ _This section repeats the T-0766 rows above it; the rows above stand._
 | T-0871-M9 | packages/harness/process/src/ask-tool.ts | more questions than a form holds were passed on | `an input with no question, or with more than a form holds, is no form` |
 | T-0871-M10 | packages/harness/process/src/ask-tool.ts | more choices than a form holds were kept | `a question keeps no more choices than a form holds` |
 | T-0871-M11 | packages/harness/process/src/ask-tool.ts | a skipped question lost its id and so its line named no question | `the result names every question, a skipped one too, and quotes the note` |
+
+## T-0872: proposals and the login item in the chat that caused them
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0872-M3 | packages/harness/process/src/operad-tools.ts | the tools server was started without `--caller` | `operad's tools of a chat > keep the chat from a step's params to the server a harness starts` |

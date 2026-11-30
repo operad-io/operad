@@ -152,3 +152,9 @@ the row fields.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0831-M3 | packages/mcp/src/server.ts | the optional list stayed in this process | `the lists the server is given reach the processes started from it` |
+
+## T-0872: proposals and the login item in the chat that caused them
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0872-M2 | packages/mcp/src/tools.ts | the `command` tool did not pass the caller on | `the chat the tools serve > reaches the command the `command` tool runs` |
