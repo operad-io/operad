@@ -139,7 +139,8 @@ A bot searches it with the `search` tool, which comes with the other operad
 tools. A search can cover the wiki, the bot's own memory or the bot's own chats;
 the wiki is shared, the memory and chats are not. A result names the document,
 its line range and a snippet. The `read` tool returns the document, or the range
-of lines a result points at. Frontmatter fields can narrow a search, and a
+of lines a result points at. `read` also takes the address of a
+[web page](access.md#web-pages). Frontmatter fields can narrow a search, and a
 directory's `_about.md` comes back with the hits found inside that directory.
 
 A read also shows the notes that link to the one you read. When there are any,

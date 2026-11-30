@@ -279,6 +279,19 @@ An answered MCP question is recorded like any other command: `kind` is
 `command`, `value` is `mcp <server>.<tool>` and `cwd` is the working directory.
 An entry matches only that server and tool, exactly.
 
+## Web pages
+
+An agent with operad's tools reads a web page with the `read` tool, given an
+`http` or `https` address. This asks nothing at any level, in a background run
+too, and a rule about `curl` does not apply to it. An address can carry data to
+the server it names. claude's own `WebFetch` and `WebSearch` do not ask either.
+
+The tool reads only public addresses: `localhost`, private networks and a
+tailnet are refused, also when a redirect or a host name leads there. It
+follows at most five redirects, sends no cookie or login, reads no proxy
+setting and returns text only, cut at 50,000 characters; the agent reads on
+from a later line. operad has no web search of its own.
+
 ## Background runs
 
 A run is a **background run** when no person's message started it: a schedule, a

@@ -45,6 +45,7 @@ import {
   splitActions,
   splitPendingActions,
 } from "./policy.ts";
+import { MATERIAL_NOTE, readWebPage, WebError, webPageText, type WebOptions } from "./web.ts";
 
 /** The JSON Schema subset a tool input uses. */
 export interface InputPropertySchema {
@@ -269,7 +270,7 @@ export const TOOLS = [
   {
     name: "read",
     description:
-      "Read a document a search returned, or a line range of it. Lines start at 1.",
+      "Read a web page, or a document a search returned, or a line range of either. Give an http or https address to read a link as text. Lines start at 1.",
     inputSchema: {
       type: "object",
       required: ["id"],
@@ -278,7 +279,7 @@ export const TOOLS = [
         id: {
           type: "string",
           minLength: 1,
-          description: "A document id from a search result.",
+          description: "A document id from a search result, or the http or https address of a web page.",
         },
         from: {
           type: "integer",
@@ -377,6 +378,8 @@ export interface ToolContext {
   /** The object, as `<type>:<id>`, whose agent calls the tools; `command` passes it on. */
   readonly caller?: string | undefined;
   readonly mcp?: McpConfig | undefined;
+  /** How `read` reaches a web page; tests inject it. */
+  readonly web?: WebOptions | undefined;
   /** Reads the machine load; tests inject it. */
   readonly load?: (() => MachineLoad) | undefined;
 }
@@ -613,6 +616,25 @@ export async function runTool(
       }
     }
     case "read": {
+      // An id with a scheme is an address; a document id has none (ADR 0025 D14).
+      const id = String(args.id).trim();
+      if (/^[a-z][a-z0-9+.-]*:\/\//i.test(id)) {
+        const range = {
+          ...(typeof args.from === "number" ? { from: args.from } : {}),
+          ...(typeof args.to === "number" ? { to: args.to } : {}),
+        };
+        try {
+          const page = await readWebPage(id, range, context.web);
+          return {
+            content: [text(webPageText(page))],
+            // A client may show the model only this, so the note is here too.
+            structuredContent: { note: MATERIAL_NOTE, ...page },
+          };
+        } catch (error) {
+          if (error instanceof WebError) return toolError(error.message);
+          throw error;
+        }
+      }
       const input: Record<string, unknown> = { id: String(args.id) };
       if (args.from !== undefined) input["from"] = args.from;
       if (args.to !== undefined) input["to"] = args.to;
