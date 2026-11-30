@@ -878,6 +878,7 @@ export function createBotPlugin() {
       {
         name: "skill",
         args: "<bot> <name> [--from <dir>]",
+        stdin: true,
         run: runSkillCommand,
       },
       {
@@ -888,6 +889,7 @@ export function createBotPlugin() {
       {
         name: "setting",
         args: "<bot>",
+        stdin: true,
         run: runSettingCommand,
       },
       {

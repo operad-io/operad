@@ -750,9 +750,13 @@ function normalizeCommands(
     if (typeof entry.run !== "function") {
       throw new PluginError(`${at}[${index}]: run: must be a function`);
     }
+    if (entry.stdin !== undefined && typeof entry.stdin !== "boolean") {
+      throw new PluginError(`${at}[${index}]: stdin: must be a boolean`);
+    }
     commands.push({
       name,
       args: entry.args,
+      ...(entry.stdin === true ? { stdin: true } : {}),
       run: entry.run as CommandDefinition["run"],
     });
   });

@@ -554,3 +554,10 @@ changes for bots, in the order they were recorded. The root
 |---|---|---|---|
 | T-0850-M4 | packages/bot/src/login.ts | the settings file was not read | `the bot a chat that is not signed in logs in to > is named in the chat's failure for a bot no list has read yet` |
 | T-0850-M5 | packages/bot/src/login.ts | the chat's own bot did not come first | `the bot a chat that is not signed in logs in to > is the chat's own, then default, then the first by name, as the settings name them` |
+
+## T-0869 — stdin of a plugin command
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0869-M7 | packages/bot/src/index.ts | `bot skill` did not declare that it takes stdin | `stdin of a plugin command > bot skill takes the SKILL.md from stdin` |
+| T-0869-M8 | packages/bot/src/index.ts | `bot setting` did not declare that it takes stdin | `stdin of a plugin command > bot setting takes the change from stdin` |

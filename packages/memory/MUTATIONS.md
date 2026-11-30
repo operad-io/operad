@@ -233,3 +233,9 @@ The four rows above reused the ids T-0775-M1 to M4, which the chat package alrea
 | T-0775-M20 | packages/memory/src/search/sources.ts | the line of a later message was attributed to the wrong message | `the full-text index > a search inside one chat returns every place in it with the message, and reaches no other chat` |
 
 | T-0779-M6 | packages/memory/src/search/sources.ts | the index read the marked messages | `messages of a stretch that is not remembered stay out of what the full-text index reads` |
+
+## T-0869 — stdin of a plugin command
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0869-M9 | packages/memory/src/index.ts | `memory read` did not declare that it takes stdin | `stdin of a plugin command > memory read takes the document id from JSON on stdin` |
