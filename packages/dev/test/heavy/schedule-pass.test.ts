@@ -24,6 +24,8 @@ import {
   confirmPlan,
   getPlan,
   getTask,
+  refreshPlanCounts,
+  withRepoLock,
 } from "../../src/service.ts";
 import {
   changeClock,
@@ -45,6 +47,7 @@ afterEach(() => {
   changeClock.now = () => Date.now();
   schedulerTestHooks.write = undefined;
   schedulerTestHooks.declare = undefined;
+  schedulerTestHooks.afterRead = undefined;
 });
 guardLockHandles();
 
@@ -406,5 +409,68 @@ describe("the dev scheduler's repeated pass", () => {
 
     rmSync(brief);
     expect(settingsProblem(fixture.repositoryPath)).toContain("does not exist");
+  });
+});
+
+describe("a write that lands while a pass holds older reads", () => {
+  async function draftPlan(fixture: Fixture) {
+    return addPlan(fixture.store, {
+      repository: fixture.repository,
+      slug: "plan",
+      title: "plan",
+    });
+  }
+
+  /** Runs `write` once, after the next pass read and before it writes. */
+  function duringPass(write: () => Promise<unknown>): void {
+    schedulerTestHooks.afterRead = async () => {
+      schedulerTestHooks.afterRead = undefined;
+      await write();
+    };
+  }
+
+  test("a task added during a pass stays counted and its plan can be confirmed", async () => {
+    const fixture = await setup();
+    const plan = await draftPlan(fixture);
+    duringPass(() => addTask(fixture.store, { plan: plan.id, slug: "task", title: "task" }));
+    await tick(fixture);
+
+    expect(planData((await getPlan(fixture.store, plan.id)).data).taskCount).toBe(1);
+    const confirmed = await confirmPlan(fixture.store, plan.id);
+    expect(planData(confirmed.data).status).toBe("confirmed");
+  });
+
+  test("a plan given a new task during a pass is not marked finished", async () => {
+    const fixture = await setup();
+    const plan = await draftPlan(fixture);
+    const task = await addTask(fixture.store, { plan: plan.id, slug: "task", title: "task" });
+    await confirmPlan(fixture.store, plan.id);
+    await cancelTask(fixture.store, task.id);
+    duringPass(() => addTask(fixture.store, { plan: plan.id, slug: "more", title: "more" }));
+    await tick(fixture);
+
+    const after = planData((await getPlan(fixture.store, plan.id)).data);
+    expect(after.taskCount).toBe(2);
+    expect(after.finishedReported).toBe(false);
+    expect(fixture.lines.filter((line) => line.includes("-> finished"))).toEqual([]);
+  });
+
+  test("a recount waits for the repository lock and keeps what its holder wrote", async () => {
+    const fixture = await setup();
+    const plan = await draftPlan(fixture);
+    await addTask(fixture.store, { plan: plan.id, slug: "task", title: "task" });
+    const counted = planData((await getPlan(fixture.store, plan.id)).data);
+    const stale = fixture.store.put("plan", plan.id, { ...counted, taskCount: 0 }, "test");
+
+    let recount: Promise<StoredObject> | undefined;
+    await withRepoLock(fixture.store, fixture.repository.name, () => {
+      recount = refreshPlanCounts(fixture.store, stale);
+      fixture.store.put("plan", plan.id, { ...planData(stale.data), auto: "merge" }, "test");
+    });
+    await recount;
+
+    const after = planData((await getPlan(fixture.store, plan.id)).data);
+    expect(after.auto).toBe("merge");
+    expect(after.taskCount).toBe(1);
   });
 });

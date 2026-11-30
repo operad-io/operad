@@ -625,7 +625,7 @@ export const actions: readonly ActionTypeDefinition[] = [
       await setPriority(ctx.store, ctx.object.id, level);
       const id = idOfKey(ctx.object.id);
       if (planData((await getPlan(ctx.store, ctx.object.id)).data).auto === "off") {
-        return `${id} has auto off: the scheduler does not start its tasks; run operad dev:auto ${id} --level merge`;
+        return `${id} has auto off: the scheduler does not start its tasks; run operad dev:auto ${id} --level run`;
       }
       return undefined;
     },
