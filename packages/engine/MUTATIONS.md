@@ -1798,3 +1798,9 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0879-M14 | packages/engine/src/plugin/registry.ts | a source was not told whether an agent is signed in | `serve starts the source, which opens the chat` (`packages/bot/test/first-chat.test.ts`) |
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0896-M1 | packages/engine/src/platform/file-lock.ts | `ps` was asked for a start time without `TZ: "UTC"`, so a holder and a waiter in different zones read different times and the waiter took over a live lock (the old code fails the same test) | `the lock file > a holder in another time zone keeps its lock` |
+| T-0896-M2 | packages/engine/src/platform/file-lock.ts | `ps` was asked without `LC_ALL: "C"`, so a holder in another locale recorded another start time | `the lock file > a holder in another locale keeps its lock` |
+| T-0896-M3 | packages/engine/src/platform/file-lock.ts | the old code compared an older record's local `startedAt` with a freshly read time and took over a live holder | `the lock file > without /proc, a live holder an older version recorded keeps its lock` |
