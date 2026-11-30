@@ -106,6 +106,12 @@ const LOCK_POLL_MS = 200;
 /** An unreadable lock counts as dead once its mtime is this old. */
 const STALE_UNREADABLE_MS = 30_000;
 
+/**
+ * How much later than a lock was written its holder's pid may seem to have
+ * started and still be the holder: room for the system clock being set back.
+ */
+const CLOCK_STEP_MS = 60_000;
+
 /** Thrown when a live holder keeps the lock past the waiter's timeout. */
 export class LockTimeoutError extends Error {
   readonly lockPath: string;
@@ -134,11 +140,13 @@ export interface LockFileOptions {
 /**
  * Test-only hooks. Production code never sets them; the protocol must hold
  * without them. `beforeLink` stands for a crash between the tmp write and the
- * link; `beforeTakeoverRename` lets a test put a newer live lock in place.
+ * link; `beforeTakeoverRename` lets a test put a newer live lock in place;
+ * `withoutProc` asks `ps` for start times, so Linux runs that path too.
  */
 export const lockTestHooks: {
   beforeLink?: ((tmpPath: string, lockPath: string) => void) | undefined;
   beforeTakeoverRename?: ((lockPath: string) => void) | undefined;
+  withoutProc?: boolean | undefined;
 } = {};
 
 /**
@@ -155,8 +163,9 @@ interface ProcessStart {
 /**
  * Older versions wrote what `ps` said into `startedAt`, as local time read in
  * the writer's zone. Without `/proc` there is nothing to compare that with, so
- * such a holder counts as alive while its pid is. A new record leaves
- * `startedAt` null there, so an older waiter treats it the same way.
+ * such a holder counts as alive while its pid is, unless the process that has
+ * the pid started after the lock file was written. A new record leaves
+ * `startedAt` null there, so an older waiter counts its holder alive too.
  */
 interface LockRecord extends ProcessStart {
   readonly pid: number;
@@ -232,13 +241,15 @@ function myStart(): ProcessStart {
  */
 function startOf(pid: number): ProcessStart {
   const unknown: ProcessStart = { startedAt: null, startedAtUtc: null };
-  try {
-    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-    const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
-    const ticks = Number(fields[19]);
-    if (Number.isFinite(ticks)) return { ...unknown, startedAt: ticks };
-  } catch {
-    // Not Linux.
+  if (lockTestHooks.withoutProc !== true) {
+    try {
+      const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+      const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+      const ticks = Number(fields[19]);
+      if (Number.isFinite(ticks)) return { ...unknown, startedAt: ticks };
+    } catch {
+      // Not Linux.
+    }
   }
   try {
     const result = Bun.spawnSync({
@@ -263,16 +274,32 @@ function differs(recorded: number | null, now: number | null): boolean {
 }
 
 /**
+ * True when a process that started at `startedAtUtc` cannot have written the
+ * file, because it started after the write. A file's time names no zone.
+ */
+function startedAfterWrite(path: string, startedAtUtc: number): boolean {
+  try {
+    return startedAtUtc * 1000 > statSync(path).mtimeMs + CLOCK_STEP_MS;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * True when the record's holder is gone: its pid is dead, or the pid now
  * belongs to a process that started at another time. Without a start time to
  * compare, a reused pid would look like a live holder until the waiter's
  * deadline, but taking the lock over anyway could enter beside a live holder;
  * waiting is the only safe choice when the platform cannot name the process.
  */
-function holderGone(record: LockRecord): boolean {
+function holderGone(lockPath: string, record: LockRecord): boolean {
   if (!isAlive(record.pid)) return true;
   if (record.startedAt === null && record.startedAtUtc === null) return false;
   const start = startOf(record.pid);
+  // The older form without `/proc`: its `startedAt` has nothing to match.
+  if (record.startedAtUtc === null && start.startedAtUtc !== null) {
+    return startedAfterWrite(lockPath, start.startedAtUtc);
+  }
   return (
     differs(record.startedAt, start.startedAt) ||
     differs(record.startedAtUtc, start.startedAtUtc)
@@ -359,7 +386,7 @@ async function acquire(
     const dead =
       holder.record === undefined
         ? isStaleUnreadable(lockPath, clock)
-        : holderGone(holder.record);
+        : holderGone(lockPath, holder.record);
     if (dead) {
       takeOver(lockPath, holder);
       continue;

@@ -1,13 +1,14 @@
 /** A child that takes a lock file and holds it until the test acknowledges it. */
 
 import { appendFileSync, writeSync } from "node:fs";
-import { withLockFile } from "../../src/platform/index.ts";
+import { lockTestHooks, withLockFile } from "../../src/platform/index.ts";
 
-const [lockPath, result] = process.argv.slice(2);
+const [lockPath, result, mode] = process.argv.slice(2);
 if (lockPath === undefined || result === undefined) {
-  console.error("usage: lock-holder <lock path> <result>");
+  console.error("usage: lock-holder <lock path> <result> [without-proc]");
   process.exit(2);
 }
+lockTestHooks.withoutProc = mode === "without-proc";
 
 /** The test writes a line on stdin after it has seen our `start` line. */
 await withLockFile(lockPath, async () => {
