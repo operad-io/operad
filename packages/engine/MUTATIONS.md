@@ -1791,3 +1791,5 @@ resume window`. Rows are append-only, so the old lines stay as history.
 |---|---|---|---|
 | T-0885-M1 | packages/engine/src/views/pending.ts | a run's question in its grace period carried no covers | `the questions a login asks > cover the chats that wait for it, and an answer continues the login without showing the key` |
 | T-0885-M3 | packages/engine/src/plugin/registry.ts | a throwing waitCovers hook failed the whole read | `what a waiting run's item covers > is what every plugin names, once each; a hook that throws is logged and names none` |
+| T-0885-M9 | packages/engine/src/views/pending.ts | a flow's wait for a person carried no covers | `what a waiting run's item covers > is carried on the item of a flow's wait for a person` |
+| T-0885-M10 | packages/engine/src/plugin/validate.ts | a `waitCovers` that is not a function was accepted | `what a waiting run's item covers > a hook that is not a function is refused` |

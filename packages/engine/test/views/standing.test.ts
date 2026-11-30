@@ -4,6 +4,8 @@ import {
   MemoryPluginStore,
   PluginError,
   PluginRegistry,
+  Runner,
+  defineFlow,
   definePlugin,
   listPending,
   openLog,
@@ -126,6 +128,36 @@ describe("what a waiting run's item covers", () => {
     expect(await registry.waitCovers({ flow: "asking", object })).toEqual(["chat:a", "chat:b", "chat:c"]);
     expect(await registry.waitCovers({ flow: "other", object })).toEqual([]);
     expect(logs.some((line) => line.includes('"failing": waitCovers failed: cannot look'))).toBe(true);
+  });
+
+  test("is carried on the item of a flow's wait for a person", async () => {
+    const root = await tempRoot();
+    const asking = defineFlow({
+      name: "asking",
+      entry: "gate",
+      steps: [
+        {
+          id: "gate",
+          kind: "wait_person",
+          params: { prompt: "Go on?", choices: ["yes"] },
+          replay: "safe",
+          next: { yes: "done", interrupted: "done" },
+        },
+        { id: "done", kind: "end", params: { status: "done" }, replay: "safe" },
+      ],
+    });
+    const registry = new PluginRegistry([{ ...naming("first", ["a"]), flows: [asking] }], {
+      store: new MemoryPluginStore({ root: join(root, "plugins") }),
+      onLog: () => undefined,
+    });
+    const log = openLog({ path: join(root, "store", "log.sqlite") });
+    const info = await log.startRun("asking", "bot:default");
+    const ran = await new Runner({ log, flow: asking, runId: info.runId, registry, params: null }).run();
+    expect(ran).toBe("waiting");
+
+    const items = await listPending(log, registry);
+    expect(items.map((item) => [item.prompt, item.covers])).toEqual([["Go on?", ["chat:a"]]]);
+    await log.close();
   });
 
   test("a hook that is not a function is refused", () => {
