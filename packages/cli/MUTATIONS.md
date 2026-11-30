@@ -780,6 +780,14 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 | T-0876-M2 | packages/cli/src/main.ts | `init` ended without the next step | ``operad init` says what to do next > a home with the bot off ends with a line that promises no chat` |
 | T-0876-M3 | packages/cli/src/main.ts | a failed `init` also printed the next step | ``operad init` still fails on a real failure > a plugin that cannot load, beside plugins that load` |
 | T-0876-M4 | packages/cli/src/main.ts | the next step promised a chat with the bot off | ``operad init` says what to do next > a home with the bot off ends with a line that promises no chat` |
+| T-0894-M1 | packages/cli/test/heavy/http.test.ts | the test configured a port picked before serve started (the old way), and another listener held it when serve bound | `operad serve http > serve resolves ids from no directory: a bare id is not scoped to where serve started` (`the server never printed its address`, stderr `cannot listen on 127.0.0.1 port ...`) |
+
+## T-0900 — serve startup review findings
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0900-M4 | packages/cli/test/heavy/settings.test.ts | the GET asked the first serve's address after the reload had replaced that serve, as a late GET would | `operad settings > a running serve answers GET and POST /v1/settings and sees what the CLI wrote` (`ECONNREFUSED`) |
+
 | T-0891-M1 | packages/cli/src/main.ts | `serve` never started the look for a claude installed later | `claude and a home's default bot > serve turns on a claude installed later; signed in, new chats use claude` (`packages/cli/test/heavy/serve-claude-install.test.ts`) |
 | T-0891-M2 | packages/cli/src/agent-watch.ts | the look went on after it first found the agent | `the look for an agent installed later > adopts it at the look that first finds it, once` (`packages/cli/test/agent-watch.test.ts`) |
 | T-0891-M3 | packages/cli/src/main.ts | `operad` added no install folder to `PATH` | `claude and a home's default bot > a home made with a signed-in claude in an install folder has it on and no login item` (`packages/cli/test/heavy/serve-claude-install.test.ts`) |

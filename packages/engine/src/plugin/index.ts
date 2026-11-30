@@ -39,6 +39,7 @@ export {
   shareStandInPlugins,
   sharedStandInPlugins,
 } from "./offer.ts";
+export { MAX_QUESTION_ANSWER_TEXT } from "./question-form.ts";
 export { guideBody, PluginRegistry, splitActionName } from "./registry.ts";
 export type {
   ActionInfo,

@@ -729,13 +729,24 @@ export async function getTask(
   return object;
 }
 
+// The mark is left out, not set to undefined: only a key that is gone is
+// recorded in history as removed.
+function markWaiting<T extends PlanData | TaskData>(data: T, waits: boolean): T {
+  const next: Record<string, unknown> = { ...data };
+  if (waits) next.state = "pending";
+  else delete next.state;
+  return next as unknown as T;
+}
+
 async function writePlan(
   store: ObjectStore,
   id: string,
   data: PlanData,
   cause: string,
 ): Promise<StoredObject> {
-  const written = await store.put(PLAN_TYPE, id, data, cause);
+  // A draft with a task is what a confirm waits for.
+  const waits = data.status === "draft" && data.taskCount > data.mergedCount + data.cancelledCount;
+  const written = await store.put(PLAN_TYPE, id, markWaiting(data, waits), cause);
   // The counts are a cache the scheduler keeps current; a busy store must not
   // turn the plan write that already happened into a reported failure.
   try {
@@ -767,7 +778,7 @@ export async function putTaskKeepingPlanCost(
   cause: string,
 ): Promise<StoredObject> {
   const before = await store.get(TASK_TYPE, id);
-  const written = await store.put(TASK_TYPE, id, data, cause);
+  const written = await store.put(TASK_TYPE, id, markWaiting(data, data.phase === "proposed"), cause);
   const previous = before === undefined ? undefined : taskData(before.data);
   const a = previous === undefined ? undefined : taskCostShare(previous);
   const b = taskCostShare(data);
@@ -939,6 +950,8 @@ export interface AddPlanOptions {
   readonly auto?: AutoMode | undefined;
   /** The flow the plan's tasks start with; unset means `default`. */
   readonly flow?: string | undefined;
+  /** The chat whose agent makes the plan. */
+  readonly originChat?: string | undefined;
 }
 
 /** The fixed range of a plan's concurrency. */
@@ -992,6 +1005,7 @@ export async function addPlan(
       mergedCount: 0,
       cancelledCount: 0,
       ...(options.flow === undefined ? {} : { flow: validateFlowSelection(options.flow) }),
+      ...(options.originChat === undefined ? {} : { originChat: options.originChat }),
     };
     return writePlan(store, storeKey(repository.name, id), data, "dev:plan-add");
   });
@@ -1102,6 +1116,8 @@ export interface AddTaskOptions {
   readonly flow?: string | undefined;
   /** The chat worktree name the task works in; checked by the caller. */
   readonly worktree?: string | undefined;
+  /** The chat whose agent makes the task. */
+  readonly originChat?: string | undefined;
 }
 
 export async function addTask(
@@ -1172,6 +1188,7 @@ export async function addTaskLocked(
     ...(options.openedBy === undefined ? {} : { openedBy: options.openedBy }),
     ...(options.flow === undefined ? {} : { flow: validateFlowSelection(options.flow) }),
     ...(options.worktree === undefined ? {} : { worktree: options.worktree }),
+    ...(options.originChat === undefined ? {} : { originChat: options.originChat }),
     phase: "proposed",
     attempts: 0,
     run: null,

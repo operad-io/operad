@@ -82,6 +82,6 @@ A person who has Claude Code, or who installs it after setting operad up, uses t
 
 What a person wrote stands. An entry that names the plugin, on or off, is never changed, also one written while the install runs. So `claude` with `"enabled": false` stays off. Turning `claude` off while it is being installed writes that entry when its command is on the machine, which is the exception to D7's "stays unnamed": without it `serve` would turn it on again.
 
-Being signed in is not asked here: whether a bot's chats use `claude` is the bot's choice (ADR 0030 D19).
+Being signed in is not asked here: whether a bot's chats use `claude` is the bot's choice (ADR 0030 D20).
 
 A process keeps the `PATH` it started with, often a short one for an app or a login item, and an installer may add its folder to a shell profile only. So every `operad` process appends `~/.local/bin`, `~/.claude/local`, `/opt/homebrew/bin` and `/usr/local/bin` to its `PATH` where they are missing, and what it starts inherits them. Finding an agent, asking its sign-in and running it therefore agree. A program already on `PATH` is still the one found. Only `claude` is turned on by itself: the other shipped harnesses are in every new home (D2).

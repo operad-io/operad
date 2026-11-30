@@ -16,7 +16,6 @@ import {
   discoverServer,
 } from "../../src/index.ts";
 import {
-  freePort,
   makeHarness,
   testRoot,
   type TuiHarness,
@@ -322,14 +321,36 @@ describe("TuiClient", () => {
     }
   });
 
-  test("reports a server that answers nothing as unreachable", async () => {
-    const port = await freePort();
+  test("reports a refused connection as unreachable", async () => {
+    // Nothing listens on port 1, and the system gives it to no one who asks for any port.
+    const refused = await new TuiClient({ url: "http://127.0.0.1:1", token: "a-token" })
+      .types()
+      .catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(TuiUnreachableError);
+    expect((refused as TuiUnreachableError).cause).toMatchObject({ code: "ECONNREFUSED" });
+    expect((refused as TuiUnreachableError).status).toBeUndefined();
+    expect((refused as TuiUnreachableError).kind).toBe("unreachable");
+  });
+
+  test("reports a server that drops the connection as unreachable", async () => {
+    // Held while the client asks, so no other process can answer on this port.
+    const silent = Bun.listen({
+      hostname: "127.0.0.1",
+      port: 0,
+      socket: {
+        open: (socket) => {
+          socket.end();
+        },
+        data: () => undefined,
+      },
+    });
     const unreachable = await new TuiClient({
-      url: `http://127.0.0.1:${port}`,
+      url: `http://127.0.0.1:${silent.port}`,
       token: "a-token",
     })
       .types()
-      .catch((error: unknown) => error);
+      .catch((error: unknown) => error)
+      .finally(() => silent.stop(true));
     expect(unreachable).toBeInstanceOf(TuiUnreachableError);
     expect((unreachable as TuiUnreachableError).status).toBeUndefined();
     expect((unreachable as TuiUnreachableError).kind).toBe("unreachable");

@@ -174,15 +174,12 @@ describe("operad settings", () => {
     const root = await tempRoot();
     const home = join(root, "home");
     mkdirSync(home, { recursive: true });
-    const probe = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("") });
-    const port = probe.port;
-    await probe.stop(true);
     writeFileSync(
       join(home, "config.json"),
       JSON.stringify({
         plugins: { webtest: { module: httpPlugin } },
         store: { backend: "sqlite", path: join(root, "store", "log.sqlite") },
-        http: { enabled: true, port, listen: ["127.0.0.1"] },
+        http: { enabled: true, port: 0, listen: ["127.0.0.1"] },
       }),
     );
     const store = openPluginStore({ root: join(root, "store") });
@@ -198,33 +195,36 @@ describe("operad settings", () => {
     try {
       const reader = child.stdout.getReader();
       let seen = "";
-      const until = async (pattern: RegExp): Promise<void> => {
-        while (!pattern.test(seen)) {
+      /** Reads until `pattern` matches, and returns the address it captured. */
+      const until = async (pattern: RegExp): Promise<string> => {
+        for (;;) {
+          const url = pattern.exec(seen)?.[1];
+          if (url !== undefined) return url;
           const read = await reader.read();
           if (read.done) throw new Error(`serve ended: ${seen}`);
           seen += new TextDecoder().decode(read.value);
         }
       };
-      const listening = new RegExp(`http http://127.0.0.1:${port}`);
-      await until(listening);
+      const first = await until(/^http (\S+)\n/m);
       const token = await readHttpToken(home);
       if (token === undefined) throw new Error("no token");
       const headers = { authorization: `Bearer ${token.token}`, "content-type": "application/json" };
-      const base = `http://127.0.0.1:${port}/v1/settings`;
-      const post = await fetch(base, {
+      const post = await fetch(`${first}/v1/settings`, {
         method: "POST",
         headers,
         body: JSON.stringify({ name: "webtest.limit", value: 6 }),
       });
       expect(post.status).toBe(200);
-      const listed = (await (await fetch(`${base}?scope=global`, { headers })).json()) as {
+      // The serve takes the new value up: it reloads, and the plugin's action
+      // then sees 6, not the default 2.
+      // The new serve takes a port of its own; the first address may be gone
+      // from here on.
+      const second = await until(/reloading: settings[\s\S]*?\nhttp (\S+)\n/);
+      const listed = (await (await fetch(`${second}/v1/settings?scope=global`, { headers })).json()) as {
         settings: { name: string; value: number }[];
       };
       expect(listed.settings.find((item) => item.name === "webtest.limit")?.value).toBe(6);
-      // The serve takes the new value up: it reloads, and the plugin's action
-      // then sees 6, not the default 2.
-      await until(/reloading: settings[\s\S]*http http/);
-      const acted = await fetch(`http://127.0.0.1:${port}/v1/act`, {
+      const acted = await fetch(`${second}/v1/act`, {
         method: "POST",
         headers,
         body: JSON.stringify({ action: "webtest:limit", id: "one" }),

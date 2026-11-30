@@ -10,12 +10,15 @@ import {
   DevError,
   idOfKey,
   briefBody,
+  planData,
   slugFromTitle,
   storeKey,
   taskData,
   type RepositoryData,
 } from "./model.ts";
+import { callingChat } from "@operad-io/chat";
 import { chatWorktreeOf } from "./chat.ts";
+import { referToWaiting } from "./chat-confirm.ts";
 import { flakyTasksByName } from "./flaky.ts";
 import { listRerunCounts } from "./reruns.ts";
 import { loadProjectFlows } from "./project-flows.ts";
@@ -28,6 +31,7 @@ import {
   addRepository,
   addTask,
   editTaskBrief,
+  getPlan,
   getTask,
   listRepositories,
   removeRepository,
@@ -208,6 +212,8 @@ export interface CreatePlanOptions {
   readonly concurrency?: string | undefined;
   /** As the command's `--flow` value, before it is checked. */
   readonly flow?: string | undefined;
+  /** The chat whose agent runs the command. */
+  readonly originChat?: string | undefined;
 }
 
 /** Creates a plan by the command's path; an action and `plan add` both use it. */
@@ -225,6 +231,7 @@ export async function createPlan(
     concurrency: concurrencyFlag(options.concurrency),
     auto: (await readDevSettings(options.repository.path)).autoDefault,
     ...(flow === undefined ? {} : { flow }),
+    originChat: options.originChat,
   });
 }
 
@@ -238,6 +245,7 @@ async function runPlan(
     throw new DevError("command", `plan ${call.name} takes flags, not ${call.rest[0]}`);
   }
   const repository = await objectByPlan(parsed, ctx.store, ctx.cwd);
+  const originChat = await callingChat(ctx);
   const plan = await createPlan(ctx.store, {
     repository,
     slug: required(parsed, "--slug", "plan add"),
@@ -245,7 +253,9 @@ async function runPlan(
     request: await readStdinText(ctx.input),
     concurrency: one(parsed, "--concurrency"),
     flow: one(parsed, "--flow"),
+    originChat,
   });
+  if (originChat !== undefined) await referToWaiting(ctx.facts, originChat, plan);
   return idOfKey(plan.id);
 }
 
@@ -313,6 +323,8 @@ export interface CreateTaskOptions {
   /** As the command's `--flow` value, before it is checked. */
   readonly flow?: string | undefined;
   readonly chat?: string | undefined;
+  /** The chat whose agent runs the command. */
+  readonly originChat?: string | undefined;
 }
 
 /** Creates a task by the command's path; an action and `task add` both use it. */
@@ -349,6 +361,7 @@ export async function createTask(
     area: options.area,
     ...(flow === undefined ? {} : { flow }),
     ...(worktree === undefined ? {} : { worktree }),
+    originChat: options.originChat,
   });
 }
 
@@ -372,8 +385,10 @@ async function runTask(
       throw new DevError("command", `task add takes flags, not ${call.rest[0]}`);
     }
     const repository = await objectByPlan(parsed, ctx.store, ctx.cwd);
+    const originChat = await callingChat(ctx);
     const task = await createTask(ctx.store, {
       repository,
+      originChat,
       plan: required(parsed, "--plan", "task add"),
       slug: required(parsed, "--slug", "task add"),
       title: required(parsed, "--title", "task add"),
@@ -383,6 +398,12 @@ async function runTask(
       flow: one(parsed, "--flow"),
       chat: one(parsed, "--chat"),
     });
+    if (originChat !== undefined) {
+      // A draft plan is confirmed as a whole; in any other plan the task is confirmed on its own.
+      const plan = await getPlan(ctx.store, storeKey(repository.name, taskData(task.data).plan));
+      const waiting = planData(plan.data).status === "draft" ? plan : task;
+      await referToWaiting(ctx.facts, originChat, waiting);
+    }
     return idOfKey(task.id);
   }
 

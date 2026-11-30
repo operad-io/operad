@@ -844,3 +844,5 @@ The rows above reused ids that other packages hold for T-0790 (T-0790-M1, T-0790
 |---|---|---|---|
 | T-0879-M10 | packages/chat/src/views.ts | the transcript drew a hidden message | `a new home's default bot opens its first chat with the form, and no message of the person's` (`packages/bot/test/first-chat.test.ts`) |
 | T-0879-M11 | packages/chat/src/model.ts | a hidden message was queued | `serve starts the source, which opens the chat` (`packages/bot/test/first-chat.test.ts`) |
+
+| T-0882-M12 | packages/chat/src/pending.ts | a run of a routine counted as a calling chat | `what a chat's agent asks dev for > what a person or a run of a routine adds shows in no chat and is not announced` |

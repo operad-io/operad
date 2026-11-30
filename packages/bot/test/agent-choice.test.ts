@@ -1,4 +1,4 @@
-// The agent of a bot that names none (ADR 0030 D19): claude while it is signed
+// The agent of a bot that names none (ADR 0030 D20): claude while it is signed
 // in, and the login item follows the agent the bot's new chats would use.
 
 import { afterAll, describe, expect, test } from "bun:test";

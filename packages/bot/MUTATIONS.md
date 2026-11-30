@@ -621,6 +621,9 @@ changes for bots, in the order they were recorded. The root
 | T-0879-M18 | packages/bot/src/guide.ts | the agent was told a Chinese computer's language is English | `on a Chinese computer the chat is titled 配置 Operad Bot and the agent is told the language` (`packages/bot/test/first-chat.test.ts`) |
 | T-0879-M19 | packages/bot/src/guide.ts | a routine's run counted as the bot having replied | `a routine's runs are not the bot having replied: the guide still opens` (`packages/bot/test/first-chat.test.ts`) |
 | T-0879-M20 | packages/bot/src/setup.ts | the bot plugin's guide was titled Setup Bot | `the bot plugin's own guide is Setup Operad Bot, as its chat and its prompt say` (`packages/bot/test/setup.test.ts`) |
+
+| T-0882-M13 | packages/bot/src/schedule.ts | a bot chat started without the line that makes a change a task | `a bot chat that asks for a change > ends with a task waiting for a confirm in that chat, and confirming it there starts it` |
+
 | T-0891-M7 | packages/bot/src/bot.ts | a signed-in claude was not preferred | `a bot that names no agent > uses claude once it is signed in, offers it and has no login item; an old chat keeps its agent` (`packages/bot/test/agent-choice.test.ts`) |
 | T-0891-M8 | packages/bot/src/bot.ts | a claude that cannot tell its sign-in was preferred | `a bot that names no agent > is not taken over by a claude whose sign-in answers undefined` (`packages/bot/test/agent-choice.test.ts`) |
 | T-0891-M9 | packages/bot/src/bot.ts | a model claude does not list did not keep the chat off claude | `a bot that names no agent > keeps pi when it names a pi model` (`packages/bot/test/agent-choice.test.ts`) |

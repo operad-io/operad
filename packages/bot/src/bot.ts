@@ -943,7 +943,7 @@ export function resolveBot(
   };
 }
 
-/** The agent a bot with none set prefers while it is signed in (ADR 0030 D19). */
+/** The agent a bot with none set prefers while it is signed in (ADR 0030 D20). */
 const PREFERRED_AGENT = "claude";
 
 /** What choosing the agent of a new chat reads. */

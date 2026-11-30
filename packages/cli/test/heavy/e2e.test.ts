@@ -268,6 +268,8 @@ describe("dogfood end to end", () => {
               "harness-fake": { module: FAKE_HARNESS },
             },
             store: { backend: "sqlite", path: join(storeRoot, "log.sqlite") },
+            // Not the default port, which another serve on this machine may hold.
+            http: { enabled: true, port: 0, listen: ["127.0.0.1"] },
           },
           null,
           2,
