@@ -1808,3 +1808,9 @@ the row fields.
 | T-0866-M1 | packages/dev/test/stage-trail.ts | a file that could not be read threw out of the report again | `the stage trail > a file that cannot be read is named as such, and the rest is still reported` |
 | T-0874-M8 | packages/dev/src/git.ts | the file monitor was not turned off | `dev's git runs no configured file monitor, external diff or text conversion` |
 | T-0874-M9 | packages/dev/src/git.ts | a diff ran the configured external diff and text conversion | `dev's git runs no configured file monitor, external diff or text conversion` |
+
+| T-0880-M1 | packages/dev/src/settings.ts | the default auto level of a new plan was `off` again | `a new plan's auto level > is run, and confirming the plan starts its task` |
+| T-0880-M2 | packages/dev/src/commands.ts | a new plan ignored the repository's `autoDefault` and started at `run` | `a new plan's auto level > is off in a repository whose dev.json says so, and confirming starts nothing` |
+| T-0880-M3 | packages/dev/src/flaky.ts | the flaky-tests plan of a repository with no confirmed plan started at `off`, not the repository's level | `a flaky test proposes a task > a repository without any plan gets the flaky-tests plan, once, at the default level` |
+| T-0880-M4 | packages/dev/src/index.ts | the tick no longer registered the repositories Setup Dev asked for | `a repository Setup Dev registers in a running serve > gets its confirmed task started without a restart, with dev on before approval` |
+| T-0880-M5 | packages/dev/skills/setup/SKILL.md | the guide told the bot to keep `autoDefault` at `off` | `the Setup Dev page > the guide proposes no auto level, so new plans start at the default` |

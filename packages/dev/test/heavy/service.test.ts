@@ -272,7 +272,7 @@ describe("dev plans and tasks", () => {
       title: "Storage",
       request: "write it",
       status: "draft",
-      auto: "off",
+      auto: "run",
       priority: "P3",
       concurrency: 1,
       taskCount: 0,
