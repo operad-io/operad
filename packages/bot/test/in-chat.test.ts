@@ -76,7 +76,7 @@ async function inChat(r: Rig, chat: string) {
 }
 
 /** Runs an action by its name on an object, as any client's answer does. */
-async function answer(r: Rig, action: string, object: string): Promise<void> {
+async function actOn(r: Rig, action: string, object: string): Promise<void> {
   const views = createViews({ registry: r.registry, store: r.store, onLog: () => undefined });
   try {
     await views.act(action, object, { actor: { via: "ios", id: "me" } });
@@ -125,7 +125,7 @@ describe("a proposal from a chat", () => {
     if (item === undefined) throw new Error("the chat shows nothing");
     const facts = chatFactCount(r, chat);
 
-    await answer(r, item.actions[0] ?? "", item.object);
+    await actOn(r, item.actions[0] ?? "", item.object);
 
     expect((await r.registry.standing()).filter((entry) => entry.object?.type === "bot-proposal")).toEqual([]);
     expect(await shown(r, chat)).toEqual({ tail: undefined, pending: [] });
@@ -154,7 +154,7 @@ describe("a proposal from a chat", () => {
     if (item?.object === undefined) throw new Error("no item");
     const facts = chatFactCount(r, chat);
 
-    await answer(r, "bot:reject", `${item.object.type}:${item.object.id}`);
+    await actOn(r, "bot:reject", `${item.object.type}:${item.object.id}`);
 
     expect(await inChat(r, chat)).toEqual([]);
     expect(await shown(r, chat)).toEqual({ tail: undefined, pending: [] });
