@@ -13,6 +13,10 @@ import { BlockList, isIP, type LookupFunction } from "node:net";
 import type { Readable } from "node:stream";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 import { htmlToText } from "./html-text.ts";
+import { WebError } from "./web-error.ts";
+import { bareHost, proxyFor, sendThroughProxy, type Answer, type Environment } from "./web-proxy.ts";
+
+export { WebError };
 
 export const MAX_REDIRECTS = 5;
 /** The most of a body that is read, after decompression. */
@@ -41,6 +45,12 @@ export interface WebOptions {
   readonly signal?: AbortSignal | undefined;
   /** The clock of the time limit: a signal that aborts after this long. */
   readonly timeout?: ((ms: number) => AbortSignal) | undefined;
+  /** The variables that name a proxy; the process's own when left out. */
+  readonly env?: Environment | undefined;
+  /** Where a direct connection to a checked address really goes. */
+  readonly dial?: ((address: ResolvedAddress) => ResolvedAddress) | undefined;
+  /** The certificate authority of a test's own servers, reached through a proxy. */
+  readonly ca?: string | undefined;
 }
 
 /** The lines of one page a read returns. */
@@ -60,9 +70,6 @@ export interface WebPage {
   /** The body was longer than what is read. */
   readonly partial: boolean;
 }
-
-/** A refusal or a failure of a read, in words the agent can act on. */
-export class WebError extends Error {}
 
 /** IPv4 ranges that are not the public internet. */
 const NOT_PUBLIC_V4: readonly (readonly [string, number])[] = [
@@ -112,6 +119,24 @@ export function isPublicAddress(address: string): boolean {
   }
 }
 
+/** Where a proxy app in fake-ip mode puts its stand-ins for the hosts it reaches itself. */
+const standIns = new BlockList();
+standIns.addSubnet("198.18.0.0", 15, "ipv4");
+
+/** Endings of names that stand for this machine or a private network. */
+const PRIVATE_SUFFIXES = ["localhost", "local", "localdomain", "internal", "intranet", "lan", "home", "corp", "arpa", "ts.net"];
+
+/** Whether a host is a name, not an IP address, that looks like one of the public internet. */
+export function isPublicName(host: string): boolean {
+  const name = host.toLowerCase().replace(/\.$/, "");
+  if (isIP(name) !== 0 || !name.includes(".") || name.split(".").includes("")) return false;
+  return !PRIVATE_SUFFIXES.some((suffix) => name === suffix || name.endsWith(`.${suffix}`));
+}
+
+function notPublic(host: string): WebError {
+  return new WebError(`${host} is not a public address; local and private addresses are not read`);
+}
+
 function webAddress(value: string, base?: URL): URL {
   let url: URL;
   try {
@@ -131,7 +156,7 @@ function webAddress(value: string, base?: URL): URL {
 
 /** The checked addresses of a URL's host; one that is not public refuses it. */
 async function publicAddresses(url: URL, options: WebOptions): Promise<readonly ResolvedAddress[]> {
-  const host = url.hostname.replace(/^\[|\]$/g, "");
+  const host = bareHost(url);
   const family = isIP(host);
   let found: readonly ResolvedAddress[];
   if (family !== 0) {
@@ -146,11 +171,25 @@ async function publicAddresses(url: URL, options: WebOptions): Promise<readonly 
   }
   if (found.length === 0) throw new WebError(`the host name ${host} could not be resolved`);
   const allowed = options.allowed ?? isPublicAddress;
-  if (!found.every((entry) => allowed(entry.address))) {
-    throw new WebError(`${host} is not a public address; local and private addresses are not read`);
-  }
+  // A stand-in counts only as DNS's answer for a public name, never as written.
+  const named = family === 0 && isPublicName(host);
+  const standsIn = (entry: ResolvedAddress): boolean => named && entry.family === 4 && standIns.check(entry.address, "ipv4");
+  if (!found.every((entry) => allowed(entry.address) || standsIn(entry))) throw notPublic(host);
   return found;
 }
+
+/** What can be checked of a host that a proxy resolves: the host as written. */
+function checkProxiedHost(url: URL, options: WebOptions): void {
+  const host = bareHost(url);
+  const allowed = options.allowed ?? isPublicAddress;
+  if (isIP(host) === 0 ? !isPublicName(host) : !allowed(host)) throw notPublic(host);
+}
+
+const HEADERS = {
+  accept: "text/html, text/plain;q=0.9, application/json;q=0.8, */*;q=0.5",
+  "accept-encoding": "gzip, deflate, br",
+  "user-agent": "operad",
+};
 
 /** One request, connected only to the addresses already checked. */
 function send(url: URL, addresses: readonly ResolvedAddress[], signal: AbortSignal): Promise<IncomingMessage> {
@@ -167,11 +206,7 @@ function send(url: URL, addresses: readonly ResolvedAddress[], signal: AbortSign
       agent: false,
       lookup: pinned,
       signal,
-      headers: {
-        accept: "text/html, text/plain;q=0.9, application/json;q=0.8, */*;q=0.5",
-        "accept-encoding": "gzip, deflate, br",
-        "user-agent": "operad",
-      },
+      headers: HEADERS,
     });
     outgoing.on("response", resolve);
     outgoing.on("error", reject);
@@ -249,12 +284,23 @@ export interface LineRange {
   readonly to?: number | undefined;
 }
 
+/** One address asked for, through the environment's proxy or directly. */
+async function ask(url: URL, options: WebOptions, signal: AbortSignal): Promise<Answer> {
+  const proxy = proxyFor(url, options.env ?? process.env);
+  if (proxy !== undefined) {
+    checkProxiedHost(url, options);
+    return sendThroughProxy(url, proxy, HEADERS, signal, options.ca);
+  }
+  const checked = await publicAddresses(url, options);
+  signal.throwIfAborted();
+  const response = await send(url, options.dial === undefined ? checked : checked.map(options.dial), signal);
+  return { response, close: () => {} };
+}
+
 async function follow(address: string, range: LineRange, options: WebOptions, signal: AbortSignal): Promise<WebPage> {
   let url = webAddress(address);
   for (let redirects = 0; ; redirects += 1) {
-    const addresses = await publicAddresses(url, options);
-    signal.throwIfAborted();
-    const response = await send(url, addresses, signal);
+    const { response, close } = await ask(url, options, signal);
     try {
       const status = response.statusCode ?? 0;
       const location = response.headers.location;
@@ -301,6 +347,7 @@ async function follow(address: string, range: LineRange, options: WebOptions, si
       };
     } finally {
       response.destroy();
+      close();
     }
   }
 }
