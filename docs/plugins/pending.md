@@ -71,6 +71,12 @@ standing: async (ctx) => {
 
 The hook runs each time the pending view is built and returns the items that hold now, so an item disappears when it is fixed. A throw is logged (`plugin "<name>": standing failed: <message>`) and that plugin adds no items to that view. The hook gets the [base context](define-plugin.md#the-context-every-hook-gets) and `loaded`, the names of the loaded plugins.
 
+## What a waiting run's item covers
+
+A plugin's `waitCovers(ctx, wait)` hook names other objects a `run` item shows with, such as the chats that wait for what it asks. `wait` is a `CoveredWait` (the run's `flow` and `object`) and `ctx` is what `standing` gets. It returns a list of `{ type, id }`; the item carries them as `covers`, and answering it from any of those places is the same answer.
+
+The hook runs for every plugin's waiting runs each time the pending view is built, so return an empty list for a run that is not yours. A throw is logged (`plugin "<name>": waitCovers failed: <message>`) and that plugin names none.
+
 ## Waits a plugin answers itself
 
 An object type's `answeredAutomatically(data, { store })` says that the plugin will answer the object's wait. While it returns `true` the wait is not a person's to answer: it is left out of pending (unless the caller asks for automatic ones too, in which case the item carries `auto: true`) and no notification is sent for it. A wait whose automatic answer is refused, or whose auto level changes, stops being marked the next time the view is built. A hook that throws means `false`: the person is told.

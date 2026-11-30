@@ -120,6 +120,7 @@ The types a plugin imports, by the page that explains them. The values these ent
 | `UsageCheck` | A type of the plugin API; its fields are described on the page. | [harness](harness.md) |
 | `UsageTokens` | The token counts of a run. Counts a harness does not know are 0. | [harness](harness.md) |
 | `PendingEntry` | An entry in the pending view: a waiting run, its object and its actions. | [pending](pending.md) |
+| `CoveredWait` | A run that waits for a person, as a plugin's `waitCovers` hook is given it: its `flow` and `object`. | [pending](pending.md) |
 | `StandingContext` | The context a plugin's `standing` hook receives. | [pending](pending.md) |
 | `StandingItem` | One thing a plugin asks a person to know about; it waits on no run. | [pending](pending.md) |
 | `WaitingRun` | A run waiting for a person. The kernel supplies these to the pending view. | [pending](pending.md) |
