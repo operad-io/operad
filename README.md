@@ -65,7 +65,7 @@ A new home turns every shipped plugin on, except `claude` when `claude` is not o
 ## Quickstart
 
 ```sh
-operad init                 # create the home and check the plugins
+operad init                 # create the home and check the plugins; quiet about those not set up
 operad plugin enable dev    # only for a home made earlier with dev off; also turns on pool and shell
 operad dev repo add .       # register this repository
 operad dev plan add --slug hello --title "Add a greeting" < request.md

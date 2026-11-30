@@ -201,7 +201,7 @@ describe("`operad init` finds the agent on PATH", () => {
     expect(code).toBe(0);
     expect(plugins).toEqual([...FIXED, "claude", "pi", "codex"]);
     expect(output.text()).toContain("claude: claude 2.1.319");
-    for (const name of ["pi", "codex"]) expect(output.text()).toContain(`${name}: not set up: `);
+    for (const name of ["pi", "codex"]) expect(output.text()).not.toContain(`${name}: `);
   });
 
   test("an empty first probe answer is asked again, so claude still passes", async () => {
@@ -219,7 +219,7 @@ describe("`operad init` finds the agent on PATH", () => {
     expect(code).toBe(0);
     expect(plugins).toEqual([...FIXED, "pi", "codex"]);
     expect(output.text()).toContain("pi: pi 1.5.0");
-    expect(output.text()).toContain("codex: not set up: ");
+    expect(output.text()).not.toContain("codex: ");
     expect(output.text()).not.toContain("claude:");
   });
 
@@ -238,7 +238,9 @@ describe("`operad init` finds the agent on PATH", () => {
     expect(readdirSync(cache)).not.toEqual([]);
     expect(code).toBe(0);
     expect(plugins).toEqual([...FIXED, "pi", "codex"]);
-    expect(output.text()).toContain("telegram: not set up: ");
+    for (const name of ["telegram", "codex", "dev"]) expect(output.text()).not.toContain(`${name}: `);
+    expect(output.text()).not.toContain("not set up");
+    expect(output.text()).toEndWith("\nrun `operad` to start chatting\n");
     expect(output.text()).toContain("no agent found on PATH: installing operad's own pi");
     expect(output.text()).toContain("pi: pi 1.7.0");
     expect(output.errors()).toBe("");
@@ -270,9 +272,9 @@ describe("`operad init` finds the agent on PATH", () => {
     });
     expect(first.code).toBe(0);
     expect(first.output.errors()).toBe("");
-    // Why the install failed, then the harness's own check.
+    // Why the install failed; the harness's own check, only not set up, says nothing.
     const lines = first.output.text().split("\n").filter((line) => line.startsWith("pi: not set up: "));
-    expect(lines).toHaveLength(2);
+    expect(lines).toHaveLength(1);
     expect(lines[0]).toContain("could not be downloaded");
     expect(lines[0]).toContain("run the command again");
 
@@ -718,9 +720,8 @@ describe("`operad init` with an agent that needs the person", () => {
       const { code, output } = await initWith(root, []);
       expect(output.errors()).toBe("");
       expect(code).toBe(0);
-      const line = output.text().split("\n").find((text) => text.startsWith("claude: "));
-      expect(line).toStartWith("claude: not set up: ");
-      expect(line).toContain(says);
+      expect(output.text()).not.toContain("claude: ");
+      expect(output.text()).toEndWith("\nrun `operad` to start chatting\n");
       const config = JSON.parse(readFileSync(join(root, "home", "config.json"), "utf8")) as {
         plugins: Record<string, { enabled: boolean }>;
       };
@@ -736,14 +737,26 @@ describe("`operad init` with an agent that needs the person", () => {
   }
 });
 
+describe("`operad init` says what to do next", () => {
+  test("a home with the bot off ends with a line that promises no chat", async () => {
+    const root = await tempRoot();
+    const config = JSON.stringify({ plugins: { shell: { module: "@operad-io/shell" } } });
+    const { code, output } = await initWith(root, [], { config });
+    expect(code).toBe(0);
+    expect(output.text()).toEndWith("\nshell: ready\nrun `operad` to start\n");
+  });
+});
+
 describe("`operad init` still fails on a real failure", () => {
   test("a claude whose version cannot be read fails the check", async () => {
     const root = await tempRoot();
     claudeThat(root, { version: "unknown" });
     const { code, output } = await initWith(root, []);
     expect(code).toBe(1);
+    expect(output.text()).toContain("claude: ");
     expect(output.text()).toContain("did not print a version this check can read");
     expect(output.text()).not.toContain("claude: not set up: ");
+    expect(output.text()).not.toContain("run `operad`");
   });
 
   test("a config.json that is not valid", async () => {

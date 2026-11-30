@@ -1625,6 +1625,11 @@ export interface StandingItem {
    * plugins whose `when` holds for it, and the object's row, like a waiting run.
    */
   readonly object?: ObjectRef | undefined;
+  /**
+   * The actions the item offers, each `<plugin>:<action>`, of those that hold
+   * for its object; absent: all that hold.
+   */
+  readonly actions?: readonly string[] | undefined;
   /** False keeps a channel from announcing the item; it is still pending. */
   readonly announce?: boolean | undefined;
   /** Other objects the item stands for, such as the proposed tasks of a draft plan. */

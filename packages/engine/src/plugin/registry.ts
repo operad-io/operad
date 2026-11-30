@@ -2023,7 +2023,7 @@ export class PluginRegistry {
             plugin: plugin.name,
             id: item.id,
             prompt: item.prompt,
-            actions: object === undefined ? [] : await this.actionsHolding(object),
+            actions: object === undefined ? [] : await this.actionsHolding(object, item.actions),
             ...(item.object === undefined ? {} : { object: item.object }),
             ...(item.announce === false ? { announce: false as const } : {}),
             ...(item.covers === undefined || item.covers.length === 0
@@ -2041,11 +2041,18 @@ export class PluginRegistry {
     return items;
   }
 
-  /** The actions whose `when` holds for the object; a throwing `when` is logged and hidden. */
-  private async actionsHolding(object: StoredObject): Promise<readonly PendingActionView[]> {
+  /**
+   * The actions whose `when` holds for the object, of those `only` names when
+   * it is given; a throwing `when` is logged and hidden.
+   */
+  private async actionsHolding(
+    object: StoredObject,
+    only?: readonly string[] | undefined,
+  ): Promise<readonly PendingActionView[]> {
     const held: { plugin: string; action: string; rank: number }[] = [];
     const env = this.actionEnv({ type: object.type, id: object.id });
     for (const { plugin, action } of this.actionsFor(object.type)) {
+      if (only !== undefined && !only.includes(`${plugin.name}:${action.name}`)) continue;
       let holds: unknown;
       try {
         holds = await action.when(object.data, env);

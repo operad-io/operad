@@ -157,8 +157,7 @@ start.
 
 ## When it does not work
 
-- `not set up: the telegram plugin has no token` (from `operad init`, and in the
-  plugin's log): run `operad secret set telegram token`, then restart `serve`.
+- `not set up: the telegram plugin has no token` (in the plugin's log): run `operad secret set telegram token`, then restart `serve`.
 - The bot answers nobody: the id is not in `telegram.users`, or the message was in
   a group.
 - Messages from the bot stop coming and another program uses the same token: make a

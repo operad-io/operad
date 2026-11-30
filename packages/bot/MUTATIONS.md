@@ -570,6 +570,13 @@ changes for bots, in the order they were recorded. The root
 | T-0870-M7 | packages/bot/src/index.ts | `bot mcp` did not declare that it takes stdin | `stdin of a plugin command > bot mcp takes a pasted entry from stdin, and reads none when given a command` |
 | T-0870-M8 | packages/bot/src/index.ts | `bot setup-dev` did not declare that it takes stdin | `stdin of a plugin command > bot setup-dev and setup-git take their proposal from stdin` |
 | T-0870-M9 | packages/bot/src/index.ts | `bot setup-git` did not declare that it takes stdin | `stdin of a plugin command > bot setup-dev and setup-git take their proposal from stdin` |
+
+## T-0876 — a quiet first run
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0876-M6 | packages/bot/src/login.ts | the login item named no actions, so it offered all | `a bot without a model login > is one standing item for the bot, and its login action starts the login` |
+
 | T-0874-M10 | packages/bot/src/bot.ts | a bot was resolved without comparing its directory with the others' | `bots with directories of their own > a bot whose directory holds another bot's is refused at load, and so is the other one` |
 | T-0874-M11 | packages/bot/src/proposals.ts | a proposed `cwd` was not compared with the other bots' directories | `bots with directories of their own > a settings change that would share a directory is refused when proposed` |
 | T-0874-M12 | packages/bot/src/bot.ts | a bot without the setting resolved to `ask` | `a bot's accessLevel setting > unset starts at edits: a note in the bot's directory runs without a question, a write outside asks` |

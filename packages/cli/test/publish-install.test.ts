@@ -605,7 +605,8 @@ describe("terminal in a new home of the packed CLI", () => {
 
     const init = made.init();
     expect({ code: init.code, err: init.err }).toEqual({ code: 0, err: "" });
-    expect(init.out).toContain("terminal: not set up: the terminal package is not installed");
+    // A package not installed yet is only not set up, which init does not print.
+    expect(init.out).not.toContain("terminal: ");
 
     const log = join(home, "store", "logs", "terminal", "install.log");
     const first = startServe(binary, scratchRoot, env);
@@ -640,8 +641,7 @@ describe("terminal in a new home of the packed CLI", () => {
       const check = run([binary, "plugin", "check", "terminal"], scratchRoot, env);
       expect({ code: check.code, err: check.err }).toEqual({ code: 0, err: "" });
       const again = run([binary, "init"], scratchRoot, env);
-      // The package itself is loaded: the stand-in no longer says it is not set up.
-      expect({ code: again.code, standIn: again.out.includes("terminal: not set up") }).toEqual({ code: 0, standIn: false });
+      expect({ code: again.code, err: again.err }).toEqual({ code: 0, err: "" });
       expect(run([binary, "bot", "setup", "default", "terminal"], scratchRoot, env).err).toContain("has no setup guide");
       expect(await second.stop()).toEqual([0, 0]);
       expect(await second.errors).toBe("");
