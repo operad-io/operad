@@ -563,7 +563,7 @@ export interface PluginBaseContext {
   readonly secrets: SecretStore;
   /** Set when the kernel can cancel a run for this plugin. */
   readonly runs?: RunControl | undefined;
-  /** The setup guides; set on commands and actions. */
+  /** The setup guides; set on commands, actions and sources. */
   readonly setup?: SetupReader | undefined;
 }
 
@@ -1666,6 +1666,12 @@ export interface StandingContext extends PluginBaseContext {
   readonly stepLoaded?: ((use: string) => boolean) | undefined;
 }
 
+/** A run that waits for a person, as a plugin's `waitCovers` hook is given it. */
+export interface CoveredWait {
+  readonly flow: string;
+  readonly object: ObjectRef;
+}
+
 /** A plugin's declared dependencies: plugins and the plugin API version. */
 export interface PluginRequires {
   readonly plugins?: Readonly<Record<string, string>> | undefined;
@@ -1742,6 +1748,11 @@ export interface SourceContext extends PluginBaseContext {
   readonly repositories?: (() => Promise<readonly SettingsRepository[]>) | undefined;
   /** A loaded harness's `interactiveCommand` under its settings, read when called. */
   readonly harnessCommand?: ((harness: string) => Promise<string | undefined>) | undefined;
+  /**
+   * Whether a loaded harness reports its agent signed in (ADR 0022);
+   * undefined when it cannot tell or is not loaded.
+   */
+  readonly signedIn?: ((harness: string) => MaybePromise<boolean | undefined>) | undefined;
   /** Sends one event through the kernel's rules. */
   emit(event: SourceEvent): Promise<void>;
   /**
@@ -1794,6 +1805,14 @@ export interface PluginShape {
    */
   readonly standing?:
     | ((ctx: StandingContext) => MaybePromise<readonly StandingItem[]>)
+    | undefined;
+  /**
+   * The objects a waiting run's pending item also covers, such as the chats
+   * that wait for what it asks (ADR 0014 D8). It runs each time the view is
+   * built, for every plugin's runs; return none for a run that is not yours.
+   */
+  readonly waitCovers?:
+    | ((ctx: StandingContext, wait: CoveredWait) => MaybePromise<readonly ObjectRef[]>)
     | undefined;
   /** The JSON Schema of this plugin's `config.json` settings section. */
   readonly settings?: ActionArgsSchema | undefined;

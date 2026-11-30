@@ -18,7 +18,7 @@
 3. **dev 的设置一键完成，用准备好的 prompt**（owner，2026-11-21）。
    - 入口两个：在 chat 里说一句，或设置里的一个按钮；两者都把 `docs/user/setup-prompt.md` 那份 prompt 交给 bot。
    - bot 读仓库的 CI 和脚本，写出 `dev.json`；结果是一个待处理项，内容是开启 dev 插件、这份 `dev.json`、注册仓库，人批准后才落盘（沿用 ADR 0030 的提议）。
-   - 第一个任务从 chat 发起已完成（T-0882，决定在 ADR 0030 D17）：bot 建 plan 和 task，确认项出现在那个对话里。
+   - 第一个任务从 chat 发起已完成（T-0882，决定在 ADR 0030 D19）：bot 建 plan 和 task，确认项出现在那个对话里。
 4. **没有任何 agent 时用内置的 pi**（owner，2026-11-21；推翻 2026-11-19 的"先不用了"，理由是上手阻力：没有 agent 的用户今天在 `operad init` 就失败）。
    - 用户 `PATH` 上有 `pi` 就用用户的，和今天一样；没有就用 operad 装的那份，版本钉死，随 operad 发版升级。
    - 不进 `@operad-io/cli` 的依赖：`@operad-io/harness-pi` 依赖 `@earendil-works/pi-coding-agent`，按 ADR 0012 D4 在开启插件时装进 operad home，基础安装不变重。pi 1.6.0 有二十多个直接依赖（含 `pi-tui` 和两个 wasm 包），装一次量出体积和时间。

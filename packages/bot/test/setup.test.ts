@@ -31,6 +31,18 @@ describe("Setup <plugin> (ADR 0010 D7)", () => {
     expect(setupTitle("telegram")).toBe("Setup Telegram");
   });
 
+  test("the bot plugin's own guide is Setup Operad Bot, as its chat and its prompt say", async () => {
+    expect(setupTitle("bot")).toBe("Setup Operad Bot");
+    const r = await rig();
+    const text = String(await r.act("bot", "default", "setup", { plugin: "bot" }));
+    const chat = /C-\d+/.exec(text)?.[0];
+    if (chat === undefined) throw new Error(`no chat in ${text}`);
+    expect((await r.store.get("chat", chat))?.data.title).toBe("Setup Operad Bot");
+    expect(await firstMessage(r, chat)).toBe("Setup Operad Bot");
+    const prompt = String(await r.command("bot", "setup", ["default", "bot"]));
+    expect(prompt).toContain("Setup Operad Bot. What the plugin's own check finds missing now:");
+  });
+
   test("the command answers what the check finds missing, then the guide's steps for the target", async () => {
     const r = await rig();
     const text = String(await r.command("bot", "setup", ["default", "dev", "/work/repo"]));
@@ -60,7 +72,7 @@ describe("Setup <plugin> (ADR 0010 D7)", () => {
   test("a plugin with no guide, a missing bot and a bad usage are refused", async () => {
     const r = await rig();
     await expect(r.command("bot", "setup", ["default", "chat"])).rejects.toThrow(
-      'the plugin "chat" has no setup guide; plugins with one: dev',
+      'the plugin "chat" has no setup guide; plugins with one: bot, dev',
     );
     await expect(r.command("bot", "setup", ["nobody", "dev"])).rejects.toThrow('there is no bot "nobody"');
     await expect(r.command("bot", "setup", ["default"])).rejects.toThrow("usage: operad bot setup");

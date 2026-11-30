@@ -1,4 +1,4 @@
-// The first dev task starts from a bot chat (ADR 0030 D17): the agent makes the
+// The first dev task starts from a bot chat (ADR 0030 D19): the agent makes the
 // plan and task with operad's tools, the confirmation shows in that chat, and
 // running the command the chat shows starts the task. The merge still waits.
 

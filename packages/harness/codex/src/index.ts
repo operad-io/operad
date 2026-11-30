@@ -415,6 +415,7 @@ export function createCodexHarnessPlugin(options: CodexHarnessOptions = {}) {
                   command: server.command,
                   args: [...server.args],
                   env: { OPERAD_HOME: operadTools.home },
+                  envVars: server.envVars,
                 });
               }
               for (const [name, server] of Object.entries(mounted ?? {})) {

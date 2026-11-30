@@ -1,5 +1,5 @@
 // A plan or task a chat's agent made shows in that chat while it waits for a
-// confirm (ADR 0030 D17).
+// confirm (ADR 0030 D19).
 
 import { afterAll, describe, expect, test } from "bun:test";
 import { createChat, createChatPlugin, waitingInChat } from "@operad-io/chat";

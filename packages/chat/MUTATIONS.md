@@ -837,4 +837,12 @@ The rows above reused ids that other packages hold for T-0790 (T-0790-M1, T-0790
 | T-0872-M4 | packages/chat/src/reply.ts | the reply's tools did not name the chat | `chat/reply > answers the unanswered messages from the facts and keeps the session` |
 | T-0872-M5 | packages/chat/src/pending.ts | a referred object waited whatever its state | `a proposal from a chat > answering it in Pending removes it from the chat` |
 | T-0872-M6 | packages/chat/src/views.ts | the pushed tail's data left out what waits | `a proposal from a chat > shows in that chat with its actions, and in no other chat` |
+
+## T-0879 — Setup Operad Bot
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0879-M10 | packages/chat/src/views.ts | the transcript drew a hidden message | `a new home's default bot opens its first chat with the form, and no message of the person's` (`packages/bot/test/first-chat.test.ts`) |
+| T-0879-M11 | packages/chat/src/model.ts | a hidden message was queued | `serve starts the source, which opens the chat` (`packages/bot/test/first-chat.test.ts`) |
+
 | T-0882-M12 | packages/chat/src/pending.ts | a run of a routine counted as a calling chat | `what a chat's agent asks dev for > what a person or a run of a routine adds shows in no chat and is not announced` |

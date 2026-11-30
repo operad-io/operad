@@ -594,4 +594,32 @@ changes for bots, in the order they were recorded. The root
 | T-0874-M10 | packages/bot/src/bot.ts | a bot was resolved without comparing its directory with the others' | `bots with directories of their own > a bot whose directory holds another bot's is refused at load, and so is the other one` |
 | T-0874-M11 | packages/bot/src/proposals.ts | a proposed `cwd` was not compared with the other bots' directories | `bots with directories of their own > a settings change that would share a directory is refused when proposed` |
 | T-0874-M12 | packages/bot/src/bot.ts | a bot without the setting resolved to `ask` | `a bot's accessLevel setting > unset starts at edits: a note in the bot's directory runs without a question, a write outside asks` |
+
+## T-0885: a login's questions in the chat
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0885-M2 | packages/bot/src/login.ts | every run of a bot covered its waiting chats, not only the login | `the questions a login asks > are the only ones of the bot's runs that cover its waiting chats` |
+## T-0879 — Setup Operad Bot
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0879-M1 | packages/bot/src/guide.ts | the guide ignored that the bot had already replied | `a home whose bot has already replied gets no opening` (`packages/bot/test/first-chat.test.ts`) |
+| T-0879-M2 | packages/bot/src/guide.ts | the guide did not wait for a sign-in | `it waits for the agent to say it is signed in, then uses the chat the person already wrote in` (`packages/bot/test/first-chat.test.ts`) |
+| T-0879-M3 | packages/bot/src/guide.ts | the guide opened a new chat beside the one the person wrote in | `it waits for the agent to say it is signed in, then uses the chat the person already wrote in` (`packages/bot/test/first-chat.test.ts`) |
+| T-0879-M4 | packages/bot/src/guide.ts | the guide's chat was not recorded | `skipping is done: no other chat starts the guide, and the check finds nothing missing` (`packages/bot/test/first-chat.test.ts`) |
+| T-0879-M5 | packages/bot/src/guide.ts | the check still reported items after the opening was over | `skipping is done: no other chat starts the guide, and the check finds nothing missing` (`packages/bot/test/first-chat.test.ts`) |
+| T-0879-M6 | packages/bot/src/guide.ts | an unanswered opening counted as over | `closing the chat dismisses the guide` (`packages/bot/test/first-chat.test.ts`) |
+| T-0879-M7 | packages/bot/src/guide.ts | closing the chat did not dismiss the guide | `closing the chat dismisses the guide` (`packages/bot/test/first-chat.test.ts`) |
+| T-0879-M8 | packages/bot/src/guide.ts | written instructions were reported missing | `instructions that exist are asked about no more and never overwritten` (`packages/bot/test/first-chat.test.ts`) |
+| T-0879-M9 | packages/bot/src/guide.ts | the opening was sent as a message the person sees | `a new home's default bot opens its first chat with the form, and no message of the person's` (`packages/bot/test/first-chat.test.ts`) |
+| T-0879-M12 | packages/bot/src/index.ts | reading the settings dropped the record of the guide's chat | `while the form waits, a second chat and a restart start nothing` (`packages/bot/test/first-chat.test.ts`) |
+| T-0879-M13 | packages/bot/src/index.ts | serve did not start the guide's source | `serve starts the source, which opens the chat` (`packages/bot/test/first-chat.test.ts`) |
+| T-0879-M15 | packages/bot/src/schedule.ts | a bot chat started without the assistant description | `a chat's starting text says who the bot is, under its speaker, and writes no file` (`packages/bot/test/first-chat.test.ts`) |
+| T-0879-M16 | packages/bot/src/index.ts | the description ignored the bot's speaker | `a bot with a speaker is described under it` (`packages/bot/test/first-chat.test.ts`) |
+| T-0879-M17 | packages/bot/src/guide.ts | the guide's chat took the English title on a Chinese computer | `on a Chinese computer the chat is titled 配置 Operad Bot and the agent is told the language` (`packages/bot/test/first-chat.test.ts`) |
+| T-0879-M18 | packages/bot/src/guide.ts | the agent was told a Chinese computer's language is English | `on a Chinese computer the chat is titled 配置 Operad Bot and the agent is told the language` (`packages/bot/test/first-chat.test.ts`) |
+| T-0879-M19 | packages/bot/src/guide.ts | a routine's run counted as the bot having replied | `a routine's runs are not the bot having replied: the guide still opens` (`packages/bot/test/first-chat.test.ts`) |
+| T-0879-M20 | packages/bot/src/setup.ts | the bot plugin's guide was titled Setup Bot | `the bot plugin's own guide is Setup Operad Bot, as its chat and its prompt say` (`packages/bot/test/setup.test.ts`) |
+
 | T-0882-M13 | packages/bot/src/schedule.ts | a bot chat started without the line that makes a change a task | `a bot chat that asks for a change > ends with a task waiting for a confirm in that chat, and confirming it there starts it` |

@@ -183,3 +183,35 @@ All fail in `packages/mcp/test/web-read.test.ts`.
 | T-0875-M16 | packages/mcp/src/web.ts | the text did not say it is material | `the read tool > reads a web page without the memory plugin and says it is material` |
 | T-0875-M17 | packages/mcp/src/web.ts | a read had no time limit | `reading a web page > ends a read when its time limit of 30 seconds passes` |
 | T-0875-M18 | packages/mcp/src/web.ts | the title was not cut | `reading a web page > cuts a long title, which counts toward the size cap` |
+
+## T-0885: a login's questions in the chat
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0885-M4 | packages/mcp/src/channel.ts | an item that only covers the object was taken before its own | `the channel's sources > what the default sends > a wait carries its own item's reason, not that of an item that only covers it` |
+## T-0888: the web read behind a proxy and with fake-ip DNS
+
+All fail in `packages/mcp/test/web-proxy.test.ts`. M6 also stands for a redirect through the proxy (`checks every redirect through the proxy` fails too).
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0888-M1 | packages/mcp/src/web.ts | the environment's proxy was not used | `a web read through the environment's proxy > asks the proxy for an http page, without resolving its name` |
+| T-0888-M2 | packages/mcp/src/web-proxy.ts | an https address took the http proxy | `a web read through the environment's proxy > uses the proxy of the address's own scheme, the lower-case name first` |
+| T-0888-M3 | packages/mcp/src/web-proxy.ts | `NO_PROXY` was ignored | `NO_PROXY > reads a listed host directly, under the rules of a direct read` |
+| T-0888-M4 | packages/mcp/src/web-proxy.ts | a `NO_PROXY` name did not cover its subdomains | `NO_PROXY > which hosts it lists` |
+| T-0888-M5 | packages/mcp/src/web-proxy.ts | the port of a `NO_PROXY` entry was ignored | `NO_PROXY > which hosts it lists` |
+| T-0888-M6 | packages/mcp/src/web.ts | a proxied host was not checked | `a web read through the environment's proxy > refuses a local or private target as it is written, before asking the proxy` |
+| T-0888-M7 | packages/mcp/src/web.ts | a proxied host name such as `localhost` was accepted | `a web read through the environment's proxy > refuses a local or private target as it is written, before asking the proxy` |
+| T-0888-M8 | packages/mcp/src/web.ts | a stand-in address written as an IP was accepted | `fake-ip DNS > refuses a stand-in address written as an IP` |
+| T-0888-M9 | packages/mcp/src/web.ts | a stand-in answer from DNS was refused | `fake-ip DNS > reads a public name that resolves to a stand-in address` |
+| T-0888-M10 | packages/mcp/src/web.ts | any name could resolve to a stand-in | `fake-ip DNS > refuses a stand-in for a name that does not look public` |
+| T-0888-M11 | packages/mcp/src/web-proxy.ts | a SOCKS proxy was passed over and the page read directly | `a web read through the environment's proxy > refuses a proxy it cannot use instead of passing it over` |
+| T-0888-M12 | packages/mcp/src/web-proxy.ts | the proxy's user name and password were not sent | `a web read through the environment's proxy > gives the proxy its user name and password, and nobody else` |
+| T-0888-M13 | packages/mcp/src/web-proxy.ts | the proxy's password went to the page's server through the tunnel | `a web read through the environment's proxy > gives the proxy its user name and password, and nobody else` |
+| T-0888-M14 | packages/mcp/src/web.ts | the connection through a proxy was not closed | `a web read through the environment's proxy > closes its connections when the page is read` |
+| T-0888-M15 | packages/mcp/src/web-proxy.ts | the certificate of a tunnelled page was not checked | `a web read through the environment's proxy > checks the certificate of a tunnelled page` |
+| T-0888-M16 | packages/mcp/src/web-proxy.ts | a proxy's 407 was reported as the page's answer | `a web read through the environment's proxy > says when the proxy refuses or cannot be reached` |
+| T-0888-M17 | packages/mcp/src/web-proxy.ts | a stop during the tunnel's TLS handshake was ignored | `a web read through the environment's proxy > ends a read that is stopped while the tunnel's TLS says nothing` |
+| T-0888-M18 | packages/mcp/src/web-proxy.ts | an https proxy was spoken to without TLS | `a web read through the environment's proxy > reaches a proxy that speaks TLS` |
+| T-0888-M19 | packages/mcp/src/web-proxy.ts | the certificate of an https proxy was not checked | `a web read through the environment's proxy > checks the certificate of a proxy that speaks TLS` |
+| T-0888-M20 | packages/mcp/src/web-proxy.ts | the tunnelled request said `connection: close`, as Bun does by itself | `a web read through the environment's proxy > closes its connections when the page is read` |

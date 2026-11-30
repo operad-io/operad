@@ -92,14 +92,15 @@ afterAll(() => {
 /**
  * Names under `.test` do not resolve outside this file: `page.test` stands for
  * the local server, which this test alone allows, and `inside.test` for a
- * private address.
+ * private address. No proxy of this machine's environment is used.
  */
 const local: WebOptions = {
+  env: {},
   resolve: async (host) => [{ address: host === "inside.test" ? "10.0.0.7" : "127.0.0.1", family: 4 }],
   allowed: (address) => address === "127.0.0.1",
 };
 /** The real rule for addresses, with names that stand for the local server. */
-const strict: WebOptions = { resolve: local.resolve };
+const strict: WebOptions = { env: {}, resolve: local.resolve };
 
 const at = (path: string, host = "page.test"): string => `http://${host}:${server.port}${path}`;
 
@@ -216,12 +217,13 @@ describe("what a web read refuses to reach", () => {
       await expect(readWebPage(address, {}, strict)).rejects.toThrow("not a public address");
     }
     // The system's own resolver, with nothing replaced.
-    await expect(readWebPage(`http://localhost:${port}/page`)).rejects.toThrow("not a public address");
+    await expect(readWebPage(`http://localhost:${port}/page`, {}, { env: {} })).rejects.toThrow("not a public address");
     expect(seen).toEqual([]);
   });
 
   test("a name with one private address among public ones", async () => {
     const mixed: WebOptions = {
+      env: {},
       resolve: async () => [
         { address: "93.184.216.34", family: 4 },
         { address: "127.0.0.1", family: 4 },
@@ -234,6 +236,7 @@ describe("what a web read refuses to reach", () => {
     // The first address is let through; every later one meets the real rule.
     let checks = 0;
     const first: WebOptions = {
+      env: {},
       resolve: local.resolve,
       allowed: (address) => {
         checks += 1;
@@ -283,7 +286,7 @@ describe("the read tool", () => {
   });
 
   test("refuses a file and a loopback address with an error the agent reads", async () => {
-    const tools = await openMcpTools({ home, cwd: home });
+    const tools = await openMcpTools({ home, cwd: home, web: { env: {} } });
     try {
       for (const [id, words] of [
         ["file:///etc/passwd", "only http and https"],

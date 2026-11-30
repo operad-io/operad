@@ -276,6 +276,20 @@ written in `config.json` under `plugins.bot.settings`; the `default` bot exists
 even when it is not written. The section is read at every use, so an edit
 applies to the next reply without a restart.
 
+### Setup Operad Bot
+
+The default bot is your assistant, named Operad Bot unless you give it another
+`speaker`. In a new home it speaks first: once its agent is signed in, `operad
+serve` opens its first chat with **Setup Operad Bot**, one form that asks what
+to call the bot and what to call you. Skip either question if you like. What to
+call you is added to the bot's `memory/instructions.md`; another name for the
+bot appears in the same chat as a proposal, and applies when you approve it.
+
+This happens once. Answering, skipping or closing the chat ends it. A home where
+a bot has already replied gets no opening, and neither does an agent that cannot
+say whether it is signed in. Run it by hand with `/setup bot` in a chat of the
+bot.
+
 A bot is created by the `bot:create` action on an existing bot. It takes the
 new bot's `name` and `agent`, optionally its `model`, `effort` and `speaker`,
 and the skills and MCP servers to give it. The skills offered are the ones
@@ -411,7 +425,10 @@ bound to it gets it with buttons. Answering it there or in Pending is the same
 action, and both drop it. A proposal you make yourself, or a routine's run
 makes, shows only in Pending. While a bot is not logged in, the login item shows
 in the same way with each chat whose message waits for it; there the failed
-reply's line says how to log in.
+reply's line says how to log in. Once the login runs, its questions (the
+provider, the API key, the model) show in those chats too, and answering one
+there or in Pending is the same answer. The key is a secret: it never appears in
+a chat or in history.
 
 `bot:approve` applies a pending proposal and `bot:reject` rejects it. A proposal
 that is not pending still shows its state.

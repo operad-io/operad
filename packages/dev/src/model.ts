@@ -174,7 +174,7 @@ export type PlanData = {
   readonly flow?: string | undefined;
   /** Why a ready task of this plan cannot start for its flow; the scheduler keeps it current. */
   readonly flowHeld?: string | undefined;
-  /** The chat whose agent made it; what waits for a confirm shows there (ADR 0030 D17). */
+  /** The chat whose agent made it; what waits for a confirm shows there (ADR 0030 D19). */
   readonly originChat?: string | undefined;
   /** `pending` while it waits for a person to confirm it; a chat that refers to it reads this (ADR 0026 D24). */
   readonly state?: "pending" | undefined;
@@ -582,7 +582,7 @@ export type TaskData = {
   readonly followupOf?: readonly string[] | undefined;
   /** Set when dev itself proposed the task (the flaky detector, a follow-up), not a person. */
   readonly openedBy?: "dev" | undefined;
-  /** The chat whose agent made it; what waits for a confirm shows there (ADR 0030 D17). */
+  /** The chat whose agent made it; what waits for a confirm shows there (ADR 0030 D19). */
   readonly originChat?: string | undefined;
   /** `pending` while it is proposed; a chat that refers to it reads this (ADR 0026 D24). */
   readonly state?: "pending" | undefined;

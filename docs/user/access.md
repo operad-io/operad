@@ -288,9 +288,26 @@ the server it names. claude's own `WebFetch` and `WebSearch` do not ask either.
 
 The tool reads only public addresses: `localhost`, private networks and a
 tailnet are refused, also when a redirect or a host name leads there. It
-follows at most five redirects, sends no cookie or login, reads no proxy
-setting and returns text only, cut at 50,000 characters; the agent reads on
-from a later line. operad has no web search of its own.
+follows at most five redirects, sends no cookie or login and returns text only,
+cut at 50,000 characters; the agent reads on from a later line. operad has no
+web search of its own.
+
+The tool reads the proxy variables of the environment its program runs with:
+`HTTP_PROXY` for an `http` address, `HTTPS_PROXY` for an `https` one, else
+`ALL_PROXY`; the lower-case names work too and come first. The proxy must be an
+`http` or `https` one, such as `http://127.0.0.1:7890`; a SOCKS proxy is
+refused with an error. `NO_PROXY` lists hosts to read directly, separated by
+commas: a name covers its subdomains, an entry may end in `:port`, and `*`
+means every host. An address range such as `10.0.0.0/8` is not understood there.
+
+Through a proxy the proxy looks the host name up, so operad checks only the
+address as written: private and loopback IP addresses, `localhost`, names
+without a dot and names such as `.local`, `.internal` or `.lan` are refused. A
+public-looking name that leads to a private address is left to the proxy.
+
+A proxy app such as Clash or Surge in fake-ip mode answers name lookups with
+stand-in addresses from `198.18.0.0/15`. The tool accepts these for a
+public-looking host name, and refuses an address that writes such an IP itself.
 
 ## Background runs
 

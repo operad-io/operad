@@ -1,6 +1,6 @@
 /**
  * A plan or task a chat's agent made shows in that chat while it waits for a
- * person to confirm it (ADR 0030 D17, ADR 0026 D24). The chat holds a
+ * person to confirm it (ADR 0030 D19, ADR 0026 D24). The chat holds a
  * reference; `dev`'s pending item stays the one that is answered.
  */
 

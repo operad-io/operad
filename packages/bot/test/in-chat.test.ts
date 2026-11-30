@@ -9,7 +9,18 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chatViews } from "@operad-io/chat";
-import { createViews, definePlugin, type PluginStepResult, type ViewContext } from "@operad-io/engine";
+import {
+  Runner,
+  createViews,
+  definePlugin,
+  listPending,
+  openLog,
+  type LogBackend,
+  type PendingItem,
+  type PluginStepResult,
+  type StepContext,
+  type ViewContext,
+} from "@operad-io/engine";
 import { ingestReports, reportPath } from "../src/index.ts";
 import { cleanupRoots, rig, writeBotConfig } from "./support.ts";
 
@@ -278,5 +289,181 @@ describe("a message to a bot that is not logged in", () => {
     await r.store.put("chat", chat, { ...stored?.data, closed: true }, "test");
     expect(await inChat(r, chat)).toEqual([]);
     expect((await r.registry.standing()).map((item) => [item.id, item.covers])).toEqual([["login:default", undefined]]);
+  });
+});
+
+const KEY = "sk-secret-value-0885";
+
+interface Got {
+  provider?: string | undefined;
+  key?: string | undefined;
+}
+
+/** A login that asks for a provider and then for its key, as pi's does. */
+function askingHarness(got: Got) {
+  return definePlugin({
+    name: "login",
+    kind: "harness",
+    version: "0.0.0",
+    capabilities: { accessLevels: ["plan", "ask", "edits", "full"] },
+    signedIn: async () => false,
+    steps: [
+      {
+        name: "login",
+        results: ["done", "failed"],
+        async run(ctx: StepContext): Promise<PluginStepResult> {
+          const provider = await ctx.ask({
+            prompt: "Choose a provider",
+            choices: ["one", "two"],
+            graceSecs: 600,
+            onTimeout: "reject_once",
+          });
+          got.provider = provider.choice;
+          const key = await ctx.ask({
+            prompt: "Give the key",
+            questions: [{ id: "value", text: "Key", freeText: true, secret: true }],
+            graceSecs: 600,
+            onTimeout: "reject_once",
+          });
+          got.key = key.answers?.[0]?.text;
+          return { result: "done", data: { model: "login/a" } };
+        },
+      },
+      {
+        name: "agent",
+        resumable: true,
+        results: ["done", "failed"],
+        run: (): PluginStepResult => ({
+          result: "failed",
+          data: { reason: "model_error", message: "no key", signInCommand: "login auth" },
+        }),
+      },
+    ],
+  });
+}
+
+/** The pending item that asks `prompt`; waits for the log to say so, not for time. */
+function asked(r: Rig, log: LogBackend, prompt: string): Promise<PendingItem> {
+  return new Promise((resolve, reject) => {
+    let found = false;
+    let unsubscribe: () => void = () => undefined;
+    const look = async (): Promise<void> => {
+      const item = (await listPending(log, r.registry)).find((entry) => entry.prompt === prompt);
+      if (found || item === undefined) return;
+      found = true;
+      unsubscribe();
+      resolve(item);
+    };
+    const check = (): void => void look().catch(reject);
+    unsubscribe = log.subscribe?.(check) ?? (() => undefined);
+    check();
+  });
+}
+
+/** A running `bot:login` of the default bot, with the ways a client sees and answers it. */
+async function loggingIn(r: Rig) {
+  const found = r.registry.flow("bot:login");
+  if (found === undefined) throw new Error("the login flow is not loaded");
+  const log = openLog({ path: join(r.root, "log", "log.sqlite") });
+  const views = createViews({ registry: r.registry, store: r.store, log, onLog: () => undefined });
+  const info = await log.startRun("bot:login", "bot:default");
+  const ended = new Runner({
+    log,
+    flow: found.flow,
+    runId: info.runId,
+    registry: r.registry,
+    params: null,
+    object: { type: "bot", id: "default" },
+  }).run();
+  return {
+    log,
+    runId: info.runId,
+    ended,
+    asked: (prompt: string) => asked(r, log, prompt),
+    answer: (item: PendingItem, given: { readonly choice?: string; readonly key?: string }) =>
+      views.answer({
+        runId: item.runId,
+        waitId: item.waitId ?? "",
+        choice: given.choice,
+        ...(given.key === undefined ? {} : { answers: [{ id: "value", text: given.key }] }),
+        actor: { via: "ios", id: "me" },
+      }),
+    async close(): Promise<void> {
+      views.close();
+      await log.close();
+    },
+  };
+}
+
+describe("the questions a login asks", () => {
+  test("cover the chats that wait for it, and an answer continues the login without showing the key", async () => {
+    const got: Got = {};
+    const r = await rig({ default: { harness: "login" } }, ["claude"], undefined, [askingHarness(got)]);
+    const chat = await r.open("default");
+    await r.open("default");
+    const elsewhere = await r.open("default", { agent: "claude" });
+    await r.say(chat, "hello");
+    await r.say(elsewhere, "hello");
+    await r.reply(chat);
+    const login = await loggingIn(r);
+    try {
+      const provider = await login.asked("Choose a provider");
+      expect(provider.object).toBe("bot:default");
+      expect(provider.covers).toEqual([`chat:${chat}`]);
+
+      // A chat that starts to wait while the login runs gets the next question.
+      const late = await r.open("default");
+      await r.say(late, "me too");
+      await login.answer(provider, { choice: "two" });
+
+      const key = await login.asked("Give the key");
+      expect([...(key.covers ?? [])].sort()).toEqual([`chat:${chat}`, `chat:${late}`].sort());
+      const seen: unknown[] = [key];
+      await login.answer(key, { key: KEY });
+      expect(await login.ended).toBe("ended");
+      expect(got).toEqual({ provider: "two", key: KEY });
+
+      const views = createViews({ registry: r.registry, store: r.store, onLog: () => undefined });
+      for (const id of [chat, late]) {
+        seen.push(await views.section(`chat:${id}`, "transcript"), await pushed(r, id));
+        seen.push(r.store.facts({ type: "chat", id }, { limit: 500 }).facts);
+      }
+      views.close();
+      seen.push(await listPending(login.log, r.registry));
+      seen.push(r.store.facts({ type: "bot", id: "default" }, { limit: 500 }).facts);
+      for await (const fact of login.log.read(login.runId)) seen.push(fact);
+      expect(JSON.stringify(seen)).not.toContain(KEY);
+    } finally {
+      await login.close();
+    }
+  });
+
+  test("cover no chat when none waits, as a login from Pending", async () => {
+    const got: Got = {};
+    const r = await rig({ default: { harness: "login" } }, ["claude"], undefined, [askingHarness(got)]);
+    await r.open("default");
+    const login = await loggingIn(r);
+    try {
+      const provider = await login.asked("Choose a provider");
+      expect(provider).not.toHaveProperty("covers");
+      await login.answer(provider, { choice: "one" });
+      const key = await login.asked("Give the key");
+      expect(key).not.toHaveProperty("covers");
+      await login.answer(key, { key: KEY });
+      expect(await login.ended).toBe("ended");
+      expect(got.provider).toBe("one");
+    } finally {
+      await login.close();
+    }
+  });
+
+  test("are the only ones of the bot's runs that cover its waiting chats", async () => {
+    const r = await rig({ default: { harness: "login" } }, ["claude"], undefined, [askingHarness({})]);
+    const chat = await r.open("default");
+    await r.say(chat, "hello");
+    const object = { type: "bot", id: "default" };
+    expect(await r.registry.waitCovers({ flow: "bot:login", object })).toEqual([`chat:${chat}`]);
+    expect(await r.registry.waitCovers({ flow: "bot:tidy", object })).toEqual([]);
+    expect(await r.registry.waitCovers({ flow: "bot:login", object: { type: "bot", id: "other" } })).toEqual([]);
   });
 });

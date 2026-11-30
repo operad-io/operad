@@ -71,3 +71,5 @@ of choices is still answered with a `choice`; any other answer goes as
 ### D8: A pending item can show with other objects
 
 A pending item is about one object, whose actions it offers, and may name others it `covers` (`<type>:<id>`). A client shows an item with its object and with every object it covers, such as the chat that caused it. It is one item: its action is run on its own object, wherever the person ran it, and it leaves every place together. A plugin's standing item may also name which of the object's actions it offers; the kernel still offers only those that hold.
+
+A question a run waits on can cover objects too. A plugin may name them for a waiting run (`waitCovers`, given the run's flow and object); the kernel asks each time the pending view is built, so the list follows what holds then, and carries it as the item's `covers`. A plugin derives it from stored data, never from what a client or an agent passes. Answering the question from any place is the same answer to the same wait.

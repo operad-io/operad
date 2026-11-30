@@ -43,7 +43,10 @@ thread id `thread/start` returns.
   `turn/start` as `effort`.
 - Operad's tools and mounted MCP servers are passed as Codex's own
   `mcp_servers` config in `thread/start`. Operad's server keeps its name,
-  `operad`, and gets `OPERAD_HOME`.
+  `operad`, and gets `OPERAD_HOME`. Codex starts a server with few variables of
+  its own environment, so operad's server also lists the proxy variables
+  (`http_proxy`, `https_proxy`, `all_proxy`, `no_proxy`, each also in capitals)
+  in `env_vars`: its `read` tool needs them to reach the web through a proxy.
 - `turn/interrupt` is sent when the step is cancelled; a server that does not
   answer with `turn/completed` within `CANCEL_GRACE_MS` (10 s) is ended.
 - A message from the host's inbox is sent mid-run with `turn/steer` and the

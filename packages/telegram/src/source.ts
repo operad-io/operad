@@ -268,9 +268,12 @@ export class TelegramSource {
 
     // A reply to an item's message that takes a note is that item's answer;
     // a message that is not one is an ordinary message to the chat.
-    if (this.pending !== undefined && message.reply_to_message !== undefined && (await this.pending.handleReply(message))) {
-      await this.record(key, undefined, summary);
-      return;
+    if (this.pending !== undefined && message.reply_to_message !== undefined) {
+      const handled = await this.pending.handleReply(message);
+      if (handled !== false) {
+        await this.record(key, undefined, handled === "withheld" ? undefined : summary);
+        return;
+      }
     }
 
     const channel = telegramChannel(message.chat.id);

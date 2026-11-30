@@ -36,7 +36,7 @@ function pluginItem(plugin: RequiredPlugin): StandingItem {
   };
 }
 
-/** The chat that caused an item shows it too (ADR 0030 D17). */
+/** The chat that caused an item shows it too (ADR 0030 D19). */
 function chatCover(id: string): { readonly type: string; readonly id: string } {
   return { type: CHAT_TYPE, id };
 }

@@ -11,6 +11,10 @@
  * user's tap or reply counts. A second answer is refused by the client, which
  * is what keeps an answer to one item single; this side only reports it.
  *
+ * A question that takes a secret is answered in the app: its message has no
+ * button, and a reply to it is dropped, so the text reaches no chat and no
+ * record.
+ *
  * An action that needs a note, and a free answer, are answered by replying to
  * the item's message. After an answer, from Telegram or anywhere else, the
  * buttons go and the message reads "answered: X".
@@ -47,6 +51,12 @@ const VIA = "telegram";
 /** The longest item text sent; Telegram's own limit is 4096 characters. */
 const TEXT_MAX = 3_500;
 
+/** What a secret question's message says in place of buttons. */
+const ANSWER_IN_APP = "Answer this in the app. Do not send it here.";
+
+/** What a reply to a secret question's message gets. */
+const SECRET_DROPPED = "That was not passed on. Answer this in the app, and delete your message here.";
+
 /** How long `/pending` waits for its count line before it sends the items anyway. */
 export const HOLD_MS = 30_000;
 
@@ -57,8 +67,12 @@ export const PENDING_DEBOUNCE_MS = 100;
 export interface PendingResponder {
   /** A tap on a button; true when the tap belonged to a pending item message. */
   handleCallback(callback: TelegramCallback): Promise<boolean>;
-  /** A reply to a message; true when the reply answered (or tried to answer) a pending item. */
-  handleReply(message: TelegramMessage): Promise<boolean>;
+  /**
+   * A reply to a message; true when the reply answered (or tried to answer) a
+   * pending item, `"withheld"` when it was dropped and its text must not be
+   * recorded.
+   */
+  handleReply(message: TelegramMessage): Promise<boolean | "withheld">;
   /** Sends the item messages `/pending` prepared for this Telegram chat. */
   show(target: number): Promise<void>;
 }
@@ -88,11 +102,17 @@ function itemKeyOf(key: string): string {
   return key.slice(0, key.lastIndexOf("/"));
 }
 
+/** The message that shows one item. */
+interface ItemMessage {
+  readonly text: string;
+  readonly options: readonly SentOption[];
+  readonly secret?: true | undefined;
+}
+
 /** An item and the message `/pending` will send for it. */
 interface PlannedItem {
   readonly item: PendingItem;
-  readonly text: string;
-  readonly options: readonly SentOption[];
+  readonly message: ItemMessage;
 }
 
 /** The items `/pending` prepared for one Telegram chat, and the way to let the pass go. */
@@ -117,6 +137,29 @@ function orderedOptions(built: readonly BuiltOption[]): readonly BuiltOption[] {
     .map((entry, index) => ({ entry, index }))
     .sort((left, right) => rank(left.entry) - rank(right.entry) || left.index - right.index)
     .map(({ entry }) => entry);
+}
+
+/** What every item's message starts with. */
+function headLines(item: PendingItem): string[] {
+  const lines: string[] = [];
+  const title = item.row?.title;
+  if (title !== undefined && title.length > 0 && !item.prompt.includes(title)) lines.push(title);
+  lines.push(item.prompt);
+  // A paragraph of its own, so it can be copied whole (ADR 0008 D9).
+  if (item.command !== undefined) lines.push(item.command);
+  return lines;
+}
+
+/** The lines as one message, cut to what one message holds. */
+function bounded(lines: readonly string[]): string {
+  const text = lines.join("\n\n");
+  return text.length > TEXT_MAX ? `${text.slice(0, TEXT_MAX)}…` : text;
+}
+
+/** A question that takes a secret: what it asks and where to answer, with nothing to answer it here. */
+function secretMessage(item: PendingItem): ItemMessage {
+  const urls = (item.questions ?? []).flatMap((question) => (question.url === undefined ? [] : [question.url]));
+  return { text: bounded([...headLines(item), ...urls, ANSWER_IN_APP]), options: [], secret: true };
 }
 
 /** The name a fact carries for an option: a raw choice or an action's own name. */
@@ -249,7 +292,7 @@ export class PendingSender implements PendingResponder {
       if (built === undefined) continue;
       for (const chatId of fresh) {
         if (this.stopped) return;
-        await this.send(item, chatId, built.text, built.options);
+        await this.send(item, chatId, built);
       }
     }
     for (const [key, sent] of Object.entries(this.state)) {
@@ -285,7 +328,7 @@ export class PendingSender implements PendingResponder {
         }
         const built = await this.build(item);
         if (built === undefined) continue;
-        items.push({ item, text: built.text, options: built.options });
+        items.push({ item, message: built });
       }
       const total = items.length + already;
       const line =
@@ -355,7 +398,7 @@ export class PendingSender implements PendingResponder {
     for (const entry of items) {
       if (this.stopped) return;
       if (this.state[stateKey(entry.item, target)] !== undefined) continue;
-      await this.send(entry.item, target, entry.text, entry.options);
+      await this.send(entry.item, target, entry.message);
     }
   }
 
@@ -395,7 +438,8 @@ export class PendingSender implements PendingResponder {
   }
 
   /** The text of an item's message and what it offers. */
-  private async build(item: PendingItem): Promise<{ readonly text: string; readonly options: readonly SentOption[] } | undefined> {
+  private async build(item: PendingItem): Promise<ItemMessage | undefined> {
+    if (item.questions?.some((question) => question.secret === true) === true) return secretMessage(item);
     const infos = await this.actionsOf(item);
     const names = item.choices.length > 0 ? item.choices : item.actions.map((action) => action.action);
     const built: BuiltOption[] = [];
@@ -441,12 +485,7 @@ export class PendingSender implements PendingResponder {
     const ordered = orderedOptions(built);
     const options = ordered.map((entry) => entry.option);
 
-    const lines: string[] = [];
-    const title = item.row?.title;
-    if (title !== undefined && title.length > 0 && !item.prompt.includes(title)) lines.push(title);
-    lines.push(item.prompt);
-    // A paragraph of its own, so it can be copied whole (ADR 0008 D9).
-    if (item.command !== undefined) lines.push(item.command);
+    const lines = headLines(item);
     for (const entry of ordered) {
       if (entry.info?.hint !== undefined) lines.push(entry.info.hint);
     }
@@ -460,8 +499,7 @@ export class PendingSender implements PendingResponder {
             : `Reply to this message to ${option.label}; your reply is the note.`,
       );
     }
-    const text = lines.join("\n\n");
-    return { text: text.length > TEXT_MAX ? `${text.slice(0, TEXT_MAX)}…` : text, options };
+    return { text: bounded(lines), options };
   }
 
   /** The actions an item's object offers, with what each needs; none when they cannot be read. */
@@ -474,7 +512,8 @@ export class PendingSender implements PendingResponder {
     }
   }
 
-  private async send(item: PendingItem, chatId: number, text: string, options: readonly SentOption[]): Promise<void> {
+  private async send(item: PendingItem, chatId: number, message: ItemMessage): Promise<void> {
+    const { text, options, secret } = message;
     const keyboard: InlineButton[][] = [];
     options.forEach((option, index) => {
       if (option.note !== "required") keyboard.push([{ text: option.label, data: buttonData(index) }]);
@@ -501,6 +540,7 @@ export class PendingSender implements PendingResponder {
       text,
       options,
       at: this.clock(),
+      ...(secret === undefined ? {} : { secret }),
     });
   }
 
@@ -645,7 +685,7 @@ export class PendingSender implements PendingResponder {
     });
   }
 
-  async handleReply(message: TelegramMessage): Promise<boolean> {
+  async handleReply(message: TelegramMessage): Promise<boolean | "withheld"> {
     const to = message.reply_to_message?.message_id;
     const text = (message.text ?? message.caption ?? "").trim();
     if (to === undefined || text.length === 0) return false;
@@ -653,6 +693,11 @@ export class PendingSender implements PendingResponder {
       const found = this.find(message.chat.id, to);
       if (found === undefined || !this.listed(message.from?.id)) return false;
       const { key, sent } = found;
+      // Open or closed, what answers a secret question goes nowhere else.
+      if (sent.secret === true) {
+        await this.say(message.chat.id, SECRET_DROPPED);
+        return "withheld";
+      }
       const noted = sent.options.filter((option) => option.note !== undefined);
       // A reply to an item with nothing to say in a reply is an ordinary message.
       if (noted.length === 0) return false;
