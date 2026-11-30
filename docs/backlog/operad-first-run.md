@@ -1,6 +1,7 @@
 # operad-first-run：装完就能用，不用先学 operad
 
-- 状态：decided（owner，2026-11-21）；任务切分是草稿，等 lead 审
+- 状态：decided（owner，2026-11-21；默认插件 2026-11-30 改为全部开启）；任务切分是草稿，等 lead 审
+- 后续：`research/2026-11-30-first-run.md`（向导的问题都在对话里选，owner 2026-11-30 已定）
 - 涉及 ADR：0012（D2、D4）、0022（D6）、0023（D4、D9）、0030、0028、0034、0001（D1、D6）、0008、0014
 - 涉及：`operad-bot.md`；`operad-harness-pi.md`；`operad-dev-flows.md`；`operad-desktop.md`
 - 来源：owner 2026-11-21 的讨论；`research/2026-11-19-pi-durable.md`（第 6 节和「判断」）；`docs/user/setup-prompt.md`
@@ -11,10 +12,8 @@
 
 ## 已定但还没做
 
-1. **新 home 默认走个人助理，dev 默认不开**（owner，2026-11-21）。
-   - 新 home 开 `chat`、`bot`、`memory` 和找到的 agent；`dev`、`shell`、`pool` 关着，由第 3 条开启。
-   - 已有 `config.json` 的 home 不改（ADR 0012 D2 已有这句）。
-   - 要改 ADR 0012 D2 的默认插件列表，以及 CLI 里的 `defaultPluginsFor`（`packages/cli/src/defaults.ts`）。默认的 `mcp.actions` 现在除 `chat:close` 外全是 `dev:*`（ADR 0034），dev 关着时这些动作怎么写要一起定。
+1. **新 home 的出厂插件全部开启**（owner，2026-11-30；推翻 2026-11-21 的"dev、shell、pool 默认不开"）。理由：不开的话，用户不知道要去开启，就会遇到错误。代码和 ADR 0012 D2 已经是这样：没设置好的插件保持安静，不加待处理项。
+   - 已有 `config.json` 的 home 不改（ADR 0012 D2）。
 2. **`operad` 不带参数就进对话**。没有 home 就建，没有 `serve` 就起（`operad tui` 已经这么做），打开默认 bot 的 chat，光标在输入框。今天不带参数只打印 usage。桌面端和 iOS 同理。
 3. **dev 的设置一键完成，用准备好的 prompt**（owner，2026-11-21）。
    - 入口两个：在 chat 里说一句，或设置里的一个按钮；两者都把 `docs/user/setup-prompt.md` 那份 prompt 交给 bot。
@@ -75,7 +74,7 @@ owner 2026-11-21：用户也可能只装桌面应用就开始用。下面的现�
 
 ## 核实过的（2026-11-21，临时 home，实测）
 
-- **dev、shell、pool 关着，chat、bot、memory 开着的 home 能用**：插件照常加载，`operad init` 之后默认 bot 已经存在，`bot:chat` 能开 chat 并收到回复，pending 为空。
+- **（2026-11-21，已不是默认）dev、shell、pool 关着，chat、bot、memory 开着的 home 能用**：插件照常加载，`operad init` 之后默认 bot 已经存在，`bot:chat` 能开 chat 并收到回复，pending 为空。
 - **pi 1.6.0 下 pi harness 能回复**：`pi.model` 写明 `openai-codex/gpt-5.6-terra` 时，一条消息正常收到回复。
 - **没写模型时 pi 的 chat 失败，这正是新 home 的状态**：`pi.model` 没设时，回复以 "No API key found for the selected model" 失败；pi 1.5.2 和 1.6.0 都一样，而 `pi -p` 用自己的默认模型（`~/.pi/agent/settings.json` 的 `defaultProvider`、`defaultModel`）是正常的。ADR 0023 D4 说默认用用户 pi 的默认模型，worker 实际没有做到；根因没有查完（`index.ts` 的 `piDefaultModel` 只用在模型列表里，worker 在 `input.model` 为空时让 pi 自己选）。这是一个 bug，任务 1 之前要修。
 - memory 开着并跑过 serve 之后，`default` 这个名字有歧义（`bot-tidy:default` 和 `bot:default`），命令行要写 `bot:default`。
@@ -92,7 +91,7 @@ owner 2026-11-21：用户也可能只装桌面应用就开始用。下面的现�
 顺序即依赖。每个任务先改它涉及的 ADR（单独的 docs 提交），再改代码。
 
 0. **修：pi 没写模型时用用户 pi 的默认模型**（bug，见上；已完成 T-0674）。新测试：`pi.model` 未设、pi 的设置里有默认模型时，worker 收到的是那个模型。
-1. **新 home 默认走助理**（已完成 T-0675）。`defaultPluginsFor` 改成 `chat`、`bot`、`memory` 加找到的 agent；`dev`、`shell`、`pool` 不开；默认 `mcp.actions` 去掉没开的插件的动作；已有 home 不变。改 ADR 0012 D2、0034。README 和 quickstart 的第一段跟着改（定位不变）。
+1. **新 home 的默认插件**（T-0675 曾做成 `dev`、`shell`、`pool` 不开；按 owner 2026-11-30 的决定，现在出厂插件全部开启，见 ADR 0012 D2）。已有 home 不变。
 2. **`operad` 不带参数进默认 bot 的对话**（已完成 T-0676）。没有 home 就建，没有 serve 就起，打开 tui 并落在默认 bot 的新 chat 上。
 3. **没有 agent 时由 operad 装 pi**（已完成 T-0677）。`@operad-io/harness-pi` 依赖 `@earendil-works/pi-coding-agent`（钉版本），按 ADR 0012 D4 在开启时装进 home；`PATH` 上有 `pi` 就用用户的；有 `claude` 或 `radian` 也不装；`operad init` 在没有 agent 时不再失败。改 ADR 0022 D6、0023 D9。安装进度能从 serve 读到，断网时说明原因并可重试。
 4. **第一次登录是一个待处理项**（已完成 T-0678）。问题的形状里加地址、设备码、密文输入（改 ADR 0008、0014），TUI 先画出来；用 `ModelRuntime.login`；登录后选出默认模型。先做一个探针核实 Bun 子进程里的 OAuth 回调。
