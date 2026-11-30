@@ -15,7 +15,6 @@ import {
 } from "@operad-io/engine";
 import { main } from "../../src/main.ts";
 import { cleanupTempRoots, tempRoot } from "../../../engine/test/plugin/support.ts";
-import { freePort } from "@operad-io/engine/testing";
 
 afterAll(cleanupTempRoots);
 
@@ -26,18 +25,16 @@ const pluginPath = fileURLToPath(new URL("../fixtures/cancel-plugin.ts", import.
 async function makeWaiting(http: boolean): Promise<{
   readonly home: string;
   readonly runId: string;
-  readonly port: number;
 }> {
   const root = await tempRoot();
   const home = join(root, "home");
   mkdirSync(home, { recursive: true });
-  const port = http ? await freePort() : 0;
   writeFileSync(
     join(home, "config.json"),
     JSON.stringify({
       plugins: [pluginPath],
       store: { backend: "sqlite", path: join(root, "store", "log.sqlite") },
-      ...(http ? { http: { enabled: true, port, listen: ["127.0.0.1"] } } : {}),
+      ...(http ? { http: { enabled: true, port: 0, listen: ["127.0.0.1"] } } : {}),
     }),
   );
   const config = await readConfig(home);
@@ -57,7 +54,7 @@ async function makeWaiting(http: boolean): Promise<{
   }).run();
   await log.close();
   store.put("job", "1", { run: info.runId }, "seed");
-  return { home, runId: info.runId, port };
+  return { home, runId: info.runId };
 }
 
 async function endedState(home: string, runId: string): Promise<string> {
@@ -107,7 +104,7 @@ describe("cancelling an object ends the run that waits on it", () => {
   });
 
   test("through serve, as the terminal client and the web act", async () => {
-    const { home, runId, port } = await makeWaiting(true);
+    const { home, runId } = await makeWaiting(true);
     const child = Bun.spawn({
       cmd: [process.execPath, CLI_ENTRY, "serve"],
       cwd: home,
@@ -124,15 +121,17 @@ describe("cancelling an object ends the run that waits on it", () => {
       const reader = child.stdout.getReader();
       const decoder = new TextDecoder();
       let seen = "";
-      while (!seen.includes(`http http://127.0.0.1:${port}`)) {
+      let url: string | undefined;
+      while (url === undefined) {
         const read = await reader.read();
         if (read.done) throw new Error(`serve ended: ${seen}`);
         seen += decoder.decode(read.value);
+        url = /^http (\S+)\n/m.exec(seen)?.[1];
       }
       reader.releaseLock();
       const token = await readHttpToken(home);
       if (token === undefined) throw new Error("no token");
-      const response = await fetch(`http://127.0.0.1:${port}/v1/act`, {
+      const response = await fetch(`${url}/v1/act`, {
         method: "POST",
         headers: {
           authorization: `Bearer ${token.token}`,

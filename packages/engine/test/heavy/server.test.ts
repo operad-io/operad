@@ -37,7 +37,6 @@ import {
 import { EventHub, eventResponse, HttpStopError } from "../../src/http/server.ts";
 import { networkInterfaces } from "node:os";
 import { cleanupTempRoots, tempRoot } from "../plugin/support.ts";
-import { freePort } from "../../src/testing/index.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -116,10 +115,9 @@ async function makeHarness(options: HarnessOptions = {}): Promise<Harness> {
     loadTimeoutMs: options.loadTimeoutMs ?? 200,
     onLog: (message) => logs.push(message),
   });
-  const port = await freePort();
   const server = await startHttpServer({
     home,
-    config: { enabled: true, port, listen: options.listen ?? ["127.0.0.1"] },
+    config: { enabled: true, port: 0, listen: options.listen ?? ["127.0.0.1"] },
     views,
     log,
     registry,
@@ -136,6 +134,8 @@ async function makeHarness(options: HarnessOptions = {}): Promise<Harness> {
   });
   const token = await readHttpToken(home);
   if (token === undefined) throw new Error("the server created no token");
+  const base = server.urls[0];
+  if (base === undefined) throw new Error("the server bound no port");
 
   return {
     logs,
@@ -147,7 +147,7 @@ async function makeHarness(options: HarnessOptions = {}): Promise<Harness> {
     registry,
     views,
     server,
-    base: server.urls[0] ?? `http://127.0.0.1:${port}`,
+    base,
     token: token.token,
     async close() {
       await server.stop();
@@ -1329,10 +1329,9 @@ describe("http server", () => {
       if (oldId === undefined) return;
 
       await h.server.stop();
-      const port = await freePort();
       restarted = await startHttpServer({
         home: h.home,
-        config: { enabled: true, port, listen: ["127.0.0.1"] },
+        config: { enabled: true, port: 0, listen: ["127.0.0.1"] },
         views: h.views,
         log: h.log,
         registry: h.registry,
@@ -1745,12 +1744,16 @@ describe("http server", () => {
     const h = await makeHarness({ listen: ["127.0.0.1", second] });
     const url = h.server.urls[1];
     if (url === undefined) throw new Error("two urls expected");
-    const port = h.server.port;
+    // Port 0 gives each address a port of its own.
+    const bound = [
+      { address: "127.0.0.1", port: Number(new URL(h.base).port) },
+      { address: second, port: Number(new URL(url).port) },
+    ];
     try {
       const stream = openStream(h, {}, url);
       await stream.response;
       await h.server.stop();
-      for (const address of ["127.0.0.1", second]) {
+      for (const { address, port } of bound) {
         const probe = Bun.serve({ hostname: address, port, fetch: () => new Response("") });
         await probe.stop(true);
       }

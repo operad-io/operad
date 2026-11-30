@@ -40,7 +40,6 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
-import { createServer } from "node:net";
 import { cpus, loadavg, tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -245,21 +244,6 @@ interface AggregateMetrics {
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
-}
-
-async function choosePort(): Promise<number> {
-  return await new Promise<number>((resolvePort, reject) => {
-    const server = createServer();
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      const port = typeof address === "object" && address !== null ? address.port : 0;
-      server.close((error) => {
-        if (error !== undefined) reject(error);
-        else resolvePort(port);
-      });
-    });
-  });
 }
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
@@ -535,7 +519,6 @@ function copyStore(source: string, destination: string): void {
 async function makeSyntheticHome(
   options: Options,
   root: string,
-  port: number,
 ): Promise<{ readonly home: string; readonly store: string }> {
   const home = join(root, "home");
   const store = join(root, "store");
@@ -556,7 +539,8 @@ async function makeSyntheticHome(
       {
         plugins: [join(home, "bench-plugin.ts")],
         store: { backend: "sqlite", path: join(store, "log.sqlite") },
-        http: { enabled: true, port, listen: ["127.0.0.1"] },
+        // Serve takes a free port as it binds; the run reads the address it prints.
+        http: { enabled: true, port: 0, listen: ["127.0.0.1"] },
         notify: { enabled: false },
       },
       null,
@@ -1072,9 +1056,8 @@ async function stopServe(child: Bun.Subprocess<"ignore", "pipe", "pipe">): Promi
 }
 
 async function runOnce(options: Options, index: number): Promise<RunMetrics> {
-  const port = await choosePort();
   const root = await mkdtemp(join(tmpdir(), "operad-serve-bench-"));
-  const { home } = await makeSyntheticHome(options, root, port);
+  const { home } = await makeSyntheticHome(options, root);
   const profileDir = options.profileDir === undefined ? undefined : join(options.profileDir, `run-${index + 1}`);
   if (profileDir !== undefined) await mkdir(profileDir, { recursive: true });
 

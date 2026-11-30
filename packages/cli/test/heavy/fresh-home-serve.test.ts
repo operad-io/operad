@@ -2,7 +2,6 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { freePort } from "@operad-io/engine/testing";
 import { cleanupTempRoots, tempRoot } from "../../../engine/test/plugin/support.ts";
 import { testEnv } from "../env.ts";
 import { waitForServeFile } from "../serve-file.ts";
@@ -78,7 +77,7 @@ async function freshHome(agents: Readonly<Record<string, string>>, prepare: (hom
   await run(["init"]);
   const file = join(home, "config.json");
   const config = JSON.parse(readFileSync(file, "utf8")) as { plugins: Record<string, unknown>; http: { port: number } };
-  config.http.port = await freePort();
+  config.http.port = 0;
   writeFileSync(file, JSON.stringify(config));
 
   const serve = Bun.spawn({ cmd: [process.execPath, CLI_ENTRY, "serve"], env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });

@@ -153,19 +153,6 @@ export async function waitUntil(
   }
 }
 
-/** A port no listener held when the probe closed, for a server under test. */
-export async function freePort(): Promise<number> {
-  const server = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    fetch: () => new Response(""),
-  });
-  const port = server.port;
-  await server.stop(true);
-  if (port === undefined) throw new Error("the free-port probe bound no port");
-  return port;
-}
-
 /** Makes a directory and every parent, for a test that writes a file next. */
 export async function makeDirectory(path: string): Promise<void> {
   await mkdir(path, { recursive: true });

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { createTestRenderer } from "@opentui/core/testing";
@@ -15,7 +15,7 @@ import {
   type ServeSpawner,
 } from "../../src/index.ts";
 import { makeHome } from "@operad-io/engine/testing";
-import { freePort, testRoot } from "../support.ts";
+import { testRoot } from "../support.ts";
 
 const CLI_ENTRY = join(import.meta.dir, "..", "..", "..", "cli", "bin", "operad.ts");
 
@@ -617,8 +617,20 @@ describe("runTui and the flags", () => {
 
 describe("a real serve", () => {
   test("a fresh home on a free port: tui starts serve, connects, and the child is stopped after", async () => {
-    const port = await freePort();
-    const { home, cleanup } = await makeAutostartHome({ enabled: true, port, listen: ["127.0.0.1"] });
+    // The TUI refuses port 0, and a port picked here could be taken before
+    // serve binds it. So the TUI reads settings that name a port, the started
+    // serve reads port 0, and each request to the named address goes to the
+    // address serve printed. The named port itself is never asked.
+    const { home, cleanup } = await makeAutostartHome({ enabled: true, port: 8765, listen: ["127.0.0.1"] });
+    const named = "http://127.0.0.1:8765";
+    const config = join(home, "config.json");
+    const namedSettings = readFileSync(config, "utf8");
+    const toServe: FetchLike = async (input, init) => {
+      const log = join(home, "serve.log");
+      const printed = existsSync(log) ? /^http (\S+)\n/m.exec(readFileSync(log, "utf8"))?.[1] : undefined;
+      if (printed === undefined) throw new Error("connection refused");
+      return fetch(String(input).replace(named, printed), init);
+    };
     let pid: number | undefined;
     let exited: Promise<number | null> | undefined;
     try {
@@ -626,16 +638,26 @@ describe("a real serve", () => {
       const lines: string[] = [];
       const url = await ensureServer({
         home,
+        fetch: toServe,
         write: (line) => lines.push(line),
         spawn: (log) => {
+          // The TUI has read the settings by now; serve reads these.
+          const settings = JSON.parse(namedSettings) as { http: { port: number } };
+          settings.http.port = 0;
+          writeFileSync(config, JSON.stringify(settings));
+          // The settings go back below while serve runs; it must not reload for that.
+          const quiet = process.env.OPERAD_RELOAD_QUIET_MS;
+          process.env.OPERAD_RELOAD_QUIET_MS = "600000";
           const started = real(log);
+          if (quiet === undefined) delete process.env.OPERAD_RELOAD_QUIET_MS;
+          else process.env.OPERAD_RELOAD_QUIET_MS = quiet;
           pid = started.pid;
           exited = started.exited;
           return started;
         },
       });
-      expect(url).toBe(`http://127.0.0.1:${port}`);
-      expect(await probeServer(url)).toBe("operad");
+      expect(url).toBe(named);
+      expect(await probeServer(url, toServe)).toBe("operad");
       expect(lines).toHaveLength(1);
       expect(readFileSync(join(home, "serve.log"), "utf8")).toContain("serving");
 
@@ -650,8 +672,11 @@ describe("a real serve", () => {
 
       // The second call finds it running and starts nothing.
       let again = 0;
+      // Serve has read its settings; the second TUI reads the named port again.
+      writeFileSync(config, namedSettings);
       await ensureServer({
         home,
+        fetch: toServe,
         spawn: () => {
           again += 1;
           return { exited: new Promise(() => undefined) };

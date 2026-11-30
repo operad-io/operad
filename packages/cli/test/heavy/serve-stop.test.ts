@@ -19,7 +19,6 @@ import {
 } from "../../src/serve-stop.ts";
 import { cleanupTempRoots, tempRoot } from "../../../engine/test/plugin/support.ts";
 import {
-  freePort,
   makeHome as makeTestHome,
 } from "@operad-io/engine/testing";
 import { operad, type OperadResult as Result } from "@operad-io/test-support";
@@ -256,13 +255,12 @@ describe("operad serve stop", () => {
 
   test("stops a real serve: the lock is gone and the process has exited", async () => {
     const { root, home, lock } = await makeStopHome();
-    const port = await freePort();
     writeFileSync(
       join(home, "config.json"),
       JSON.stringify({
         plugins: [],
         store: { backend: "sqlite", path: join(root, "store", "log.sqlite") },
-        http: { enabled: true, port, listen: ["127.0.0.1"] },
+        http: { enabled: true, port: 0, listen: ["127.0.0.1"] },
       }),
     );
     const serve = Bun.spawn({

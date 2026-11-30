@@ -4,7 +4,6 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tempRoot } from "../../../engine/test/plugin/support.ts";
-import { freePort } from "@operad-io/engine/testing";
 
 const CLI_ENTRY = fileURLToPath(new URL("../../bin/operad.ts", import.meta.url));
 
@@ -38,18 +37,17 @@ describe("a second operad serve", () => {
     const root = await tempRoot();
     const home = join(root, "home");
     mkdirSync(home, { recursive: true });
-    const port = await freePort();
     writeFileSync(
       join(home, "config.json"),
       JSON.stringify({
         plugins: [],
         store: { backend: "sqlite", path: join(root, "store", "log.sqlite") },
-        http: { enabled: true, port, listen: ["127.0.0.1"] },
+        http: { enabled: true, port: 0, listen: ["127.0.0.1"] },
       }),
     );
     const first = runServe(home);
     try {
-      expect(await until(first, "serving")).toContain(`http http://127.0.0.1:${port}`);
+      expect(await until(first, "serving")).toMatch(/^http http:\/\/127\.0\.0\.1:\d+$/m);
 
       // A config no later step could read: only the lock, taken first, can
       // explain exit 4 instead of a config error.

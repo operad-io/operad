@@ -21,7 +21,6 @@ export { manualClock, type ManualClock } from "./clock-manual.ts";
 export {
   alive,
   cleanupTempRoots,
-  freePort,
   makeDirectory,
   osTempRoot,
   pidValue,
