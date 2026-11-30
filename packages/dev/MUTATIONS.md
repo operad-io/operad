@@ -1865,3 +1865,4 @@ the row fields.
 | T-0873-M15 | packages/dev/skills/setup/SKILL.md | the result no longer said how to switch later | `the Setup Dev page > the guide's result says which way was chosen and how to switch later` |
 | T-0873-M16 | packages/dev/skills/git/SKILL.md | the name and email were asked for without the form | `how a setup guide talks to the person > dev/skills/git/SKILL.md asks for the name and email by the form` |
 | T-0901-M3 | packages/dev/skills/setup/SKILL.md | the guide passed `--work-in` without the person asking for the other way | `the Setup Dev page > the guide does not ask which way to work, keeps today's way and passes on a requested one` |
+| T-0901-M10 | packages/dev/skills/setup/SKILL.md | the guide no longer limited the workers of a pool with `branch` | `the Setup Dev page > the guide does not ask which way to work, keeps today's way and passes on a requested one` |

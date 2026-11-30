@@ -74,7 +74,9 @@ and https://operad.io/llms.txt.
    until I approve it. If it refuses, fix what it names and call it again.
    Only when I asked in this chat to work the other way, add the arguments `--work-in` and
    `branch` or `worktree` after `{target}`, on this and every later proposal; without them a
-   folder that has a `.operad/dev.json` keeps how it works now.
+   folder that has a `.operad/dev.json` keeps how it works now. With `branch`, the workers of
+   each pool must add up to 1: when they add up to more, ask me which one to keep, and leave
+   it with no `count` above 1.
 
 6. Report. Show me the `.operad/dev.json` you proposed, say in one line why you chose each
    check command, worker and reviewer, and list anything you were unsure about. Say in one

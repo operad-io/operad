@@ -176,12 +176,31 @@ describe("Setup Dev and the way of working", () => {
     expect((await approvedOver(undefined, ["--work-in", "worktree"])).workIn).toBe("worktree");
   });
 
-  test("a way that is neither of the two, and separate folders without git, are refused", async () => {
+  test("a requested branch with workers adding up to more than one is refused, and one worker is proposed", async () => {
+    const r = await rig();
+    const path = repository(r);
+    const worker = { use: "claude/agent", args: [] };
+    for (const workers of [{ one: { ...worker, count: 2 } }, { one: worker, two: worker }]) {
+      await expect(
+        r.command("bot", "setup-dev", ["default", path, "--work-in", "branch"], JSON.stringify({ workers })),
+      ).rejects.toThrow('the workers of pool "default" add up to 2');
+    }
+    expect(await r.registry.standing()).toEqual([]);
+    const one = await approvedOver({ workIn: "worktree" }, ["--work-in", "branch"], { workers: { one: worker } });
+    expect(one.workIn).toBe("branch");
+  });
+
+  test("a way that is neither of the two is answered with the usage", async () => {
     const r = await rig();
     const path = repository(r);
     for (const flags of [["--work-in", "folder"], ["--work-in"], ["--other", "branch"]]) {
       await expect(r.command("bot", "setup-dev", ["default", path, ...flags], DEV_JSON)).rejects.toThrow("usage:");
     }
+    expect(await r.registry.standing()).toEqual([]);
+  });
+
+  test("separate folders without git are refused", async () => {
+    const r = await rig();
     const plain = join(r.root, "plain");
     mkdirSync(plain);
     await expect(
@@ -293,6 +312,7 @@ describe("the Setup Dev page", () => {
     expect(body).toContain('keep how it works now: the file\'s value, or `"worktree"` when the file sets none');
     expect(body).toContain('Only when there is no such file, it is `"branch"`');
     expect(body).toContain("Only when I asked in this chat to work the other way, add the arguments `--work-in`");
+    expect(body).toContain("With `branch`, the workers of each pool must add up to 1");
     expect(body).toContain("Do not ask me which way to work.");
     expect(body.replace("Do not ask me which way to work.", "")).not.toMatch(/ask[^.]*which way/i);
     expect(body).not.toContain("Offer two ways");

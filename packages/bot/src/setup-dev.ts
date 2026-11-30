@@ -10,6 +10,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
+import { DevError, validateDevSettings } from "@operad-io/dev";
 import {
   isMissingFile,
   isRecord,
@@ -148,6 +149,23 @@ function presentWorkIn(text: string | null): WorkIn | undefined {
   return isWorkIn(parsed.workIn) ? parsed.workIn : undefined;
 }
 
+/**
+ * Refuses a `branch` file `dev` would refuse for running more than one task
+ * (ADR 0039 D2), with `dev`'s own line. Which worker to drop is the person's
+ * choice, so the counts are not changed here.
+ */
+function refuseManyInBranch(settings: Readonly<Record<string, unknown>>): void {
+  try {
+    validateDevSettings(settings);
+  } catch (error) {
+    // `dev` names `workIn` for this refusal; what else it finds is shown by its own pending item.
+    if (error instanceof DevError && error.field === "workIn") {
+      throw new BotError(`setup-dev: ${error.message}`);
+    }
+    if (!(error instanceof DevError)) throw error;
+  }
+}
+
 /** Proposes Setup Dev for a repository; nothing is turned on or written. */
 export async function proposeDev(
   store: ObjectStore,
@@ -191,6 +209,7 @@ export async function proposeDev(
   if (workIn !== undefined) parsed.workIn = workIn;
   // `branch` runs one task at a time (ADR 0039 D2).
   if (noRepository || requested === "branch") delete parsed.concurrency;
+  if (requested === "branch") refuseManyInBranch(parsed);
   return makeProposal({
     repo,
     json: `${JSON.stringify(parsed, null, 2)}\n`,
