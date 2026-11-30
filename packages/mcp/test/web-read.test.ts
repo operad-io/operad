@@ -10,7 +10,10 @@ import {
   MAX_BODY_BYTES,
   MAX_REDIRECTS,
   MAX_TEXT_CHARS,
+  MAX_TITLE_CHARS,
   readWebPage,
+  TIMEOUT_MS,
+  webPageText,
   type WebOptions,
 } from "../src/web.ts";
 
@@ -56,6 +59,16 @@ const server: ReturnType<typeof Bun.serve> = Bun.serve({
         return plain(gzipSync("packed text"), { "content-encoding": "gzip" });
       case "/gbk":
         return plain(new Uint8Array([0xd6, 0xd0, 0xce, 0xc4]), { "content-type": "text/plain; charset=gbk" });
+      case "/gbk-meta":
+        return new Response(
+          new Uint8Array([...new TextEncoder().encode('<meta charset="gbk"><p>'), 0xd6, 0xd0, 0xce, 0xc4]),
+          { headers: { "content-type": "text/html" } },
+        );
+      case "/title":
+        // The odd first character puts a surrogate pair across the title's cap.
+        return new Response(`<title>t${"😀".repeat(500_000)}</title>${"<p>body</p>".repeat(20_000)}`, {
+          headers: { "content-type": "text/html; charset=utf-8" },
+        });
       case "/image":
         return new Response(new Uint8Array([1, 0, 2]), { headers: { "content-type": "image/png" } });
       case "/to-loopback":
@@ -103,6 +116,16 @@ describe("reading a web page", () => {
   test("unpacks a compressed body and reads the page's own character set", async () => {
     expect((await readWebPage(at("/gzip"), {}, local)).text).toBe("packed text");
     expect((await readWebPage(at("/gbk"), {}, local)).text).toBe("中文");
+    expect((await readWebPage(at("/gbk-meta"), {}, local)).text).toBe("中文");
+  });
+
+  test("cuts a long title, which counts toward the size cap", async () => {
+    const page = await readWebPage(at("/title"), {}, local);
+    expect(page.title).toBe(`t${"😀".repeat((MAX_TITLE_CHARS - 2) / 2)}`);
+    expect((page.title?.length ?? 0) + page.text.length).toBeLessThanOrEqual(MAX_TEXT_CHARS);
+    expect(page.cut).toBe(true);
+    // What surrounds the title and the text is short.
+    expect(webPageText(page).length).toBeLessThan(MAX_TEXT_CHARS + 500);
   });
 
   test("cuts the text at the size cap and goes on from a later line", async () => {
@@ -148,6 +171,22 @@ describe("reading a web page", () => {
     const stop = new AbortController();
     onHang = () => stop.abort();
     await expect(readWebPage(at("/hang"), {}, { ...local, signal: stop.signal })).rejects.toThrow("stopped");
+  });
+
+  test("ends a read when its time limit of 30 seconds passes", async () => {
+    const clock = new AbortController();
+    const limits: number[] = [];
+    onHang = () => clock.abort();
+    const timed: WebOptions = {
+      ...local,
+      timeout: (ms) => {
+        limits.push(ms);
+        return clock.signal;
+      },
+    };
+    await expect(readWebPage(at("/hang"), {}, timed)).rejects.toThrow("took too long");
+    expect(limits).toEqual([30_000]);
+    expect(TIMEOUT_MS).toBe(30_000);
   });
 });
 

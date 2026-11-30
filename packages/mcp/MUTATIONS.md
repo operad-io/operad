@@ -176,3 +176,10 @@ All fail in `packages/mcp/test/web-read.test.ts`.
 | T-0875-M9 | packages/mcp/src/web.ts | any content type was read | `reading a web page > refuses what is not text and an answer that is not a success` |
 | T-0875-M10 | packages/mcp/src/web.ts | HTML was returned as it came | `reading a web page > returns the page as text, with its title and the addresses of its links` |
 | T-0875-M11 | packages/mcp/src/web.ts | a stop did not end the read | `reading a web page > ends a read that is stopped` |
+| T-0875-M12 | packages/mcp/src/web.ts | an address with a user name or password was accepted | `what a web read refuses to reach > other schemes and addresses with a password` |
+| T-0875-M13 | packages/mcp/src/web.ts | a long line was not split | `reading a web page > cuts one very long line too` |
+| T-0875-M14 | packages/mcp/src/web.ts | every page was decoded as UTF-8 | `reading a web page > unpacks a compressed body and reads the page's own character set` |
+| T-0875-M15 | packages/mcp/src/web.ts | a compressed body was not unpacked | `reading a web page > unpacks a compressed body and reads the page's own character set` |
+| T-0875-M16 | packages/mcp/src/web.ts | the text did not say it is material | `the read tool > reads a web page without the memory plugin and says it is material` |
+| T-0875-M17 | packages/mcp/src/web.ts | a read had no time limit | `reading a web page > ends a read when its time limit of 30 seconds passes` |
+| T-0875-M18 | packages/mcp/src/web.ts | the title was not cut | `reading a web page > cuts a long title, which counts toward the size cap` |

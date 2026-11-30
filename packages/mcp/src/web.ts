@@ -17,8 +17,9 @@ import { htmlToText } from "./html-text.ts";
 export const MAX_REDIRECTS = 5;
 /** The most of a body that is read, after decompression. */
 export const MAX_BODY_BYTES = 2 * 1024 * 1024;
-/** The most characters of a page one read returns. */
+/** The most characters of a page one read returns, its title included. */
 export const MAX_TEXT_CHARS = 50_000;
+export const MAX_TITLE_CHARS = 300;
 /** A longer line is split, so a read can always go on from a later line. */
 export const MAX_LINE_CHARS = 2_000;
 export const TIMEOUT_MS = 30_000;
@@ -38,6 +39,8 @@ export interface WebOptions {
   readonly allowed?: ((address: string) => boolean) | undefined;
   /** Ends the read, as its time limit does. */
   readonly signal?: AbortSignal | undefined;
+  /** The clock of the time limit: a signal that aborts after this long. */
+  readonly timeout?: ((ms: number) => AbortSignal) | undefined;
 }
 
 /** The lines of one page a read returns. */
@@ -219,6 +222,12 @@ function decode(bytes: Buffer, header: string): string {
   }
 }
 
+/** Where to cut a text at `max` characters without halving one. */
+function cutPoint(text: string, max: number): number {
+  const last = text.charCodeAt(max - 1);
+  return last >= 0xd800 && last <= 0xdbff ? max - 1 : max;
+}
+
 function splitLines(text: string): string[] {
   const all = text.replace(/\r\n?/g, "\n").split("\n");
   // Not a regular expression: `\n+$` takes quadratic time on a page of newlines.
@@ -226,9 +235,7 @@ function splitLines(text: string): string[] {
   const lines: string[] = [];
   for (let line of all) {
     while (line.length > MAX_LINE_CHARS) {
-      // Not between the two halves of one character.
-      const last = line.charCodeAt(MAX_LINE_CHARS - 1);
-      const end = last >= 0xd800 && last <= 0xdbff ? MAX_LINE_CHARS - 1 : MAX_LINE_CHARS;
+      const end = cutPoint(line, MAX_LINE_CHARS);
       lines.push(line.slice(0, end));
       line = line.slice(end);
     }
@@ -268,8 +275,12 @@ async function follow(address: string, range: LineRange, options: WebOptions, si
       const lines = splitLines(page.text);
       const from = Math.max(1, range.from ?? 1);
       const last = Math.min(lines.length, range.to ?? lines.length);
+      const title =
+        page.title === undefined || page.title.length <= MAX_TITLE_CHARS
+          ? page.title
+          : page.title.slice(0, cutPoint(page.title, MAX_TITLE_CHARS));
       const taken: string[] = [];
-      let size = 0;
+      let size = title?.length ?? 0;
       for (let index = from - 1; index < last; index += 1) {
         const line = lines[index] ?? "";
         size += line.length + 1;
@@ -279,7 +290,7 @@ async function follow(address: string, range: LineRange, options: WebOptions, si
       const to = from + taken.length - 1;
       return {
         url: url.href,
-        ...(page.title === undefined ? {} : { title: page.title }),
+        ...(title === undefined ? {} : { title }),
         contentType: type,
         text: taken.join("\n"),
         from,
@@ -296,7 +307,7 @@ async function follow(address: string, range: LineRange, options: WebOptions, si
 
 /** Reads a public web page as text, or throws a `WebError` that says why not. */
 export async function readWebPage(address: string, range: LineRange = {}, options: WebOptions = {}): Promise<WebPage> {
-  const limit = AbortSignal.timeout(TIMEOUT_MS);
+  const limit = (options.timeout ?? ((ms: number) => AbortSignal.timeout(ms)))(TIMEOUT_MS);
   const signal = options.signal === undefined ? limit : AbortSignal.any([limit, options.signal]);
   let stop = (): void => {};
   // Resolving a name and reading a body do not all watch the signal.
