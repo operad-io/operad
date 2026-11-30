@@ -2,8 +2,10 @@
  * Reading one public web page as text, for the `read` tool (ADR 0025 D14).
  *
  * The address may come from untrusted text and this program runs on the
- * owner's machine, so a request goes only to addresses that were resolved and
- * found public, and what comes back is cut to a size and given as text.
+ * owner's machine, so a direct request goes only to addresses that were
+ * resolved and found public (or stand in for a public name under fake-ip DNS),
+ * a proxied one only to a host that is public as written, and what comes back
+ * is cut to a size and given as text.
  */
 
 import { lookup } from "node:dns/promises";
