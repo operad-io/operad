@@ -32,7 +32,7 @@ function answerLine(question: string, answer: unknown): string {
 }
 
 /** The `- question: answer` lines of a form's answers, in the form's order. */
-function formAnswers(value: unknown, questionsValue: unknown): string | undefined {
+export function answerLines(value: unknown, questionsValue: unknown): string | undefined {
   if (!Array.isArray(value) || value.length === 0) return undefined;
   const questions = new Map<string, string>();
   if (Array.isArray(questionsValue)) {
@@ -55,7 +55,7 @@ function flattenBreaks(text: string): string {
 }
 
 /** The note as the person wrote it, every line behind a `> `. */
-function quoted(note: string): string {
+export function quotedNote(note: string): string {
   return note
     .split(/\r\n|[\r\n\u2028\u2029]/)
     .map((line) => `> ${line}`)
@@ -72,11 +72,11 @@ export function askNote(askAnswer: unknown): string | undefined {
     typeof askAnswer.note === "string" && askAnswer.note.trim().length > 0
       ? askAnswer.note
       : undefined;
-  const form = formAnswers(askAnswer.answers, askAnswer.questions);
+  const form = answerLines(askAnswer.answers, askAnswer.questions);
   if (form !== undefined) {
     const template = note === undefined ? FORM_ASK_NOTE_TEMPLATE : FORM_ASK_NOTE_WITH_NOTE_TEMPLATE;
     return template.replace(/\{(answers|note)\}/g, (_, name: string) =>
-      name === "answers" ? form : quoted(note ?? ""),
+      name === "answers" ? form : quotedNote(note ?? ""),
     );
   }
   const choice = typeof askAnswer.choice === "string" ? flattenBreaks(askAnswer.choice) : "";
@@ -86,6 +86,6 @@ export function askNote(askAnswer: unknown): string | undefined {
   const template = note === undefined ? ASK_NOTE_TEMPLATE : ASK_NOTE_WITH_NOTE_TEMPLATE;
   // One pass, so text in the prompt or the answer is never read as a placeholder.
   return template.replace(/\{(prompt|answer|note)\}/g, (_, name: string) =>
-    name === "prompt" ? prompt : name === "answer" ? answer : quoted(note ?? ""),
+    name === "prompt" ? prompt : name === "answer" ? answer : quotedNote(note ?? ""),
   );
 }
