@@ -149,7 +149,8 @@ async function setup() {
   const found = registry.flow("pi:prompt");
   if (found === undefined) throw new Error("the prompt flow is not loaded");
   const info = await log.startRun(found.flow.name, OBJECT);
-  // No access rule and no message channel: the question alone needs the way back.
+  // Full access and no message channel: no call can ask, and the question
+  // alone needs the way back.
   const runner = (timer: FakeTimer): Runner =>
     new Runner({
       log,
@@ -157,6 +158,7 @@ async function setup() {
       runId: info.runId,
       registry,
       params: { prompt: "set up my notes", cwd: root, args: ["--model", "fake/fake-model"] },
+      access: { level: "full" },
       askTimer: timer.timer,
     });
   return {
