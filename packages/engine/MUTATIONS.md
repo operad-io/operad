@@ -1777,3 +1777,10 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0876-M5 | packages/engine/src/plugin/registry.ts | a standing item's list of actions was ignored | `standing pending items > an item that names its actions offers those of them that hold, and the object keeps all` |
+
+## T-0872: proposals and the login item in the chat that caused them
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0872-M1 | packages/engine/src/plugin/registry.ts | a command's context dropped the caller | `the chat the tools serve > reaches the command the `command` tool runs` |
+| T-0872-M11 | packages/engine/src/plugin/registry.ts | a standing item's `actions` was ignored | `a message to a bot that is not logged in > puts the login item in that chat, offering the login alone, until the agent is signed in` |

@@ -386,6 +386,14 @@ here** (在这里设置 git):
   and stores the name and email in the folder's own git settings. The folder then
   works in a branch with no remote; nothing is pushed. Reject changes nothing.
 
+A proposal a chat's agent made also shows in that chat: the end of the chat says
+`Pending:` with its title and the commands that answer it, and a Telegram chat
+bound to it gets it with buttons. Answering it there or in Pending is the same
+action, and both drop it. A proposal you make yourself, or a routine's run
+makes, shows only in Pending. While a bot is not logged in, the login item shows
+in the same way with each chat whose message waits for it; there the failed
+reply's line says how to log in.
+
 `bot:approve` applies a pending proposal and `bot:reject` rejects it. A proposal
 that is not pending still shows its state.
 The `bot-proposal` filters are `pending` (the default), `applied` and

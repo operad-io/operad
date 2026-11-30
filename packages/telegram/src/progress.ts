@@ -15,7 +15,7 @@
  * so a restart can delete a message a killed serve left behind.
  */
 
-import { CHAT_TYPE, TRANSCRIPT, allEntries, allMessages, chatData } from "@operad-io/chat";
+import { CHAT_TYPE, TRANSCRIPT, allEntries, allMessages, chatData, withoutPending } from "@operad-io/chat";
 import { messageOf, type SourceContext } from "@operad-io/engine";
 import { BotApiError, type BotApi } from "./api.ts";
 import { TelegramEvents, type TelegramEvent } from "./events.ts";
@@ -290,7 +290,8 @@ export class ProgressSender {
       return;
     }
     if (live?.section !== undefined) {
-      const tail = live.tail;
+      // A waiting item is sent as a message with its buttons, not as progress.
+      const tail = live.tail === undefined ? undefined : withoutPending(live.tail, live.data);
       const status = live.status;
       const statusLine = status === undefined ? undefined : progressStatusLine(status, now);
       if ((tail === undefined || tail.trim().length === 0) && statusLine === undefined) {
@@ -332,7 +333,7 @@ export class ProgressSender {
       ...(mark === undefined ? {} : { after: mark }),
     });
     if (section.mark !== undefined) this.marks.set(chatId, section.mark);
-    const tail = section.tail;
+    const tail = section.tail === undefined ? undefined : withoutPending(section.tail, section.data);
     const status = section.status;
     const statusLine = status === undefined ? undefined : progressStatusLine(status, this.clock());
     if ((tail === undefined || tail.trim().length === 0) && statusLine === undefined) {

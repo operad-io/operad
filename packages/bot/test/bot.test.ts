@@ -765,7 +765,7 @@ describe("a reply reads the bot again", () => {
     const id = await r.open("default");
     await r.say(id, "hi");
     await r.reply(id);
-    expect(r.calls[0]?.params.operadTools).toEqual({ home: r.home });
+    expect(r.calls[0]?.params.operadTools).toEqual({ home: r.home, caller: `chat:${id}` });
     expect(r.calls[0]?.params.cwd).toBe(join(r.home, "bot", "default"));
     expect(defaultAccess(r.home).denyCommands).toContain("operad");
   });

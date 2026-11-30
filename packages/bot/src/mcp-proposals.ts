@@ -4,7 +4,6 @@
  * Nothing is written to the bot's settings until then.
  */
 
-import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { match } from "@operad-io/access-match";
@@ -12,7 +11,6 @@ import {
   FileSecretStore,
   messageOf,
   type CommandContext,
-  type JsonValue,
   type ObjectStore,
 } from "@operad-io/engine";
 import { BotError, readBots, resolveBot, type McpServerSettings } from "./bot.ts";
@@ -28,7 +26,15 @@ import {
   validateServerName,
   type McpRegistration,
 } from "./mcp.ts";
-import { PROPOSAL_TYPE, mcpChangeOf, type McpChange, type ProposalData } from "./proposals.ts";
+import {
+  PROPOSAL_TYPE,
+  mcpChangeOf,
+  proposalOrigin,
+  storeProposal,
+  type McpChange,
+  type ProposalData,
+  type ProposalOrigin,
+} from "./proposals.ts";
 
 async function allProposals(store: ObjectStore): Promise<Array<{ readonly id: string; readonly data: Readonly<Record<string, unknown>> }>> {
   const found: Array<{ readonly id: string; readonly data: Readonly<Record<string, unknown>> }> = [];
@@ -41,18 +47,14 @@ async function allProposals(store: ObjectStore): Promise<Array<{ readonly id: st
   return found;
 }
 
-async function put(store: ObjectStore, data: ProposalData, cause: string): Promise<string> {
-  const id = `p-${randomUUID()}`;
-  await store.put(PROPOSAL_TYPE, id, data as unknown as Record<string, JsonValue>, cause);
-  return id;
-}
-
 /** How long reading the tool list of a server may take, in milliseconds. */
 export const PROBE_TIMEOUT_MS = 60_000;
 
 export interface ProposeMcpOptions {
   /** How long the server may take to answer; the default is `PROBE_TIMEOUT_MS`. */
   readonly timeoutMs?: number | undefined;
+  /** The chat whose agent proposes it, when one does. */
+  readonly origin?: ProposalOrigin | undefined;
 }
 
 /**
@@ -136,7 +138,7 @@ export async function proposeMcp(
     createdAt: Date.now(),
     mcp: change,
   };
-  await put(store, data, "command:bot/mcp");
+  await storeProposal(store, data, "command:bot/mcp", options.origin);
   const dropped = Object.keys(registration.given).length;
   return `proposed MCP server "${name}" for bot ${bot} (${tools.length} tools); review it in pending${
     dropped === 0 ? "" : `. The ${dropped} value(s) given in env were used once to start it and are not kept; store them as secrets`
@@ -175,7 +177,8 @@ export async function ingestReports(store: ObjectStore, home: string): Promise<v
     if (known.includes(key)) continue;
     known.push(key);
     const after: McpServerSettings = { ...entry, tools: [...report.tools], digest };
-    await put(
+    // A change a guard saw is no chat agent's proposal, so no chat shows it.
+    await storeProposal(
       store,
       {
         bot: report.bot,
@@ -210,5 +213,5 @@ export async function runMcpCommand(ctx: CommandContext, argv: readonly string[]
     if (text.length === 0) throw new BotError("give the server as a command with arguments, or paste its mcpServers entry on stdin");
     registration = parsePasted(text, name);
   }
-  return proposeMcp(ctx.store, ctx.home, bot, name, registration);
+  return proposeMcp(ctx.store, ctx.home, bot, name, registration, { origin: await proposalOrigin(ctx) });
 }

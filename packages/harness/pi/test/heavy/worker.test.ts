@@ -2165,6 +2165,31 @@ test("operadTools registers operad's tools with pi: the model calls one and it r
   expect(last(run)).toMatchObject({ result: "done", finalMessage: "I looked" });
 });
 
+test("a command the model runs through operad's tools knows the chat that operadTools names", async () => {
+  const s = setup();
+  const home = join(s.dir, "operad-home");
+  mkdirSync(home, { recursive: true });
+  const plugin = join(s.dir, "who.ts");
+  writeFileSync(
+    plugin,
+    'export default { operadPlugin: 1, name: "who", kind: "domain", version: "0.0.0", commands: [{ name: "ami", args: "", run: (ctx) => `asked by ${ctx.caller ?? "nobody"}` }] };\n',
+  );
+  writeFileSync(
+    join(home, "config.json"),
+    JSON.stringify({ plugins: [plugin], store: { backend: "sqlite", path: join(s.dir, "operad-store", "log.sqlite") } }),
+  );
+  const contexts = join(s.dir, "contexts.jsonl");
+  const run = await runFake(
+    s,
+    [{ text: "", toolCall: { name: "operad_command", arguments: { plugin: "who", verb: "ami" } } }, { text: "asked" }],
+    { ...s.input, operadTools: { home, caller: "chat:C-0007" } },
+    { FAKE_CONTEXT_FILE: contexts },
+  );
+  expect(run.exitCode).toBe(0);
+  // The tool's result is what the model is given next.
+  expect(readFileSync(contexts, "utf8")).toContain("asked by chat:C-0007");
+});
+
 test("an operad tool that refuses gives the model an error and the run goes on", async () => {
   const s = setup();
   const run = await runFake(

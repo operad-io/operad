@@ -117,7 +117,7 @@ When the command takes stdin and stdin is not a terminal, the command line reads
 
 What `run` returns is printed: a string as it is, `undefined` as nothing, anything else as indented JSON.
 A throw is printed as the error.
-The context is the [base context](#the-context-every-hook-gets) plus `input`, the text the caller supplied (from the command line, the text read from stdin), and `flows`, the names of every loaded flow, so a command can refuse a flow that cannot start.
+The context is the [base context](#the-context-every-hook-gets) plus `input`, the text the caller supplied (from the command line, the text read from stdin), `flows`, the names of every loaded flow, so a command can refuse a flow that cannot start, and `caller`, the object (`<type>:<id>`, such as a chat) whose agent runs the command through operad's tools; it is not set for a command a person or another client runs, and no argument can set it.
 
 ## The context every hook gets
 

@@ -1097,6 +1097,7 @@ export default createChatPlugin();
 export * from "./model.ts";
 export * from "./notes.ts";
 export * from "./deliver.ts";
+export * from "./pending.ts";
 export * from "./recap.ts";
 export * from "./command.ts";
 export * from "./queue.ts";

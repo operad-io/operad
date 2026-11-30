@@ -374,6 +374,8 @@ export interface ToolContext {
   readonly kernel: Kernel;
   readonly clock: () => number;
   readonly cwd?: string | undefined;
+  /** The object, as `<type>:<id>`, whose agent calls the tools; `command` passes it on. */
+  readonly caller?: string | undefined;
   readonly mcp?: McpConfig | undefined;
   /** Reads the machine load; tests inject it. */
   readonly load?: (() => MachineLoad) | undefined;
@@ -657,6 +659,7 @@ export async function runTool(
           {
             ...(context.cwd === undefined ? {} : { cwd: context.cwd }),
             input: args.input === undefined ? "" : String(args.input),
+            ...(context.caller === undefined ? {} : { caller: context.caller }),
           },
         );
         if (run === undefined) {
