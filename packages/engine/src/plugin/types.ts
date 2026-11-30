@@ -1633,6 +1633,11 @@ export interface StandingItem {
    * plugins whose `when` holds for it, and the object's row, like a waiting run.
    */
   readonly object?: ObjectRef | undefined;
+  /**
+   * The actions the item offers, each `<plugin>:<action>`, of those that hold
+   * for its object; absent: all that hold.
+   */
+  readonly actions?: readonly string[] | undefined;
   /** False keeps a channel from announcing the item; it is still pending. */
   readonly announce?: boolean | undefined;
   /**
@@ -1640,11 +1645,6 @@ export interface StandingItem {
    * plan, or the chat that caused the item. A client shows the item with them.
    */
   readonly covers?: readonly ObjectRef[] | undefined;
-  /**
-   * The names of the object's actions the item offers, of those that hold;
-   * absent offers every one that holds.
-   */
-  readonly actions?: readonly string[] | undefined;
 }
 
 /** The context a plugin's `standing` hook receives. */

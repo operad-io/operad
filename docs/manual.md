@@ -15,7 +15,8 @@ operad --help
 ```
 
 `operad init` creates `~/.operad` when it is missing and checks the plugins that
-are enabled. To use Claude as a worker, enable its plugin once:
+are enabled. It prints nothing for a plugin that is only not set up, and when
+nothing failed it ends with ``run `operad` to start chatting``. To use Claude as a worker, enable its plugin once:
 
 ```sh
 operad plugin enable claude

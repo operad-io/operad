@@ -577,9 +577,9 @@ as failed with the reason that it was cancelled.
 JSON-RPC interface. A new home has it on; in a home made earlier turn it on with
 `operad plugin enable codex`. operad brings no Codex of its own: put `codex` on
 `PATH` (the client was built against codex-cli `0.166.0`) and run `codex login` once; operad uses your own Codex login.
-`operad plugin check codex` reports the Codex version, the app-server command and
-the login kind. It prints `not set up:` with what to do when Codex is too old or
-not logged in, and fails when the installed Codex has no app-server or its
+The check `operad init` runs reports the Codex version, the app-server command
+and the login kind. A Codex that is too old or not logged in is not set up:
+`operad doctor` says what to do. The check fails when the installed Codex has no app-server or its
 version or login answer cannot be read. Its settings are in the `codex` section of
 `config.json`:
 
@@ -624,10 +624,10 @@ or that ended without the library there whole. A
 fault on your machine, such as a `plugins/package.json` that is not valid or a
 refused permission, does fail `operad init`. The oldest pi it
 accepts is `1.5.0`. With neither a `pi` on `PATH` nor the one operad installed
-in the home, `pi` is not set up: it is not offered as an agent, and its check
-says that `operad serve` installs it when it starts, or to run
-`operad plugin enable pi`. When your pi is older, the check prints
-`not set up:` and names both versions. To use another pi, set `command` in the
+in the home, `pi` is not set up: it is not offered as an agent, and
+`operad doctor` says that `operad serve` installs it when it starts, or to run
+`operad plugin enable pi`. When your pi is older, it is not set up either, and
+`operad doctor` names both versions. To use another pi, set `command` in the
 `pi` section of `config.json` to its path. A `pi` that is a shell wrapper script
 is refused with its path; point `command` at the package's bin instead
 (`.../@earendil-works/pi-coding-agent/dist/bundle/cli.js`).
@@ -711,11 +711,11 @@ installed, `operad plugin check claude` names the command that installs it.
 **Install claude and log in.** operad does not bring its own claude: it uses the
 one you installed (see https://code.claude.com), so a `claude` command must be on
 `PATH`. Run `claude` once and log in. operad uses your own login and passes no
-credential of its own. `operad plugin check` runs `claude --version` and
+credential of its own. The check `operad init` runs asks `claude --version` and
 `claude auth status` and reports the claude version, the Agent SDK version and
-the login kind (such as `claude.ai (max)`). It prints `not set up:` with what to
-do when there is no `claude`, when claude is older than `2.1.319`, or when it is
-not logged in. It fails when a `command` you set leads to no claude, or claude's
+the login kind (such as `claude.ai (max)`). With no `claude`, a claude older
+than `2.1.319` or one not logged in, `claude` is not set up: `operad doctor`
+says what to do. The check fails when a `command` you set leads to no claude, or claude's
 version or login answer cannot be read. The SDK version is only reported. To use another claude, set `command`
 in the `claude` section of `config.json` to its path.
 

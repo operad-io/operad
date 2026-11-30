@@ -261,8 +261,7 @@ async function chatsWaiting(
 
 /**
  * The bots whose agent can log in and is not signed in. An item covers the
- * chats whose message waits for that login, and then offers `login` alone: it
- * is what a person can answer in a chat.
+ * chats whose message waits for that login.
  */
 export async function loginItems(ctx: StandingContext): Promise<readonly StandingItem[]> {
   const loaded = ctx.harnesses ?? ctx.loaded;
@@ -279,12 +278,14 @@ export async function loginItems(ctx: StandingContext): Promise<readonly Standin
       id: `login:${name}`,
       prompt: `bot "${name}" is not logged in to a model`,
       object: { type: BOT_TYPE, id: name },
+      // The person logs in first; the bot's other actions stay on its page.
+      actions: ["bot:login"],
     });
   }
   if (items.length === 0) return items;
   const waiting = await chatsWaiting(ctx.store, (agent, own) => loginBotFor(agent, bots, loaded, canLogin, own));
   return items.map((item) => {
     const covers = waiting.get(item.object?.id ?? "");
-    return covers === undefined ? item : { ...item, covers, actions: [LOGIN_EVENT] };
+    return covers === undefined ? item : { ...item, covers };
   });
 }

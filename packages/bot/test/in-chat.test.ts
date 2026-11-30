@@ -255,20 +255,14 @@ describe("a message to a bot that is not logged in", () => {
     expect(await r.registry.standing()).toEqual([]);
   });
 
-  test("a closed chat is not covered, and an item no chat waits for keeps every action", async () => {
+  test("a closed chat is not covered", async () => {
     const r = await rig({}, ["claude"], undefined, [loginHarness({ signedIn: false })]);
     writeBotConfig(r.home, { default: { harness: "login" } });
     const chat = await r.open("default", { agent: "login" });
     await r.say(chat, "hello");
     const stored = await r.store.get("chat", chat);
     await r.store.put("chat", chat, { ...stored?.data, closed: true }, "test");
-    const rigged = await rig({ default: { harness: "login" } }, ["claude"], undefined, [
-      loginHarness({ signedIn: false }),
-    ]);
-
     expect(await inChat(r, chat)).toEqual([]);
-    const [item] = await rigged.registry.standing();
-    expect(item?.covers).toBeUndefined();
-    expect(item?.actions.map((action) => action.action)).toContain("chat");
+    expect((await r.registry.standing()).map((item) => [item.id, item.covers])).toEqual([["login:default", undefined]]);
   });
 });

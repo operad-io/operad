@@ -571,6 +571,12 @@ changes for bots, in the order they were recorded. The root
 | T-0870-M8 | packages/bot/src/index.ts | `bot setup-dev` did not declare that it takes stdin | `stdin of a plugin command > bot setup-dev and setup-git take their proposal from stdin` |
 | T-0870-M9 | packages/bot/src/index.ts | `bot setup-git` did not declare that it takes stdin | `stdin of a plugin command > bot setup-dev and setup-git take their proposal from stdin` |
 
+## T-0876 — a quiet first run
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0876-M6 | packages/bot/src/login.ts | the login item named no actions, so it offered all | `a bot without a model login > is one standing item for the bot, and its login action starts the login` |
+
 ## T-0872: proposals and the login item in the chat that caused them
 
 | id | file | mutation | failing test |

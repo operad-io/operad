@@ -771,3 +771,12 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 |---|---|---|---|
 | T-0870-M10 | packages/cli/src/stdin.ts | giving up on a silent stream was not reported | `stdin of a plugin command > a stream that stays silent is no input and is released` |
 | T-0870-M11 | packages/cli/src/main.ts | the real command said nothing when it gave up on a silent pipe | `stdin of a plugin command > the real command reads a pipe, and ends on an empty or a silent one` |
+
+## T-0876 — a quiet first run
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0876-M1 | packages/cli/src/main.ts | `init` printed the checks that are only not set up | ``operad init` finds the agent on PATH > with no agent, init installs its own pi and passes` |
+| T-0876-M2 | packages/cli/src/main.ts | `init` ended without the next step | ``operad init` says what to do next > a home with the bot off ends with a line that promises no chat` |
+| T-0876-M3 | packages/cli/src/main.ts | a failed `init` also printed the next step | ``operad init` still fails on a real failure > a plugin that cannot load, beside plugins that load` |
+| T-0876-M4 | packages/cli/src/main.ts | the next step promised a chat with the bot off | ``operad init` says what to do next > a home with the bot off ends with a line that promises no chat` |

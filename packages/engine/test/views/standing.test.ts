@@ -61,6 +61,31 @@ describe("standing pending items", () => {
     problem = "disk is full";
   });
 
+  test("an item that names its actions offers those of them that hold, and the object keeps all", async () => {
+    const root = await tempRoot();
+    const store = new MemoryPluginStore({ root: join(root, "plugins") });
+    const action = (name: string, holds: boolean) => ({ name, on: "note", when: () => holds, run: () => name });
+    const noting = definePlugin({
+      name: "noting",
+      kind: "domain",
+      version: "0.0.1",
+      objects: [{ name: "note" }],
+      actions: [action("open", true), action("close", true), action("hidden", false)],
+      standing: () => [
+        { id: "all", prompt: "all", object: { type: "note", id: "a" } },
+        { id: "some", prompt: "some", object: { type: "note", id: "a" }, actions: ["noting:open", "noting:hidden"] },
+      ],
+    });
+    const registry = new PluginRegistry([noting], { store, onLog: () => undefined });
+    await store.put("note", "a", {}, "made");
+
+    const items = await registry.standing();
+    expect(items.map((item) => [item.id, item.actions.map((offered) => offered.action).sort()])).toEqual([
+      ["all", ["close", "open"]],
+      ["some", ["open"]],
+    ]);
+  });
+
   test("a standing hook that is not a function is refused", () => {
     expect(
       () =>
