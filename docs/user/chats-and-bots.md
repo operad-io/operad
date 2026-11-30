@@ -44,7 +44,7 @@ operad show C-0001 --section transcript
 `dev:chat` offers `claude` and `pi` as agents (the first one loaded when
 `--agent` is left out): they can stop a tool call before it starts, which a
 read-only chat needs. A repository chat starts at `plan`; a bot chat starts at the bot's
-`bot.bots.<name>.accessLevel` (`ask` unless set), except a run of a routine,
+`bot.bots.<name>.accessLevel` (`edits` unless set), except a run of a routine,
 which starts at `full`. The
 access level is changed in the chat with `/access <level>` (see [Access
 level](#access-level)). `bot:chat` offers every loaded agent; its default is
@@ -226,11 +226,13 @@ Every chat has an access level: `plan`, `ask`, `edits` or `full`. `/access
 is recorded on the chat and every tool call from then on uses it, including a
 reply already being written, across restarts and clients. A question open when
 the level changes is checked again under the new level. A repository chat starts
-at `plan` (read-only) and a bot chat at the bot's `accessLevel` setting (`ask`
+at `plan` (read-only) and a bot chat at the bot's `accessLevel` setting (`edits`
 unless set; one of `plan`, `ask`, `edits`, `full`), except a run of a routine,
 which starts at `full`. A chat nobody ran `/access` on follows
 the setting at its next reply, so changing the setting moves it; a level a
-person chose stays. The row shows the level when it
+person chose stays. A bot that sets `accessLevel` keeps its level; in an
+existing home, a bot that sets none now starts at `edits`, and so does each of
+its chats nobody ran `/access` on, from its next reply. The row shows the level when it
 is not the chat's starting level. In a repository whose `workIn` is `branch` ("A
 branch in this folder") a repository chat works in the main clone, on the branch
 that is checked out, at its level: `edits` and `full` write there, no worktree is
@@ -248,7 +250,7 @@ with no worktree.
 |---|---|
 | `plan` | Reading, and commands known to only read; a write asks. |
 | `ask` | Reading; every write and every command not known to only read asks. |
-| `edits` | Reading and writing files in the working directory; a command not known to only read asks. |
+| `edits` | Reading and writing files in the working directory, a bot's `memory/instructions.md` included; a command not known to only read asks, and so does a write to claude's configuration there. [Git directories](access.md#files-that-can-run-a-command) are not written. |
 | `full` | Everything except a call a deny refuses, a write or command a read-only working directory asks about, and a write under `readPaths`; the level adds no question, and ask commands, ask paths, unlisted MCP tools and outward-write questions do not ask. A command the matcher cannot follow (inline code, a shell expansion, a path after a directory change it cannot follow) runs too, unless a deny plainly matches. |
 
 The profile's deny lists still hold at every level, and `readOnly` and a write
@@ -311,7 +313,7 @@ MCP servers.
 | `bot.bots.<name>.access.askCommands` | array of strings | `[]` | Command patterns | Appended to the default ask list; a match asks before it runs. |
 | `bot.bots.<name>.access.askPaths` | array of strings | `[]` | Paths | Appended to the default ask list. |
 | `bot.bots.<name>.access.readOnly` | boolean | `false` | `true`, `false` | Every reply: `true` refuses every write and every command that is not known to only read. |
-| `bot.bots.<name>.accessLevel` | string | `ask` | `plan`, `ask`, `edits`, `full` | The level a new chat on the bot starts at. Next reply of a chat that chose no level, and every new chat. Unlike `access`, it can loosen the profile: `full` asks nothing but the deny rules. A chat a routine run opens starts at `full`; a chat that chose a level with `/access` keeps it. See [Access level](#access-level). |
+| `bot.bots.<name>.accessLevel` | string | `edits` | `plan`, `ask`, `edits`, `full` | The level a new chat on the bot starts at. Next reply of a chat that chose no level, and every new chat. Unlike `access`, it can loosen the profile: `full` asks nothing but the deny rules. A chat a routine run opens starts at `full`; a chat that chose a level with `/access` keeps it. A bot that sets none, in a new home or an existing one, starts at `edits`. See [Access level](#access-level). |
 | `bot.bots.<name>.writeWiki` | boolean | `true` for `default`, `false` for every other bot | `true`, `false` | At the next reply: `true` lets the bot write the shared wiki; read access is always there. See [Memory and the wiki](memory.md). |
 | `bot.bots.<name>.tidyTime` | string | `03:30` | `HH:MM` from `00:00` to `23:59`, in the machine's local time zone | The next nightly memory check of the bot. |
 | `bot.bots.<name>.runWithoutAsking` | boolean | `false` | `true`, `false` | The next nightly check: `true` runs the bot's Dreaming (memory tidy) with no pending item; `false` waits for Run or Skip. |

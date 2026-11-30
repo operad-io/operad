@@ -93,7 +93,7 @@ export const BOT_SETTINGS: ActionArgsSchema = {
             type: "string",
             title: "Access level",
             enum: ["plan", "ask", "edits", "full"],
-            default: "ask",
+            default: "edits",
             description:
               "The level a chat on this bot starts at, when opened from the desktop, the CLI, the MCP server or Telegram; a run of a routine starts at full. Unlike `access`, which can only tighten the profile, this can loosen it: `full` asks nothing but the deny rules. A chat that chose a level with /access keeps it; a chat that did not follows this setting. See docs/user/access.md.",
           },
@@ -230,7 +230,7 @@ export interface ResolvedBot {
   readonly speaker: string | null;
   /** Whether this bot may write the shared wiki. */
   readonly writeWiki: boolean;
-  /** The level a new chat starts at; `ask` unless the bot sets it. */
+  /** The level a new chat starts at; `edits` unless the bot sets it. */
   readonly accessLevel: "plan" | "ask" | "edits" | "full";
   readonly access: Readonly<Record<string, JsonValue>>;
   /** The local MCP servers the bot lists, by name. */
@@ -937,7 +937,7 @@ export function resolveBot(
     skills,
     speaker: settings.speaker ?? null,
     writeWiki: settings.writeWiki ?? name === DEFAULT_BOT,
-    accessLevel: settings.accessLevel ?? "ask",
+    accessLevel: settings.accessLevel ?? "edits",
     access: accessFor(home, settings, repositories, skillPaths, skillPaths, cwd, name === DEFAULT_BOT),
     mcpServers: settings.mcpServers ?? {},
   };

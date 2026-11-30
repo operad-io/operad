@@ -316,7 +316,7 @@ function chatArgs(
   agents: readonly AgentChoices[] = [],
   info?: Readonly<Record<string, HarnessModelInfo>> | undefined,
   capabilities?: Readonly<Record<string, HarnessCapabilities>> | undefined,
-  level = "ask",
+  level = "edits",
 ): ActionArgsSchema {
   const first = defaultAgent(harnesses, capabilities, level);
   const fallback = typeof botHarness === "string" && harnesses.includes(botHarness) ? botHarness : first;
@@ -394,7 +394,7 @@ function createArgs(
 ): ActionArgsSchema {
   const skills = home === undefined ? [] : knownSkills(home);
   const servers = home === undefined ? [] : knownMcpServers(home);
-  const first = defaultAgent(harnesses, capabilities, "ask");
+  const first = defaultAgent(harnesses, capabilities, "edits");
   return {
     type: "object",
     description: "Creates a bot with exactly the skills and MCP servers chosen for it.",
@@ -547,7 +547,7 @@ const chatAction: ActionTypeDefinition = {
       })),
       Object.keys(info).length === 0 ? undefined : info,
       env.capabilities,
-      typeof object.data.accessLevel === "string" ? object.data.accessLevel : "ask",
+      typeof object.data.accessLevel === "string" ? object.data.accessLevel : "edits",
     );
   },
   when: (state, env) => state.removed !== true && typeof state.problem !== "string" && (env.harnesses ?? []).length > 0,

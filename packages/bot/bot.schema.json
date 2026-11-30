@@ -56,7 +56,7 @@
             "type": "string",
             "title": "Access level",
             "enum": ["plan", "ask", "edits", "full"],
-            "default": "ask",
+            "default": "edits",
             "description": "The level a chat on this bot starts at, when opened from the desktop, the CLI, the MCP server or Telegram; a run of a routine starts at full. Unlike `access`, which can only tighten the profile, this can loosen it: `full` asks nothing but the deny rules. A chat that chose a level with /access keeps it; a chat that did not follows this setting. See docs/user/access.md."
           },
           "writeWiki": {

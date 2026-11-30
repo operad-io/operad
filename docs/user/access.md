@@ -78,9 +78,16 @@ under `readPaths` asks. `askCommands`, `askPaths` and an unlisted MCP tool do no
 ask at `full`; they still apply at `plan`, `ask` and `edits`. An outward-write
 question does not apply at `full`; in a background run at `plan`, `ask` or `edits` it still asks.
 A chat starts at `plan` on a repository and at the bot's `accessLevel` setting
-on a bot (`ask` unless set; `full` asks nothing but the deny rules), except a
+on a bot (`edits` unless set; `full` asks nothing but the deny rules), except a
 run of a routine, which starts at `full`; `/access <level>` changes it; see
 [Chats and bots](chats-and-bots.md#access-level).
+
+A bot chat at `edits` therefore writes files in the bot's own working directory
+without asking, and asks about a write outside it and a command not known to
+only read. That includes `memory/instructions.md`, your long-standing
+instructions to the bot: the bot can change it without a question. Set the
+bot's `accessLevel` to `ask` to be asked about every write. Some files are
+[held back](#files-that-can-run-a-command) even there.
 
 `readPaths` lets a read reach a directory under an ancestor in `denyPaths`. It
 does not allow a write: a write there asks.
