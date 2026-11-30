@@ -144,7 +144,10 @@ Codex's own question is `item/tool/requestUserInput`: the app-server sends
 `questions: [{ id, header, question, options: [{ label, description }],
 isOther, isSecret }]` and reads `{ answers: { <id>: { answers: [<text>] } } }`.
 It is not a permission; it becomes one form for a person through `ctx.ask`
-(ADR 0026 D6), `isOther` becomes free text, and codex has no multiple choice.
+(ADR 0026 D6), `isOther` becomes free text, as does a question without
+options, and codex has no multiple choice. After the grace the request is left
+unanswered, the app-server is ended, and the late answer reaches the resumed
+thread in the step's prompt.
 A question whose `isSecret` is true is answered empty and never asked, so a
 secret answer never reaches the pending item or the fact log. `isBlocking` and
 `autoResolutionMs` do not skip the other questions: every one waits for the
@@ -169,7 +172,7 @@ method when no question is expected gets the method-not-found error, as before.
   `text_delta` lines and a closing `message_end`; a refused call is a `blocked`
   line. A rework reads these.
 - There is no stall detection of its own. The stall limit pauses while a tool
-  item or a permission question is open, so an image generation that prints
+  item, a permission request or a question is open, so an image generation that prints
   nothing for minutes is never a stall; the wall limit still applies.
 - `usageLimitExceeded`, `rateLimitExceeded`, `contextWindowExceeded` and
   `sessionBudgetExceeded` are a `model_error` of kind `usage_limit`;

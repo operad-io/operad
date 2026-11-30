@@ -22,8 +22,10 @@ import {
   agentNotSetUp,
   answerFor,
   askNote,
+  askFormRequest,
   askQuestions,
   askedForm,
+  formAnswer,
   isSkipped,
   createCallAsker,
   CONCURRENCY_SETTING,
@@ -58,6 +60,7 @@ import {
   WALL_TIME_SETTING,
   withTimings,
   type AgentWorkerResult,
+  type AskForm,
   type CallAnswer,
   type Clock,
   shellWord,
@@ -439,6 +442,10 @@ export function createCodexHarnessPlugin(options: CodexHarnessOptions = {}) {
 
           const asker = createCallAsker({
             ask: (request) => ctx.ask(request),
+            // Codex's own questions are one form the person fills in. A grace
+            // that passed is thrown, as for a call: the asker ends the program
+            // and the step throws it.
+            askForm: async (form: AskForm) => formAnswer(await ctx.ask(askFormRequest(form))),
             onStop: endRun,
             secrets: storeSecrets,
             ...(allowAlways ? { alwaysAllow: { home: ctx.home, cwd } } : {}),
@@ -537,7 +544,8 @@ export function createCodexHarnessPlugin(options: CodexHarnessOptions = {}) {
                   text: question.question,
                   ...(question.header === undefined ? {} : { header: question.header }),
                   ...(question.options === undefined ? {} : { choices: question.options }),
-                  ...(question.isOther === true ? { freeText: true } : {}),
+                  // Without options there is nothing to pick: the person types.
+                  ...(question.isOther === true || question.options === undefined ? { freeText: true } : {}),
                 })),
               );
               if (questions.length === 0) return answers;
@@ -546,11 +554,10 @@ export function createCodexHarnessPlugin(options: CodexHarnessOptions = {}) {
                 questions,
                 session: client?.sessionId ?? null,
               });
-              if (got.decision === "stop") {
-                // The grace passed: the host ends this program, and the answer
-                // comes back to a resumed session as text.
-                return answers;
-              }
+              // The grace passed: the question is held, never answered empty.
+              // The host ends this program, and the answer comes back to the
+              // resumed thread as text.
+              if (got.decision === "stop") return undefined;
               for (const question of questions) {
                 const answer = answerFor(got.answers, question.id);
                 answers[question.id] = isSkipped(answer)
