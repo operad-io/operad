@@ -7,7 +7,7 @@ import { createViews, PluginRegistry } from "@operad-io/engine";
 import poolPlugin from "@operad-io/pool";
 import { createShellPlugin } from "@operad-io/shell";
 import plugin from "../../src/index.ts";
-import { planData, storeKey, taskData } from "../../src/model.ts";
+import { storeKey } from "../../src/model.ts";
 import { addRepository, getPlan, getTask } from "../../src/service.ts";
 import { cleanupTempRoots, guardLockHandles, makeGitRepository, storeAt, tempRoot } from "../support.ts";
 
@@ -81,8 +81,18 @@ describe("what a chat's agent asks dev for", () => {
     expect(await s.items()).toEqual([]);
     // The chat itself changed, so a client that follows it reads it again.
     expect(s.factsOf(chat).length).toBe(before + 1);
-    expect(planData((await getPlan(s.store, s.key(plan))).data).state).toBeUndefined();
-    expect(taskData((await getTask(s.store, s.key(task))).data).state).toBeUndefined();
+    expect((await getPlan(s.store, s.key(plan))).data).not.toHaveProperty("state");
+    expect((await getTask(s.store, s.key(task))).data).not.toHaveProperty("state");
+  });
+
+  test("a plan a chat made shows there when a person adds its task", async () => {
+    const s = await setup();
+    const chat = await s.chat();
+    const plan = await s.add("plan", "greeting", chat);
+    await s.add("task", "greet", undefined, plan);
+    const object = `plan:${s.key(plan)}`;
+    expect(await s.shown(chat)).toEqual([object]);
+    expect(await s.items()).toEqual([{ object, chats: [`chat:${chat}`], announced: true }]);
   });
 
   test("cancelling the draft takes it out of the chat", async () => {

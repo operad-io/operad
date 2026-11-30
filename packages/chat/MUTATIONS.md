@@ -837,3 +837,4 @@ The rows above reused ids that other packages hold for T-0790 (T-0790-M1, T-0790
 | T-0872-M4 | packages/chat/src/reply.ts | the reply's tools did not name the chat | `chat/reply > answers the unanswered messages from the facts and keeps the session` |
 | T-0872-M5 | packages/chat/src/pending.ts | a referred object waited whatever its state | `a proposal from a chat > answering it in Pending removes it from the chat` |
 | T-0872-M6 | packages/chat/src/views.ts | the pushed tail's data left out what waits | `a proposal from a chat > shows in that chat with its actions, and in no other chat` |
+| T-0882-M12 | packages/chat/src/pending.ts | a run of a routine counted as a calling chat | `what a chat's agent asks dev for > what a person or a run of a routine adds shows in no chat and is not announced` |

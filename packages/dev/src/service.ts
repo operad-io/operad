@@ -729,6 +729,15 @@ export async function getTask(
   return object;
 }
 
+// The mark is left out, not set to undefined: only a key that is gone is
+// recorded in history as removed.
+function markWaiting<T extends PlanData | TaskData>(data: T, waits: boolean): T {
+  const next: Record<string, unknown> = { ...data };
+  if (waits) next.state = "pending";
+  else delete next.state;
+  return next as unknown as T;
+}
+
 async function writePlan(
   store: ObjectStore,
   id: string,
@@ -737,7 +746,7 @@ async function writePlan(
 ): Promise<StoredObject> {
   // A draft with a task is what a confirm waits for.
   const waits = data.status === "draft" && data.taskCount > data.mergedCount + data.cancelledCount;
-  const written = await store.put(PLAN_TYPE, id, { ...data, state: waits ? "pending" : undefined }, cause);
+  const written = await store.put(PLAN_TYPE, id, markWaiting(data, waits), cause);
   // The counts are a cache the scheduler keeps current; a busy store must not
   // turn the plan write that already happened into a reported failure.
   try {
@@ -769,8 +778,7 @@ export async function putTaskKeepingPlanCost(
   cause: string,
 ): Promise<StoredObject> {
   const before = await store.get(TASK_TYPE, id);
-  const state = data.phase === "proposed" ? ("pending" as const) : undefined;
-  const written = await store.put(TASK_TYPE, id, { ...data, state }, cause);
+  const written = await store.put(TASK_TYPE, id, markWaiting(data, data.phase === "proposed"), cause);
   const previous = before === undefined ? undefined : taskData(before.data);
   const a = previous === undefined ? undefined : taskCostShare(previous);
   const b = taskCostShare(data);
