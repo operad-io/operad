@@ -1820,6 +1820,9 @@ the row fields.
 | T-0886-M4 | packages/dev/src/actions.ts | `dev:priority` on a plan at auto off suggested `--level merge` again | `dev actions > priority on a plan whose auto level is off says the scheduler will not start it` |
 | T-0886-M5 | packages/dev/src/service.ts | a recount that gave up on a held repository lock failed its caller | `a write that lands while a pass holds older reads > a recount that gives up on a held lock leaves the counts and does not fail` |
 | T-0886-M6 | packages/dev/src/service.ts | a recount of a removed repository's plan failed its caller | `a write that lands while a pass holds older reads > a recount of a removed repository's plan leaves the counts and does not fail` |
+| T-0889-M1 | packages/dev/src/schedule.ts | a pass recorded a plan's task signature when its recount gave up | `a write that lands while a pass holds older reads > a finished plan whose recount gave up is counted by a later pass` |
+| T-0889-M2 | packages/dev/src/schedule.ts | a pass went on to the next plan after a recount gave up | `a write that lands while a pass holds older reads > a pass waits for a held lock once, not once for each plan to recount` |
+| T-0889-M3 | packages/dev/src/service.ts | the finished mark was written without checking that the plan is still confirmed | `a write that lands while a pass holds older reads > a plan cancelled during a pass is not marked finished` |
 
 ## T-0873 — guides ask in the chat and name no operad command
 

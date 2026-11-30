@@ -187,6 +187,7 @@ export async function sendMessage(
   ref?: string,
   files: readonly string[] = [],
   instruction?: string,
+  options: { readonly hidden?: boolean | undefined } = {},
 ): Promise<string> {
   const via = ctx.actor.via;
   // The message records who sent it as it is; the event uses the source its
@@ -206,6 +207,7 @@ export async function sendMessage(
     attachments: files.map((path) => attachmentOf(path)),
     source: { kind: via, ref: ref ?? null },
     ...(instruction === undefined || instruction.length === 0 ? {} : { instruction }),
+    ...(options.hidden === true ? { hidden: true as const } : {}),
   };
   // The message is a fact first; the event is what starts the answer.
   const record = async (): Promise<void> => {

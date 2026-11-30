@@ -342,6 +342,10 @@ describe("codex/agent: a prompt run", () => {
     expect(Object.keys(servers).sort()).toEqual(["extra", "operad"]);
     expect(servers.operad).toMatchObject({ env: { OPERAD_HOME: env.root } });
     expect(servers.extra).toEqual({ command: "/bin/extra", args: ["--serve"] });
+    // Codex passes a server only the variables named here, besides a few of its own.
+    expect(servers.operad).toHaveProperty("env_vars", [
+      "http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY",
+    ]);
   });
 
   test("an image is sent with the prompt as a local image", async () => {

@@ -41,6 +41,7 @@ import {
   type ProjectSettingsFile,
   type SourceContext,
   type SourceHandle,
+  type PluginDefinition,
   type StandingContext,
   type StandingItem,
   type StepLimitDefinition,
@@ -65,6 +66,7 @@ export interface NormalizedPlugin {
   readonly standing:
     | ((ctx: StandingContext) => MaybePromise<readonly StandingItem[]>)
     | undefined;
+  readonly waitCovers: PluginDefinition["waitCovers"];
   readonly start:
     | ((ctx: SourceContext) => MaybePromise<SourceHandle> | SourceHandle)
     | undefined;
@@ -802,6 +804,14 @@ export function normalizePlugin(raw: unknown, index: number): NormalizedPlugin {
     standing = raw.standing as NormalizedPlugin["standing"];
   }
 
+  let waitCovers: NormalizedPlugin["waitCovers"];
+  if (raw.waitCovers !== undefined) {
+    if (typeof raw.waitCovers !== "function") {
+      throw new PluginError(`${at}: waitCovers: must be a function`);
+    }
+    waitCovers = raw.waitCovers as NormalizedPlugin["waitCovers"];
+  }
+
   let check:
     | ((ctx: PluginBaseContext) => MaybePromise<PluginCheckReturn>)
     | undefined;
@@ -872,6 +882,7 @@ export function normalizePlugin(raw: unknown, index: number): NormalizedPlugin {
     rules: normalizeRules(raw.rules, at),
     onTick,
     standing,
+    waitCovers,
     start,
     check,
     guide,

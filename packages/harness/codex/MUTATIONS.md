@@ -245,6 +245,12 @@ recorded. The root [MUTATIONS.md](../../../MUTATIONS.md) explains the format and
 | T-0878-M8 | packages/harness/codex/src/index.ts | the form named no session, so a timeout refused it instead of waiting | `not answered in time: the step waits, and a late answer resumes the thread` |
 | T-0878-M9 | packages/harness/codex/src/index.ts | a form holding a stored secret was put to the person, so the fact log kept the value | `a form with a stored secret in a question's text is answered empty and never asked` (and the id, past the cut, header, choice label and choice description cases) |
 
+## T-0888: Codex passes the proxy variables to operad's tools
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0888-M21 | packages/harness/codex/src/app-server.ts | the variables a server is to be passed were left out of `mcp_servers` (the old code) | `codex/agent: a prompt run > operad's tools and mounted servers reach Codex as mcp_servers config` |
+
 ## T-0873 — guides ask in the chat and name no operad command
 
 | id | file | mutation | failing test |

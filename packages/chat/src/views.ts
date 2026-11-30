@@ -152,6 +152,8 @@ function messageFrom(fact: {
   const data = fact.data;
   if (typeof data.id !== "string" || typeof data.text !== "string") return undefined;
   if (data.role !== "user" && data.role !== "assistant" && data.role !== "delivery" && data.role !== "recap") return undefined;
+  // A message sent to start a reply is the agent's alone: no view draws it (ADR 0026 D25).
+  if (data.role === "user" && data.hidden === true) return undefined;
   const delivery = data.role === "delivery" ? deliveryOf(data.delivery) : undefined;
   if (data.role === "delivery" && delivery === undefined) return undefined;
   const from = isRecord(data.from) ? data.from : {};
@@ -491,7 +493,10 @@ function replyMessage(message: Message): ReplyMessage {
 }
 
 function messagesInTime(messages: readonly Message[]): readonly ReplyMessage[] {
-  return [...messages].sort((left, right) => left.sequence - right.sequence).map(replyMessage);
+  return messages
+    .filter((message) => message.hidden !== true)
+    .sort((left, right) => left.sequence - right.sequence)
+    .map(replyMessage);
 }
 
 interface LiveReply {
