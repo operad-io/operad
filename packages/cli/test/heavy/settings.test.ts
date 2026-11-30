@@ -192,9 +192,15 @@ describe("operad settings", () => {
       stdout: "pipe",
       stderr: "pipe",
     });
+    let seen = "";
+    let errors = "";
+    let stage = "start";
+    void (async () => {
+      for await (const chunk of child.stderr) errors += new TextDecoder().decode(chunk);
+    })();
+    const dump = setTimeout(() => process.stderr.write(`DIAG ${JSON.stringify({ stage, seen, errors })}\n`), 20_000);
     try {
       const reader = child.stdout.getReader();
-      let seen = "";
       /** Reads until `pattern` matches, and returns the address it captured. */
       const until = async (pattern: RegExp): Promise<string> => {
         for (;;) {
@@ -209,6 +215,7 @@ describe("operad settings", () => {
       const token = await readHttpToken(home);
       if (token === undefined) throw new Error("no token");
       const headers = { authorization: `Bearer ${token.token}`, "content-type": "application/json" };
+      stage = "post";
       const post = await fetch(`${first}/v1/settings`, {
         method: "POST",
         headers,
@@ -219,11 +226,14 @@ describe("operad settings", () => {
       // then sees 6, not the default 2.
       // The new serve takes a port of its own; the first address may be gone
       // from here on.
+      stage = "reload";
       const second = await until(/reloading: settings[\s\S]*?\nhttp (\S+)\n/);
+      stage = "get";
       const listed = (await (await fetch(`${second}/v1/settings?scope=global`, { headers })).json()) as {
         settings: { name: string; value: number }[];
       };
       expect(listed.settings.find((item) => item.name === "webtest.limit")?.value).toBe(6);
+      stage = "act";
       const acted = await fetch(`${second}/v1/act`, {
         method: "POST",
         headers,
@@ -231,9 +241,11 @@ describe("operad settings", () => {
       });
       expect(acted.status).toBe(200);
       expect(((await acted.json()) as { value: unknown }).value).toBe(6);
+      stage = "cli";
       const shown = await runOperad(home, "settings");
       expect(shown.out).toContain("global  webtest.limit  6  default 2");
     } finally {
+      clearTimeout(dump);
       child.kill("SIGTERM");
       await child.exited;
     }
