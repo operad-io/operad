@@ -623,3 +623,9 @@ changes for bots, in the order they were recorded. The root
 | T-0879-M20 | packages/bot/src/setup.ts | the bot plugin's guide was titled Setup Bot | `the bot plugin's own guide is Setup Operad Bot, as its chat and its prompt say` (`packages/bot/test/setup.test.ts`) |
 
 | T-0882-M13 | packages/bot/src/schedule.ts | a bot chat started without the line that makes a change a task | `a bot chat that asks for a change > ends with a task waiting for a confirm in that chat, and confirming it there starts it` |
+## T-0873 — guides ask in the chat and name no operad command
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0873-M17 | packages/bot/src/setup-dev.ts | the way of working an existing `dev.json` chose gave way to the proposed text | `Setup Dev and the way of working > a dev.json that already works in separate folders keeps doing so in the proposal` |
+| T-0873-M18 | packages/bot/skills/setup/SKILL.md | Setup Operad Bot allowed its questions as text in the reply | `the guides operad ships > Setup Operad Bot asks by the question tool` |

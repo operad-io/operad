@@ -136,6 +136,28 @@ describe("Setup Dev", () => {
   });
 });
 
+describe("Setup Dev and the way of working", () => {
+  /** Proposes `workIn: "branch"` for a repository with this `dev.json`, approves it and reads the file. */
+  async function approvedOver(existing: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const r = await rig();
+    const path = repository(r);
+    mkdirSync(join(path, ".operad"));
+    writeFileSync(join(path, ".operad", "dev.json"), JSON.stringify(existing));
+    const proposed = JSON.stringify({ name: "repo", mainBranch: "main", workIn: "branch" });
+    await r.command("bot", "setup-dev", ["default", path], proposed);
+    await r.act(PROPOSAL_TYPE, await proposalId(r), "approve");
+    return JSON.parse(readFileSync(join(path, ".operad", "dev.json"), "utf8")) as Record<string, unknown>;
+  }
+
+  test("a dev.json that already works in separate folders keeps doing so in the proposal", async () => {
+    expect((await approvedOver({ name: "repo", workIn: "worktree" })).workIn).toBe("worktree");
+  });
+
+  test("a dev.json that chose no way takes the proposed one", async () => {
+    expect((await approvedOver({ name: "repo" })).workIn).toBe("branch");
+  });
+});
+
 describe("Setup Dev without a remote", () => {
   test("a git repository with no remote is proposed, and the file written names no remote", async () => {
     const r = await rig();
@@ -212,7 +234,6 @@ describe("Setup Dev without git", () => {
     expect(body).toContain("do not run `git` in a folder that is not a");
     expect(body).toContain("do not ask me about git");
     expect(body).toContain("inside another git repository, tell me that repository's folder and stop");
-    expect(body).toContain("Skip this question when /repo is");
   });
 });
 
@@ -232,15 +253,27 @@ describe("the Setup Dev page", () => {
     expect(body).toContain("Leave `autoDefault` out");
   });
 
-  test("the guide asks which way to work in plain words and writes workIn", () => {
+  test("the guide does not ask which way to work and always works on a branch in the folder", () => {
     const guide = readFileSync(join(import.meta.dir, "../../dev/skills/setup/SKILL.md"), "utf8");
-    const body = renderGuide(guideBody(guide), "default", "/repo");
-    const ask = body.slice(body.indexOf("Ask me which way to work"), body.indexOf("Write the `.operad/dev.json`"));
-    expect(ask).toContain("new branch in this folder");
-    expect(ask).toContain("own separate folder");
-    expect(ask).toContain("do not use the words clone, worktree or concurrency");
-    expect(ask).toContain("choose the first");
-    expect(body).toContain('"workIn": "<branch or worktree, from my answer>"');
-    expect(body).toContain('`"branch"` for the first way and `"worktree"` for the second');
+    const body = renderGuide(guideBody(guide), "default", "/repo").replace(/\s+/g, " ");
+    expect(body).toContain('"workIn": "branch",');
+    expect(body).toContain("already sets it, keep that value");
+    expect(body).toContain('Otherwise it is `"branch"`');
+    expect(body).toContain("Do not ask me which way to work.");
+    expect(body.replace("Do not ask me which way to work.", "")).not.toMatch(/ask[^.]*which way/i);
+    expect(body).not.toContain("Offer two ways");
+    expect(body).not.toContain("choose how to work");
+  });
+
+  test("the guide's result says which way was chosen and how to switch later", () => {
+    const guide = readFileSync(join(import.meta.dir, "../../dev/skills/setup/SKILL.md"), "utf8");
+    const body = renderGuide(guideBody(guide), "default", "/repo").replace(/\s+/g, " ");
+    const report = body.slice(body.indexOf("Report."), body.indexOf("Ask me with the form to approve it"));
+    expect(report).toContain("which way of working is in use and how to switch later");
+    expect(report).toContain("so that work happens in my folder, one thing at a time");
+    expect(report).toContain("work happens on a new branch in my folder, one thing at a time");
+    expect(report).toContain("ask you to change `workIn` in `.operad/dev.json`");
+    expect(report).toContain("each piece of work gets its own separate folder");
+    expect(report).toContain("Do not use the words clone, worktree or concurrency");
   });
 });

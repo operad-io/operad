@@ -250,3 +250,10 @@ recorded. The root [MUTATIONS.md](../../../MUTATIONS.md) explains the format and
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0888-M21 | packages/harness/codex/src/app-server.ts | the variables a server is to be passed were left out of `mcp_servers` (the old code) | `codex/agent: a prompt run > operad's tools and mounted servers reach Codex as mcp_servers config` |
+
+## T-0873 — guides ask in the chat and name no operad command
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0873-M4 | packages/harness/codex/skills/setup/SKILL.md | the guide no longer checked again after Done | `how a setup guide talks to the person > harness/codex/skills/setup/SKILL.md offers Done and rechecks` |
+| T-0873-M7 | packages/harness/codex/skills/setup/SKILL.md | the guide sent the person to operad's settings for the command setting | `how a setup guide talks to the person > harness/codex/skills/setup/SKILL.md has the person change the command setting in the file` |
