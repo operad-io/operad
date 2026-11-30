@@ -209,7 +209,7 @@ async function world(bots: Record<string, unknown> = {}) {
 
 type World = Awaited<ReturnType<typeof world>>;
 
-async function answer(w: World, answers: readonly AskQuestionAnswer[]): Promise<void> {
+async function answerForm(w: World, answers: readonly AskQuestionAnswer[]): Promise<void> {
   const item = await w.form();
   await w.views.answer({ runId: item.runId ?? "", waitId: item.waitId ?? "", choice: undefined, answers, actor: { via: "ios", id: "me" } });
   await w.settle();
@@ -256,7 +256,7 @@ describe("Setup Operad Bot in the first chat (ADR 0030 D18)", () => {
     expect(transcript.markdown).not.toContain("**you**");
     expect(JSON.stringify(transcript.data ?? {})).not.toContain("you speak first");
     expect(await guideOver(w.store)).toBe(false);
-    await answer(w, SKIPPED);
+    await answerForm(w, SKIPPED);
     await w.close();
   });
 
@@ -265,7 +265,7 @@ describe("Setup Operad Bot in the first chat (ADR 0030 D18)", () => {
     await w.guide().poll();
     await w.form();
     expect(readFileSync(w.instructions, "utf8")).toBe(TEMPLATE);
-    await answer(w, [{ id: "q1", text: "Ada" }, { id: "q2", text: "Hai" }]);
+    await answerForm(w, [{ id: "q1", text: "Ada" }, { id: "q2", text: "Hai" }]);
     expect(readFileSync(w.instructions, "utf8")).toBe(`${TEMPLATE}- Call me Hai.\n`);
 
     const chat = (await w.chats())[0]?.id ?? "";
@@ -284,7 +284,7 @@ describe("Setup Operad Bot in the first chat (ADR 0030 D18)", () => {
   test("the default name proposes nothing", async () => {
     const w = await world();
     await w.guide().poll();
-    await answer(w, [{ id: "q1", choices: ["Operad Bot"] }, { id: "q2", skipped: true }]);
+    await answerForm(w, [{ id: "q1", choices: ["Operad Bot"] }, { id: "q2", skipped: true }]);
     expect(await w.views.pending()).toEqual([]);
     expect(readFileSync(w.instructions, "utf8")).toBe(TEMPLATE);
     await w.close();
@@ -293,7 +293,7 @@ describe("Setup Operad Bot in the first chat (ADR 0030 D18)", () => {
   test("skipping is done: no other chat starts the guide, and the check finds nothing missing", async () => {
     const w = await world();
     await w.guide().poll();
-    await answer(w, SKIPPED);
+    await answerForm(w, SKIPPED);
     expect(await guideOver(w.store)).toBe(true);
     expect((await w.registry.setupReader().get("bot"))?.missing).toEqual([]);
 
@@ -315,7 +315,7 @@ describe("Setup Operad Bot in the first chat (ADR 0030 D18)", () => {
     expect(readChat(w.store, second).messages).toEqual([]);
     const first = (await w.chats()).find((chat) => chat.id !== second)?.id ?? "";
     expect(readChat(w.store, first).messages).toHaveLength(1);
-    await answer(w, SKIPPED);
+    await answerForm(w, SKIPPED);
     await w.close();
   });
 
@@ -354,7 +354,7 @@ describe("Setup Operad Bot in the first chat (ADR 0030 D18)", () => {
     expect((await w.chats()).map((item) => item.id)).toEqual([chat]);
     expect(w.script.prompts.at(-1)).toContain("remind me tomorrow");
     expect(w.script.prompts.at(-1)).toContain("you speak first");
-    await answer(w, SKIPPED);
+    await answerForm(w, SKIPPED);
     await w.close();
   });
 
@@ -377,7 +377,7 @@ describe("Setup Operad Bot in the first chat (ADR 0030 D18)", () => {
     await w.store.put("bot", "default", { ...bot?.data, guide: { chat } }, "test");
     await w.guide().poll();
     await w.guide().poll();
-    await answer(w, SKIPPED);
+    await answerForm(w, SKIPPED);
     expect((await w.chats()).map((item) => item.id)).toEqual([chat]);
     expect(readChat(w.store, chat).messages.filter((message) => message.hidden === true)).toHaveLength(1);
     // Reading the settings again keeps the record.
@@ -391,7 +391,7 @@ describe("Setup Operad Bot in the first chat (ADR 0030 D18)", () => {
     mkdirSync(join(w.home, "bot", "default", "memory"), { recursive: true });
     writeFileSync(w.instructions, "Answer briefly.\n");
     await w.guide().poll();
-    await answer(w, [{ id: "q1", choices: ["Operad Bot"] }, { id: "q2", skipped: true }]);
+    await answerForm(w, [{ id: "q1", choices: ["Operad Bot"] }, { id: "q2", skipped: true }]);
     expect(w.script.prompts[0]).toContain("- name:");
     expect(w.script.prompts[0]).not.toContain("- instructions:");
     expect(w.script.prompts[0]).toContain("Answer briefly.");
