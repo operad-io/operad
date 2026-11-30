@@ -824,9 +824,21 @@ function sameCostTotals(a: PlanCostTotals | undefined, b: PlanCostTotals): boole
 export async function refreshPlanCounts(
   store: ObjectStore,
   plan: StoredObject,
+): Promise<StoredObject> {
+  return (await tryRefreshPlanCounts(store, plan)) ?? plan;
+}
+
+/**
+ * `refreshPlanCounts` for a caller that must know whether it gave up: undefined
+ * when a held lock, a busy store or a removed repository left the counts as
+ * they are.
+ */
+export async function tryRefreshPlanCounts(
+  store: ObjectStore,
+  plan: StoredObject,
   tasks?: readonly StoredObject[] | undefined,
   lock?: RepositoryLockOptions | undefined,
-): Promise<StoredObject> {
+): Promise<StoredObject | undefined> {
   if (tasks !== undefined && countedPlan(planData(plan.data), tasks) === undefined) {
     return plan;
   }
@@ -838,9 +850,9 @@ export async function refreshPlanCounts(
       lock,
     );
   } catch (error) {
-    if (isBusy(error)) return plan;
+    if (isBusy(error)) return undefined;
     if (error instanceof DevError && (error.field === "lock" || error.field === "repository")) {
-      return plan;
+      return undefined;
     }
     throw error;
   }
@@ -1742,9 +1754,10 @@ export async function recordMergeReported(
 }
 
 /**
- * Claims the right to say a plan finished, once. The mark and the tasks are
+ * Claims the right to say a plan finished, once. The plan and its tasks are
  * checked and the mark written under the repository lock; a second caller gets
- * `false`, and so does one whose plan gained an open task since it looked.
+ * `false`, and so does one whose plan gained an open task, or stopped being
+ * confirmed, since it looked.
  */
 export async function recordPlanFinishedReported(
   store: ObjectStore,
@@ -1754,7 +1767,9 @@ export async function recordPlanFinishedReported(
   return withRepoLock(store, initial.repository, async () => {
     const current = await getPlan(store, id);
     const latest = planData(current.data);
-    if (latest.finishedReported === true) return false;
+    if (latest.status !== "confirmed" || latest.finishedReported === true) {
+      return false;
+    }
     if ((await tasksOfPlan(store, id)).some((object) => isOpenTask(taskData(object.data)))) {
       return false;
     }
