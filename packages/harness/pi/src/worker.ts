@@ -27,6 +27,11 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { openMcpTools, type McpTools } from "@operad-io/mcp";
 import {
+  ASK_TOOL_DESCRIPTION,
+  ASK_TOOL_NAME,
+  ASK_TOOL_SCHEMA,
+  askToolForm,
+  askToolResult,
   EXIT_CANCELLED,
   EXIT_FAILED,
   EXIT_INVALID_INPUT,
@@ -585,9 +590,9 @@ export async function runWorker(
     });
   }
   const mcp = operad;
-  const customTools =
+  const mcpTools =
     mcp === undefined
-      ? undefined
+      ? []
       : mcp.tools.map((tool) => {
           const name = `operad_${tool.name}`;
           operadToolNames.add(name);
@@ -606,6 +611,51 @@ export async function runWorker(
           };
         });
 
+  // True while the silent flush turn runs: its words are not the reply's.
+  let quiet = false;
+  // The agent's own question (ADR 0026 D6): pi has no tool a model asks a
+  // person with, so operad gives it one when the host can ask a form.
+  const askForm = io.askForm?.bind(io);
+  const askName = `operad_${ASK_TOOL_NAME}`;
+  const askTools =
+    askForm === undefined
+      ? []
+      : [
+          {
+            name: askName,
+            label: `operad ${ASK_TOOL_NAME}`,
+            description: ASK_TOOL_DESCRIPTION,
+            parameters: { ...ASK_TOOL_SCHEMA },
+            async execute(id: string, params: Record<string, unknown>) {
+              if (quiet) throw new Error("nobody can be asked during this turn");
+              const questions = askToolForm(params);
+              if (questions.length === 0) throw new Error("the call named no question a person can answer");
+              const shown = JSON.stringify(questions);
+              if ((input.secretValues ?? []).some((secret) => secret.length > 0 && shown.includes(secret))) {
+                throw new Error("the question holds a secret value, so nobody is asked about it");
+              }
+              const got = await askForm({ questions, session: sessionFile });
+              if (got.decision === "stop") {
+                // The grace passed: the host ends this program, and the answer
+                // comes back to the resumed session as text.
+                await new Promise<void>((resolve) => {
+                  if (cancel.aborted) resolve();
+                  cancel.addEventListener("abort", () => resolve(), { once: true });
+                });
+                blockedCalls.add(id);
+                throw new Error("waiting for an answer");
+              }
+              if (got.decision === "rejected") throw new Error("nobody answered the questions");
+              return {
+                content: [{ type: "text" as const, text: askToolResult(questions, got.answers, got.note) }],
+                details: {},
+              };
+            },
+          },
+        ];
+  for (const tool of askTools) operadToolNames.add(tool.name);
+  const customTools = [...mcpTools, ...askTools];
+
   const chosen =
     model === undefined
       ? await signedInModel(input, runtime, {
@@ -621,7 +671,7 @@ export async function runWorker(
   model ??= chosen;
 
   const { session } = await createAgentSession({
-    ...(customTools === undefined ? {} : { customTools }),
+    ...(customTools.length === 0 ? {} : { customTools }),
     cwd: input.cwd,
     agentDir: input.agentDir,
     modelRuntime: runtime,
@@ -650,8 +700,6 @@ export async function runWorker(
       settle = resolve;
     });
   let settled = arm();
-  // True while the silent flush turn runs: its words are not the reply's.
-  let quiet = false;
   session.subscribe((event) => {
     switch (event.type) {
       case "message_update": {

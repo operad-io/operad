@@ -1537,6 +1537,77 @@ async function runAsking(
   return child.finish();
 }
 
+/** Runs a script whose model asks the person, answering each form with `ack`. */
+async function runAskingForm(
+  script: unknown[],
+  input: Record<string, unknown>,
+  ack: Record<string, unknown>,
+): Promise<{ readonly run: Run; readonly forms: Array<Record<string, unknown>> }> {
+  const forms: Array<Record<string, unknown>> = [];
+  const child = new Child({ FAKE_SCRIPT: JSON.stringify(script) });
+  child.onLine((line) => {
+    if (line["type"] !== "ask_form") return;
+    forms.push(line);
+    child.sendLine(JSON.stringify({ type: "ask_form_ack", id: line["id"], ...ack }));
+  });
+  child.sendLine(JSON.stringify(input));
+  return { run: await child.finish(), forms };
+}
+
+const OWN_QUESTION = { text: "", toolCall: { name: "operad_ask", arguments: { questions: [{ text: "Which folder?" }] } } };
+
+function askEnd(run: Run): Record<string, unknown> | undefined {
+  return run.lines.find((line) => line["type"] === "tool_execution_end" && line["toolName"] === "operad_ask");
+}
+
+test("the profile's rules do not stop operad_ask, also with the owner's settings on", async () => {
+  const s = setup();
+  const { run, forms } = await runAskingForm(
+    [OWN_QUESTION, { text: "thanks" }],
+    { ...s.input, useOwnSettings: true, access: { level: "plan", readOnly: true } },
+    { decision: "answered", answers: [{ id: "q1", text: "notes" }] },
+  );
+  expect(forms).toHaveLength(1);
+  expect(forms[0]?.["questions"]).toEqual([{ id: "q1", text: "Which folder?", freeText: true }]);
+  expect(typeof forms[0]?.["session"]).toBe("string");
+  expect(askEnd(run)).toMatchObject({ isError: false });
+  expect(last(run)).toMatchObject({ result: "done", finalMessage: "thanks" });
+});
+
+test("a question nobody answered is a tool error and the run goes on", async () => {
+  const s = setup();
+  const { run } = await runAskingForm([OWN_QUESTION, { text: "went on" }], s.input, { decision: "rejected" });
+  expect(askEnd(run)).toMatchObject({ isError: true, error: "nobody answered the questions" });
+  expect(last(run)).toMatchObject({ result: "done", finalMessage: "went on" });
+});
+
+test("a question that holds a secret value is put to nobody", async () => {
+  const s = setup();
+  const { run, forms } = await runAskingForm(
+    [
+      { text: "", toolCall: { name: "operad_ask", arguments: { questions: [{ text: "Is store-secret-9 right?" }] } } },
+      { text: "went on" },
+    ],
+    { ...s.input, secretValues: ["store-secret-9"] },
+    { decision: "answered", answers: [] },
+  );
+  expect(forms).toEqual([]);
+  expect(askEnd(run)).toMatchObject({ isError: true });
+  expect(last(run)).toMatchObject({ result: "done" });
+});
+
+test("the silent flush turn before a compaction asks nobody", async () => {
+  const s = setup();
+  const { run, forms } = await runAskingForm(
+    [{ text: "ANSWER" }, OWN_QUESTION, { text: "flushed" }, { text: "SUMMARY" }],
+    await secondLongTurn(s, { at: 0.0001, flush: FLUSH }),
+    { decision: "answered", answers: [] },
+  );
+  expect(forms).toEqual([]);
+  expect(askEnd(run)).toMatchObject({ isError: true, error: "nobody can be asked during this turn" });
+  expect(last(run)).toMatchObject({ result: "done", finalMessage: "ANSWER" });
+});
+
 test("a command askCommands matches asks a person: allowed, it runs once; the same command again asks again", async () => {
   const s = setup();
   const marker = join(s.dir, "marker");
