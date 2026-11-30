@@ -591,4 +591,3 @@ changes for bots, in the order they were recorded. The root
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0872-M15 | packages/bot/src/mcp-proposals.ts | `bot mcp` did not pass the calling chat to the proposal | `a proposal from a chat > an MCP server the chat's agent proposes shows in the chat` |
-
