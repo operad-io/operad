@@ -6,10 +6,7 @@ import { fileURLToPath } from "node:url";
 import { openPluginStore, readHttpToken } from "@operad-io/engine";
 import { main } from "../../src/main.ts";
 import { cleanupTempRoots, tempRoot } from "../../../engine/test/plugin/support.ts";
-import {
-  freePort,
-  makeHome as makeTestHome,
-} from "@operad-io/engine/testing";
+import { makeHome as makeTestHome } from "@operad-io/engine/testing";
 
 afterAll(cleanupTempRoots);
 
@@ -28,13 +25,14 @@ interface Home {
 
 async function makeHttpHome(
   listen: readonly string[] = ["127.0.0.1"],
-): Promise<Home & { readonly port: number }> {
-  const port = await freePort();
+): Promise<Home> {
   const made = await makeTestHome({
     plugins: [pluginPath],
-    extra: { http: { enabled: true, port, listen } },
+    // Port 0: serve takes a port as it binds. A port picked here could be
+    // taken by another process before serve binds it.
+    extra: { http: { enabled: true, port: 0, listen } },
   });
-  return { root: made.root, home: made.home, port };
+  return { root: made.root, home: made.home };
 }
 
 function env(home: string): Record<string, string> {
@@ -45,9 +43,9 @@ function env(home: string): Record<string, string> {
   };
 }
 
-async function waitForOutput(
+/** Waits for the line serve prints once it listens, and returns its address. */
+async function waitForAddress(
   child: Bun.Subprocess<"ignore", "pipe", "pipe">,
-  needle: string,
   timeoutMs = 10_000,
 ): Promise<string> {
   const reader = child.stdout.getReader();
@@ -57,7 +55,10 @@ async function waitForOutput(
     void reader.cancel();
   }, timeoutMs);
   try {
-    while (!text.includes(needle)) {
+    for (;;) {
+      // The newline shows that the whole port number has arrived.
+      const url = /^http (http:\/\/127\.0\.0\.1:\d+)\n/m.exec(text)?.[1];
+      if (url !== undefined) return url;
       const read = await reader.read();
       if (read.done) break;
       text += decoder.decode(read.value, { stream: true });
@@ -65,10 +66,12 @@ async function waitForOutput(
   } finally {
     clearTimeout(timer);
   }
-  if (!text.includes(needle)) {
-    throw new Error(`the server never printed "${needle}"; saw: ${text}`);
-  }
-  return text;
+  // Ends a serve that is still running, so that its stderr ends too.
+  child.kill("SIGKILL");
+  const errors = await new Response(child.stderr).text();
+  throw new Error(
+    `the server never printed its address; stdout: ${text}; stderr: ${errors}`,
+  );
 }
 
 async function stopChild(
@@ -86,7 +89,7 @@ async function stopChild(
 
 describe("operad serve http", () => {
   test("starts with http.enabled, logs one address, and checks the token", async () => {
-    const { home, port } = await makeHttpHome();
+    const { home } = await makeHttpHome();
     const child = Bun.spawn({
       cmd: [process.execPath, CLI_ENTRY, "serve"],
       cwd: home,
@@ -96,17 +99,16 @@ describe("operad serve http", () => {
       stderr: "pipe",
     });
     try {
-      const output = await waitForOutput(child, `http http://127.0.0.1:${port}`);
-      expect(output).toContain(`http http://127.0.0.1:${port}`);
+      const url = await waitForAddress(child);
 
       const token = await readHttpToken(home);
       expect(token).toBeDefined();
       if (token === undefined) return;
 
-      const missing = await fetch(`http://127.0.0.1:${port}/v1/types`);
+      const missing = await fetch(`${url}/v1/types`);
       expect(missing.status).toBe(401);
 
-      const ok = await fetch(`http://127.0.0.1:${port}/v1/types`, {
+      const ok = await fetch(`${url}/v1/types`, {
         headers: { authorization: `Bearer ${token.token}` },
       });
       expect(ok.status).toBe(200);
@@ -122,7 +124,7 @@ describe("operad serve http", () => {
       expect(rotate.exitCode).toBe(0);
       expect(rotate.stdout.toString()).not.toContain(token.token);
 
-      const old = await fetch(`http://127.0.0.1:${port}/v1/types`, {
+      const old = await fetch(`${url}/v1/types`, {
         headers: { authorization: `Bearer ${token.token}` },
       });
       expect(old.status).toBe(401);
@@ -131,7 +133,7 @@ describe("operad serve http", () => {
       expect(rotated).toBeDefined();
       if (rotated === undefined) return;
       expect(rotated.token).not.toBe(token.token);
-      const next = await fetch(`http://127.0.0.1:${port}/v1/types`, {
+      const next = await fetch(`${url}/v1/types`, {
         headers: { authorization: `Bearer ${rotated.token}` },
       });
       expect(next.status).toBe(200);
@@ -146,14 +148,13 @@ describe("operad serve http", () => {
     const repoA = join(root, "repo-a");
     mkdirSync(home, { recursive: true });
     mkdirSync(repoA, { recursive: true });
-    const port = await freePort();
     const storePath = join(root, "store");
     writeFileSync(
       join(home, "config.json"),
       JSON.stringify({
         plugins: [scopedPluginPath],
         store: { backend: "sqlite", path: join(storePath, "log.sqlite") },
-        http: { enabled: true, port, listen: ["127.0.0.1"] },
+        http: { enabled: true, port: 0, listen: ["127.0.0.1"] },
       }),
     );
     // The task lives in the other namespace; inside repo-a the plugin would
@@ -170,13 +171,13 @@ describe("operad serve http", () => {
       stderr: "pipe",
     });
     try {
-      await waitForOutput(child, `http http://127.0.0.1:${port}`);
+      const url = await waitForAddress(child);
       const token = await readHttpToken(home);
       expect(token).toBeDefined();
       if (token === undefined) return;
       for (const id of ["T-0017-x", "task:T-0017-x", "b/T-0017-x"]) {
         const response = await fetch(
-          `http://127.0.0.1:${port}/v1/objects/${encodeURIComponent(id)}`,
+          `${url}/v1/objects/${encodeURIComponent(id)}`,
           { headers: { authorization: `Bearer ${token.token}` } },
         );
         expect(response.status).toBe(200);
