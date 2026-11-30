@@ -239,3 +239,11 @@ The four rows above reused the ids T-0775-M1 to M4, which the chat package alrea
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0869-M9 | packages/memory/src/index.ts | `memory read` did not declare that it takes stdin | `stdin of a plugin command > memory read takes the document id from JSON on stdin` |
+
+## T-0870 — follow-ups of plugin command stdin
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0870-M3 | packages/memory/src/index.ts | `memory search` did not declare that it takes stdin | `stdin of a plugin command > memory search finds by the text of a query given as JSON on stdin` |
+| T-0870-M4 | packages/memory/src/index.ts | `memory read` took stdin whatever its arguments | `stdin of a plugin command > memory search and read leave stdin unread when the command line has the arguments` |
+| T-0870-M5 | packages/memory/src/search/command.ts | JSON on stdin won over arguments on the command line | `the memory search commands > words on the command line win over JSON on stdin` |

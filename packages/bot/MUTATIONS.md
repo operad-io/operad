@@ -561,3 +561,12 @@ changes for bots, in the order they were recorded. The root
 |---|---|---|---|
 | T-0869-M7 | packages/bot/src/index.ts | `bot skill` did not declare that it takes stdin | `stdin of a plugin command > bot skill takes the SKILL.md from stdin` |
 | T-0869-M8 | packages/bot/src/index.ts | `bot setting` did not declare that it takes stdin | `stdin of a plugin command > bot setting takes the change from stdin` |
+
+## T-0870 — follow-ups of plugin command stdin
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0870-M6 | packages/bot/src/index.ts | `bot skill --from` took stdin | `stdin of a plugin command > bot skill --from leaves stdin unread` |
+| T-0870-M7 | packages/bot/src/index.ts | `bot mcp` did not declare that it takes stdin | `stdin of a plugin command > bot mcp takes a pasted entry from stdin, and reads none when given a command` |
+| T-0870-M8 | packages/bot/src/index.ts | `bot setup-dev` did not declare that it takes stdin | `stdin of a plugin command > bot setup-dev and setup-git take their proposal from stdin` |
+| T-0870-M9 | packages/bot/src/index.ts | `bot setup-git` did not declare that it takes stdin | `stdin of a plugin command > bot setup-dev and setup-git take their proposal from stdin` |
