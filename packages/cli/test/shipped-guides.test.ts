@@ -87,6 +87,8 @@ const SETUP_GUIDES: Readonly<Record<string, Readonly<Record<string, string>>>> =
     "counts the steps at the start": "After step 1, say how many steps are missing",
     "checks after each step": "After each, check it and say how many are left.",
     "checks the install": 'Ask with "Done" and "I need help", then run `git --version` again.',
+    "asks for the name and email by the form":
+      "Ask me with the form which to put on the commits, in one sentence: the first choice, the default, is the computer account's name; the other is my own, which I type into the form.",
     "asks for the approval by the form":
       'ask me with the form to approve it, with the choices "Done" (I approved it), "Change something" and "I rejected it".',
     "checks the approval": 'On "Done", check that `ls -a {target}` shows `.git`',
