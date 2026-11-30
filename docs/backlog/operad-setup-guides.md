@@ -48,6 +48,17 @@ owner 的要求：要有一些用 prompt 驱动的向导，一步一步带用户
 - **`Setup Dev` 是什么形状、能提炼多少？** 是 bot 包里的一份 prompt（`setupDevPrompt`）加一个 `setup-dev` 命令（没有 stdin 答步骤，有 `dev.json` 就提议）、一个开聊天的 `setup-dev` 动作，和 bot 聊天开头的一行提示。能提炼的：prompt 文本移到 dev 包的 `skills/setup/SKILL.md`，由 `guide` 声明；命令、动作、聊天命令和提示行变成通用的 `bot setup <bot> <插件> [目标]`、`bot:setup`、`/setup <插件> [目标]`。不能提炼的：提议、审阅和批准（`bot-proposal` 的 `dev` 种类）仍是 dev 专用，因为"改设置，人批准后落盘"这一类步骤今天只有 Setup Dev 一个实例，Telegram 任务要加第二个时再抽（这是下一步）。
 - **验证这一种步骤的结果怎么交给 bot？** 作为检查的一部分，不另做动作。检查本来就由插件代码做，bot 在一步做完后再取一次缺项（`bot setup` 重新运行检查），缺项没了就是验证通过；缺项里的说明可以带失败原因（如"token 被 Telegram 拒绝"）。需要"试一次"的副作用（给用户回一条测试消息）是 Telegram 任务里该插件自己的动作，不在内核里。
 
+## 向导里还不能在对话里办的步骤（T-0873，2026-11-30）
+
+向导已经改为：有选项的问题用表单问，不叫用户敲 `operad` 命令（ADR 0010 D7）。下面几步还没有提议种类，向导里是过渡写法，由人在 operad 的设置里自己做，再在表单里选"做完了"：
+
+- 开启或关闭单个插件（`claude`、`codex`、`pi`、`terminal`）。今天只有 Setup Dev 的提议能开启 `dev`、`shell`、`pool`。
+- 改插件的设置（各 harness 的 `command`）。bot 的 `setting` 提议只改 bot 自己的设置。
+- 重启 `serve`（让新的 `PATH` 生效）：向导写的是退出 operad 再打开，不行就重启电脑。桌面应用退出时是否停掉 `serve` 没有核实。
+- 登录模型：用 bot 上的 `Log in` 动作；登录自己的问题在 Pending 里，不在对话里（ADR 0030 D14）。
+
+插件检查返回的缺项说明里还有 `operad` 命令（pi、`terminal`），向导让 bot 不转述。
+
 ## 入口（T-0696 已做的部分）
 
 - 对话里：每个 bot 聊天开头一行提示；命令 `/setup <插件> [目标]`（聊天命令，把向导发进同一个聊天）。
