@@ -920,6 +920,68 @@ describe("free-text questions in Telegram", () => {
     await w.close();
   });
 
+  test("a message of a form whose prompt joins the questions asks only its own", async () => {
+    const { w, api, chat, client, sender } = await setup();
+    const joined = form(chat, [
+      { id: "where", text: "Where to?", choices: [{ label: "staging" }] },
+      { id: "tag", text: "Which tag?", freeText: true },
+    ]);
+    client.items = [{ ...joined, prompt: "Where to?\n\nWhich tag?" }];
+    await sender.sync();
+    expect(api.sent.map((request) => request.text)).toEqual([
+      "Where to?",
+      "Which tag?\n\nReply to this message with your answer.",
+    ]);
+    await w.close();
+  });
+
+  test("a long answer is cut to 200 characters wherever it is shown", async () => {
+    const { w, api, chat, client, sender, source } = await setup();
+    client.items = [
+      form(chat, [
+        { id: "a", text: "First?", freeText: true },
+        { id: "b", text: "Second?", freeText: true },
+      ]),
+    ];
+    await sender.sync();
+    const first = "a".repeat(201);
+    const second = "b".repeat(4_000);
+    const shown = (words: string): string => `answered: ${words.slice(0, 200)}…`;
+    const ends = (): (string | undefined)[] => api.edits.map((edit) => edit.text.split("\n\n").at(-1));
+
+    api.updates = [replyUpdate(491, 42, 555, first, 9_001)];
+    await source.poll();
+    expect(ends()).toEqual([shown(first)]);
+    api.updates = [replyUpdate(492, 42, 555, "again", 9_001)];
+    await source.poll();
+    expect(api.sent.at(-1)?.text).toBe(`already ${shown(first)}`);
+    api.updates = [replyUpdate(493, 42, 555, second, 9_002)];
+    await source.poll();
+    expect(ends().slice(1).sort()).toEqual([shown(first), shown(second)]);
+    // The client gets the whole answer.
+    expect(client.answers[0]?.answers).toEqual([
+      { id: "a", text: first },
+      { id: "b", text: second },
+    ]);
+    await w.close();
+  });
+
+  test("a form of several questions answered elsewhere takes no message's words from the history", async () => {
+    const { w, api, chat, client, sender } = await setup();
+    client.items = [
+      form(chat, [
+        { id: "a", text: "First?", choices: [{ label: "yes" }, { label: "no" }] },
+        { id: "b", text: "Second?", choices: [{ label: "yes" }, { label: "no" }] },
+      ]),
+    ];
+    await sender.sync();
+    client.history = "- 10:00 you chose yes";
+    client.items = [];
+    await sender.sync();
+    expect(api.edits.map((edit) => edit.text.split("\n\n").at(-1))).toEqual(["answered", "answered"]);
+    await w.close();
+  });
+
   test("a form answered elsewhere closes every message, also one with a kept answer", async () => {
     const { w, api, chat, client, sender, source } = await setup();
     client.items = [

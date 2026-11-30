@@ -210,8 +210,11 @@ function keysOf(item: PendingItem, chatId: number): readonly string[] {
 }
 
 /** The message that asks one question of a form; the first one also says what the item is. */
-function questionMessage(item: PendingItem, question: AskQuestion, index: number, parts: number): ItemMessage {
-  const lines = index === 0 ? headLines(item) : [];
+function questionMessage(item: PendingItem, form: readonly AskQuestion[], question: AskQuestion, index: number): ItemMessage {
+  const head = index === 0 ? headLines(item) : [];
+  // A harness's prompt is every question's text joined; a message asks only its own.
+  const asksOthers = form.some((other) => other.id !== question.id && item.prompt.includes(other.text));
+  const lines = asksOthers ? head.filter((line) => line !== item.prompt) : head;
   if (!lines.some((line) => line.includes(question.text))) lines.push(question.text);
   if (question.url !== undefined) lines.push(question.url);
   if (question.code !== undefined) lines.push(question.code);
@@ -234,7 +237,7 @@ function questionMessage(item: PendingItem, question: AskQuestion, index: number
   return {
     text: bounded(lines),
     options,
-    question: { id: question.id, freeText: question.freeText === true, parts },
+    question: { id: question.id, freeText: question.freeText === true, parts: form.length },
   };
 }
 
@@ -544,7 +547,7 @@ export class PendingSender implements PendingResponder {
     if (item.questions?.some((question) => question.secret === true) === true) return [secretMessage(item)];
     const form = formOf(item);
     if (form === "app") return [{ text: bounded([...headLines(item), FORM_IN_APP]), options: [] }];
-    if (form !== undefined) return form.map((question, index) => questionMessage(item, question, index, form.length));
+    if (form !== undefined) return form.map((question, index) => questionMessage(item, form, question, index));
     const infos = await this.actionsOf(item);
     const names = item.choices.length > 0 ? item.choices : item.actions.map((action) => action.action);
     const built: BuiltOption[] = [];
