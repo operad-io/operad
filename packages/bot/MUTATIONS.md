@@ -585,3 +585,10 @@ changes for bots, in the order they were recorded. The root
 | T-0872-M8 | packages/bot/src/proposals.ts | a rejection did not write to the chat again | `a proposal from a chat > answering it in Pending removes it from the chat` |
 | T-0872-M9 | packages/bot/src/proposals.ts | a routine's run counted as a chat | `a proposal from a chat > one a run of a routine proposes shows in no chat` |
 | T-0872-M10 | packages/bot/src/login.ts | a chat with no unanswered message was covered | `a message to a bot that is not logged in > puts the login item in that chat, offering the login alone, until the agent is signed in` |
+
+## T-0872 rework: an MCP server proposal in its chat
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0872-M15 | packages/bot/src/mcp-proposals.ts | `bot mcp` did not pass the calling chat to the proposal | `a proposal from a chat > an MCP server the chat's agent proposes shows in the chat` |
+

@@ -176,6 +176,20 @@ describe("a proposal from a chat", () => {
     expect(await inChat(r, chat)).toHaveLength(2);
   });
 
+  test("an MCP server the chat's agent proposes shows in the chat", async () => {
+    const r = await rig();
+    const chat = await chatting(r);
+    const tools = join(r.root, "tools.json");
+    await Bun.write(tools, JSON.stringify([{ name: "read", description: "Reads." }]));
+    await agentRuns(r, chat, "mcp", ["default", "notes", process.execPath, join(import.meta.dir, "fake-mcp.ts"), tools]);
+
+    const [item] = await inChat(r, chat);
+    const object = `bot-proposal:${item?.object?.id}`;
+    expect((await shown(r, chat)).pending).toEqual([
+      { object, title: "MCP server notes", actions: ["bot:approve", "bot:reject", "bot:review"] },
+    ]);
+  });
+
   test("one no chat caused shows in no chat", async () => {
     const r = await rig({ default: { mcpServers: { files: { command: "files", tools: [], digest: "old" } } } });
     const chat = await chatting(r);
