@@ -194,8 +194,8 @@ describe("a bot without a model login", () => {
     expect(await r.registry.standing()).toEqual([]);
   });
 
-  test("a bot that names no agent uses the one loaded agent that can log in", async () => {
-    const r = await rig({ default: {} }, ["claude", "pi"], undefined, [loginHarness()]);
+  test("a bot that names no agent has the item when its new chats use the agent that can log in", async () => {
+    const r = await rig({ default: {} }, [], undefined, [loginHarness()]);
     const items = await r.registry.standing();
     expect(items.map((item) => item.id)).toEqual(["login:default"]);
   });

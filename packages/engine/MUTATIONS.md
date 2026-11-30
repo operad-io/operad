@@ -1812,4 +1812,11 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | T-0900-M1 | packages/engine/src/platform/file-lock.ts | an older record without `/proc` counted as live while its pid was, whenever the lock was written (the old behaviour) | `the lock file > without /proc, an older version's lock written an hour before the process started is taken over: true` |
 | T-0900-M2 | packages/engine/src/platform/file-lock.ts | no room was left for a clock set back (`CLOCK_STEP_MS` 0) | `the lock file > without /proc, an older version's lock written 30 seconds before the process started is taken over: false` |
 | T-0900-M3 | packages/engine/src/platform/file-lock.ts | `ps` was asked without `TZ: "UTC"`; the test now reaches `ps` through `withoutProc`, also where `/proc` exists | `the lock file > a holder in another time zone keeps its lock` |
+
+| T-0891-M5 | packages/engine/src/config/config.ts | adding an offered plugin overwrote an entry written meanwhile | `plugins over HTTP > an agent written off while serve adopts it stays off` (`packages/cli/test/plugins-http.test.ts`) |
+| T-0891-M13 | packages/engine/src/plugin/registry.ts | an action was not told which agent is signed in | `a bot that names no agent > uses claude once it is signed in, offers it and has no login item; an old chat keeps its agent` (`packages/bot/test/agent-choice.test.ts`) |
+
+| T-0891-M20 | packages/engine/src/plugin/registry.ts | a source was not given the models of a harness | `Setup Operad Bot in the first chat (ADR 0030 D18) > a bot with no agent and a model claude lists opens on a signed-in claude, past a signed-out pi` (`packages/bot/test/first-chat.test.ts`) |
+| T-0891-M21 | packages/engine/src/plugin/registry.ts | a source was not given the efforts of a harness | `Setup Operad Bot in the first chat (ADR 0030 D18) > a bot with no agent and an effort claude lists opens on a signed-in claude, past a signed-out pi` (`packages/bot/test/first-chat.test.ts`) |
+
 | T-0901-M5 | packages/engine/src/plugin/registry.ts | a waiting run's item offered an action declared `offeredOnWaits: false` | `plugin registry > an action declared off waits is left out of a waiting run's item and kept by a standing item that names it` |

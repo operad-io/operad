@@ -45,6 +45,7 @@ function readSupervisor(home: string): number | undefined {
 export function parentOf(pid: number): number | undefined {
   const result = Bun.spawnSync({
     cmd: ["ps", "-p", String(pid), "-o", "ppid="],
+    env: process.env,
     stdout: "pipe",
     stderr: "ignore",
   });
@@ -70,6 +71,7 @@ export interface ServeStopOptions {
 export function processCommand(pid: number): string | undefined {
   const result = Bun.spawnSync({
     cmd: ["ps", "-p", String(pid), "-o", "command="],
+    env: process.env,
     stdout: "pipe",
     stderr: "ignore",
   });

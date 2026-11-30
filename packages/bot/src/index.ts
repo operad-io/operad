@@ -15,7 +15,7 @@ import { mkdirSync } from "node:fs";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CHAT_TYPE, MESSAGE_EVENT, mainChatOf, levelRefusal, agentConditionals, type AgentChoices, type ScheduledChat, chatData, createChat, sendMessage, startingEffort, startingModel, titleFromMessage } from "@operad-io/chat";
-import { definePlugin, isRecord, modelIds, type ActionArgSchema, type ActionArgsSchema, type ActionTypeDefinition, type HarnessCapabilities, type HarnessModelInfo, type HarnessModels, type JsonValue, type ObjectRow, type ObjectStore, type ObjectViews, type PluginStepResult, type SectionContent, type StepContext, type StoredObject } from "@operad-io/engine";
+import { definePlugin, isRecord, modelIds, type ActionArgSchema, type ActionArgsSchema, type ActionTypeDefinition, type HarnessCapabilities, type HarnessEfforts, type HarnessModelInfo, type HarnessModels, type JsonValue, type ObjectRow, type ObjectStore, type ObjectViews, type PluginStepResult, type SectionContent, type StepContext, type StoredObject } from "@operad-io/engine";
 import { noAgent } from "./no-agent.ts";
 import {
   BOT_SETTINGS,
@@ -23,7 +23,7 @@ import {
   BOT_TYPE,
   BotError,
   botDir,
-  defaultAgent,
+  newChatAgent,
   defaultBotHomeMigrated,
   ensureBotMemory,
   memoryDir,
@@ -34,6 +34,7 @@ import {
   skillName,
   workingDirectory,
   type BotSettings,
+  type NewChatChoice,
   type ResolvedBot,
 } from "./bot.ts";
 import { MEMORY_COMMIT_STEP, memoryNotes, wikiDirectoryOfHome } from "@operad-io/memory";
@@ -200,6 +201,22 @@ export async function syncBots(
   } while (cursor !== undefined);
 }
 
+/** The readers `newChatAgent` takes, from what the host gives by agent name. */
+function choiceReaders(host: {
+  readonly capabilities?: Readonly<Record<string, HarnessCapabilities>> | undefined;
+  readonly models?: Readonly<Record<string, HarnessModels>> | undefined;
+  readonly efforts?: Readonly<Record<string, HarnessEfforts>> | undefined;
+  readonly signedIn?: NewChatChoice["signedIn"];
+}): Pick<NewChatChoice, "capabilities" | "models" | "efforts" | "signedIn"> {
+  const { capabilities, models, efforts, signedIn } = host;
+  return {
+    ...(capabilities === undefined ? {} : { capabilities: (name: string) => capabilities[name] }),
+    models: (name) => models?.[name],
+    efforts: (name) => efforts?.[name],
+    signedIn,
+  };
+}
+
 /** What opening a chat needs from the host. */
 export interface OpenChat {
   readonly store: ObjectStore;
@@ -212,7 +229,9 @@ export interface OpenChat {
   readonly capabilities?: Readonly<Record<string, HarnessCapabilities>> | undefined;
   readonly bot: string;
   readonly models?: Readonly<Record<string, HarnessModels>> | undefined;
-  readonly efforts?: Readonly<Record<string, { readonly list: readonly string[]; readonly default: string | null }>> | undefined;
+  readonly efforts?: Readonly<Record<string, HarnessEfforts>> | undefined;
+  /** Whether an agent is signed in, asked when nothing names the chat's agent. */
+  readonly signedIn?: NewChatChoice["signedIn"];
   readonly harness?: string | undefined;
   readonly model?: string | undefined;
   readonly effort?: string | undefined;
@@ -253,7 +272,15 @@ export async function openChat(input: OpenChat): Promise<string> {
   // the level with `/access` afterwards.
   const startingLevel = input.scheduled === undefined ? bot.accessLevel : "full";
   const harness =
-    input.harness ?? bot.harness ?? defaultAgent(input.harnesses, input.capabilities, startingLevel);
+    input.harness ??
+    bot.harness ??
+    (await newChatAgent({
+      harnesses: input.harnesses,
+      level: startingLevel,
+      model: input.model ?? bot.model ?? undefined,
+      effort: input.effort ?? bot.effort ?? undefined,
+      ...choiceReaders(input),
+    }));
   if (harness === undefined) {
     throw new BotError(noAgent(input.missingAgents, "no agent is loaded; load one to chat with the bot"));
   }
@@ -306,10 +333,9 @@ function chatArgs(
   efforts: readonly string[] = [],
   agents: readonly AgentChoices[] = [],
   info?: Readonly<Record<string, HarnessModelInfo>> | undefined,
-  capabilities?: Readonly<Record<string, HarnessCapabilities>> | undefined,
-  level = "edits",
+  /** The agent a chat gets when neither the person nor the bot names one. */
+  first?: string | undefined,
 ): ActionArgsSchema {
-  const first = defaultAgent(harnesses, capabilities, level);
   const fallback = typeof botHarness === "string" && harnesses.includes(botHarness) ? botHarness : first;
   return {
     type: "object",
@@ -381,11 +407,10 @@ function createArgs(
   efforts: readonly string[],
   agents: readonly AgentChoices[],
   info?: Readonly<Record<string, HarnessModelInfo>> | undefined,
-  capabilities?: Readonly<Record<string, HarnessCapabilities>> | undefined,
+  first?: string | undefined,
 ): ActionArgsSchema {
   const skills = home === undefined ? [] : knownSkills(home);
   const servers = home === undefined ? [] : knownMcpServers(home);
-  const first = defaultAgent(harnesses, capabilities, "edits");
   return {
     type: "object",
     description: "Creates a bot with exactly the skills and MCP servers chosen for it.",
@@ -440,7 +465,7 @@ const createAction: ActionTypeDefinition = {
   name: "create",
   on: BOT_TYPE,
   args: createArgs(undefined, [], [], [], []),
-  argsFor: (_object, env) => {
+  argsFor: async (_object, env) => {
     const info: Record<string, HarnessModelInfo> = {};
     for (const name of env.harnesses ?? []) {
       for (const [id, model] of Object.entries(env.models?.[name]?.info ?? {})) info[id] = model;
@@ -458,7 +483,7 @@ const createAction: ActionTypeDefinition = {
         preferredEffort: null,
       })),
       Object.keys(info).length === 0 ? undefined : info,
-      env.capabilities,
+      await newChatAgent({ harnesses: env.harnesses ?? [], level: "edits", ...choiceReaders(env) }),
     );
   },
   when: (state, env) => state.removed !== true && (env.harnesses ?? []).length > 0,
@@ -519,7 +544,7 @@ const chatAction: ActionTypeDefinition = {
   on: BOT_TYPE,
   creates: "chat",
   args: chatArgs([], undefined),
-  argsFor: (object, env) => {
+  argsFor: async (object, env) => {
     const info: Record<string, HarnessModelInfo> = {};
     for (const name of env.harnesses ?? []) {
       for (const [id, model] of Object.entries(env.models?.[name]?.info ?? {})) info[id] = model;
@@ -537,8 +562,13 @@ const chatAction: ActionTypeDefinition = {
         preferredEffort: typeof object.data.effort === "string" ? object.data.effort : null,
       })),
       Object.keys(info).length === 0 ? undefined : info,
-      env.capabilities,
-      typeof object.data.accessLevel === "string" ? object.data.accessLevel : "edits",
+      await newChatAgent({
+        harnesses: env.harnesses ?? [],
+        level: typeof object.data.accessLevel === "string" ? object.data.accessLevel : "edits",
+        model: typeof object.data.model === "string" ? object.data.model : undefined,
+        effort: typeof object.data.effort === "string" ? object.data.effort : undefined,
+        ...choiceReaders(env),
+      }),
     );
   },
   when: (state, env) => state.removed !== true && typeof state.problem !== "string" && (env.harnesses ?? []).length > 0,
@@ -570,6 +600,7 @@ const chatAction: ActionTypeDefinition = {
       harnesses: ctx.harnesses,
       missingAgents: ctx.missingAgents,
       capabilities: ctx.capabilities,
+      signedIn: ctx.signedIn,
       models: ctx.models,
       efforts: ctx.efforts,
       bot: ctx.object.id,
@@ -637,6 +668,7 @@ const setupDevAction: ActionTypeDefinition = {
       harnesses: ctx.harnesses,
       missingAgents: ctx.missingAgents,
       capabilities: ctx.capabilities,
+      signedIn: ctx.signedIn,
       models: ctx.models,
       efforts: ctx.efforts,
       bot: ctx.object.id,
@@ -684,6 +716,7 @@ const setupAction: ActionTypeDefinition = {
       harnesses: ctx.harnesses,
       missingAgents: ctx.missingAgents,
       capabilities: ctx.capabilities,
+      signedIn: ctx.signedIn,
       models: ctx.models,
       efforts: ctx.efforts,
       bot: ctx.object.id,
