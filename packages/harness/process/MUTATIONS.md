@@ -335,3 +335,11 @@ _This section repeats the T-0766 rows above it; the rows above stand._
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0872-M3 | packages/harness/process/src/operad-tools.ts | the tools server was started without `--caller` | `operad's tools of a chat > keep the chat from a step's params to the server a harness starts` |
+
+## T-0888: Codex passes the proxy variables to operad's tools
+
+Fails in `packages/harness/codex/test/plugin.test.ts`.
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0888-M22 | packages/harness/process/src/operad-tools.ts | operad's tools server named no variable to pass on | `codex/agent: a prompt run > operad's tools and mounted servers reach Codex as mcp_servers config` |

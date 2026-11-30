@@ -16,6 +16,14 @@ import { WebError } from "./web-error.ts";
 
 export type Environment = Readonly<Record<string, string | undefined>>;
 
+const HTTP_PROXY = ["http_proxy", "HTTP_PROXY"];
+const HTTPS_PROXY = ["https_proxy", "HTTPS_PROXY"];
+const ALL_PROXY = ["all_proxy", "ALL_PROXY"];
+const NO_PROXY = ["no_proxy", "NO_PROXY"];
+
+/** Every variable a web read takes from the environment; whoever starts the tools passes these on. */
+export const PROXY_VARIABLES: readonly string[] = [...HTTP_PROXY, ...HTTPS_PROXY, ...ALL_PROXY, ...NO_PROXY];
+
 /** A response, and what ends the connections it came over. */
 export interface Answer {
   readonly response: IncomingMessage;
@@ -42,7 +50,7 @@ function portOf(url: URL): string {
 
 /** Whether `NO_PROXY` lists this address's host. */
 function bypassed(url: URL, env: Environment): boolean {
-  const list = variable(env, ["no_proxy", "NO_PROXY"])?.value ?? "";
+  const list = variable(env, NO_PROXY)?.value ?? "";
   const plain = (name: string): string => name.toLowerCase().replace(/\.+$/, "");
   const host = plain(bareHost(url));
   return list.split(/[\s,]+/).some((entry) => {
@@ -58,8 +66,8 @@ function bypassed(url: URL, env: Environment): boolean {
 
 /** The proxy this address is read through, or undefined to connect directly. */
 export function proxyFor(url: URL, env: Environment): URL | undefined {
-  const own = url.protocol === "https:" ? ["https_proxy", "HTTPS_PROXY"] : ["http_proxy", "HTTP_PROXY"];
-  const set = variable(env, [...own, "all_proxy", "ALL_PROXY"]);
+  const own = url.protocol === "https:" ? HTTPS_PROXY : HTTP_PROXY;
+  const set = variable(env, [...own, ...ALL_PROXY]);
   if (set === undefined || bypassed(url, env)) return undefined;
   // The value may hold a password, so no message repeats it.
   let proxy: URL;

@@ -77,6 +77,8 @@ export interface AppServerMcpServer {
   readonly command: string;
   readonly args: readonly string[];
   readonly env?: Readonly<Record<string, string>> | undefined;
+  /** Names of variables Codex passes on from its own environment; it passes few by itself. */
+  readonly envVars?: readonly string[] | undefined;
 }
 
 /** One question of a `item/tool/requestUserInput` request. */
@@ -235,6 +237,8 @@ function mcpConfig(servers: readonly AppServerMcpServer[] | undefined): Record<s
       command: server.command,
       args: [...server.args],
       ...(server.env === undefined ? {} : { env: { ...server.env } }),
+      // By name, so a proxy's password is not written into the thread's config.
+      ...(server.envVars === undefined ? {} : { env_vars: [...server.envVars] }),
     };
   }
   return found;

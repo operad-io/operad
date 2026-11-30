@@ -36,3 +36,4 @@ export {
   type ToolTextContent,
 } from "./tools.ts";
 export { InvalidToolArguments } from "./arguments.ts";
+export { PROXY_VARIABLES } from "./web-proxy.ts";
