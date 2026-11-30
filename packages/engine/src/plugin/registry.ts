@@ -84,6 +84,8 @@ import {
   type StepTypeDefinition,
   type TickContext,
   type WaitingRun,
+  type CoveredWait,
+  type StandingContext,
 } from "./types.ts";
 import type {
   SourceEvent,
@@ -1979,6 +1981,49 @@ export class PluginRegistry {
   }
 
   /**
+   * The object keys a waiting run's item covers besides its own, as every
+   * plugin's `waitCovers` names them. A hook that throws is logged and names
+   * none.
+   */
+  async waitCovers(wait: CoveredWait, runs?: RunLookup): Promise<readonly string[]> {
+    if (this.inFlight.draining) return [];
+    return await this.inFlight.track(async () => {
+      const covers = new Set<string>();
+      for (const plugin of this.plugins) {
+        if (plugin.waitCovers === undefined) continue;
+        try {
+          const found = await plugin.waitCovers(this.standingContext(plugin.name, runs), wait);
+          for (const ref of found) covers.add(`${ref.type}:${ref.id}`);
+        } catch (error) {
+          if (this.inFlight.draining) break;
+          this.log(`plugin "${plugin.name}": waitCovers failed: ${messageOf(error)}`);
+        }
+      }
+      return [...covers];
+    });
+  }
+
+  private standingContext(plugin: string, runs: RunLookup | undefined): StandingContext {
+    const lookup = runs ?? this.runLookup;
+    return {
+      plugin,
+      home: this.home,
+      cwd: this.cwd,
+      store: this.store,
+      facts: this.factsFor(`standing:${plugin}`),
+      logger: createPluginLogger(this.store.root, plugin, "standing"),
+      signal: new AbortController().signal,
+      settings: this.settingsFor(plugin),
+      secrets: this.secretsFor(plugin),
+      loaded: this.plugins.map((item) => item.name),
+      harnesses: this.loadedHarnesses(),
+      ...(lookup === undefined ? {} : { runLookup: lookup }),
+      signedIn: (harness) => this.signedInFor(harness),
+      stepLoaded: (use) => this.stepIndex.has(use),
+    };
+  }
+
+  /**
    * Stops starting standing work and waits, a bounded time, for the work that
    * runs. Called before the store of this registry is closed.
    */
@@ -1996,23 +2041,7 @@ export class PluginRegistry {
     for (const plugin of this.plugins) {
       if (plugin.standing === undefined) continue;
       try {
-        const lookup = runs ?? this.runLookup;
-        const found = await plugin.standing({
-          plugin: plugin.name,
-          home: this.home,
-          cwd: this.cwd,
-          store: this.store,
-          facts: this.factsFor(`standing:${plugin.name}`),
-          logger: createPluginLogger(this.store.root, plugin.name, "standing"),
-          signal: new AbortController().signal,
-          settings: this.settingsFor(plugin.name),
-          secrets: this.secretsFor(plugin.name),
-          loaded: this.plugins.map((item) => item.name),
-          harnesses: this.loadedHarnesses(),
-          ...(lookup === undefined ? {} : { runLookup: lookup }),
-          signedIn: (harness) => this.signedInFor(harness),
-          stepLoaded: (use) => this.stepIndex.has(use),
-        });
+        const found = await plugin.standing(this.standingContext(plugin.name, runs));
         for (const item of found) {
           const object =
             item.object === undefined

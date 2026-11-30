@@ -506,8 +506,10 @@ class ClaudeChannel implements ChannelHandle {
       const key = `${object.type}:${object.id}`;
       // One pass over the quiet objects reads the list once.
       const items = this.pendingSnapshot ?? (await this.pendingItems());
-      return items.find(
-        (entry) => entry.object === key || entry.covers?.includes(key) === true,
+      // The object's own item first; another's may only cover it.
+      return (
+        items.find((entry) => entry.object === key) ??
+        items.find((entry) => entry.covers?.includes(key) === true)
       );
     } catch (error) {
       this.onLog(`channel: the pending items could not be read: ${messageOf(error)}`);

@@ -151,6 +151,8 @@ export interface SentItem {
   readonly at: number;
   /** The words the item was answered with; set once the message was changed. */
   readonly answered?: string | undefined;
+  /** The question takes a secret: a reply to its message is dropped. */
+  readonly secret?: true | undefined;
 }
 
 /** What the pending side remembers, by the item and Telegram chat it was sent to. */
@@ -204,6 +206,7 @@ function itemOf(value: unknown): SentItem | undefined {
     ...(typeof value.waitId === "string" ? { waitId: value.waitId } : {}),
     ...(typeof value.object === "string" ? { object: value.object } : {}),
     ...(typeof value.answered === "string" ? { answered: value.answered } : {}),
+    ...(value.secret === true ? { secret: true as const } : {}),
   };
 }
 

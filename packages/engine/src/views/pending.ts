@@ -99,6 +99,7 @@ export async function listPending(
           waitId: open.waitId,
           actions: await actionsFor(registry, run),
           kind: "run",
+          ...(await coversFields(registry, log, run)),
           ...objectFields(run.object),
         });
       }
@@ -129,6 +130,7 @@ export async function listPending(
       actions,
       kind: "run",
       ...(auto ? { auto: true as const } : {}),
+      ...(await coversFields(registry, log, run)),
       ...objectFields(run.object),
     });
   }
@@ -220,6 +222,21 @@ async function actionsFor(
     },
   ]);
   return pending[0]?.actions ?? [];
+}
+
+/** What a waiting run's item covers besides its own object (ADR 0014 D8). */
+async function coversFields(
+  registry: PluginRegistry,
+  log: LogBackend,
+  run: RunInfo,
+): Promise<{ readonly covers: readonly string[] } | Record<string, never>> {
+  const object = parseObjectKey(run.object);
+  if (object === undefined) return {};
+  const covers = await registry.waitCovers(
+    { flow: run.flow, object: { type: object.type, id: object.id } },
+    runLookup(log),
+  );
+  return covers.length === 0 ? {} : { covers };
 }
 
 function objectFields(

@@ -96,3 +96,44 @@ describe("standing pending items", () => {
     ).toThrow(PluginError);
   });
 });
+
+describe("what a waiting run's item covers", () => {
+  const naming = (name: string, ids: readonly string[]) =>
+    definePlugin({
+      name,
+      kind: "domain",
+      version: "0.0.1",
+      waitCovers: (_ctx, wait) => (wait.flow === "asking" ? ids.map((id) => ({ type: "chat", id })) : []),
+    });
+
+  test("is what every plugin names, once each; a hook that throws is logged and names none", async () => {
+    const root = await tempRoot();
+    const logs: string[] = [];
+    const failing = definePlugin({
+      name: "failing",
+      kind: "domain",
+      version: "0.0.1",
+      waitCovers: () => {
+        throw new Error("cannot look");
+      },
+    });
+    const registry = new PluginRegistry([naming("first", ["a", "b"]), failing, naming("second", ["b", "c"])], {
+      store: new MemoryPluginStore({ root: join(root, "plugins") }),
+      onLog: (message) => logs.push(message),
+    });
+
+    const object = { type: "bot", id: "default" };
+    expect(await registry.waitCovers({ flow: "asking", object })).toEqual(["chat:a", "chat:b", "chat:c"]);
+    expect(await registry.waitCovers({ flow: "other", object })).toEqual([]);
+    expect(logs.some((line) => line.includes('"failing": waitCovers failed: cannot look'))).toBe(true);
+  });
+
+  test("a hook that is not a function is refused", () => {
+    expect(
+      () =>
+        new PluginRegistry([{ ...naming("bad", []), waitCovers: "nope" } as unknown as ReturnType<typeof naming>], {
+          store: new MemoryPluginStore({ root: "/tmp/x" }),
+        }),
+    ).toThrow(PluginError);
+  });
+});

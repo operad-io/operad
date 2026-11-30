@@ -1784,3 +1784,10 @@ resume window`. Rows are append-only, so the old lines stay as history.
 |---|---|---|---|
 | T-0872-M1 | packages/engine/src/plugin/registry.ts | a command's context dropped the caller | `the chat the tools serve > reaches the command the `command` tool runs` |
 | T-0872-M11 | packages/engine/src/plugin/registry.ts | a standing item's `actions` was ignored | `a message to a bot that is not logged in > puts the login item in that chat, offering the login alone, until the agent is signed in` |
+
+## T-0885: a login's questions in the chat
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0885-M1 | packages/engine/src/views/pending.ts | a run's question in its grace period carried no covers | `the questions a login asks > cover the chats that wait for it, and an answer continues the login without showing the key` |
+| T-0885-M3 | packages/engine/src/plugin/registry.ts | a throwing waitCovers hook failed the whole read | `what a waiting run's item covers > is what every plugin names, once each; a hook that throws is logged and names none` |
