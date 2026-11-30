@@ -642,3 +642,17 @@ changes for bots, in the order they were recorded. The root
 | T-0891-M22 | packages/bot/src/index.ts | `bot:setup-dev` opened its chat without asking who is signed in | `a bot that names no agent > bot/setup-dev opens its chat on a signed-in claude` (`packages/bot/test/agent-choice.test.ts`) |
 | T-0891-M23 | packages/bot/src/index.ts | `bot:setup` opened its chat without asking who is signed in | `a bot that names no agent > bot/setup opens its chat on a signed-in claude` (`packages/bot/test/agent-choice.test.ts`) |
 | T-0891-M24 | packages/bot/src/index.ts | `bot:create` offered the first loaded agent | `a bot that names no agent > the form for a new bot offers claude when claude's sign-in answers true` (`packages/bot/test/agent-choice.test.ts`) |
+
+## T-0873 — guides ask in the chat and name no operad command
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0873-M17 | packages/bot/src/setup-dev.ts | the way of working an existing `dev.json` chose gave way to the proposed text | `Setup Dev and the way of working > a dev.json that already works in separate folders keeps doing so in the proposal` |
+| T-0873-M18 | packages/bot/skills/setup/SKILL.md | Setup Operad Bot allowed its questions as text in the reply | `the guides operad ships > Setup Operad Bot asks by the question tool` |
+| T-0901-M1 | packages/bot/src/setup-dev.ts | an existing `dev.json` with no `workIn` counted as no choice again, so the proposed `branch` replaced how the folder works | `Setup Dev and the way of working > a dev.json that sets no workIn keeps working in separate folders` |
+| T-0901-M2 | packages/bot/src/setup-dev.ts | the file's way of working won over the one the person asked for | `Setup Dev and the way of working > the way the person asked for replaces the file's and the text's` |
+| T-0901-M4 | packages/bot/src/login.ts | the `login` action was offered on a waiting run's item again | `the questions a login asks > cover the chats that wait for it, and an answer continues the login without showing the key` |
+| T-0901-M6 | packages/bot/src/setup-dev.ts | a requested `branch` kept `concurrency` | `Setup Dev and the way of working > the way the person asked for replaces the file's and the text's` |
+| T-0901-M7 | packages/bot/src/setup-dev.ts | separate folders asked for a folder without git were no longer refused | `Setup Dev and the way of working > separate folders without git are refused` |
+| T-0901-M8 | packages/bot/src/setup-dev.ts | the check of `--work-in` only counted the arguments, so an unknown flag or value was ignored | `Setup Dev and the way of working > a way that is neither of the two is answered with the usage` |
+| T-0901-M9 | packages/bot/src/setup-dev.ts | a requested `branch` was proposed with workers of a pool adding up to more than 1 | `Setup Dev and the way of working > a requested branch with workers adding up to more than one is refused, and one worker is proposed` |

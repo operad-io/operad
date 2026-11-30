@@ -138,3 +138,9 @@ the row fields.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0873-M6 | packages/harness/radian/skills/setup/SKILL.md | the guide checked only at the end, not after each step | `how a setup guide talks to the person > harness/radian/skills/setup/SKILL.md checks after each step` |
+
+## T-0873 — guides ask in the chat and name no operad command
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0873-M6 | packages/harness/radian/skills/setup/SKILL.md | the guide checked only at the end, not after each step | `how a setup guide talks to the person > harness/radian/skills/setup/SKILL.md checks after each step` |

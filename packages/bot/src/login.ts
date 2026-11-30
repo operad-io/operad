@@ -192,6 +192,8 @@ export const loginAction: ActionTypeDefinition = {
   // A bot with no model has nothing to do before logging in; after a login,
   // chatting is what a person most likely wants.
   rank: (state) => (state.model === null || state.model === undefined ? -1 : 0),
+  // The login's own questions are the bot's waiting runs: a second login has no place under them.
+  offeredOnWaits: false,
   when: (state, env) =>
     state.removed !== true &&
     loginHarness(

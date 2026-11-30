@@ -2078,16 +2078,19 @@ export class PluginRegistry {
 
   /**
    * The actions whose `when` holds for the object, of those `only` names when
-   * it is given; a throwing `when` is logged and hidden.
+   * it is given, and without those a waiting run's item leaves off when
+   * `onWait`; a throwing `when` is logged and hidden.
    */
   private async actionsHolding(
     object: StoredObject,
     only?: readonly string[] | undefined,
+    onWait = false,
   ): Promise<readonly PendingActionView[]> {
     const held: { plugin: string; action: string; rank: number }[] = [];
     const env = this.actionEnv({ type: object.type, id: object.id });
     for (const { plugin, action } of this.actionsFor(object.type)) {
       if (only !== undefined && !only.includes(`${plugin.name}:${action.name}`)) continue;
+      if (onWait && action.offeredOnWaits === false) continue;
       let holds: unknown;
       try {
         holds = await action.when(object.data, env);
@@ -2138,7 +2141,7 @@ export class PluginRegistry {
         continue;
       }
 
-      const actions = await this.actionsHolding(object);
+      const actions = await this.actionsHolding(object, undefined, true);
       entries.push({
         runId: run.runId,
         prompt: run.prompt,
