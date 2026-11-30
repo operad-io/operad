@@ -35,8 +35,11 @@ Take the steps for the missing items listed above, in this order.
   upgrade it the way I installed it. When it names the `command` setting of the `codex`
   section of `config.json`,
   ask me with the form whether that path is right, with the choices "It is right" and "It is
-  wrong". If it is wrong, tell me the setting and the value it needs: I change it in operad's
-  settings, since nothing can change it from this chat yet.
+  wrong". If it is wrong, neither operad's settings nor this chat can change it, so it is mine
+  to do: ask me to open `config.json` in operad's folder (`~/.operad`, or `$OPERAD_HOME` when
+  that is set) in a text editor and, under `plugins`, `codex`, `settings`, to set `command`
+  to the list you give me (the program, then its arguments), or to delete that line to use the default, keeping the
+  file valid JSON. Then ask with "Done" and "I need help", and check again.
 
 After each step, check again: call the operad `command` tool with plugin `bot`, verb `setup`
 and the arguments `{bot}` and `codex`. Say how many steps are left. Stop when it says nothing

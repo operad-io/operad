@@ -99,5 +99,13 @@ describe("a login pi made elsewhere", () => {
 test("the setup guide names no bare pi command for the ChatGPT login, which operad's own pi is not", async () => {
   const guide = await Bun.file(new URL("../skills/setup/SKILL.md", import.meta.url)).text();
   expect(guide).not.toContain("pi auth login");
-  expect(guide).toContain("choose **Log in** (登录)");
+  expect(guide.replace(/\s+/g, " ")).toContain("choose **Log in** (登录)");
+});
+
+test("the setup guide sends the person to Log in on a bot that can sign pi in, not on any bot running it", async () => {
+  const guide = (await Bun.file(new URL("../skills/setup/SKILL.md", import.meta.url)).text()).replace(/\s+/g, " ");
+  expect(guide).toContain("find a bot that can sign pi in: one whose agent is `pi`, or one that names no agent");
+  expect(guide).toContain("a bot that can sign pi in is one that lists `bot:login`");
+  expect(guide).toContain("**Log in** (登录) for that bot");
+  expect(guide).not.toContain("for the bot `{bot}`");
 });

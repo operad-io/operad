@@ -780,3 +780,10 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 | T-0876-M2 | packages/cli/src/main.ts | `init` ended without the next step | ``operad init` says what to do next > a home with the bot off ends with a line that promises no chat` |
 | T-0876-M3 | packages/cli/src/main.ts | a failed `init` also printed the next step | ``operad init` still fails on a real failure > a plugin that cannot load, beside plugins that load` |
 | T-0876-M4 | packages/cli/src/main.ts | the next step promised a chat with the bot off | ``operad init` says what to do next > a home with the bot off ends with a line that promises no chat` |
+
+## T-0873 — guides ask in the chat and name no operad command
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0873-M12 | packages/cli/test/shipped-guides.test.ts | a word after `operad` at the start of a code span was no longer a command | `the guides operad ships > a command is told from the word operad in a sentence` |
+| T-0873-M13 | packages/cli/test/shipped-guides.test.ts | the kernel's verbs were left out of the commands looked for | `the guides operad ships > every verb of the command line is a command outside a code span too` |

@@ -1814,3 +1814,12 @@ the row fields.
 | T-0880-M3 | packages/dev/src/flaky.ts | the flaky-tests plan of a repository with no confirmed plan started at `off`, not the repository's level | `a flaky test proposes a task > a repository without any plan gets the flaky-tests plan, once, at the default level` |
 | T-0880-M4 | packages/dev/src/index.ts | the tick no longer registered the repositories Setup Dev asked for | `a repository Setup Dev registers in a running serve > gets its confirmed task started without a restart, with dev on before approval` |
 | T-0880-M5 | packages/dev/skills/setup/SKILL.md | the guide told the bot to keep `autoDefault` at `off` | `the Setup Dev page > the guide proposes no auto level, so new plans start at the default` |
+
+## T-0873 — guides ask in the chat and name no operad command
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0873-M8 | packages/dev/skills/setup/SKILL.md | the approval was asked for without the form | `how a setup guide talks to the person > dev/skills/setup/SKILL.md asks for the approval by the form` |
+| T-0873-M9 | packages/dev/skills/setup/SKILL.md | the guide no longer said at the start how many steps are left | `how a setup guide talks to the person > dev/skills/setup/SKILL.md counts the steps at the start` |
+| T-0873-M10 | packages/dev/skills/git/SKILL.md | the guide took the person's word that they approved | `how a setup guide talks to the person > dev/skills/git/SKILL.md checks the approval` |
+| T-0873-M11 | packages/dev/skills/git/SKILL.md | the install of git was not offered Done and checked again | `how a setup guide talks to the person > dev/skills/git/SKILL.md checks the install` |

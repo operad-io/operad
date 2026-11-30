@@ -34,8 +34,11 @@ Take the steps for the missing items listed above, in this order.
   a terminal and run `claude auth login`. When claude is too old, ask me to run
   `claude update` there. When it names a command set in the `claude` section of `config.json`,
   ask me with the form whether that path is right, with the choices "It is right" and "It is
-  wrong". If it is wrong, tell me the setting and the value it needs: I change it in operad's
-  settings, since nothing can change it from this chat yet.
+  wrong". If it is wrong, neither operad's settings nor this chat can change it, so it is mine
+  to do: ask me to open `config.json` in operad's folder (`~/.operad`, or `$OPERAD_HOME` when
+  that is set) in a text editor and, under `plugins`, `claude`, `settings`, to set `command`
+  to the value you give me, or to delete that line to use the default, keeping the
+  file valid JSON. Then ask with "Done" and "I need help", and check again.
 
 After each step, check again: call the operad `command` tool with plugin `bot`, verb `setup`
 and the arguments `{bot}` and `claude`. Say how many steps are left. Stop when it says nothing

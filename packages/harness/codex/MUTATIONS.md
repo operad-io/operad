@@ -244,3 +244,10 @@ recorded. The root [MUTATIONS.md](../../../MUTATIONS.md) explains the format and
 | T-0878-M7 | packages/harness/codex/src/log.ts | `serverRequest/resolved` did not end the wait, so the stall timer stayed paused | `silence while a question is open is not a stall, and silence after the answer is` |
 | T-0878-M8 | packages/harness/codex/src/index.ts | the form named no session, so a timeout refused it instead of waiting | `not answered in time: the step waits, and a late answer resumes the thread` |
 | T-0878-M9 | packages/harness/codex/src/index.ts | a form holding a stored secret was put to the person, so the fact log kept the value | `a form with a stored secret in a question's text is answered empty and never asked` (and the id, past the cut, header, choice label and choice description cases) |
+
+## T-0873 — guides ask in the chat and name no operad command
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0873-M4 | packages/harness/codex/skills/setup/SKILL.md | the guide no longer checked again after Done | `how a setup guide talks to the person > harness/codex/skills/setup/SKILL.md offers Done and rechecks` |
+| T-0873-M7 | packages/harness/codex/skills/setup/SKILL.md | the guide sent the person to operad's settings for the command setting | `how a setup guide talks to the person > harness/codex/skills/setup/SKILL.md has the person change the command setting in the file` |

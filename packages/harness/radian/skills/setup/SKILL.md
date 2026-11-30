@@ -33,8 +33,11 @@ Take the steps for the missing items listed above, in this order.
 - `check` (the check failed): read what it says. When it names a command that was not found,
   the `command` setting of the `radian` section of `config.json` may be wrong:
   ask me with the form whether that path is right, with the choices "It is right" and "It is
-  wrong". If it is wrong, tell me the setting and the value it needs: I change it in operad's
-  settings, since nothing can change it from this chat yet.
+  wrong". If it is wrong, neither operad's settings nor this chat can change it, so it is mine
+  to do: ask me to open `config.json` in operad's folder (`~/.operad`, or `$OPERAD_HOME` when
+  that is set) in a text editor and, under `plugins`, `radian`, `settings`, to set `command`
+  to the value you give me, or to delete that line to use the default, keeping the
+  file valid JSON. Then ask with "Done" and "I need help", and check again.
 
 The check does not cover the login. Once nothing is missing, ask me with the form whether I
 have run `radian login`, with the choices "Done" and "Not yet". If not yet, ask me to run it

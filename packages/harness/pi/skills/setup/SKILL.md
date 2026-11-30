@@ -37,15 +37,23 @@ Take the steps for the missing items listed above, in this order.
   way I installed it. When it names the `command` setting of the `pi` section of
   `config.json`,
   ask me with the form whether that path is right, with the choices "It is right" and "It is
-  wrong". If it is wrong, tell me the setting and the value it needs: I change it in operad's
-  settings, since nothing can change it from this chat yet.
+  wrong". If it is wrong, neither operad's settings nor this chat can change it, so it is mine
+  to do: ask me to open `config.json` in operad's folder (`~/.operad`, or `$OPERAD_HOME` when
+  that is set) in a text editor and, under `plugins`, `pi`, `settings`, to set `command`
+  to the value you give me, or to delete that line to use the default, keeping the
+  file valid JSON. Then ask with "Done" and "I need help", and check again.
 
 The check does not cover the login to a model. Once nothing is missing, ask me with the form
-whether I am logged in, with the choices "Logged in" and "Not yet". If not yet, ask me to
-choose **Log in** (登录) for the bot `{bot}`, on the pending item that says it is not logged in
-to a model or on the bot's page. Its questions show in Pending. It asks for an API key, and
-for a ChatGPT plan it shows the command line I run myself, which works with operad's own pi
-too. Then ask with "Done" and "I need help" as above.
+whether I am logged in, with the choices "Logged in" and "Not yet". If not yet, find a bot that
+can sign pi in: one whose agent is `pi`, or one that names no agent. A bot of another agent,
+which `{bot}` may be, cannot. Look with the operad `list` tool for type `bot` and `show` each:
+today a bot that can sign pi in is one that lists `bot:login`. Take `{bot}` when it does, else
+`default` when it does, else ask me with the form which of those that do. Ask me to choose
+**Log in** (登录) for that bot, named, on its page or on the pending item that says it is not
+logged in to a model. Its questions show in Pending. It asks for an API key, and for a ChatGPT
+plan it shows the command line I run myself, which works with operad's own pi too. If no bot
+lists it, ask me to create a bot whose agent is `pi`. Either way, then ask with "Done" and
+"I need help" as above.
 
 After each step, check again: call the operad `command` tool with plugin `bot`, verb `setup`
 and the arguments `{bot}` and `pi`. Say how many steps are left. Stop when it says nothing
