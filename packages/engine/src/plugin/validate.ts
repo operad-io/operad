@@ -688,6 +688,10 @@ function normalizeActions(
     if (confirm !== undefined && typeof confirm !== "boolean") {
       throw new PluginError(`${at}[${index}]: confirm: must be a boolean`);
     }
+    const offeredOnWaits = entry.offeredOnWaits;
+    if (offeredOnWaits !== undefined && typeof offeredOnWaits !== "boolean") {
+      throw new PluginError(`${at}[${index}]: offeredOnWaits: must be a boolean`);
+    }
     if (
       entry.command !== undefined &&
       typeof entry.command !== "boolean" &&
@@ -711,6 +715,7 @@ function normalizeActions(
         ? { command: entry.command }
         : {}),
       ...(entry.ends === true ? { ends: true } : {}),
+      ...(offeredOnWaits === undefined ? {} : { offeredOnWaits }),
       when: entry.when as ActionTypeDefinition["when"],
       ...(typeof entry.rank === "function"
         ? { rank: entry.rank as NonNullable<ActionTypeDefinition["rank"]> }

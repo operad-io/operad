@@ -631,3 +631,4 @@ changes for bots, in the order they were recorded. The root
 | T-0873-M18 | packages/bot/skills/setup/SKILL.md | Setup Operad Bot allowed its questions as text in the reply | `the guides operad ships > Setup Operad Bot asks by the question tool` |
 | T-0901-M1 | packages/bot/src/setup-dev.ts | an existing `dev.json` with no `workIn` counted as no choice again, so the proposed `branch` replaced how the folder works | `Setup Dev and the way of working > a dev.json that sets no workIn keeps working in separate folders` |
 | T-0901-M2 | packages/bot/src/setup-dev.ts | the file's way of working won over the one the person asked for | `Setup Dev and the way of working > the way the person asked for replaces the file's and the text's` |
+| T-0901-M4 | packages/bot/src/login.ts | the `login` action was offered on a waiting run's item again | `the questions a login asks > cover the chats that wait for it, and an answer continues the login without showing the key` |

@@ -1362,6 +1362,12 @@ export interface ActionTypeDefinition {
    */
   readonly ends?: boolean | undefined;
   /**
+   * False when the item of a run waiting on the object never offers the action,
+   * such as one that starts what is already waiting (ADR 0014 D8). The object's
+   * page and a standing item still offer it.
+   */
+  readonly offeredOnWaits?: boolean | undefined;
+  /**
    * The object type the action creates (`"chat"`). A client keeps such an action
    * out of the parent's page and offers it where that type is created; it is
    * never an object's main action.
