@@ -591,3 +591,6 @@ changes for bots, in the order they were recorded. The root
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0872-M15 | packages/bot/src/mcp-proposals.ts | `bot mcp` did not pass the calling chat to the proposal | `a proposal from a chat > an MCP server the chat's agent proposes shows in the chat` |
+| T-0874-M10 | packages/bot/src/bot.ts | a bot was resolved without comparing its directory with the others' | `bots with directories of their own > a bot whose directory holds another bot's is refused at load, and so is the other one` |
+| T-0874-M11 | packages/bot/src/proposals.ts | a proposed `cwd` was not compared with the other bots' directories | `bots with directories of their own > a settings change that would share a directory is refused when proposed` |
+| T-0874-M12 | packages/bot/src/bot.ts | a bot without the setting resolved to `ask` | `a bot's accessLevel setting > unset starts at edits: a note in the bot's directory runs without a question, a write outside asks` |

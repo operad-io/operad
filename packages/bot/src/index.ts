@@ -166,7 +166,7 @@ export async function syncBots(
   for (const [name, settings] of Object.entries(written)) {
     let data: Record<string, JsonValue>;
     try {
-      data = { ...rowOf(resolveBot(home, name, settings, repositories)), removed: false };
+      data = { ...rowOf(resolveBot(home, name, settings, repositories, written)), removed: false };
     } catch (error) {
       if (!(error instanceof BotError)) throw error;
       data = { name, removed: false, problem: error.message };
@@ -256,7 +256,7 @@ export async function openChat(input: OpenChat): Promise<string> {
   await migrateDefaultHome(input.store, input.home, written);
   const settings = written[input.bot];
   if (settings === undefined) throw new BotError(`there is no bot "${input.bot}"`);
-  const bot = resolveBot(input.home, input.bot, settings, await repositoryPaths(input.store));
+  const bot = resolveBot(input.home, input.bot, settings, await repositoryPaths(input.store), written);
   // A scheduled prompt runs at full access (ADR 0030 D10); a chat a person
   // opens starts at the bot's level (ADR 0026 D15). A person may still change
   // the level with `/access` afterwards.
@@ -316,7 +316,7 @@ function chatArgs(
   agents: readonly AgentChoices[] = [],
   info?: Readonly<Record<string, HarnessModelInfo>> | undefined,
   capabilities?: Readonly<Record<string, HarnessCapabilities>> | undefined,
-  level = "ask",
+  level = "edits",
 ): ActionArgsSchema {
   const first = defaultAgent(harnesses, capabilities, level);
   const fallback = typeof botHarness === "string" && harnesses.includes(botHarness) ? botHarness : first;
@@ -394,7 +394,7 @@ function createArgs(
 ): ActionArgsSchema {
   const skills = home === undefined ? [] : knownSkills(home);
   const servers = home === undefined ? [] : knownMcpServers(home);
-  const first = defaultAgent(harnesses, capabilities, "ask");
+  const first = defaultAgent(harnesses, capabilities, "edits");
   return {
     type: "object",
     description: "Creates a bot with exactly the skills and MCP servers chosen for it.",
@@ -547,7 +547,7 @@ const chatAction: ActionTypeDefinition = {
       })),
       Object.keys(info).length === 0 ? undefined : info,
       env.capabilities,
-      typeof object.data.accessLevel === "string" ? object.data.accessLevel : "ask",
+      typeof object.data.accessLevel === "string" ? object.data.accessLevel : "edits",
     );
   },
   when: (state, env) => state.removed !== true && typeof state.problem !== "string" && (env.harnesses ?? []).length > 0,
@@ -727,7 +727,7 @@ export async function runSettings(ctx: StepContext, params: unknown): Promise<Pl
     if (written === undefined) {
       return { result: "failed", data: { message: `bot "${name}" is no longer in the settings` } };
     }
-    const bot = resolveBot(ctx.home, name, written, await repositoryPaths(ctx.store));
+    const bot = resolveBot(ctx.home, name, written, await repositoryPaths(ctx.store), bots);
     mkdirSync(bot.cwd, { recursive: true });
     ensureBotMemory(bot.cwd, ctx.home);
     // Only the servers the bot lists, and only on a harness that takes MCP servers natively.

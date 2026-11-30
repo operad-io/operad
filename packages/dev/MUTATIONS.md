@@ -1806,3 +1806,5 @@ the row fields.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0866-M1 | packages/dev/test/stage-trail.ts | a file that could not be read threw out of the report again | `the stage trail > a file that cannot be read is named as such, and the rest is still reported` |
+| T-0874-M8 | packages/dev/src/git.ts | the file monitor was not turned off | `dev's git runs no configured file monitor, external diff or text conversion` |
+| T-0874-M9 | packages/dev/src/git.ts | a diff ran the configured external diff and text conversion | `dev's git runs no configured file monitor, external diff or text conversion` |

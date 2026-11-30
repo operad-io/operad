@@ -201,7 +201,7 @@ describe("taskRefusalOf", () => {
     mkdirSync(bin);
     const log = join(bin, "log");
     const real = Bun.which("git");
-    writeFileSync(join(bin, "git"), `#!/bin/sh\necho "$3 $4" >> '${log}'\nexec '${real}' "$@"\n`);
+    writeFileSync(join(bin, "git"), `#!/bin/sh\necho "$5 $6" >> '${log}'\nexec '${real}' "$@"\n`);
     chmodSync(join(bin, "git"), 0o755);
     const env = { ...WITH_IDENTITY, PATH: `${bin}:${WITH_IDENTITY.PATH ?? ""}` };
 

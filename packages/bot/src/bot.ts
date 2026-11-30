@@ -5,9 +5,9 @@
  * a reply reads the file again, so an edit applies at once.
  */
 
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { MCP_REPORT_DIR } from "./mcp-constants.ts";
 import { added, hasSkill, isDirectory, skillsInside } from "@operad-io/chat";
 import { defaultAccess as builtInAccess } from "@operad-io/access-match";
@@ -93,7 +93,7 @@ export const BOT_SETTINGS: ActionArgsSchema = {
             type: "string",
             title: "Access level",
             enum: ["plan", "ask", "edits", "full"],
-            default: "ask",
+            default: "edits",
             description:
               "The level a chat on this bot starts at, when opened from the desktop, the CLI, the MCP server or Telegram; a run of a routine starts at full. Unlike `access`, which can only tighten the profile, this can loosen it: `full` asks nothing but the deny rules. A chat that chose a level with /access keeps it; a chat that did not follows this setting. See docs/user/access.md.",
           },
@@ -230,7 +230,7 @@ export interface ResolvedBot {
   readonly speaker: string | null;
   /** Whether this bot may write the shared wiki. */
   readonly writeWiki: boolean;
-  /** The level a new chat starts at; `ask` unless the bot sets it. */
+  /** The level a new chat starts at; `edits` unless the bot sets it. */
   readonly accessLevel: "plan" | "ask" | "edits" | "full";
   readonly access: Readonly<Record<string, JsonValue>>;
   /** The local MCP servers the bot lists, by name. */
@@ -853,6 +853,46 @@ export function workingDirectory(home: string, name: string, settings: BotSettin
   return cwd;
 }
 
+/** The real path of what exists of `path`, with the rest of it as written. */
+function realLocation(path: string): string {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    const parent = dirname(path);
+    return parent === path ? path : join(realLocation(parent), basename(path));
+  }
+}
+
+/**
+ * Refuses a bot whose directory holds another bot's, is held by it or is the
+ * same: a bot writes in its own directory without asking, so no other bot's
+ * work may be in there.
+ */
+export function refuseSharedDirectory(
+  home: string,
+  name: string,
+  cwd: string,
+  bots: Readonly<Record<string, BotSettings>>,
+): void {
+  const own = realLocation(cwd);
+  for (const [other, settings] of Object.entries(bots)) {
+    if (other === name) continue;
+    let path: string;
+    try {
+      path = workingDirectory(home, other, settings);
+    } catch (error) {
+      // A bot that is refused for its own directory has none to protect.
+      if (error instanceof BotError) continue;
+      throw error;
+    }
+    const theirs = realLocation(path);
+    if (!within(own, theirs) && !within(theirs, own)) continue;
+    throw new BotError(
+      `bot "${name}": its working directory ${cwd} and the working directory ${path} of bot "${other}" are the same or one holds the other; give each bot its own directory with the cwd setting`,
+    );
+  }
+}
+
 /** The paths of the repositories dev knows, from the object store. */
 export async function repositoryPaths(store: ObjectStore): Promise<string[]> {
   const found: string[] = [];
@@ -873,8 +913,10 @@ export function resolveBot(
   name: string,
   settings: BotSettings,
   repositories: readonly string[] = [],
+  bots: Readonly<Record<string, BotSettings>> = readBots(home),
 ): ResolvedBot {
   const cwd = workingDirectory(home, name, settings);
+  refuseSharedDirectory(home, name, cwd, bots);
   ensureBotMemory(cwd, home);
   const list = skillList(settings, cwd);
   const skills = [...list.directories];
@@ -895,7 +937,7 @@ export function resolveBot(
     skills,
     speaker: settings.speaker ?? null,
     writeWiki: settings.writeWiki ?? name === DEFAULT_BOT,
-    accessLevel: settings.accessLevel ?? "ask",
+    accessLevel: settings.accessLevel ?? "edits",
     access: accessFor(home, settings, repositories, skillPaths, skillPaths, cwd, name === DEFAULT_BOT),
     mcpServers: settings.mcpServers ?? {},
   };
