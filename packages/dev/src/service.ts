@@ -18,7 +18,7 @@ import { git } from "./git.ts";
 import { assertCanCreateTask, GitStateError, gitStateOf, type GitState } from "./git-state.ts";
 import { withdrawIntegration } from "./integration-queue.ts";
 import { switchBackToStart } from "./mainclone.ts";
-import { withRepositoryLock } from "./lock.ts";
+import { withRepositoryLock, type RepositoryLockOptions } from "./lock.ts";
 import {
   appendChange,
   idOfKey,
@@ -109,12 +109,17 @@ export async function withRepoLock<T>(
   store: ObjectStore,
   repository: string,
   work: (fresh: RepositoryData) => Promise<T> | T,
+  lock?: RepositoryLockOptions | undefined,
 ): Promise<T> {
   const initial = await repositoryOf(store, repository);
-  return withRepositoryLock(initial.path, async () => {
-    const fresh = await repositoryOf(store, repository);
-    return work(fresh);
-  });
+  return withRepositoryLock(
+    initial.path,
+    async () => {
+      const fresh = await repositoryOf(store, repository);
+      return work(fresh);
+    },
+    lock,
+  );
 }
 
 /**
@@ -804,42 +809,80 @@ function sameCostTotals(a: PlanCostTotals | undefined, b: PlanCostTotals): boole
 
 /**
  * Recomputes the counts a plan row reads, writing the plan only on a change.
+ * For a caller that does not hold the repository lock: the scheduler and the
+ * integrate steps. `plan` and `tasks` are what the caller read, and only say
+ * whether anything looks changed. The write is computed from what is read under
+ * the lock, so old reads never replace newer counts or undo another writer's
+ * change to the plan.
  *
  * The counts are a cache the scheduler refreshes on every tick, and callers run
- * this after the write that was the command's work. A store another process
- * keeps busy past the wait must not turn that finished work into a reported
- * failure (a retry would repeat it), so a busy store leaves the counts for the
- * next tick.
+ * this after the write that was their work. A store or lock another process
+ * keeps busy past the wait, or a repository removed meanwhile, must not turn
+ * that finished work into a reported failure (a retry would repeat it), so the
+ * counts are left as they are.
  */
 export async function refreshPlanCounts(
   store: ObjectStore,
   plan: StoredObject,
-  tasks?: readonly StoredObject[] | undefined,
 ): Promise<StoredObject> {
+  return (await tryRefreshPlanCounts(store, plan)) ?? plan;
+}
+
+/**
+ * `refreshPlanCounts` for a caller that must know whether it gave up: undefined
+ * when a held lock, a busy store or a removed repository left the counts as
+ * they are.
+ */
+export async function tryRefreshPlanCounts(
+  store: ObjectStore,
+  plan: StoredObject,
+  tasks?: readonly StoredObject[] | undefined,
+  lock?: RepositoryLockOptions | undefined,
+): Promise<StoredObject | undefined> {
+  if (tasks !== undefined && countedPlan(planData(plan.data), tasks) === undefined) {
+    return plan;
+  }
   try {
-    return await recountPlan(store, plan, tasks);
+    return await withRepoLock(
+      store,
+      planData(plan.data).repository,
+      () => recountPlan(store, plan.id),
+      lock,
+    );
   } catch (error) {
-    if (isBusy(error)) return plan;
+    if (isBusy(error)) return undefined;
+    if (error instanceof DevError && (error.field === "lock" || error.field === "repository")) {
+      return undefined;
+    }
     throw error;
   }
 }
 
-/** `refreshPlanCounts` for a plan named by key; its read is tolerated the same way. */
-async function refreshPlanCountsOf(store: ObjectStore, key: string): Promise<void> {
+/**
+ * `refreshPlanCounts` for a caller that holds the repository lock; undefined
+ * when a busy store left the counts as they are.
+ */
+async function refreshPlanCountsLocked(
+  store: ObjectStore,
+  key: string,
+): Promise<StoredObject | undefined> {
   try {
-    await refreshPlanCounts(store, await getPlan(store, key));
+    return await recountPlan(store, key);
   } catch (error) {
-    if (!isBusy(error)) throw error;
+    if (isBusy(error)) return undefined;
+    throw error;
   }
 }
 
-async function recountPlan(
-  store: ObjectStore,
-  plan: StoredObject,
-  knownTasks?: readonly StoredObject[] | undefined,
-): Promise<StoredObject> {
-  const data = planData(plan.data);
-  const tasks = knownTasks ?? (await tasksOfPlan(store, plan.id));
+/** Reads a plan and its tasks and writes its counts; the caller holds the lock. */
+async function recountPlan(store: ObjectStore, key: string): Promise<StoredObject> {
+  const plan = await getPlan(store, key);
+  const next = countedPlan(planData(plan.data), await tasksOfPlan(store, key));
+  return next === undefined ? plan : writePlan(store, key, next, "dev:refresh-plan");
+}
+
+/** The plan with the counts `tasks` give, or undefined when it has them already. */
+function countedPlan(data: PlanData, tasks: readonly StoredObject[]): PlanData | undefined {
   const taskCount = tasks.length;
   const mergedCount = tasks.filter(
     (object) => taskData(object.data).phase === "merged",
@@ -868,9 +911,9 @@ async function recountPlan(
     (data.activeCount ?? 0) === activeCount &&
     (data.waitingCount ?? 0) === waitingCount
   ) {
-    return plan;
+    return undefined;
   }
-  const next: PlanData = {
+  return {
     ...data,
     taskCount,
     mergedCount,
@@ -884,7 +927,6 @@ async function recountPlan(
       ? {}
       : { finishedReported: false }),
   };
-  return writePlan(store, plan.id, next, "dev:refresh-plan");
 }
 
 export interface AddPlanOptions {
@@ -1140,7 +1182,7 @@ export async function addTaskLocked(
     data,
     "dev:task-add",
   );
-  await refreshPlanCounts(store, currentPlan);
+  await refreshPlanCountsLocked(store, currentPlan.id);
   return written;
 }
 
@@ -1305,7 +1347,7 @@ export async function updateTask(
     };
     const object = await writeTask(store, id, next, "dev:task-update");
     if (releases) {
-      await refreshPlanCountsOf(store, storeKey(data.repository, data.plan));
+      await refreshPlanCountsLocked(store, storeKey(data.repository, data.plan));
     }
     return {
       object,
@@ -1360,7 +1402,7 @@ export async function changeTaskPhase(
       { ...latest, phase, run, brief },
       `dev:task-${phase}`,
     );
-    await refreshPlanCountsOf(store, storeKey(latest.repository, latest.plan));
+    await refreshPlanCountsLocked(store, storeKey(latest.repository, latest.plan));
     return written;
   });
 }
@@ -1712,8 +1754,10 @@ export async function recordMergeReported(
 }
 
 /**
- * Claims the right to say a plan finished, once. The mark is checked and
- * written under the repository lock; a second caller gets `false`.
+ * Claims the right to say a plan finished, once. The plan and its tasks are
+ * checked and the mark written under the repository lock; a second caller gets
+ * `false`, and so does one whose plan gained an open task, or stopped being
+ * confirmed, since it looked.
  */
 export async function recordPlanFinishedReported(
   store: ObjectStore,
@@ -1723,7 +1767,12 @@ export async function recordPlanFinishedReported(
   return withRepoLock(store, initial.repository, async () => {
     const current = await getPlan(store, id);
     const latest = planData(current.data);
-    if (latest.finishedReported === true) return false;
+    if (latest.status !== "confirmed" || latest.finishedReported === true) {
+      return false;
+    }
+    if ((await tasksOfPlan(store, id)).some((object) => isOpenTask(taskData(object.data)))) {
+      return false;
+    }
     await store.put(
       "plan",
       id,
@@ -1874,7 +1923,7 @@ export async function confirmPlan(
     }
     const next: PlanData = { ...data, status: "confirmed" };
     const written = await writePlan(store, id, next, "dev:plan-confirm");
-    return refreshPlanCounts(store, written);
+    return (await refreshPlanCountsLocked(store, id)) ?? written;
   });
 }
 
@@ -1902,7 +1951,7 @@ export async function confirmTask(
       { ...data, phase: "ready", brief: appendChange(data.brief, "ready") },
       "dev:task-confirm",
     );
-    await refreshPlanCounts(store, plan);
+    await refreshPlanCountsLocked(store, plan.id);
     return written;
   });
 }
@@ -2078,7 +2127,7 @@ export async function cancelPlan(
       const { runs, merged, notes } = await cancelTasks(store, tasks, home, fresh.path, stopped);
       const next: PlanData = { ...data, status: "cancelled" };
       const written = await writePlan(store, id, next, "dev:plan-cancel");
-      await refreshPlanCounts(store, written);
+      await refreshPlanCountsLocked(store, id);
       return { plan: written, runs, merged, notes };
     },
   );
@@ -2131,7 +2180,7 @@ export async function cancelTask(
         },
         "dev:task-cancel",
       );
-      await refreshPlanCountsOf(store, storeKey(data.repository, data.plan));
+      await refreshPlanCountsLocked(store, storeKey(data.repository, data.plan));
       return { task: written, runs, merged: false, note };
     },
   );
@@ -2184,7 +2233,7 @@ export async function pauseTask(
       },
       "dev:task-pause",
     );
-    await refreshPlanCountsOf(store, storeKey(data.repository, data.plan));
+    await refreshPlanCountsLocked(store, storeKey(data.repository, data.plan));
     return { task: written, runs };
   });
   await cancelRuns(options.runs, paused.runs);
@@ -2208,7 +2257,7 @@ export async function resumeTask(
       { ...data, phase: "ready", brief: appendChange(data.brief, "ready") },
       "dev:task-resume",
     );
-    await refreshPlanCountsOf(store, storeKey(data.repository, data.plan));
+    await refreshPlanCountsLocked(store, storeKey(data.repository, data.plan));
     return written;
   });
 }

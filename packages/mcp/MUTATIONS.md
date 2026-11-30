@@ -158,3 +158,28 @@ the row fields.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0872-M2 | packages/mcp/src/tools.ts | the `command` tool did not pass the caller on | `the chat the tools serve > reaches the command the `command` tool runs` |
+
+## T-0875: the `read` tool reads a public web page
+
+All fail in `packages/mcp/test/web-read.test.ts`.
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0875-M1 | packages/mcp/src/tools.ts | an address went to the memory plugin like a document id | `the read tool > reads a web page without the memory plugin and says it is material` |
+| T-0875-M2 | packages/mcp/src/web.ts | any scheme was accepted | `what a web read refuses to reach > other schemes and addresses with a password` |
+| T-0875-M3 | packages/mcp/src/web.ts | the resolved addresses were not checked | `what a web read refuses to reach > loopback and private targets, however they are written, before any request` |
+| T-0875-M4 | packages/mcp/src/web.ts | only the first address was checked, not a redirect's | `what a web read refuses to reach > a redirect to a loopback address, a private name or a file` |
+| T-0875-M5 | packages/mcp/src/web.ts | the connection was not pinned to the checked addresses | `reading a web page > returns the page as text, with its title and the addresses of its links` |
+| T-0875-M6 | packages/mcp/src/web.ts | more redirects were followed than the cap | `reading a web page > follows a few redirects, without cookies, and no more` |
+| T-0875-M7 | packages/mcp/src/web.ts | the body cap was raised | `reading a web page > reads no more of a body than the cap, also after decompression` |
+| T-0875-M8 | packages/mcp/src/web.ts | the returned text had no cap | `reading a web page > cuts the text at the size cap and goes on from a later line` |
+| T-0875-M9 | packages/mcp/src/web.ts | any content type was read | `reading a web page > refuses what is not text and an answer that is not a success` |
+| T-0875-M10 | packages/mcp/src/web.ts | HTML was returned as it came | `reading a web page > returns the page as text, with its title and the addresses of its links` |
+| T-0875-M11 | packages/mcp/src/web.ts | a stop did not end the read | `reading a web page > ends a read that is stopped` |
+| T-0875-M12 | packages/mcp/src/web.ts | an address with a user name or password was accepted | `what a web read refuses to reach > other schemes and addresses with a password` |
+| T-0875-M13 | packages/mcp/src/web.ts | a long line was not split | `reading a web page > cuts one very long line too` |
+| T-0875-M14 | packages/mcp/src/web.ts | every page was decoded as UTF-8 | `reading a web page > unpacks a compressed body and reads the page's own character set` |
+| T-0875-M15 | packages/mcp/src/web.ts | a compressed body was not unpacked | `reading a web page > unpacks a compressed body and reads the page's own character set` |
+| T-0875-M16 | packages/mcp/src/web.ts | the text did not say it is material | `the read tool > reads a web page without the memory plugin and says it is material` |
+| T-0875-M17 | packages/mcp/src/web.ts | a read had no time limit | `reading a web page > ends a read when its time limit of 30 seconds passes` |
+| T-0875-M18 | packages/mcp/src/web.ts | the title was not cut | `reading a web page > cuts a long title, which counts toward the size cap` |

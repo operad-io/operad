@@ -45,7 +45,7 @@ import {
   moveTaskPhase,
   recordPlanStart,
   recordPlanFinishedReported,
-  refreshPlanCounts,
+  tryRefreshPlanCounts,
   reopenTask,
   releaseTaskClaim,
 } from "./service.ts";
@@ -58,6 +58,7 @@ import {
   DEFAULT_FLOW_NAME,
   flowNameFor,
 } from "./flow-compiler.ts";
+import type { RepositoryLockOptions } from "./lock.ts";
 import {
   DEV_SETTINGS_FILE,
   readDevSettings,
@@ -73,6 +74,10 @@ export const schedulerTestHooks: {
   write?: ((line: string) => void) | undefined;
   /** Called before a generated flow is handed to the kernel; a test counts them. */
   declare?: ((flow: FlowDefinition) => void) | undefined;
+  /** Called once a pass has read the tasks and plans; a test writes them there. */
+  afterRead?: (() => Promise<void>) | undefined;
+  /** How a pass waits for the lock to count a plan; a test gives it a clock. */
+  countLock?: RepositoryLockOptions | undefined;
 } = {};
 
 export function writeSchedulerLine(line: string): void {
@@ -1234,7 +1239,15 @@ async function scheduleRepository(
     const signature = taskSignature(mine);
     const changed = signatures.get(planObject.id) !== signature;
     if (planData(planObject.data).finishedReported === true && !changed) continue;
-    await refreshPlanCounts(ctx.store, await getPlan(ctx.store, planObject.id), mine);
+    const counted = await tryRefreshPlanCounts(
+      ctx.store,
+      await getPlan(ctx.store, planObject.id),
+      mine,
+      schedulerTestHooks.countLock,
+    );
+    // The other plans would likely wait for the same lock or store: leave them,
+    // and this one unrecorded, to a later pass.
+    if (counted === undefined) break;
     signatures.set(planObject.id, signature);
   }
 }
@@ -1290,6 +1303,7 @@ async function runPass(ctx: TickContext): Promise<void> {
     tasks: await listAll(ctx.store, "task"),
     plans: await listAll(ctx.store, "plan"),
   };
+  await schedulerTestHooks.afterRead?.();
   for (const repository of repositories) {
     try {
       await scheduleRepository(ctx, repository, snapshot);

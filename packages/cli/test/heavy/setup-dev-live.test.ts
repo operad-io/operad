@@ -139,14 +139,7 @@ describe("a repository Setup Dev registers in a running serve", () => {
         const plan = await cli(["dev", "plan", "add", "--slug", "hello", "--title", "Hello"], "Say hello.\n");
         const task = await cli(["dev", "task", "add", "--plan", plan, "--slug", "greet", "--title", "Greet"], "Greet.\n");
         // Nothing but the confirmation: no `dev:auto`, no `start`.
-        // A scheduler pass that read the tasks before this one was added can
-        // write the plan's count back to none until the next pass.
-        await waitFor("the confirmation to be accepted", async () => {
-          const confirmed = await operad(home, ["dev:confirm", plan], { cwd: repository, env });
-          if (confirmed.code === 0) return true;
-          if (confirmed.err.includes("is a draft with no tasks")) return false;
-          throw new Error(`dev:confirm (${confirmed.code}): ${confirmed.err}`);
-        });
+        await cli(["dev:confirm", plan]);
 
         let state: string | undefined;
         await waitFor(`the task to reach the merge, last seen ${state ?? "never"}`, async () => {
