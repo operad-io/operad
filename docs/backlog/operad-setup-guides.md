@@ -50,10 +50,10 @@ owner 的要求：要有一些用 prompt 驱动的向导，一步一步带用户
 
 ## 向导里还不能在对话里办的步骤（T-0873，2026-11-30）
 
-向导已经改为：有选项的问题用表单问，不叫用户敲 `operad` 命令（ADR 0010 D7）。下面几步还没有提议种类，向导里是过渡写法，由人在 operad 的设置里自己做，再在表单里选"做完了"：
+向导已经改为：有选项的问题用表单问，不叫用户敲 `operad` 命令（ADR 0010 D7）。下面几步还没有提议种类，向导里是过渡写法，由人自己做，再在表单里选"做完了"：
 
 - 开启或关闭单个插件（`claude`、`codex`、`pi`、`terminal`）。今天只有 Setup Dev 的提议能开启 `dev`、`shell`、`pool`。
-- 改插件的设置（各 harness 的 `command`）。bot 的 `setting` 提议只改 bot 自己的设置。
+- 改插件的设置（各 harness 的 `command`）。bot 的 `setting` 提议只改 bot 自己的设置；`command` 没有标 `editable`（ADR 0017 D2），客户端的设置里只读。向导让人用文本编辑器改 `config.json`。
 - 重启 `serve`（让新的 `PATH` 生效）：向导写的是退出 operad 再打开，不行就重启电脑。桌面应用退出时是否停掉 `serve` 没有核实。
 - 登录模型：用 bot 上的 `Log in` 动作；登录自己的问题在 Pending 里，不在对话里（ADR 0030 D14）。
 
