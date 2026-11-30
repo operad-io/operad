@@ -1960,6 +1960,7 @@ export class PluginRegistry {
       setup: this.setupReader(),
       flows: this.flows().map((entry) => entry.flow.name),
       ...(options.input === undefined ? {} : { input: options.input }),
+      ...(options.caller === undefined ? {} : { caller: options.caller }),
       ...(this.onCancelRun === undefined ? {} : { runs: this.runControl() }),
     };
     const value = await command.run(ctx, resolved.argv);

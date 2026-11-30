@@ -101,6 +101,8 @@ export interface McpInput extends AsyncIterable<Uint8Array | string> {}
 export interface McpServerOptions {
   readonly home?: string | undefined;
   readonly cwd?: string | undefined;
+  /** The object whose agent this server serves, as `<type>:<id>`. */
+  readonly caller?: string | undefined;
   readonly input?: McpInput | undefined;
   readonly write?: ((text: string) => void | Promise<void>) | undefined;
   readonly error?: ((text: string) => void | Promise<void>) | undefined;
@@ -237,8 +239,10 @@ async function openContext(
 function toolContext(
   context: OpenContext,
   clock: () => number,
+  caller: string | undefined,
 ): ToolContext {
   return {
+    ...(caller === undefined ? {} : { caller }),
     views: context.views,
     log: context.log,
     registry: context.registry,
@@ -498,7 +502,7 @@ export async function runMcpServer(
         },
       });
     }
-    const context = toolContext(opened, clock);
+    const context = toolContext(opened, clock, options.caller);
     for await (const line of decodeLines(input)) {
       await handleLine(line, context, send, log, channel !== undefined, () => {
         void channel?.release();
@@ -523,6 +527,8 @@ export interface McpTools {
 export interface OpenMcpToolsOptions {
   readonly home?: string | undefined;
   readonly cwd?: string | undefined;
+  /** As `McpServerOptions.caller`. */
+  readonly caller?: string | undefined;
   readonly clock?: (() => number) | undefined;
   readonly onLog?: ((message: string) => void) | undefined;
   /** Plugins whose missing package is reported as "not installed; run `operad plugin enable`". */
@@ -548,7 +554,7 @@ export async function openMcpTools(options: OpenMcpToolsOptions = {}): Promise<M
     options.installOnEnable,
     options.optional,
   );
-  const context = toolContext(opened, clock);
+  const context = toolContext(opened, clock, options.caller);
   return {
     tools: TOOLS,
     async call(name, args) {

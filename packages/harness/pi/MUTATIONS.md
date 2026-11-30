@@ -548,3 +548,10 @@ _The second "## T-0766" section above repeats the rows of the first; the rows of
 | T-0871-M5 | packages/harness/pi/src/worker.ts | a refused question gave the model a result instead of a tool error | `a question nobody answered is a tool error and the run goes on` |
 | T-0871-M6 | packages/harness/pi/src/worker.ts | a question holding a secret value was asked | `a question that holds a secret value is put to nobody` |
 | T-0871-M7 | packages/harness/pi/src/worker.ts | the silent flush turn could ask | `the silent flush turn before a compaction asks nobody` |
+
+## T-0872 rework: the chat reaches the tools pi opens in process
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0872-M16 | packages/harness/pi/src/worker.ts | the worker opened operad's tools without the caller | `a command the model runs through operad's tools knows the chat that operadTools names` |
+

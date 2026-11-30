@@ -2,8 +2,8 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CHAT_TYPE, ENTRY_FACT, MESSAGE_FACT, chatRef } from "@operad-io/chat";
-import { Secret, type ClientApi, type SectionOptions, type SourceContext, type ViewEvent } from "@operad-io/engine";
+import { CHAT_TYPE, ENTRY_FACT, MESSAGE_FACT, chatRef, pendingMarkdown, withPending } from "@operad-io/chat";
+import { Secret, type ClientApi, type JsonValue, type SectionOptions, type SourceContext, type ViewEvent } from "@operad-io/engine";
 import { fakeClock, type FakeClock } from "@operad-io/engine/testing";
 import {
   BotApiError,
@@ -25,6 +25,7 @@ afterAll(async () => {
 /** A client the test drives: the tail the transcript gives, and a way to wake the watcher. */
 class ProgressClient implements ClientApi {
   tail: string | undefined;
+  data: Readonly<Record<string, JsonValue>> | undefined;
   status: { readonly text: string; readonly since: number } | undefined;
   /** Whether the client says a run works; false unless a test says otherwise. */
   readonly running = new Map<string, boolean>();
@@ -76,6 +77,7 @@ class ProgressClient implements ClientApi {
       mark,
       ...(this.tail === undefined ? {} : { tail: this.tail }),
       ...(this.status === undefined ? {} : { status: this.status }),
+      ...(this.data === undefined ? {} : { data: this.data }),
     };
   };
 
@@ -294,6 +296,30 @@ describe("the progress message of a reply", () => {
     await f.api.until(() => f.api.sent.length >= 1);
     expect(f.api.sent[0]?.text).toBe("from the event\n\nRunning · &lt;1s");
     expect(f.client.afters).toHaveLength(0);
+    await f.stop();
+  });
+
+  test("what waits in the chat is not progress: it goes as its own message with buttons", async () => {
+    const f = await setup();
+    const waiting = [{ object: "bot-proposal:p-1", title: "Skill brain", actions: ["bot:approve"] }];
+    // A read and a live tail that hold only the waiting item show nothing.
+    f.client.tail = pendingMarkdown(waiting);
+    f.client.data = { pending: waiting };
+    await f.progress.syncChat(f.chat);
+    f.client.announceEvent({ id: f.chat, type: "chat", section: "transcript", tail: pendingMarkdown(waiting), data: { pending: waiting } });
+    await nextTurn();
+    await f.progress.settled();
+    expect(f.api.sent).toEqual([]);
+
+    f.client.announceEvent({
+      id: f.chat,
+      type: "chat",
+      section: "transcript",
+      tail: withPending("the text being written", waiting) ?? "",
+      data: { pending: waiting },
+    });
+    await f.api.until(() => f.api.sent.length >= 1);
+    expect(f.api.sent[0]?.text).toBe("the text being written");
     await f.stop();
   });
 

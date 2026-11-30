@@ -67,7 +67,7 @@ standing: async (ctx) => {
 | `object` | `{ type, id }` | not set | The object the item is about. The item then carries the actions whose `when` holds for it and the object's row. An item whose object is gone says nothing and is left out |
 | `actions` | list of `<plugin>:<action>` | all that hold | Of the actions that hold for the object, the ones the item offers; the object's own page keeps all |
 | `announce` | boolean | `true` | `false` keeps a channel from announcing the item; it is still pending |
-| `covers` | list of `{ type, id }` | not set | Other objects the item stands for, such as the proposed tasks of a draft plan |
+| `covers` | list of `{ type, id }` | not set | Other objects the item stands for, such as the proposed tasks of a draft plan, or the chat that caused it. A client shows the item with them too |
 
 The hook runs each time the pending view is built and returns the items that hold now, so an item disappears when it is fixed. A throw is logged (`plugin "<name>": standing failed: <message>`) and that plugin adds no items to that view. The hook gets the [base context](define-plugin.md#the-context-every-hook-gets) and `loaded`, the names of the loaded plugins.
 

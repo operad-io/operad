@@ -2033,7 +2033,8 @@ async function replyOnce(
         ...(effort === undefined ? {} : { effort }),
         ...(live.skills.length === 0 ? {} : { skills: live.skills }),
         // Operad's own tools, so the agent never runs the `operad` command.
-        operadTools: { home: ctx.home },
+        // They know the chat, so what its agent proposes is shown in it.
+        operadTools: { home: ctx.home, caller: `${object.type}:${object.id}` },
         ...(midRun === undefined ? {} : { inbox: midRun.inbox }),
         ...(chat.harness === "pi" || chat.harness === "claude" ? { keepWorker: true } : {}),
         // A chat retries a failed model request with pi's own bounded backoff;

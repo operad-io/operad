@@ -829,3 +829,11 @@ The rows above reused ids that other packages hold for T-0790 (T-0790-M1, T-0790
 | T-0864-M2 | packages/chat/src/reply.ts | any earlier choice of the session, or any choice, gave the chat the answering model | `a model the agent chose > that the list lacked is not taken from another model of the session` |
 | T-0864-M3 | packages/chat/src/reply.ts | the agent's record took no lock | `a model the agent chose > the agent's record and a person's are each written under the chat's lock` |
 | T-0864-M4 | packages/chat/src/index.ts | a person's model change took no lock | `a model the agent chose > the agent's record and a person's are each written under the chat's lock` |
+
+## T-0872: proposals and the login item in the chat that caused them
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0872-M4 | packages/chat/src/reply.ts | the reply's tools did not name the chat | `chat/reply > answers the unanswered messages from the facts and keeps the session` |
+| T-0872-M5 | packages/chat/src/pending.ts | a referred object waited whatever its state | `a proposal from a chat > answering it in Pending removes it from the chat` |
+| T-0872-M6 | packages/chat/src/views.ts | the pushed tail's data left out what waits | `a proposal from a chat > shows in that chat with its actions, and in no other chat` |

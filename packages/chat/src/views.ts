@@ -24,6 +24,7 @@ import { segmentsOf, type Segment } from "./segments.ts";
 import { PRIVATE_STATUS, agentLine, answeredOfFact, attachmentsOf, CHAT_TYPE, deliveryHeader, deliveryOf, chatData, chatRef, COMMAND_FACT, commandOfFact, ENTRY_FACT, entryOfFact, factsOf, IMAGE_TYPES, lastReplyContext, lastReplyOutcome, latestRunOf, MESSAGE_CHANGE_FACT, MESSAGE_FACT, memoryShownOf, memoryUsedLine, memoryWroteLine, messageChangeOfFact, messageFactsInForce, modelAndCost, queuedData, queuedMessages, queuedOf, readChat, RUN_FACT, stopOfFact, timingsOf, unanswered, ANSWER_FACT, type Attachment, type ChatContext, type ChatRead, type Command, type Entry, type Message, type MemoryShown, type MessageChange, type ToolResult } from "./model.ts";
 import type { TailRead } from "./tail.ts";
 import { NOT_SIGNED_IN } from "./sign-in.ts";
+import { waitingInChat, withPending } from "./pending.ts";
 
 /** How many messages of a chat one page of the transcript holds. */
 export const TRANSCRIPT_PAGE = 50;
@@ -1603,9 +1604,12 @@ async function load(
   const messages = read.messages;
   const queued = queuedData(queuedMessages(messages, facts));
   const segments = segmentsOf(read.facts, chat.title.length > 0 ? chat.title : object.id);
+  // What waits for the person because of this chat, as it is now.
+  const waiting = await waitingInChat(ctx.store, read.facts);
   const queueData: Record<string, JsonValue> = {
     queued: queued as unknown as JsonValue,
     queuedCount: queued.length,
+    ...(waiting.length === 0 ? {} : { pending: [...waiting] }),
     // A chat with one segment has nothing to jump between.
     ...(segments.length < 2
       ? {}
@@ -1620,7 +1624,9 @@ async function load(
         }),
   };
   const live = await liveOf(ctx, object, facts, messages, speaker);
-  const { cut, run: liveRun, items: liveItems, ...liveContent } = live;
+  const { cut, run: liveRun, items: liveItems, ...replying } = live;
+  const tail = withPending(replying.tail, waiting);
+  const liveContent = { ...replying, ...(tail === undefined ? {} : { tail }) };
   const liveBlock =
     liveRun === undefined
       ? undefined
@@ -1756,18 +1762,24 @@ async function tailPush(
     : liveReply(facts, messages, { runId: live.run, items: live.items ?? [] }, ctx.home);
   const limit = ctx.sectionCapBytes ?? DEFAULT_SECTION_CAP_BYTES;
   const ended = live.run === undefined ? endedFailure(messages, read.entries) : undefined;
+  const waiting = await waitingInChat(ctx.store, read.facts);
+  const tail = withPending(live.tail, waiting);
+  const asked: Record<string, JsonValue> = waiting.length === 0 ? {} : { pending: [...waiting] };
   const data = liveBlock === undefined
-    ? ended === undefined ? undefined : { failures: [ended] }
+    ? ended === undefined && waiting.length === 0
+      ? undefined
+      : { ...asked, ...(ended === undefined ? {} : { failures: [ended] }) }
     : replyData(
         [liveBlock.block],
-        Math.max(0, limit - Buffer.byteLength(live.tail ?? "", "utf8")),
+        Math.max(0, limit - Buffer.byteLength(tail ?? "", "utf8")),
+        asked,
       );
-  if (live.tail === undefined && live.status === undefined && live.retry === undefined && data === undefined) {
+  if (tail === undefined && live.status === undefined && live.retry === undefined && data === undefined) {
     return undefined;
   }
   return {
     section: TRANSCRIPT,
-    ...(live.tail === undefined ? {} : { tail: live.tail }),
+    ...(tail === undefined ? {} : { tail }),
     ...(live.status === undefined ? {} : { status: live.status }),
     ...(live.retry === undefined ? {} : { retry: live.retry }),
     ...(data === undefined ? {} : { data }),

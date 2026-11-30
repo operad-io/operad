@@ -156,13 +156,14 @@ export function readImages(value: Readonly<Record<string, unknown>>): FieldRead<
 /** Reads operad's own tools, served from one home. */
 export function readOperadTools(
   value: Readonly<Record<string, unknown>>,
-): FieldRead<{ readonly home: string } | undefined> {
+): FieldRead<{ readonly home: string; readonly caller?: string | undefined } | undefined> {
   const found = value["operadTools"];
   if (found === undefined) return read(undefined);
   if (!isRecord(found) || typeof found["home"] !== "string" || found["home"].length === 0) {
     return failed("operadTools must be an object with a home");
   }
-  return read({ home: String(found["home"]) });
+  const caller = found["caller"];
+  return read({ home: String(found["home"]), ...(typeof caller === "string" ? { caller } : {}) });
 }
 
 /** Reads an access profile, naming the field the profile refuses. */

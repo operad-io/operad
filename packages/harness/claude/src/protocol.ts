@@ -64,7 +64,7 @@ export interface WorkerInput {
   /** The longest a Bash call may run in the foreground, in seconds; unset means `DEFAULT_BASH_TIMEOUT_SECS`. */
   readonly bashTimeoutSecs?: number | undefined;
   /** Operad's own tools, served to claude as an MCP server of the named home. */
-  readonly operadTools?: { readonly home: string } | undefined;
+  readonly operadTools?: { readonly home: string; readonly caller?: string | undefined } | undefined;
   /** Other MCP servers to start for the agent, by name (a bot's servers, behind its guard). */
   readonly mcpServers?: Readonly<Record<string, { readonly command: string; readonly args: readonly string[] }>> | undefined;
   /** Secret values of the operad secret store; a log line shows `***` where one appears. */

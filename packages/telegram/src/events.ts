@@ -20,6 +20,7 @@ export interface TelegramEvent {
   readonly section?: string | undefined;
   readonly tail?: string | undefined;
   readonly status?: { readonly text: string; readonly since: number } | undefined;
+  readonly data?: Readonly<Record<string, unknown>> | undefined;
 }
 
 /** How long to wait before following the client's events again after a failure. */
