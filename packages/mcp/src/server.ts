@@ -27,6 +27,7 @@ import {
   type ToolResult,
 } from "./tools.ts";
 import type { ToolDefinition } from "./tools.ts";
+import type { WebOptions } from "./web.ts";
 
 /** The mcp package's own version, which the server reports to a client. */
 export const MCP_VERSION = (() => {
@@ -535,6 +536,8 @@ export interface OpenMcpToolsOptions {
   readonly installOnEnable?: readonly string[] | undefined;
   /** As `McpServerOptions.optional`. */
   readonly optional?: Readonly<Record<string, string>> | undefined;
+  /** As `ToolContext.web`. */
+  readonly web?: WebOptions | undefined;
 }
 
 /**
@@ -554,7 +557,10 @@ export async function openMcpTools(options: OpenMcpToolsOptions = {}): Promise<M
     options.installOnEnable,
     options.optional,
   );
-  const context = toolContext(opened, clock, options.caller);
+  const context: ToolContext = {
+    ...toolContext(opened, clock, options.caller),
+    ...(options.web === undefined ? {} : { web: options.web }),
+  };
   return {
     tools: TOOLS,
     async call(name, args) {
