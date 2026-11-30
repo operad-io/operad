@@ -632,3 +632,10 @@ The rows above reused ids that other packages hold for T-0790 (T-0790-M1); they 
 | T-0861-M7 | packages/tui/src/args.ts | two choices with one name showed the name alone | `choices the schema names > a named value shows its name, with the value when a name is shared, and sends the value` |
 | T-0861-M8 | packages/tui/src/args.ts | the current choice was matched by label | `choices the schema names > a chosen branch's choices are named and its default value preselected` |
 | T-0861-M9 | packages/tui/src/args.ts | a typed value was no longer accepted for a named choice | `choices the schema names > codex/luna typed after the action name picks that value` |
+
+## T-0900 — serve startup review findings
+
+| id | file | break | test that fails |
+|---|---|---|---|
+| T-0900-M5 | packages/tui/src/autostart.ts | without an injected fetch, `ensureServer` did not ask over the network | `a real serve > a fresh home on a free port: tui starts serve, connects, and the child is stopped after` |
+| T-0900-M6 | packages/tui/src/client.ts | a refused connection was not reported as unreachable | `TuiClient > reports a refused connection as unreachable` |

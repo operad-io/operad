@@ -786,3 +786,9 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0894-M1 | packages/cli/test/heavy/http.test.ts | the test configured a port picked before serve started (the old way), and another listener held it when serve bound | `operad serve http > serve resolves ids from no directory: a bare id is not scoped to where serve started` (`the server never printed its address`, stderr `cannot listen on 127.0.0.1 port ...`) |
+
+## T-0900 — serve startup review findings
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0900-M4 | packages/cli/test/heavy/settings.test.ts | the GET asked the first serve's address after the reload had replaced that serve, as a late GET would | `operad settings > a running serve answers GET and POST /v1/settings and sees what the CLI wrote` (`ECONNREFUSED`) |
