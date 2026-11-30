@@ -244,6 +244,8 @@ export async function loginItems(ctx: StandingContext): Promise<readonly Standin
       id: `login:${name}`,
       prompt: `bot "${name}" is not logged in to a model`,
       object: { type: BOT_TYPE, id: name },
+      // The person logs in first; the bot's other actions stay on its page.
+      actions: ["bot:login"],
     });
   }
   return items;

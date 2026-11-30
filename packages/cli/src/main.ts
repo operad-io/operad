@@ -972,9 +972,13 @@ async function commandInit(home: string, io: CliIo, installRun?: InstallRunner):
   }
   for (const check of checks) {
     if (!check.ok) failed = true;
+    // A plugin that is only not set up asks nothing of the person (ADR 0012 D2).
+    else if ((check.missing?.length ?? 0) > 0) continue;
     io.write(`${check.plugin}: ${check.message}\n`);
   }
-  return failed ? 1 : 0;
+  if (failed) return 1;
+  io.write(`run \`operad\` to ${registry.names().includes("bot") ? "start chatting" : "start"}\n`);
+  return 0;
 }
 
 /** Asks the machine, not a test, each fact `operad doctor` prints. */

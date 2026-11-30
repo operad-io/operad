@@ -63,7 +63,12 @@ describe("a bot without a model login", () => {
     expect(items[0]?.id).toBe("login:default");
     expect(items[0]?.prompt).toBe('bot "default" is not logged in to a model');
     expect(items[0]?.object).toEqual({ type: "bot", id: "default" });
-    expect(items[0]?.actions).toContainEqual({ plugin: "bot", action: "login" });
+    expect(items[0]?.actions).toEqual([{ plugin: "bot", action: "login" }]);
+    // Only the item is limited: the bot itself keeps its other actions.
+    const views = createViews({ registry: r.registry, store: r.store, onLog: () => undefined });
+    const offered = (await views.get("bot:default")).actions.map((action) => action.name);
+    expect(offered).toContain("bot:login");
+    expect(offered).toContain("bot:chat");
 
     const said = await r.act("bot", "default", "login");
     expect(String(said)).toContain("logging in");

@@ -27,7 +27,7 @@
    - 完成（T-0692）：`operad plugin enable dev` 顺带开启 pool 和 shell，每开一个打印一行；已开的不打印；关闭仍按单个插件。HTTP 开关走同一段代码。
 
 4. **成功的命令末尾给下一步。**
-   - `operad init`：最后没有下一步；agent 的几行是内部细节，例如 `claude: claude 2.1.330 at /Users/…/2.1.330 (floor 2.1.319); agent sdk 0.3.319; login claude.ai (max); the worker program is available`。建议默认只说"可用、已登录"，细节放到一个详细开关后面，最后一行写下一步。
+   - `operad init`：最后没有下一步；agent 的几行是内部细节，例如 `claude: claude 2.1.330 at /Users/…/2.1.330 (floor 2.1.319); agent sdk 0.3.319; login claude.ai (max); the worker program is available`。建议默认只说"可用、已登录"，细节放到一个详细开关后面，最后一行写下一步。（T-0876 已做：最后一行写下一步，只是没设置好的插件不打印。agent 行的细节还没收。）
    - `operad dev plan add`：只回 `P-0001-hello`。建议加一句下一步是加 task。
    - `operad dev:confirm`：新 plan 的 auto 是 off，确认之后什么都不开始，README 只在注释里提醒。建议确认后说明没有任何任务会开始，以及怎么让它开始。
 

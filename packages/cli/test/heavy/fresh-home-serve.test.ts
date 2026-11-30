@@ -33,9 +33,15 @@ function homePi(home: string): void {
   executable(join(dir, "dist", "cli.js"), "#!/bin/sh\nexit 0\n");
 }
 
+/** What the test reads of one pending item. */
+interface Waiting {
+  readonly runId: string;
+  readonly actions: readonly { readonly plugin: string; readonly action: string }[];
+}
+
 interface Started {
   /** What `operad pending --json` prints while serve runs. */
-  readonly pending: readonly { readonly runId: string }[];
+  readonly pending: readonly Waiting[];
   readonly serveErrors: string;
   /** What `operad doctor` prints while serve runs. */
   readonly doctor: string;
@@ -95,7 +101,7 @@ async function freshHome(agents: Readonly<Record<string, string>>, prepare: (hom
       await waitForServeFile(log, serve, Date.now() + 20_000);
     }
     expect(existsSync(cache)).toBe(true);
-    const pending = JSON.parse(await run(["pending", "--json"])) as { runId: string }[];
+    const pending = JSON.parse(await run(["pending", "--json"])) as Waiting[];
     const doctor = await run(["doctor"], [0, 1]);
     await run(["serve", "stop"]);
     await serve.exited;
@@ -114,6 +120,7 @@ describe("serve on a new home with nothing set up", () => {
     expect(started.serveErrors).toBe("");
     // The login of the one agent the home has; nothing from the plugins that are not set up.
     expect(started.pending.map((item) => item.runId)).toEqual(["bot:login:default"]);
+    expect(started.pending[0]?.actions).toEqual([{ plugin: "bot", action: "login" }]);
   });
 
   test("with only a signed-in claude, nothing waits: the pi that is not there asks for no login", async () => {
