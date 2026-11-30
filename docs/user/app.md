@@ -220,7 +220,8 @@ approves the change in Pending.
 
 Every chat has an access level, shown in the **Access** menu: **Plan only**,
 **Ask each time**, **Accept edits** or **Full access**. A repository chat starts
-at Plan only and a bot chat at Ask each time, except a run of a routine,
+at Plan only and a bot chat at Accept edits (unless the bot's settings name
+another level), except a run of a routine,
 which starts at Full access; choosing a level changes it for
 that chat and every later reply. Raising a repository chat that still works in
 the main clone to Accept edits or Full access first opens its worktree, and a

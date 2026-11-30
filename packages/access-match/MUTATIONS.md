@@ -207,3 +207,6 @@ and the row fields.
 | T-0670-M3 | packages/access-match/src/index.ts | a background outward command still asked at `full` | `at full only a deny and readOnly stop a call; ask rules and outward questions apply below it` |
 | T-0670-M4 | packages/access-match/src/index.ts | an unlisted MCP tool still asked at `full` | `full runs an MCP tool the profile would ask about below it` |
 | T-0670-M5 | packages/access-match/src/outward.ts | `guardOutward` still asked at `full` | `a background chat at full asks nothing outward; below full it still asks` |
+| T-0874-M1 | packages/access-match/src/index.ts | the default git config and hooks denies counted only at the top of the working directory | `a nested git config or hook is refused at every level, reads included` |
+| T-0874-M2 | packages/access-match/src/index.ts | a write elsewhere in a git directory was not refused below `full` | `below full every write to a git directory or file is refused; reading stays` |
+| T-0874-M3 | packages/access-match/src/index.ts | `edits` let a write to claude's configuration pass | `claude's own configuration asks at edits and below, and not at full` |

@@ -125,9 +125,10 @@ export interface AppServerClientOptions {
   readonly onPermission: (request: AppServerPermissionRequest) => Promise<boolean>;
   /**
    * The agent's own questions, as one form the person fills in (ADR 0026 D6).
-   * Resolves with one answer per question id; absent refuses the request.
+   * Resolves with one answer per question id, or undefined to leave the
+   * request unanswered because the program is being ended; absent refuses it.
    */
-  readonly onQuestion?: ((request: AppServerQuestionRequest) => Promise<AppServerQuestionAnswers>) | undefined;
+  readonly onQuestion?: ((request: AppServerQuestionRequest) => Promise<AppServerQuestionAnswers | undefined>) | undefined;
 }
 
 type Phase = "initialize" | "session" | "turn" | "done";
@@ -470,7 +471,7 @@ export class AppServerClient {
       // The reader does not wait: a person may take long to answer, and the
       // app-server's other lines (the answer to an interrupt) must still be read.
       void (async () => {
-        let answers: AppServerQuestionAnswers = {};
+        let answers: AppServerQuestionAnswers | undefined = {};
         if (!this.cancelling) {
           try {
             answers = await onQuestion(request);
@@ -478,6 +479,7 @@ export class AppServerClient {
             answers = {};
           }
         }
+        if (answers === undefined) return;
         const byId: Record<string, { readonly answers: readonly string[] }> = {};
         for (const [key, labels] of Object.entries(answers)) byId[key] = { answers: labels };
         answer({ answers: byId });

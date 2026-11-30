@@ -42,6 +42,7 @@ import {
   BotError,
   listedSkills,
   readBots,
+  refuseSharedDirectory,
   workingDirectory,
   type BotSettings,
   type McpServerSettings,
@@ -763,6 +764,9 @@ export async function proposeSettings(
     throw new BotError("MCP servers are registered with `operad bot mcp`, which shows what the server offers; a settings change cannot add or edit one");
   }
   validateBots({ [bot]: after });
+  if (change.cwd !== undefined) {
+    refuseSharedDirectory(home, bot, workingDirectory(home, bot, after as BotSettings), readBots(home));
+  }
   const data: ProposalData = {
     bot,
     kind: "settings",

@@ -132,7 +132,7 @@ export const DEV_PROJECT_SETTINGS: ProjectSettingsDeclaration = {
             type: "string",
             title: "Auto for new plans",
             enum: ["off", "run", "merge"],
-            default: "off",
+            default: defaultDevSettings().autoDefault,
             editable: true,
             confirm: true,
             description:

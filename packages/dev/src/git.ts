@@ -77,6 +77,17 @@ export function printsOnSuccess(args: readonly string[]): boolean {
   }
 }
 
+/**
+ * `args` with any external diff or text conversion of the configuration turned
+ * off: dev reads diffs as git itself writes them.
+ */
+function plainDiff(args: readonly string[]): readonly string[] {
+  const [command, ...rest] = args;
+  return command === "diff" || command === "log" || command === "show"
+    ? [command, "--no-ext-diff", "--no-textconv", ...rest]
+    : args;
+}
+
 function runOnce(cwd: string, args: readonly string[], options: GitOptions): GitResult {
   const started = Date.now();
   const env = options.env ?? { ...process.env };
@@ -85,7 +96,9 @@ function runOnce(cwd: string, args: readonly string[], options: GitOptions): Git
   const program = findGit({ ...realGitFinderHost(), env });
   if (program === undefined) return { ok: false, out: "", err: GIT_NOT_INSTALLED };
   const result = Bun.spawnSync({
-    cmd: [program, "-C", cwd, ...args],
+    // An agent works in these directories: no configured file monitor runs.
+    // Hooks and filters stay; they are the repository owner's (ADR 0025 D13).
+    cmd: [program, "-C", cwd, "-c", "core.fsmonitor=false", ...plainDiff(args)],
     stdin:
       options.input === undefined
         ? "ignore"

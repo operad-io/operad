@@ -47,7 +47,7 @@ A chat's access level is one of `plan`, `ask`, `edits` and `full`. It is a field
 
 - `plan`: the working directory is read-only, as `readOnly: true` is today. A write there and a command not known to only read ask.
 - `ask`: every write and every command not known to only read asks.
-- `edits`: a write inside the working directory does not ask; a write outside it asks, and a command not known to only read asks.
+- `edits`: a write inside the working directory does not ask, except to claude's own configuration there (D13); a write outside it asks, and a command not known to only read asks. It is the level a bot chat starts at unless the bot sets another (ADR 0026 D15).
 - `full`: the level adds no ask, and the profile's own `askCommands`, `askPaths`, unlisted MCP tools and outward-write questions do not ask either. A `denyCommands` or `denyPaths` match still refuses, a `readOnly` working directory still asks about a write or a command not known to only read, and a write under `readPaths` still asks. A command the matcher cannot follow — inline code, a shell expansion, a path after a directory change it cannot follow — runs without a question, unless a deny plainly matches what the matcher can see (a `denyCommands` part or a `denyPaths` path). Inline code that would be refused while `denyCommands` is set and no `askCommands` is set is allowed too, unless the same plain deny matches. `plan`, `ask` and `edits` keep asking about a command the matcher cannot follow.
 
 A level is composed into the profile by `@operad-io/access-match`; the kernel does not interpret it. `claude` and `pi` carry every level and declare `level` among the profile fields they enforce. `codex` carries none, nor does `radian`: a reply at any level is refused at its start with a message naming the level, never answered with the level ignored.
@@ -169,3 +169,16 @@ asks again on the next write. The action and its output use the existing word
 The exact-call `allow_always` of D3 still does not count in a background run,
 whether it was answered in a chat or earlier for the same call. Only these
 target grants lift the background question.
+
+### D13: Files that can run a command are held back inside the working directory
+
+A level that lets writes pass inside the working directory must not let one of them become a command that runs outside the profile. Three rules, all in `@operad-io/access-match` and so the same for a bot chat, a repository chat and every harness that takes the profile:
+
+- **Git configuration and hooks.** The default's `.git/config` and `.git/hooks` denies count at any depth below the working directory, not only at its top, at every level and for reads as well as writes, with no regard to letter case.
+- **Git directories.** At `plan`, `ask` and `edits`, every write to a `.git` directory or file at any depth below the working directory is refused. A shell command not known to only read that names such a path counts as a write. Reading stays allowed. A refusal is not a question, and an always-allowed entry does not lift it.
+- **Claude's configuration.** At `edits` and below, a write to anything in a `.claude` directory, or to an `.mcp.json`, at any depth below the working directory asks. claude reads these when a bot uses the owner's own settings (ADR 0030 D9), and they can name hooks, allow rules and servers.
+
+operad's own git calls do not trust a directory an agent writes in. Every git call of the memory plugin turns off the file monitor, hooks, commit signing, signature display, automatic maintenance, external diffs, text conversions, and the filters and configured hooks of the repository's own settings; the filters of the person's global settings stay. A filter turned off is marked required, so git refuses a file that needs it instead of storing it unfiltered. Every git call of `dev` turns off the file monitor, external diffs and text conversions. `dev` keeps hooks and filters: they are the repository owner's, and dev's commits and pushes depend on them.
+
+These rules are lexical, like the rest of the matcher. They do not see a bare repository laid out under another name, a link that leads into a git directory, or a file a program writes once a person has let it run.
+

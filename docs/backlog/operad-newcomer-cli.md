@@ -29,7 +29,6 @@
 4. **成功的命令末尾给下一步。**
    - `operad init`：最后没有下一步；agent 的几行是内部细节，例如 `claude: claude 2.1.330 at /Users/…/2.1.330 (floor 2.1.319); agent sdk 0.3.319; login claude.ai (max); the worker program is available`。建议默认只说"可用、已登录"，细节放到一个详细开关后面，最后一行写下一步。（T-0876 已做：最后一行写下一步，只是没设置好的插件不打印。agent 行的细节还没收。）
    - `operad dev plan add`：只回 `P-0001-hello`。建议加一句下一步是加 task。
-   - `operad dev:confirm`：新 plan 的 auto 是 off，确认之后什么都不开始，README 只在注释里提醒。建议确认后说明没有任何任务会开始，以及怎么让它开始。
 
 5. **`operad --help` 分组。**
    - 现状：一张平铺的表，`pending` 和 `trigger rules`、`http token rotate` 并列；没有提不带参数的 `operad` 进对话；插件的命令只有一行 `<plugin> <verb>`，看不到 dev 有哪些；`serve` 的说明是 `run the kernel loop for this home`。

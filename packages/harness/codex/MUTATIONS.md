@@ -230,3 +230,17 @@ recorded. The root [MUTATIONS.md](../../../MUTATIONS.md) explains the format and
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0852-M1 | packages/harness/codex/src/index.ts | `app-server` was dropped only as the last word (the old code) | `codex's command for a person > drops the server's own options after app-server` |
+
+## T-0878 — codex's questions reach a person
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0878-M1 | packages/harness/codex/src/index.ts | the asker had no form handler (the old code), so every question was answered empty | `a codex question is a pending form on the chat, and the answer reaches codex` |
+| T-0878-M2 | packages/harness/codex/src/index.ts | a secret question was put to the person | `a secret question is answered empty and leaves no pending item` |
+| T-0878-M3 | packages/harness/codex/src/index.ts | the person's typed text was left out of codex's answer | `a codex question is a pending form on the chat, and the answer reaches codex` |
+| T-0878-M4 | packages/harness/codex/src/index.ts | a question without options took no free text | `beside a secret question the others are asked, and the secret one stays empty` |
+| T-0878-M5 | packages/harness/codex/src/app-server.ts | a held question was answered empty | `a held question gets no reply, not an empty answer` |
+| T-0878-M6 | packages/harness/codex/src/log.ts | an open question did not pause the stall timer | `silence while a question is open is not a stall, and silence after the answer is` |
+| T-0878-M7 | packages/harness/codex/src/log.ts | `serverRequest/resolved` did not end the wait, so the stall timer stayed paused | `silence while a question is open is not a stall, and silence after the answer is` |
+| T-0878-M8 | packages/harness/codex/src/index.ts | the form named no session, so a timeout refused it instead of waiting | `not answered in time: the step waits, and a late answer resumes the thread` |
+| T-0878-M9 | packages/harness/codex/src/index.ts | a form holding a stored secret was put to the person, so the fact log kept the value | `a form with a stored secret in a question's text is answered empty and never asked` (and the id, past the cut, header, choice label and choice description cases) |

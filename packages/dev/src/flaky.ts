@@ -18,7 +18,7 @@ import type { MachineLoad } from "@operad-io/engine/platform";
 import { underLoad, type CheckLoad, type CheckLoadReading } from "./check-load.ts";
 import { idOfKey, changeClock, isOpenTask, keyRepository, listAll, parseId, planData, planState, splitBrief, taskData, type PlanData, type RepositoryData } from "./model.ts";
 import { anchoredPattern, shellQuote } from "./rerun.ts";
-import type { FailedRerun } from "./settings.ts";
+import { readDevSettings, type FailedRerun } from "./settings.ts";
 import { addConfirmedPlanLocked, addTaskLocked, withRepoLock } from "./service.ts";
 
 const MASK = "***";
@@ -387,7 +387,8 @@ function isEnded(plan: PlanData): boolean {
  * The plan flaky-test tasks go into: `check.flakyPlan` when it names a plan of
  * the repository that is not finished or cancelled, else dev's own plan
  * `flaky-tests`, made once (confirmed, with the auto level and priority of the
- * repository's newest confirmed plan). Runs under the repository lock.
+ * repository's newest confirmed plan, else the repository's new-plan level).
+ * Runs under the repository lock.
  */
 async function flakyPlanFor(
   store: ObjectStore,
@@ -424,7 +425,7 @@ async function flakyPlanFor(
   const plan = await addConfirmedPlanLocked(store, repository, {
     slug: FLAKY_PLAN_SLUG,
     title: FLAKY_PLAN_TITLE,
-    auto: data?.auto ?? "off",
+    auto: data?.auto ?? (await readDevSettings(repository.path)).autoDefault,
     priority: data?.priority ?? "P3",
   });
   return { plan, missing };
