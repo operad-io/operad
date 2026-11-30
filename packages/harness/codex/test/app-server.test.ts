@@ -5,9 +5,15 @@
  */
 
 import { expect, test } from "bun:test";
-import { AppServerClient, personQuestions, questionsOf, type AppServerQuestionRequest } from "../src/app-server.ts";
+import {
+  AppServerClient,
+  personQuestions,
+  questionsOf,
+  type AppServerClientOptions,
+  type AppServerQuestionRequest,
+} from "../src/app-server.ts";
 
-function client(onQuestion?: (request: AppServerQuestionRequest) => Promise<Readonly<Record<string, readonly string[]>>>): AppServerClient {
+function client(onQuestion?: AppServerClientOptions["onQuestion"]): AppServerClient {
   return new AppServerClient({
     cwd: "/work",
     prompt: [],
@@ -83,6 +89,19 @@ test("a request for input becomes a form and is answered per question", async ()
     id: 7,
     result: { answers: { loader: { answers: ["Built-in"] } } },
   });
+});
+
+test("a held question gets no reply, not an empty answer", async () => {
+  const held = Promise.resolve(undefined);
+  const server = client(() => held);
+  const sent: string[] = [];
+  server.handleLine(JSON.stringify(REQUEST), (text) => {
+    sent.push(text);
+  });
+  await held;
+  // A reply would be written in the turn after the handler resolved.
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(sent).toEqual([]);
 });
 
 test("without a question handler the request is refused as an unknown method", async () => {
