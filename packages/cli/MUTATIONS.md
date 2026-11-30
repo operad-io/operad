@@ -787,3 +787,10 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0900-M4 | packages/cli/test/heavy/settings.test.ts | the GET asked the first serve's address after the reload had replaced that serve, as a late GET would | `operad settings > a running serve answers GET and POST /v1/settings and sees what the CLI wrote` (`ECONNREFUSED`) |
+
+## T-0873 — guides ask in the chat and name no operad command
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0873-M12 | packages/cli/test/shipped-guides.test.ts | a word after `operad` at the start of a code span was no longer a command | `the guides operad ships > a command is told from the word operad in a sentence` |
+| T-0873-M13 | packages/cli/test/shipped-guides.test.ts | the kernel's verbs were left out of the commands looked for | `the guides operad ships > every verb of the command line is a command outside a code span too` |

@@ -3,30 +3,59 @@ name: setup-pi
 description: Setup Pi. Get the pi agent working in operad, which means having a pi library, logging in to a model and checking again.
 ---
 
-I want operad's `pi` agent to work on this machine. Reply in the language I write to you in.
-I do the installing and the logging in myself: give me the command, wait until I say it is
-done, and do not run a login for me or ask me for a password, token or key. Do not edit
-operad's `config.json`.
+I want operad's `pi` agent to work on this machine. Reply in the language I write to you
+in. I do the installing and the logging in myself: do not run a login for me or
+ask me for a password, token or key. Do not edit operad's `config.json`.
+
+How to talk to me:
+
+- Ask every question that has choices with your question form (`AskUserQuestion` in claude,
+  `request_user_input` in codex, `operad_ask` in pi), never as a list in your reply for me to
+  type an answer to. Only when you have no such tool, ask one short question that names the
+  choices.
+- When something is mine to do outside this chat, say exactly what to do, then ask with the
+  form, with the choices "Done" and "I need help". On "Done", check again; do not take my
+  word for it. On "I need help", ask what I see and help.
+- Never tell me to run an `operad` command, also when the check's text names one: use the
+  steps below.
+- Start by saying how many steps are missing: one for each item listed above.
+  The login to a model, which the check does not cover, is one more step after them.
 
 Take the steps for the missing items listed above, in this order.
 
-- `enable` (the plugin is off): ask me to run `operad plugin enable pi`, or to turn it on
-  where I see operad's plugins. With no `pi` on my `PATH`, this also installs operad's own pi
-  and needs the network once.
-- `agent` (pi is not installed): `operad serve` installs operad's own pi when it starts,
-  with no `pi` on its `PATH`; or ask me to run `operad plugin enable pi`, which installs
-  it even when the plugin is already on. I may instead install pi myself, with
-  `bun add -g @earendil-works/pi-coding-agent`. If `pi` works in my terminal and is still
-  reported missing, `operad serve` has an older `PATH`: ask me to stop it
-  (`operad serve stop`) and start it again from that terminal.
-- `check` (the check failed): read what it says. When pi is too old, ask me to update it.
-  When it names the `command` setting of the `pi` section of `config.json`, ask me whether
-  that path is right.
+- `enable` (the plugin is off): ask me to turn `pi` on in the list of plugins in operad's
+  settings. With no `pi` on my `PATH`, this also installs operad's own pi and needs the
+  network once.
+- `agent` (pi is not installed): operad installs its own pi when it starts, with no `pi` on
+  its `PATH`, and when `pi` is turned on. Ask me to check the network, then to turn `pi` off
+  and on again in the list of plugins in operad's settings. I may instead install pi myself,
+  by running `bun add -g @earendil-works/pi-coding-agent` in a terminal.
+  If `pi` works in my terminal and is still reported missing, the running operad has an older
+  `PATH`: ask me to quit operad and open it again, and to restart the computer if the item
+  stays.
+- `check` (the check failed): read what it says. When pi is too old, ask me to update it the
+  way I installed it. When it names the `command` setting of the `pi` section of
+  `config.json`,
+  ask me with the form whether that path is right, with the choices "It is right" and "It is
+  wrong". If it is wrong, neither operad's settings nor this chat can change it, so it is mine
+  to do: ask me to open `config.json` in operad's folder (`~/.operad`, or `$OPERAD_HOME` when
+  that is set) in a text editor and, under `plugins`, `pi`, `settings`, to set `command`
+  to the value you give me, or to delete that line to use the default, keeping the
+  file valid JSON. Then ask with "Done" and "I need help", and check again.
 
-The check does not cover the login to a model. Once nothing is missing, ask me whether I am
-logged in; if not, I run `operad bot:login <bot>`. It asks for an API key, and for a ChatGPT
-plan it shows the command line I run myself, which works with operad's own pi too.
+The check does not cover the login to a model. Once nothing is missing, ask me with the form
+whether I am logged in, with the choices "Logged in" and "Not yet". If not yet, find a bot that
+can sign pi in: one whose agent is `pi`, or one that names no agent. A bot of another agent,
+which `{bot}` may be, cannot. Look with the operad `list` tool for type `bot` and `show` each:
+today a bot that can sign pi in is one that lists `bot:login`. Take `{bot}` when it does, else
+`default` when it does, else ask me with the form which of those that do. Ask me to choose
+**Log in** (登录) for that bot, named, on its page or on the pending item that says it is not
+logged in to a model. Its questions show in Pending. It asks for an API key, and for a ChatGPT
+plan it shows the command line I run myself, which works with operad's own pi too. If no bot
+lists it, ask me to create a bot whose agent is `pi`. Either way, then ask with "Done" and
+"I need help" as above.
 
 After each step, check again: call the operad `command` tool with plugin `bot`, verb `setup`
-and the arguments `{bot}` and `pi`. Stop when it says nothing is missing. If an item stays,
-tell me what the check says and do not claim it is set up.
+and the arguments `{bot}` and `pi`. Say how many steps are left. Stop when it says nothing
+is missing and I am logged in. If an item stays, tell me what the check says, do not claim it
+is set up, and ask with the form whether to try again or stop here.

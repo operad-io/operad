@@ -49,7 +49,7 @@ With `branch`:
 - While a task holds your folder, a chat on the repository replies read-only and says why. Avoid editing the folder yourself while a task works: it is one shared folder, and nothing tells your changes from the agent's.
 - `concurrency` above 1 is refused with `branch`; the message says which to change.
 
-To move up from `branch` to `worktree`, wait until no task is running or holding the folder, then change `workIn`. To move back, wait until no task is running and no task's folder is left, then set `branch` again. `Setup Dev` asks which way you want to work and writes `workIn` for you; when unsure it chooses `branch`. The `pool` plugin stays on in both.
+To move up from `branch` to `worktree`, wait until no task is running or holding the folder, then change `workIn`. To move back, wait until no task is running and no task's folder is left, then set `branch` again. `Setup Dev` does not ask: it keeps the `workIn` the file already sets, writes `branch` when there is none, and says how to switch. The `pool` plugin stays on in both.
 
 ## A folder without git
 

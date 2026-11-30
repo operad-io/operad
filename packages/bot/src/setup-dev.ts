@@ -123,6 +123,19 @@ async function pluginsOff(home: string): Promise<string[]> {
   return Object.keys(SETUP_DEV_PLUGINS).filter((name) => !enabled.includes(name));
 }
 
+/** The `workIn` a `dev.json` text chose; undefined when there is no text or it chose none. */
+function chosenWorkIn(text: string | null): "branch" | "worktree" | undefined {
+  if (text === null) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(parsed)) return undefined;
+  return parsed.workIn === "branch" || parsed.workIn === "worktree" ? parsed.workIn : undefined;
+}
+
 /** Proposes Setup Dev for a repository; nothing is turned on or written. */
 export async function proposeDev(
   store: ObjectStore,
@@ -144,11 +157,6 @@ export async function proposeDev(
   if (!isRecord(parsed)) throw new BotError("setup-dev: the dev.json text must be a JSON object");
   // A repository with no remote works on its local main branch: the file names none.
   if ((git(repo, ["remote"]) ?? "").length === 0) delete parsed.remote;
-  // Without a repository the work is done in the folder itself, whatever the text says.
-  if (toplevelOf(repo) === undefined) {
-    parsed.workIn = "branch";
-    delete parsed.concurrency;
-  }
   if ((await registeredPaths(store)).some((path) => resolve(path) === repo)) {
     throw new BotError(`setup-dev: "${repo}" is already registered`);
   }
@@ -158,6 +166,14 @@ export async function proposeDev(
     before = readFileSync(file, "utf8");
   } catch (error) {
     if (!isMissingFile(error)) throw error;
+  }
+  // A way of working the folder's file already chose is kept, whatever the text says.
+  const chosen = chosenWorkIn(before);
+  if (chosen !== undefined) parsed.workIn = chosen;
+  // Without a repository the work is done in the folder itself, whatever the file or the text says.
+  if (toplevelOf(repo) === undefined) {
+    parsed.workIn = "branch";
+    delete parsed.concurrency;
   }
   return makeProposal({
     repo,
