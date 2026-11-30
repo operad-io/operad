@@ -11,7 +11,7 @@ import { watchDirectory } from "@operad-io/engine/platform";
 import { MEMORY_SETTINGS, ensureWiki, wikiDirectory } from "./memory.ts";
 import { runMemoryCommit } from "./commit.ts";
 import { openMemorySearch } from "./search/service.ts";
-import { runMemoryRead, runMemorySearch } from "./search/command.ts";
+import { runMemoryRead, runMemorySearch, takesJsonArguments } from "./search/command.ts";
 import { botMemoryDirectories } from "./search/sources.ts";
 import { runMemoryPropose, runMemoryScore } from "./cases/command.ts";
 import { CASE_PROPOSAL_TYPE, caseProposalActions, caseProposalItems, caseProposalViews } from "./cases/propose.ts";
@@ -79,8 +79,8 @@ export function createMemoryPlugin() {
     actions: caseProposalActions,
     steps: [{ name: "commit", results: ["done", "failed"], run: runMemoryCommit }],
     commands: [
-      { name: "search", args: "[--scope <scope>] [--field <name>=<value>] [--limit <n>] <query>", stdin: true, run: runMemorySearch },
-      { name: "read", args: "<id> [from] [to] [--json]", stdin: true, run: runMemoryRead },
+      { name: "search", args: "[--scope <scope>] [--field <name>=<value>] [--limit <n>] <query>", stdin: takesJsonArguments, run: runMemorySearch },
+      { name: "read", args: "<id> [from] [to] [--json]", stdin: takesJsonArguments, run: runMemoryRead },
       {
         name: "score",
         args: "[--cases <dir>] [--bot <name>] [--memory <dir>] [--window <n>] [--answer-with <program> [args]] [--no-record]",

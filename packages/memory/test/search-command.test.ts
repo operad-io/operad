@@ -82,6 +82,19 @@ describe("the memory search commands", () => {
     expect(value["hits"]).toHaveLength(1);
   });
 
+  test("words on the command line win over JSON on stdin", async () => {
+    const r = rig();
+    const found = record(
+      (await r.registry.runCommand(["memory", "search", "--scope", "wiki", "green", "tea"], { cwd: r.bot, input: JSON.stringify({ query: "no such words" }) }))?.value,
+    );
+    expect(found["hits"]).toHaveLength(1);
+    const read = await r.registry.runCommand(["memory", "read", "wiki:notes/tea.md"], {
+      cwd: r.bot,
+      input: JSON.stringify({ id: "wiki:no-such.md" }),
+    });
+    expect(String(read?.value)).toContain("wiki:notes/tea.md");
+  });
+
   test("read takes the document id and a line range", async () => {
     const r = rig();
     const found = record(

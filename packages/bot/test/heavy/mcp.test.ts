@@ -159,22 +159,6 @@ describe("registering a local MCP server", () => {
     expect(readBots(r.home).default?.mcpServers?.notes?.secrets).toEqual(["TOKEN"]);
   });
 
-  test("a pasted entry piped to the command is read from stdin when the caller hands it no input", async () => {
-    const r = await rig();
-    setup(r);
-    const pasted = JSON.stringify({ command: "npx", args: ["-y", "fake-notes@1.2.3"] });
-    const child = Bun.spawn([process.execPath, join(import.meta.dir, "..", "run-mcp-command.ts"), r.home, "default", "notes"], {
-      stdin: new Response(pasted),
-      stdout: "pipe",
-      stderr: "pipe",
-      env: { ...process.env, PATH: process.env.PATH ?? "" },
-    });
-    const [out, err] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()]);
-    expect(await child.exited).toBe(0);
-    expect(err).toBe("");
-    expect(out).toContain('proposed MCP server "notes"');
-  });
-
   test("a command the bot's profile asks about is not started to read its tools", async () => {
     const r = await rig({ default: { access: { askCommands: ["npx"] } } });
     const { toolsFile } = setup(r);

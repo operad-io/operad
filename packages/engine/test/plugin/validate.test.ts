@@ -46,7 +46,7 @@ describe("plugin registry validation", () => {
     expect(error.message).toContain("got 2");
   });
 
-  test("rejects a command stdin that is not a boolean", () => {
+  test("rejects a command stdin that is not a boolean or a function", () => {
     const error = errorOf(
       () =>
         new PluginRegistry([
@@ -54,7 +54,7 @@ describe("plugin registry validation", () => {
         ]),
     );
     expect(error.message).toContain('plugin "a"');
-    expect(error.message).toContain("stdin: must be a boolean");
+    expect(error.message).toContain("stdin: must be a boolean or a function");
   });
 
   test("rejects an unknown plugin kind", () => {

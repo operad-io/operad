@@ -1910,14 +1910,15 @@ export class PluginRegistry {
     };
   }
 
-  /** True when the command a CLI verb resolves to declares that it takes stdin. */
+  /** True when the command a CLI verb resolves to takes stdin with these arguments. */
   commandTakesStdin(argv: readonly string[]): boolean {
     const resolved = this.resolveCommand(argv);
     if (resolved === undefined) return false;
     const command = this.byName
       .get(resolved.plugin)
       ?.commands.find((item) => item.name === resolved.command);
-    return command?.stdin === true;
+    const stdin = command?.stdin;
+    return (typeof stdin === "function" ? stdin(resolved.argv) : stdin) === true;
   }
 
   /** Resolves and runs a CLI verb. Returns undefined when none matches. */

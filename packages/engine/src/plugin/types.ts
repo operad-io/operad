@@ -1501,11 +1501,11 @@ export interface CommandDefinition {
   /** Usage text for the verb's arguments, such as `"<id> [--force]"`. */
   readonly args: string;
   /**
-   * True when the command takes text on stdin and reads it only from
-   * `ctx.input`. The command line then reads stdin for it, and reads none for
-   * any other command.
+   * True, or a function of the arguments after the verb that returns true,
+   * when the command takes text on stdin and reads it only from `ctx.input`.
+   * The command line then reads stdin for it, and reads none otherwise.
    */
-  readonly stdin?: boolean | undefined;
+  readonly stdin?: boolean | ((argv: readonly string[]) => boolean) | undefined;
   readonly run: (
     ctx: CommandContext,
     argv: readonly string[],

@@ -259,7 +259,11 @@ const STDIO: CliIo = {
   write: (text) => writeStream(1, text),
   error: (text) => writeStream(2, text),
   readInput: async () =>
-    isatty(0) ? undefined : await readPipedInput(process.stdin),
+    isatty(0)
+      ? undefined
+      : await readPipedInput(process.stdin, undefined, () =>
+          writeStream(2, "operad: nothing arrived on stdin within 2 seconds; continuing without input\n"),
+        ),
 };
 
 /** A command line mistake; exit code 2. */
