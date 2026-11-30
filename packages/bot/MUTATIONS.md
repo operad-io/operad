@@ -612,3 +612,7 @@ changes for bots, in the order they were recorded. The root
 | T-0879-M13 | packages/bot/src/index.ts | serve did not start the guide's source | `serve starts the source, which opens the chat` (`packages/bot/test/first-chat.test.ts`) |
 | T-0879-M15 | packages/bot/src/schedule.ts | a bot chat started without the assistant description | `a chat's starting text says who the bot is, under its speaker, and writes no file` (`packages/bot/test/first-chat.test.ts`) |
 | T-0879-M16 | packages/bot/src/index.ts | the description ignored the bot's speaker | `a bot with a speaker is described under it` (`packages/bot/test/first-chat.test.ts`) |
+| T-0879-M17 | packages/bot/src/guide.ts | the guide's chat took the English title on a Chinese computer | `on a Chinese computer the chat is titled 配置 Operad Bot and the agent is told the language` (`packages/bot/test/first-chat.test.ts`) |
+| T-0879-M18 | packages/bot/src/guide.ts | the agent was told a Chinese computer's language is English | `on a Chinese computer the chat is titled 配置 Operad Bot and the agent is told the language` (`packages/bot/test/first-chat.test.ts`) |
+| T-0879-M19 | packages/bot/src/guide.ts | a routine's run counted as the bot having replied | `a routine's runs are not the bot having replied: the guide still opens` (`packages/bot/test/first-chat.test.ts`) |
+| T-0879-M20 | packages/bot/src/setup.ts | the bot plugin's guide was titled Setup Bot | `the bot plugin's own guide is Setup Operad Bot, as its chat and its prompt say` (`packages/bot/test/setup.test.ts`) |

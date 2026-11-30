@@ -215,6 +215,18 @@ async function answerForm(w: World, answers: readonly AskQuestionAnswer[]): Prom
   await w.settle();
 }
 
+/** Runs `body` on a computer whose locale is `locale`. */
+async function inLocale(locale: string, body: () => Promise<void>): Promise<void> {
+  const before = process.env.LC_ALL;
+  process.env.LC_ALL = locale;
+  try {
+    await body();
+  } finally {
+    if (before === undefined) delete process.env.LC_ALL;
+    else process.env.LC_ALL = before;
+  }
+}
+
 const SKIPPED: readonly AskQuestionAnswer[] = [{ id: "q1", skipped: true }, { id: "q2", skipped: true }];
 
 describe("the assistant description (ADR 0030 D17)", () => {
@@ -245,7 +257,6 @@ describe("Setup Operad Bot in the first chat (ADR 0030 D18)", () => {
     expect(others).toEqual([]);
     expect(item.object).toBe(`chat:${chat?.id}`);
     expect(item.questions?.map((question) => question.text)).toEqual(["What would you like to call me?", "What should I call you?"]);
-    expect(["Setup Operad Bot", "配置 Operad Bot"]).toContain(String(chat?.data.title));
     expect(queuedOf(chat?.data.queued)).toEqual([]);
     const prompt = w.script.prompts[0] ?? "";
     expect(prompt).toContain("Setup Operad Bot. What the plugin's own check finds missing now:");
@@ -256,6 +267,43 @@ describe("Setup Operad Bot in the first chat (ADR 0030 D18)", () => {
     expect(transcript.markdown).not.toContain("**you**");
     expect(JSON.stringify(transcript.data ?? {})).not.toContain("you speak first");
     expect(await guideOver(w.store)).toBe(false);
+    await answerForm(w, SKIPPED);
+    await w.close();
+  });
+
+  for (const [locale, title, language] of [
+    ["en_US.UTF-8", "Setup Operad Bot", "English"],
+    ["zh_CN.UTF-8", "配置 Operad Bot", "Chinese"],
+  ] as const) {
+    test(`on a ${language} computer the chat is titled ${title} and the agent is told the language`, async () => {
+      await inLocale(locale, async () => {
+        const w = await world();
+        await w.guide().poll();
+        await w.form();
+        expect((await w.chats()).map((chat) => chat.data.title)).toEqual([title]);
+        expect(w.script.prompts[0]).toContain(`This computer's language is ${language};`);
+        await answerForm(w, SKIPPED);
+        await w.close();
+      });
+    });
+  }
+
+  test("a routine's runs are not the bot having replied: the guide still opens", async () => {
+    const w = await world();
+    // A run of a routine, as the bot's own source starts one, with its reply.
+    const opened = await w.views.act("bot:chat", "bot:default", {
+      args: { message: "read the news" },
+      actor: { via: "bot", id: "news" },
+    });
+    await w.settle();
+    const run = String(opened.opens).slice("chat:".length);
+    expect(readChat(w.store, run).messages.map((message) => message.role)).toContain("assistant");
+
+    // The look sends the message before it ends.
+    await w.guide().poll();
+    const chats = (await w.chats()).filter((chat) => chat.id !== run);
+    expect(chats).toHaveLength(1);
+    expect(readChat(w.store, chats[0]?.id ?? "").messages[0]?.hidden).toBe(true);
     await answerForm(w, SKIPPED);
     await w.close();
   });
