@@ -1837,3 +1837,6 @@ the row fields.
 | T-0882-M14 | packages/dev/src/commands.ts | `plan add` did not refer the chat to the plan | `what a chat's agent asks dev for > a plan a chat made shows there when a person adds its task` |
 | T-0882-M15 | packages/dev/src/standing.ts | the draft's item left out the chat that made the plan | `what a chat's agent asks dev for > a plan a chat made shows there when a person adds its task` |
 | T-0882-M16 | packages/dev/src/service.ts | a plan or task that stopped waiting kept its mark's key, set to undefined | `2 000 random operations rebuild from history every time` |
+| T-0882-M17 | packages/dev/src/standing.ts | a draft a chat caused offered every action that holds | `what a chat's agent asks dev for > a draft and a task a chat caused offer confirm and cancel only` |
+| T-0882-M18 | packages/dev/src/standing.ts | a task a chat caused offered every action that holds | `what a chat's agent asks dev for > a draft and a task a chat caused offer confirm and cancel only` |
+| T-0882-M19 | packages/dev/src/standing.ts | a draft no chat caused was limited to confirm and cancel | `what a chat's agent asks dev for > a draft no chat caused still offers the plan's other actions` |

@@ -8,8 +8,8 @@ import { referInChat } from "@operad-io/chat";
 import type { ActionContext, FactWriter, StoredObject } from "@operad-io/engine";
 import { listAll, planData, storeKey, taskData } from "./model.ts";
 
-/** The actions a person answers a draft plan or a proposed task with, as a chat names them. */
-const ANSWERS: readonly string[] = ["dev:confirm", "dev:cancel"];
+/** The actions a person answers a draft plan or a proposed task with where a chat shows it. */
+export const ANSWERS: readonly string[] = ["dev:confirm", "dev:cancel"];
 
 /** Refers a chat to a plan or a task; again when it is decided, so the chat is read again. */
 export async function referToWaiting(facts: FactWriter, chat: string, object: StoredObject): Promise<void> {

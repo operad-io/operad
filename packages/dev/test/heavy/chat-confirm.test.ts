@@ -3,7 +3,7 @@
 
 import { afterAll, describe, expect, test } from "bun:test";
 import { createChat, createChatPlugin, waitingInChat } from "@operad-io/chat";
-import { createViews, PluginRegistry } from "@operad-io/engine";
+import { createViews, definePlugin, PluginRegistry } from "@operad-io/engine";
 import poolPlugin from "@operad-io/pool";
 import { createShellPlugin } from "@operad-io/shell";
 import plugin from "../../src/index.ts";
@@ -14,11 +14,19 @@ import { cleanupTempRoots, guardLockHandles, makeGitRepository, storeAt, tempRoo
 afterAll(cleanupTempRoots);
 guardLockHandles();
 
+/** Another plugin's action on a task, which holds for every task. */
+const annotate = definePlugin({
+  name: "notes",
+  kind: "domain",
+  version: "0.0.0",
+  actions: [{ name: "annotate", on: "task", when: () => true, run: async () => undefined }],
+});
+
 async function setup() {
   const root = await tempRoot();
   const path = await makeGitRepository(root);
   const store = storeAt(root);
-  const registry = new PluginRegistry([createChatPlugin(), plugin, poolPlugin, createShellPlugin()], {
+  const registry = new PluginRegistry([createChatPlugin(), plugin, poolPlugin, createShellPlugin(), annotate], {
     home: root,
     cwd: path,
     store,
@@ -57,8 +65,13 @@ async function setup() {
         chats: (item.covers ?? []).filter((ref) => ref.startsWith("chat:")),
         announced: item.announce !== false,
       }));
+  /** The actions each pending item of a plan or task offers, which a channel makes its buttons. */
+  const offered = async () =>
+    (await registry.standing())
+      .filter((item) => item.object?.type === "plan" || item.object?.type === "task")
+      .map((item) => item.actions.map((action) => `${action.plugin}:${action.action}`));
   const key = (id: string): string => storeKey(name, id);
-  return { store, chat, add, act, shown, items, factsOf, key };
+  return { store, chat, add, act, shown, items, offered, factsOf, key };
 }
 
 describe("what a chat's agent asks dev for", () => {
@@ -142,6 +155,26 @@ describe("what a chat's agent asks dev for", () => {
     const counts = [s.factsOf(first).length, s.factsOf(second).length];
     await s.act("dev:confirm", object);
     expect([s.factsOf(first).length, s.factsOf(second).length]).toEqual(counts.map((count) => count + 1));
+  });
+
+  test("a draft and a task a chat caused offer confirm and cancel only", async () => {
+    const s = await setup();
+    const chat = await s.chat();
+    const plan = await s.add("plan", "greeting", chat);
+    await s.add("task", "greet", chat, plan);
+    expect(await s.offered()).toEqual([["dev:confirm", "dev:cancel"]]);
+
+    await s.act("dev:confirm", `plan:${s.key(plan)}`);
+    await s.add("task", "more", chat, plan);
+    expect(await s.offered()).toEqual([["dev:confirm", "dev:cancel"]]);
+  });
+
+  test("a draft no chat caused still offers the plan's other actions", async () => {
+    const s = await setup();
+    const plan = await s.add("plan", "typed");
+    await s.add("task", "typed", undefined, plan);
+    const [actions] = await s.offered();
+    expect(actions).toContain("dev:priority");
   });
 
   test("what a person or a run of a routine adds shows in no chat and is not announced", async () => {

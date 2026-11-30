@@ -12,6 +12,7 @@ import { listRepositories } from "./service.ts";
 import { registerStanding } from "./register-requests.ts";
 import { hasValidSettings, readDevSettings, settingsProblem } from "./settings.ts";
 import { checkHostWarning } from "./check-host.ts";
+import { ANSWERS } from "./chat-confirm.ts";
 
 /** A plugin dev starts steps of, so it cannot start work without it. */
 export interface RequiredPlugin {
@@ -100,7 +101,8 @@ export async function devStanding(ctx: StandingContext): Promise<readonly Standi
       // A person who added the task knows of it; the lead is told of dev's own,
       // and a person who asked a chat for it did not type it.
       announce: task.openedBy === "dev" || task.originChat !== undefined,
-      ...(task.originChat === undefined ? {} : { covers: [chatCover(task.originChat)] }),
+      // Where a chat shows it, it is answered by a tap: the other actions need arguments.
+      ...(task.originChat === undefined ? {} : { covers: [chatCover(task.originChat)], actions: ANSWERS }),
     });
   }
   for (const [planKey, draft] of drafts) {
@@ -110,6 +112,7 @@ export async function devStanding(ctx: StandingContext): Promise<readonly Standi
       object: { type: "plan", id: planKey },
       covers: [...draft.tasks, ...[...draft.chats].map(chatCover)],
       announce: draft.byDev || draft.chats.size > 0,
+      ...(draft.chats.size === 0 ? {} : { actions: ANSWERS }),
     });
   }
   for (const plugin of missingPlugins(ctx.loaded)) items.push(pluginItem(plugin));
