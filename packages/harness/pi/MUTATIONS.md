@@ -554,4 +554,4 @@ _The second "## T-0766" section above repeats the rows of the first; the rows of
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0872-M16 | packages/harness/pi/src/worker.ts | the worker opened operad's tools without the caller | `a command the model runs through operad's tools knows the chat that operadTools names` |
-
+| T-0891-M17 | packages/harness/pi/src/model-list.ts | a list child given no environment of its own got the `PATH` the process started with | `the models pi declares > a pi whose interpreter is in a folder added to PATH while operad runs is listed` (`packages/harness/pi/test/models.test.ts`) |

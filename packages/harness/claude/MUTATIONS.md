@@ -426,3 +426,5 @@ setup it depends on, in the order they were recorded. The root
 | T-0864-M18 | packages/harness/claude/src/models-probe.ts | the probe did not record its own failure | `a probe that outlives its command records its own failure` |
 | T-0864-M19 | packages/harness/claude/src/models.ts | only this process remembered a failed ask | `a new process asks again only after the retry time` |
 | T-0864-M22 | packages/harness/claude/src/models-probe.ts | claude was looked for outside the try that records a failed ask (the old code) | `a probe that outlives its command records its own failure when claude is not there` |
+| T-0891-M15 | packages/harness/claude/src/claude-install.ts | the sign-in probe ran with the `PATH` the process started with | `a claude whose interpreter is in a folder added to PATH while operad runs > answers its sign-in` (`packages/harness/claude/test/signed-in.test.ts`) |
+| T-0891-M16 | packages/harness/claude/src/claude-install.ts | the check's probes ran with the `PATH` the process started with | `a claude whose interpreter is in a folder added to PATH while operad runs > passes the check` (`packages/harness/claude/test/signed-in.test.ts`) |

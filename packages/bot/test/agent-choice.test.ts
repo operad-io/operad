@@ -27,7 +27,7 @@ async function agents(bots: Record<string, unknown>, claude: { signedIn: boolean
         ...(login ? [{ name: "login", results: ["done"], run: done }] : []),
       ],
     });
-  const r = await rig(bots, [], undefined, [
+  const r = await rig(bots, [], () => undefined, [
     harness("pi", () => false, true, LEVELS),
     harness("claude", () => claude.signedIn, false, claude.levels ?? LEVELS),
   ]);
@@ -36,9 +36,9 @@ async function agents(bots: Record<string, unknown>, claude: { signedIn: boolean
     ...r,
     items: async () => (await r.registry.standing()).map((item) => item.id),
     agentOf: async (id: string) => chatData((await r.store.get(CHAT_TYPE, id))?.data ?? {}).harness,
-    /** The agent `bot:chat` offers when a person picks none. */
-    offered: async (bot: string) => {
-      const action = (await views.get(`bot:${bot}`)).actions.find((item) => item.name === "bot:chat");
+    /** The agent an action of the bot offers when a person picks none. */
+    offered: async (bot: string, name = "bot:chat") => {
+      const action = (await views.get(`bot:${bot}`)).actions.find((item) => item.name === name);
       return action?.args?.properties?.["agent"]?.default;
     },
   };
@@ -90,6 +90,28 @@ describe("a bot that names no agent", () => {
   test("stays off a claude that cannot carry the bot's access level", async () => {
     const r = await agents({ default: {} }, { signedIn: true, levels: ["full"] });
     expect(await r.agentOf(await r.open("default"))).toBe("pi");
+  });
+
+  test.each([
+    { signedIn: true, agent: "claude" },
+    { signedIn: false, agent: "pi" },
+  ])("the form for a new bot offers $agent when claude's sign-in answers $signedIn", async ({ signedIn, agent }) => {
+    const r = await agents({ default: {} }, { signedIn });
+    expect(await r.offered("default", "bot:create")).toBe(agent);
+  });
+
+  test.each([
+    { action: "bot/setup-dev", args: (root: string) => ({ path: root }) },
+    { action: "bot/setup", args: () => ({ plugin: "dev" }) },
+  ])("$action opens its chat on a signed-in claude", async ({ action, args }) => {
+    const r = await agents({ default: {} }, { signedIn: true });
+    const object = await r.store.get("bot", "default");
+    const run = await r.registry.runAction(action, args(r.root), {
+      object: { type: "bot", id: "default", data: object?.data ?? {} },
+      actor: { via: "cli", id: "me" },
+    });
+    const id = /C-\d+/.exec(JSON.stringify(run.value))?.[0] ?? "";
+    expect(await r.agentOf(id)).toBe("claude");
   });
 
   test("a bot that names an agent keeps it, and its login item", async () => {

@@ -102,6 +102,9 @@ interface Ran {
 
 function runClaudeOnce(path: string, args: readonly string[]): Ran {
   const ran = Bun.spawnSync([path, ...args], {
+    // Without `env` Bun gives a child the `PATH` this process started with, and
+    // a claude that is a script may find its interpreter only in a folder added since.
+    env: process.env,
     stdin: "ignore",
     stdout: "pipe",
     stderr: "ignore",
@@ -174,6 +177,7 @@ async function runClaudeAsync(path: string, args: readonly string[]): Promise<As
   let child: ReturnType<typeof Bun.spawn>;
   try {
     child = Bun.spawn([path, ...args], {
+      env: process.env,
       stdin: "ignore",
       stdout: "pipe",
       stderr: "ignore",

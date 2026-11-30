@@ -11,7 +11,7 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { basename, delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadPluginRegistry, MemoryPluginStore, PluginRegistry, type HarnessModels } from "@operad-io/engine";
 import { cleanupTempRoots, tempRoot, waitForFile } from "../../process/test/support.ts";
@@ -525,6 +525,24 @@ describe("the models pi declares", () => {
         symlinkSync(target, path);
       });
       expect(readlinkSync(at)).toBe(wanted);
+    }
+  });
+
+  test("a pi whose interpreter is in a folder added to PATH while operad runs is listed", async () => {
+    // pi's own folder holds both files, so nothing else sets pi's environment.
+    const env = await fakePi("");
+    const folder = join(env.root, "added");
+    mkdirSync(folder);
+    writeFileSync(join(folder, "pi-interpreter"), `#!/bin/sh\n${catalogueBody()}\n`);
+    chmodSync(join(folder, "pi-interpreter"), 0o755);
+    writeFileSync(env.fake, "#!/usr/bin/env pi-interpreter\n");
+    const before = process.env.PATH;
+    process.env.PATH = [before, folder].join(delimiter);
+    try {
+      expect(await refreshPiModelList({ home: env.root, command: env.fake, now: () => 0 })).toEqual(CATALOGUE);
+    } finally {
+      if (before === undefined) delete process.env.PATH;
+      else process.env.PATH = before;
     }
   });
 
