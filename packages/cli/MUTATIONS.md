@@ -755,3 +755,9 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 | T-0866-M2 | packages/cli/test/serve-file.ts | the wait did not look at whether serve had ended | `waiting for a file serve writes > throws once serve has exited without writing it` |
 | T-0866-M3 | packages/cli/test/serve-file.ts | the wait ignored its deadline | `waiting for a file serve writes > throws once the deadline is past while serve still runs` |
 | T-0866-M4 | packages/cli/test/publish-install.test.ts | `serve` was not told of the test's own cache (`BUN_INSTALL_CACHE_DIR` left as the file's) | `terminal in a new home of the packed CLI > init does not wait for the download, and a stop of serve ends it` |
+
+## T-0869 — stdin of a plugin command
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0869-M1 | packages/cli/src/main.ts | the text read from stdin was not passed to the command | `stdin of a plugin command > memory search finds by the text of a query given as JSON on stdin` |

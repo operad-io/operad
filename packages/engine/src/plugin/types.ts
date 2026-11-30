@@ -1500,6 +1500,12 @@ export interface CommandDefinition {
   readonly name: string;
   /** Usage text for the verb's arguments, such as `"<id> [--force]"`. */
   readonly args: string;
+  /**
+   * True when the command takes text on stdin and reads it only from
+   * `ctx.input`. The command line then reads stdin for it, and reads none for
+   * any other command.
+   */
+  readonly stdin?: boolean | undefined;
   readonly run: (
     ctx: CommandContext,
     argv: readonly string[],

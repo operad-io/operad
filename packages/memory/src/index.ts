@@ -79,8 +79,8 @@ export function createMemoryPlugin() {
     actions: caseProposalActions,
     steps: [{ name: "commit", results: ["done", "failed"], run: runMemoryCommit }],
     commands: [
-      { name: "search", args: "[--scope <scope>] [--field <name>=<value>] [--limit <n>] <query>", run: runMemorySearch },
-      { name: "read", args: "<id> [from] [to] [--json]", run: runMemoryRead },
+      { name: "search", args: "[--scope <scope>] [--field <name>=<value>] [--limit <n>] <query>", stdin: true, run: runMemorySearch },
+      { name: "read", args: "<id> [from] [to] [--json]", stdin: true, run: runMemoryRead },
       {
         name: "score",
         args: "[--cases <dir>] [--bot <name>] [--memory <dir>] [--window <n>] [--answer-with <program> [args]] [--no-record]",

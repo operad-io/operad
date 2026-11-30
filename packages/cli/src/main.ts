@@ -163,6 +163,7 @@ import {
   recordSupervisor,
   serveStop,
 } from "./serve-stop.ts";
+import { readPipedInput } from "./stdin.ts";
 
 /** Where a command writes. Tests pass a collector instead of the process. */
 export interface CliIo {
@@ -170,6 +171,11 @@ export interface CliIo {
   error(text: string): void;
   /** Reads one line, for a prompt in a terminal. Tests inject it. */
   readLine?(prompt: string): Promise<string | undefined>;
+  /**
+   * The text on stdin, for a plugin command that takes it; undefined when
+   * stdin is a terminal or delivers nothing. Tests inject it.
+   */
+  readInput?(): Promise<string | undefined>;
 }
 
 /** The exit status of a command whose reader closed the pipe: 128 + SIGPIPE. */
@@ -252,6 +258,8 @@ function writeStream(fd: 1 | 2, text: string): void {
 const STDIO: CliIo = {
   write: (text) => writeStream(1, text),
   error: (text) => writeStream(2, text),
+  readInput: async () =>
+    isatty(0) ? undefined : await readPipedInput(process.stdin),
 };
 
 /** A command line mistake; exit code 2. */
@@ -3774,8 +3782,12 @@ async function commandPlugin(
   io: CliIo,
   argv: readonly string[],
 ): Promise<boolean> {
+  const input = context.registry.commandTakesStdin(argv)
+    ? await io.readInput?.()
+    : undefined;
   const run = await context.registry.runCommand(argv, {
     cwd: context.cwd,
+    input,
   });
   if (run === undefined) return false;
   printValue(io, run.value);
