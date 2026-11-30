@@ -376,6 +376,23 @@ proposal is one of:
 - Set up git here (`bot setup-git`, for the bot's agent): see
   [Set up git here](#set-up-git-here).
 
+### Ask for a change
+
+In a chat on a bot, say what you want in a repository that `dev` knows ("add a
+greeting to blog"). The bot's agent makes a plan for it with one task, writes the
+task's brief, and tells you what the brief says. It never changes the
+repository's files itself. A repository `dev` does not know is set up first (see
+[Setup Dev](setup-prompt.md)).
+
+Nothing starts until you confirm. The end of the chat says `Pending:` with the
+plan's title and the commands `dev:confirm` and `dev:cancel`, and a Telegram chat
+bound to it gets them as buttons; the same item is in Pending. Once you confirm,
+`operad serve` starts the task at the plan's level (`run` unless the repository
+sets `autoDefault`), and the merge still waits for you (see
+[dev](dev.md#how-a-task-goes-from-request-to-merge)). A task added to a plan you
+already confirmed waits in the chat on its own. The agent can confirm only when
+you list `dev:confirm` in [`mcp.actions`](mcp.md#lead-permissions).
+
 ### Set up git here
 
 A folder without git, or a computer without the git program, can be added and

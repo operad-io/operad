@@ -35,7 +35,7 @@ import {
   type StoredObject,
 } from "@operad-io/engine";
 import { withLockFile, writeFileAtomic } from "@operad-io/engine/platform";
-import { CHAT_TYPE, chatData, referInChat } from "@operad-io/chat";
+import { callingChat, CHAT_TYPE, referInChat } from "@operad-io/chat";
 import {
   BOT_SETTINGS,
   BOT_TYPE,
@@ -129,17 +129,10 @@ export interface ProposalOrigin {
 /** The actions a person answers a proposal with, as a chat names them. */
 const ANSWERS: readonly string[] = ["bot:approve", "bot:reject", "bot:review"];
 
-/**
- * The chat whose agent runs this command. Undefined when a person or another
- * client runs it, and for a run of a routine, which is not a chat.
- */
+/** Where a proposal this command makes shows; see {@link callingChat}. */
 export async function proposalOrigin(ctx: CommandContext): Promise<ProposalOrigin | undefined> {
-  const prefix = `${CHAT_TYPE}:`;
-  if (ctx.caller === undefined || !ctx.caller.startsWith(prefix)) return undefined;
-  const chat = ctx.caller.slice(prefix.length);
-  const stored = await ctx.store.get(CHAT_TYPE, chat);
-  if (stored === undefined || chatData(stored.data).run === true) return undefined;
-  return { chat, facts: ctx.facts };
+  const chat = await callingChat(ctx);
+  return chat === undefined ? undefined : { chat, facts: ctx.facts };
 }
 
 async function referToProposal(facts: FactWriter, chat: string, id: string): Promise<void> {
