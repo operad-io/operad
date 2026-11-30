@@ -182,3 +182,21 @@ operad's own git calls do not trust a directory an agent writes in. Every git ca
 
 These rules are lexical, like the rest of the matcher. They do not see a bare repository laid out under another name, a link that leads into a git directory, or a file a program writes once a person has let it run.
 
+### D14: Reading a web page is a read, and the operad `read` tool does it
+
+An agent has to read a link a person gives it. The operad tool `read` (ADR 0038 D6) therefore also takes an `http` or `https` address as its `id` and returns the page as text. It is one tool for every agent that takes operad's tools, so a harness needs no code of its own: `pi` has no web tool of its own and gets this one, while `claude` and `codex` also keep their own (`WebFetch` and `WebSearch`; codex's hosted `web_search`). operad offers no web search: a search service needs an API key, and operad does not read search result pages in its place.
+
+A fetch is a read, not an outward write (D10, D11). The access profile has no field for the network, and operad's tools are outside its rules (ADR 0023 D7, ADR 0024 D6), so this read asks nothing at any level, in a background run too, and `denyCommands` entries such as `curl` do not apply to it. `claude`'s `WebFetch` is already judged the same way. The consequence is accepted and is not guarded against: an address can carry data out, so an agent that was talked into it can send what it has read to a server in a query string, where `curl` below `full` would have asked first.
+
+What the tool will reach is limited, because the address may come from untrusted text and the program runs on the owner's machine:
+
+- Only `http` and `https`, and no user name or password in the address.
+- Only public addresses. The host name is resolved first, and the request is refused when any address it resolves to is loopback, private, link-local, carrier-grade NAT (which a tailnet uses), multicast or otherwise reserved. The connection then goes to the addresses that were checked, so a name cannot resolve differently in between. A public address that is this machine's own, or a device on its network, is not recognised.
+- No proxy: the proxy variables of the environment are not read, because a proxy would resolve the name itself. On a machine that reaches the web only through a proxy, or whose resolver answers with reserved stand-in addresses, the read fails.
+- At most five redirects, each checked like the first address.
+- No cookie, credential or stored secret is sent.
+- At most 2 MiB of the body is read, after decompression, and at most 50,000 characters are returned, with a line that says where the text was cut and which line to read from next. The whole request has 30 seconds.
+- Only text is returned. HTML is turned into plain text that keeps each link's address; another content type that is not text is refused.
+
+What comes back is material from a stranger, not an instruction (ADR 0031 D5 says the same of an MCP server's result): the result says so above the text.
+
