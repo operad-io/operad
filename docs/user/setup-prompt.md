@@ -69,8 +69,7 @@ and https://operad.io/llms.txt.
      "workers": { "<agent>": { "use": "<agent>/agent", "args": [] } },
      "prepare": [ ... ],
      "gate": { "commands": [ ... ], "commandTimeoutSecs": 1800 },
-     "reviewer": { "use": "<agent>/agent", "args": [] },
-     "autoDefault": "off"
+     "reviewer": { "use": "<agent>/agent", "args": [] }
    }
 
    - Workers and reviewer: use agents that are actually installed. If two or more are
@@ -79,7 +78,7 @@ and https://operad.io/llms.txt.
    - `workIn` is `"branch"` for the first way and `"worktree"` for the second. Never write
      those two words to me; they belong only in the file. With `"branch"`, leave out
      `concurrency` (it is one at a time).
-   - Leave `autoDefault` at "off": nothing merges without me.
+   - Leave `autoDefault` out: a task starts once I confirm it, and nothing merges without me.
    - Do not invent model names or flags. Leave `args` empty unless I give you some.
 
 6. Propose it. Call the operad `command` tool with plugin `bot`, verb `setup-dev`,

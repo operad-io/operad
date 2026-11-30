@@ -293,7 +293,7 @@ describe("dev actions", () => {
 
   test("priority on a plan whose auto level is off says the scheduler will not start it", async () => {
     const { store, registry, repository } = await setup();
-    const plan = await addPlan(store, { repository, slug: "work", title: "Work" });
+    const plan = await addPlan(store, { repository, slug: "work", title: "Work", auto: "off" });
     const run = await registry.runAction("dev/priority", { level: "P1" }, {
       object: await getPlan(store, plan.id),
       actor: ACTOR,

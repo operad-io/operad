@@ -914,7 +914,7 @@ export interface AddPlanOptions {
   readonly title: string;
   readonly request?: string | undefined;
   readonly concurrency?: number | undefined;
-  /** The auto level the plan starts at; `off` when unset. */
+  /** The auto level the plan starts at; the default for new plans when unset. */
   readonly auto?: AutoMode | undefined;
   /** The flow the plan's tasks start with; unset means `default`. */
   readonly flow?: string | undefined;
@@ -964,7 +964,7 @@ export async function addPlan(
       title,
       request: options.request ?? "",
       status: "draft",
-      auto: options.auto ?? "off",
+      auto: options.auto ?? DEFAULT_DEV_SETTINGS.autoDefault,
       priority: "P3",
       concurrency,
       taskCount: 0,
