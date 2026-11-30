@@ -1518,6 +1518,12 @@ export interface CommandContext extends PluginBaseContext {
   readonly input?: string | undefined;
   /** Every loaded flow name, so a command can refuse one that cannot start. */
   readonly flows: readonly string[];
+  /**
+   * The object, as `<type>:<id>`, whose agent runs the command through
+   * operad's tools; absent for a command a person or another client runs. The
+   * host sets it, never the command's arguments.
+   */
+  readonly caller?: string | undefined;
 }
 
 /** Options for running a command through the registry. */
@@ -1526,6 +1532,8 @@ export interface CommandRunOptions {
   readonly signal?: AbortSignal | undefined;
   /** The text the command reads from stdin; absent means the real stdin. */
   readonly input?: string | undefined;
+  /** See {@link CommandContext.caller}. */
+  readonly caller?: string | undefined;
 }
 
 /** Where a command resolved: always `<plugin> <verb>`, optionally `<verb>`. */
@@ -1627,8 +1635,16 @@ export interface StandingItem {
   readonly object?: ObjectRef | undefined;
   /** False keeps a channel from announcing the item; it is still pending. */
   readonly announce?: boolean | undefined;
-  /** Other objects the item stands for, such as the proposed tasks of a draft plan. */
+  /**
+   * Other objects the item stands for, such as the proposed tasks of a draft
+   * plan, or the chat that caused the item. A client shows the item with them.
+   */
   readonly covers?: readonly ObjectRef[] | undefined;
+  /**
+   * The names of the object's actions the item offers, of those that hold;
+   * absent offers every one that holds.
+   */
+  readonly actions?: readonly string[] | undefined;
 }
 
 /** The context a plugin's `standing` hook receives. */

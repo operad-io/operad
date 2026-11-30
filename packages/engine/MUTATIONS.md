@@ -1771,3 +1771,10 @@ resume window`. Rows are append-only, so the old lines stay as history.
 |---|---|---|---|
 | T-0870-M1 | packages/engine/src/plugin/registry.ts | a `stdin` function counted as true whatever the arguments | `stdin of a plugin command > a command that decides by its arguments reads stdin only when they ask for it` |
 | T-0870-M2 | packages/engine/src/plugin/validate.ts | a `stdin` function was refused | `stdin of a plugin command > a command that decides by its arguments reads stdin only when they ask for it` |
+
+## T-0872: proposals and the login item in the chat that caused them
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0872-M1 | packages/engine/src/plugin/registry.ts | a command's context dropped the caller | `the chat the tools serve > reaches the command the `command` tool runs` |
+| T-0872-M11 | packages/engine/src/plugin/registry.ts | a standing item's `actions` was ignored | `a message to a bot that is not logged in > puts the login item in that chat, offering the login alone, until the agent is signed in` |

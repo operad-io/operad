@@ -244,3 +244,11 @@ T-0588 added the `bot-tidy` type, which stores one object per bot under the bot'
 |---|---|---|---|
 | T-0864-M20 | packages/telegram/src/commands.ts | the buttons showed the ids | `a model the agent names shows the name, and a tap sends the id, also after a restart` |
 | T-0864-M21 | packages/telegram/src/state.ts | the kept keyboard lost its labels | `a model the agent names shows the name, and a tap sends the id, also after a restart` |
+
+## T-0872: proposals and the login item in the chat that caused them
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0872-M12 | packages/telegram/src/pending.ts | a covering item did not go to the bound chat | `pending items go to Telegram > an item that covers a bound chat goes to that chat, and a review there shows its text and keeps the buttons` |
+| T-0872-M13 | packages/telegram/src/pending.ts | a review settled the item as answered | `pending items go to Telegram > an item that covers a bound chat goes to that chat, and a review there shows its text and keeps the buttons` |
+| T-0872-M14 | packages/telegram/src/progress.ts | the progress message showed what waits | `the progress message of a reply > what waits in the chat is not progress: it goes as its own message with buttons` |

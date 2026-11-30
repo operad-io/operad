@@ -570,3 +570,12 @@ changes for bots, in the order they were recorded. The root
 | T-0870-M7 | packages/bot/src/index.ts | `bot mcp` did not declare that it takes stdin | `stdin of a plugin command > bot mcp takes a pasted entry from stdin, and reads none when given a command` |
 | T-0870-M8 | packages/bot/src/index.ts | `bot setup-dev` did not declare that it takes stdin | `stdin of a plugin command > bot setup-dev and setup-git take their proposal from stdin` |
 | T-0870-M9 | packages/bot/src/index.ts | `bot setup-git` did not declare that it takes stdin | `stdin of a plugin command > bot setup-dev and setup-git take their proposal from stdin` |
+
+## T-0872: proposals and the login item in the chat that caused them
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0872-M7 | packages/bot/src/proposals.ts | a proposal's item covered no chat | `a proposal from a chat > shows in that chat with its actions, and in no other chat` |
+| T-0872-M8 | packages/bot/src/proposals.ts | a rejection did not write to the chat again | `a proposal from a chat > answering it in Pending removes it from the chat` |
+| T-0872-M9 | packages/bot/src/proposals.ts | a routine's run counted as a chat | `a proposal from a chat > one a run of a routine proposes shows in no chat` |
+| T-0872-M10 | packages/bot/src/login.ts | a chat with no unanswered message was covered | `a message to a bot that is not logged in > puts the login item in that chat, offering the login alone, until the agent is signed in` |

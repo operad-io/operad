@@ -1960,6 +1960,7 @@ export class PluginRegistry {
       setup: this.setupReader(),
       flows: this.flows().map((entry) => entry.flow.name),
       ...(options.input === undefined ? {} : { input: options.input }),
+      ...(options.caller === undefined ? {} : { caller: options.caller }),
       ...(this.onCancelRun === undefined ? {} : { runs: this.runControl() }),
     };
     const value = await command.run(ctx, resolved.argv);
@@ -2023,7 +2024,12 @@ export class PluginRegistry {
             plugin: plugin.name,
             id: item.id,
             prompt: item.prompt,
-            actions: object === undefined ? [] : await this.actionsHolding(object),
+            actions:
+              object === undefined
+                ? []
+                : (await this.actionsHolding(object)).filter(
+                    (action) => item.actions === undefined || item.actions.includes(action.action),
+                  ),
             ...(item.object === undefined ? {} : { object: item.object }),
             ...(item.announce === false ? { announce: false as const } : {}),
             ...(item.covers === undefined || item.covers.length === 0

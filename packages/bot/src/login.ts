@@ -6,12 +6,15 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { CHAT_TYPE, chatData, readChat, unanswered } from "@operad-io/chat";
 import {
   defineFlow,
   isRecord,
   messageOf,
   type ActionTypeDefinition,
   type JsonValue,
+  type ObjectRef,
+  type ObjectStore,
   type PluginStepResult,
   type StandingContext,
   type StandingItem,
@@ -229,12 +232,44 @@ export const loginAction: ActionTypeDefinition = {
   },
 };
 
-/** The bots whose agent can log in and is not signed in. */
+/**
+ * The open bot chats with a message no reply answered, by the bot whose login
+ * would sign their agent in (`botFor`, as a failed reply names it, ADR 0027 D7).
+ */
+async function chatsWaiting(
+  store: ObjectStore,
+  botFor: (agent: string, own: string) => string | undefined,
+): Promise<ReadonlyMap<string, readonly ObjectRef[]>> {
+  const found = new Map<string, ObjectRef[]>();
+  let cursor: string | undefined;
+  do {
+    const page = await store.list(CHAT_TYPE, { ...(cursor === undefined ? {} : { cursor }) });
+    for (const object of page.objects) {
+      const chat = chatData(object.data);
+      const parent = chat.parent ?? "";
+      if (chat.closed || chat.run === true || !parent.startsWith(`${BOT_TYPE}:`)) continue;
+      const bot = botFor(chat.harness, parent.slice(BOT_TYPE.length + 1));
+      if (bot === undefined) continue;
+      const read = readChat(store, object.id);
+      if (unanswered(read.messages, read.facts).length === 0) continue;
+      found.set(bot, [...(found.get(bot) ?? []), { type: CHAT_TYPE, id: object.id }]);
+    }
+    cursor = page.next;
+  } while (cursor !== undefined);
+  return found;
+}
+
+/**
+ * The bots whose agent can log in and is not signed in. An item covers the
+ * chats whose message waits for that login, and then offers `login` alone: it
+ * is what a person can answer in a chat.
+ */
 export async function loginItems(ctx: StandingContext): Promise<readonly StandingItem[]> {
   const loaded = ctx.harnesses ?? ctx.loaded;
   const canLogin = stepCanLogin(ctx.stepLoaded);
   const items: StandingItem[] = [];
-  for (const [name, settings] of Object.entries(readBots(ctx.home, ctx.settings))) {
+  const bots = readBots(ctx.home, ctx.settings);
+  for (const [name, settings] of Object.entries(bots)) {
     const harness = loginHarness(settings.harness, loaded, canLogin);
     if (harness === undefined) continue;
     const active = await ctx.runLookup?.active(`${BOT_TYPE}:${name}`);
@@ -246,5 +281,10 @@ export async function loginItems(ctx: StandingContext): Promise<readonly Standin
       object: { type: BOT_TYPE, id: name },
     });
   }
-  return items;
+  if (items.length === 0) return items;
+  const waiting = await chatsWaiting(ctx.store, (agent, own) => loginBotFor(agent, bots, loaded, canLogin, own));
+  return items.map((item) => {
+    const covers = waiting.get(item.object?.id ?? "");
+    return covers === undefined ? item : { ...item, covers, actions: [LOGIN_EVENT] };
+  });
 }

@@ -318,3 +318,9 @@ _This section repeats the T-0766 rows above it; the rows above stand._
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0860-M12 | packages/harness/process/src/step.ts | the step's data dropped `chosenModel` | `pi/agent > a run with no model starts from pi's default provider and reports the model the worker chose` |
+
+## T-0872: proposals and the login item in the chat that caused them
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0872-M3 | packages/harness/process/src/operad-tools.ts | the tools server was started without `--caller` | `operad's tools of a chat > keep the chat from a step's params to the server a harness starts` |

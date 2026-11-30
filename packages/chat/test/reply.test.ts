@@ -16,7 +16,7 @@ describe("chat/reply", () => {
     expect(r.calls[0]?.params.prompt).toBe("hello");
     expect(r.calls[0]?.params.resumeSession).toBeUndefined();
     // The agent gets operad's tools of the home it runs in, not a shell command.
-    expect(r.calls[0]?.params.operadTools).toEqual({ home: join(r.root, "home") });
+    expect(r.calls[0]?.params.operadTools).toEqual({ home: join(r.root, "home"), caller: `chat:${chat}` });
     expect(r.calls[0]?.params.cwd).toBe(r.root);
     // A repository chat does not load the owner's own agent settings.
     expect(r.calls[0]?.params.useOwnSettings).toBeUndefined();
