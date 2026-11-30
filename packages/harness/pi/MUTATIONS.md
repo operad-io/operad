@@ -555,3 +555,9 @@ _The second "## T-0766" section above repeats the rows of the first; the rows of
 |---|---|---|---|
 | T-0872-M16 | packages/harness/pi/src/worker.ts | the worker opened operad's tools without the caller | `a command the model runs through operad's tools knows the chat that operadTools names` |
 
+
+## T-0873 — guides ask in the chat and name no operad command
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0873-M1 | packages/harness/pi/skills/setup/SKILL.md | the `enable` step told the person to run `operad plugin enable pi` again | `the guides operad ships > name no operad command` |

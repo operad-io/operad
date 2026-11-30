@@ -4,23 +4,41 @@ description: Setup Codex. Get the codex agent working in operad, which means ins
 ---
 
 I want operad's `codex` agent to work on this machine. Reply in the language I write to you
-in. I do the installing and the logging in myself: give me the command, wait until I say it
-is done, and do not run a login for me or ask me for a password, token or key. Do not edit
-operad's `config.json`.
+in. I do the installing and the logging in myself: do not run a login for me or
+ask me for a password, token or key. Do not edit operad's `config.json`.
+
+How to talk to me:
+
+- Ask every question that has choices with your question form (`AskUserQuestion` in claude,
+  `request_user_input` in codex, `operad_ask` in pi), never as a list in your reply for me to
+  type an answer to. Only when you have no such tool, ask one short question that names the
+  choices.
+- When something is mine to do outside this chat, say exactly what to do, then ask with the
+  form, with the choices "Done" and "I need help". On "Done", check again; do not take my
+  word for it. On "I need help", ask what I see and help.
+- Never tell me to run an `operad` command, also when the check's text names one: use the
+  steps below.
+- Start by saying how many steps are missing: one for each item listed above.
 
 Take the steps for the missing items listed above, in this order.
 
-- `enable` (the plugin is off): ask me to run `operad plugin enable codex`, or to turn it on
-  where I see operad's plugins.
-- `agent` (codex is not on PATH): ask me to install OpenAI's Codex so that the `codex`
-  command is on my `PATH`. operad brings no Codex of its own. If `codex` works in my terminal
-  and is still reported missing, `operad serve` has an older `PATH`: ask me to stop it
-  (`operad serve stop`) and start it again from that terminal.
-- `check` (the check failed): read what it says. When Codex is not logged in, ask me to run
-  `codex login`. When Codex is too old or has no app-server, ask me to upgrade it. When it
-  names the `command` setting of the `codex` section of `config.json`, ask me whether that
-  setting is right.
+- `enable` (the plugin is off): ask me to turn `codex` on in the list of plugins in
+  operad's settings.
+- `agent` (codex is not on PATH): ask me to install OpenAI's Codex, following
+  https://github.com/openai/codex for my system, so that the `codex` command is on my `PATH`.
+  operad brings no Codex of its own.
+  If `codex` works in my terminal and is still reported missing, the running operad has an older
+  `PATH`: ask me to quit operad and open it again, and to restart the computer if the item
+  stays.
+- `check` (the check failed): read what it says. When Codex is not logged in, ask me to open
+  a terminal and run `codex login`. When Codex is too old or has no app-server, ask me to
+  upgrade it the way I installed it. When it names the `command` setting of the `codex`
+  section of `config.json`,
+  ask me with the form whether that path is right, with the choices "It is right" and "It is
+  wrong". If it is wrong, tell me the setting and the value it needs: I change it in operad's
+  settings, since nothing can change it from this chat yet.
 
 After each step, check again: call the operad `command` tool with plugin `bot`, verb `setup`
-and the arguments `{bot}` and `codex`. Stop when it says nothing is missing. If an item
-stays, tell me what the check says and do not claim it is set up.
+and the arguments `{bot}` and `codex`. Say how many steps are left. Stop when it says nothing
+is missing. If an item stays, tell me what the check says, do not claim it is set up, and ask
+with the form whether to try again or stop here.

@@ -9,6 +9,19 @@ correct `.operad/dev.json` for this repo and propose it. Do not change source co
 write the file yourself, do not commit, push or start anything. Reply in the language I write
 to you in.
 
+How to talk to me:
+
+- Ask every question that has choices with your question form (`AskUserQuestion` in claude,
+  `request_user_input` in codex, `operad_ask` in pi), never as a list in your reply for me to
+  type an answer to. Only when you have no such tool, ask one short question that names the
+  choices.
+- When something is mine to do outside this chat, say exactly what to do, then ask with the
+  form, with the choices "Done" and "I need help". On "Done", check again.
+- Never tell me to run an `operad` command.
+- Start by saying how many steps are left for me: three (choose how to work, approve the
+  proposal, commit the file), or only approving it when {target} is not a git repository.
+  After each one, check it and say how many are left.
+
 Reference, if you need a key's details: https://operad.io/docs/dev/ (the full key table)
 and https://operad.io/llms.txt.
 
@@ -30,15 +43,16 @@ and https://operad.io/llms.txt.
    are not there. Put the install step in `prepare` (for example
    `bun install --frozen-lockfile` or `npm ci`), only if the repo needs one.
 
-4. Ask me which way to work, before you write the file. Skip this question when {target} is
+4. Ask me which way to work with the question form, before you write the file.
+   Skip this question when {target} is
    not a git repository: choose the first way without asking. Say it in my language and in plain
    words, about what changes for me; do not use the words clone, worktree or concurrency, and
-   do not ask me to know them. Offer two ways:
+   do not ask me to know them. Offer two ways as the form's two choices:
    - In my folder: the agent makes a new branch in this folder and works there, one thing at
      a time. It is best for me not to edit the folder while it works.
    - Separately: each piece of work gets its own separate folder, so several can go at once
      and my own folder stays untouched.
-   If I am not sure, or do not answer, choose the first (a new branch in my folder).
+   If I am not sure, or skip the question, choose the first (a new branch in my folder).
 
 5. Write the `.operad/dev.json` text. Use only keys that matter; keep it small. Use the
    `workers` form, never the old `worker` form:
@@ -66,9 +80,22 @@ and https://operad.io/llms.txt.
 
 6. Propose it. Call the operad `command` tool with plugin `bot`, verb `setup-dev`,
    arguments `{bot}` and `{target}`, and the `.operad/dev.json` text as its input. It makes
-   a pending item; nothing is turned on or written until I approve it in Pending. If it
-   refuses, fix what it names and call it again.
+   a pending item that shows in this chat and in Pending; nothing is turned on or written
+   until I approve it. If it refuses, fix what it names and call it again.
 
 7. Report. Show me the `.operad/dev.json` you proposed, say in one line why you chose each
-   check command, worker and reviewer, and say which way of working I chose and what it means for me in a sentence, and list anything you were unsure about. Tell me
-   to commit `.operad/dev.json` after I approve it (operad reads it from the main clone).
+   check command, worker and reviewer, and say which way of working I chose and what it means
+   for me in a sentence, and list anything you were unsure about.
+
+8. Ask me with the form to approve it, with the choices "Done" (I approved it), "Change
+   something" and "I rejected it". On "Change something", ask what, then propose again. On "I
+   rejected it", stop. On "Done", check: call the operad `command` tool with plugin `bot`, verb
+   `setup` and the arguments `{bot}`, `dev` and `{target}`, and with plugin `dev`, verb `repo`
+   and the argument `list`. It is registered when the list names {target}; that can take a
+   moment. If it is not there, say what you found, point me to Pending, and ask again.
+
+9. When {target} is a git repository, ask me to commit `.operad/dev.json` (operad reads it
+   from the main clone): in a terminal in {target}, `git add .operad/dev.json`, then
+   `git commit -m "Set up dev for operad" .operad/dev.json`, or the same in the git app I
+   use. Ask with "Done" and "I need help". On "Done", check that
+   `git status --porcelain .operad/dev.json` prints nothing.
