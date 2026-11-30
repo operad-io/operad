@@ -10,8 +10,12 @@ import { chatData, sendMessage } from "@operad-io/chat";
 import type { ActionTypeDefinition, CommandContext, SetupGuide, SetupReader } from "@operad-io/engine";
 import { BotError, BOT_TYPE, readBots } from "./bot.ts";
 
-/** Every guide's title: `Setup` and the plugin's name, capitalised (Setup Dev, Setup Telegram). */
+/** The title of the `bot` plugin's own guide (ADR 0030 D18). */
+export const SETUP_BOT_TITLE = "Setup Operad Bot";
+
+/** Every guide's title: `Setup` and the plugin's name, capitalised (Setup Dev, Setup Telegram); the bot's is Setup Operad Bot. */
 export function setupTitle(plugin: string): string {
+  if (plugin === "bot") return SETUP_BOT_TITLE;
   return `Setup ${plugin.charAt(0).toUpperCase()}${plugin.slice(1)}`;
 }
 
@@ -51,7 +55,12 @@ export async function setupPrompt(
   plugin: string,
   target: string,
 ): Promise<string> {
-  const guide = await guideOf(setup, plugin);
+  return setupPromptOf(await guideOf(setup, plugin), bot, target);
+}
+
+/** The same text for a guide already read. */
+export function setupPromptOf(guide: SetupGuide, bot: string, target: string): string {
+  const plugin = guide.plugin;
   const title = setupTitle(plugin);
   if (guide.missing.length === 0 && target.length === 0) {
     return `${title}: nothing is missing, ${plugin} is set up. Tell me so and stop unless I ask for something to change.`;

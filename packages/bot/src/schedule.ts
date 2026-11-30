@@ -472,9 +472,17 @@ export function followUpInstruction(chat: string): string {
   return `To look at something again later in this chat (chat ${chat}), set a follow-up: call the operad \`command\` tool with plugin \`bot\`, verb \`follow-up\`, args [\`${chat}\`, \`--at\`, <a time such as "2026-12-01 09:00" or "+2h">, \`--do\`, <one sentence of what to do>]. It takes effect at once; at most 5 not yet due per chat and at most 30 days ahead. Verb \`follow-ups\` with args [\`${chat}\`] lists them, and with \`--cancel\`, <id> cancels one. When it is due you are sent that sentence here.`;
 }
 
+/** The name a bot with no speaker goes by (the `chat` plugin's default speaker). */
+export const ASSISTANT_NAME = "Operad Bot";
+
+/** Who the agent of a bot chat is, unless the bot's own instructions say otherwise (ADR 0030 D17). */
+export function assistantDescription(name: string): string {
+  return `You are ${name}, my personal assistant in operad. You can set reminders and routines for me, read links and keep notes, connect Telegram, and set up a dev flow for a project. What memory/instructions.md says comes before this description.`;
+}
+
 /** The text and place a bot chat starts with. */
-export function scheduledChatContext(chat: string): { readonly text: string; readonly where: string } {
-  const line = `${SCHEDULE_INSTRUCTION} ${followUpInstruction(chat)} ${SETUP_DEV_INSTRUCTION} ${SETUP_GIT_INSTRUCTION} ${SETUP_INSTRUCTION}`;
+export function scheduledChatContext(chat: string, name: string = ASSISTANT_NAME): { readonly text: string; readonly where: string } {
+  const line = `${assistantDescription(name)} ${SCHEDULE_INSTRUCTION} ${followUpInstruction(chat)} ${SETUP_DEV_INSTRUCTION} ${SETUP_GIT_INSTRUCTION} ${SETUP_INSTRUCTION}`;
   return { text: line, where: line };
 }
 

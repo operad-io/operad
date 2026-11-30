@@ -543,6 +543,8 @@ export interface MessageData {
   readonly delivery?: DeliveryData | undefined;
   /** A user message: text only the agent is given after the text; no view shows it. */
   readonly instruction?: string | undefined;
+  /** A user message a plugin sent to start a reply: no view draws it and it is not queued (ADR 0026 D25). */
+  readonly hidden?: true | undefined;
   /** The run whose answer this message or entry belongs to. */
   readonly runId?: string | undefined;
   /** An assistant message: the harness session after it. */
@@ -835,7 +837,7 @@ export function queuedMessages(
   facts: readonly PluginFact[],
 ): readonly Message[] {
   const taken = takenIds(facts);
-  return unanswered(messages, facts).filter((message) => !taken.has(message.id));
+  return unanswered(messages, facts).filter((message) => !taken.has(message.id) && message.hidden !== true);
 }
 
 /** The queued messages as a client reads them. */
@@ -1244,6 +1246,7 @@ function messageOfFact(fact: PluginFact): Message | undefined {
     ...(data.role === "user" && typeof data.instruction === "string" && data.instruction.length > 0
       ? { instruction: data.instruction }
       : {}),
+    ...(data.role === "user" && data.hidden === true ? { hidden: true as const } : {}),
     ...(typeof data.runId === "string" && data.runId.length > 0 ? { runId: data.runId } : {}),
     ...(typeof data.session === "string" ? { session: data.session } : {}),
     ...(typeof data.model === "string" && data.model.length > 0 ? { model: data.model } : {}),

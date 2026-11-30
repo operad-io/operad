@@ -1793,3 +1793,8 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | T-0885-M3 | packages/engine/src/plugin/registry.ts | a throwing waitCovers hook failed the whole read | `what a waiting run's item covers > is what every plugin names, once each; a hook that throws is logged and names none` |
 | T-0885-M9 | packages/engine/src/views/pending.ts | a flow's wait for a person carried no covers | `what a waiting run's item covers > is carried on the item of a flow's wait for a person` |
 | T-0885-M10 | packages/engine/src/plugin/validate.ts | a `waitCovers` that is not a function was accepted | `what a waiting run's item covers > a hook that is not a function is refused` |
+## T-0879 — Setup Operad Bot
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0879-M14 | packages/engine/src/plugin/registry.ts | a source was not told whether an agent is signed in | `serve starts the source, which opens the chat` (`packages/bot/test/first-chat.test.ts`) |

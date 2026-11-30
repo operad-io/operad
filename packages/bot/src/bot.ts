@@ -13,7 +13,7 @@ import { added, hasSkill, isDirectory, skillsInside } from "@operad-io/chat";
 import { defaultAccess as builtInAccess } from "@operad-io/access-match";
 import { readKeptWorkers, withLockFile, writeFileAtomicSync } from "@operad-io/engine/platform";
 import { MEMORY_SKILL_DIR, ensureMemoryLayout, memoryEnabled, wikiDirectoryOfHome } from "@operad-io/memory";
-import { configPath, isMissingFile, isRecord, prepareSettings, type ActionArgsSchema, type JsonValue, type ObjectStore } from "@operad-io/engine";
+import { configPath, isMissingFile, isRecord, prepareSettings, type ActionArgsSchema, type HarnessCapabilities, type JsonValue, type ObjectStore } from "@operad-io/engine";
 
 /** The object type of a bot. */
 export const BOT_TYPE = "bot";
@@ -941,4 +941,17 @@ export function resolveBot(
     access: accessFor(home, settings, repositories, skillPaths, skillPaths, cwd, name === DEFAULT_BOT),
     mcpServers: settings.mcpServers ?? {},
   };
+}
+
+/**
+ * The agent a chat gets when nothing names one: the first loaded agent that can
+ * carry the level, else the first loaded one (a refusal then names the levels).
+ */
+export function defaultAgent(
+  harnesses: readonly string[],
+  capabilities: Readonly<Record<string, HarnessCapabilities>> | undefined,
+  level: string,
+): string | undefined {
+  if (capabilities === undefined) return harnesses[0];
+  return harnesses.find((name) => (capabilities[name]?.accessLevels ?? []).includes(level)) ?? harnesses[0];
 }

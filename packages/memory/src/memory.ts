@@ -249,6 +249,9 @@ export function ensureWiki(
   return { ...ensureRepository(path), path };
 }
 
+/** What a new `instructions.md` holds: nothing of the person's yet. */
+export const INSTRUCTIONS_TEMPLATE = "# Instructions\n\nA person's long-standing instructions to this bot.\n";
+
 /** The three layers of a bot's memory, made when missing; nothing is overwritten. */
 export function ensureMemoryLayout(memoryDir: string): void {
   mkdirSync(join(memoryDir, "log"), { recursive: true });
@@ -258,7 +261,7 @@ export function ensureMemoryLayout(memoryDir: string): void {
   }
   const instructions = join(memoryDir, "instructions.md");
   if (!existsSync(instructions)) {
-    writeFileSync(instructions, "# Instructions\n\nA person's long-standing instructions to this bot.\n");
+    writeFileSync(instructions, INSTRUCTIONS_TEMPLATE);
   }
 }
 

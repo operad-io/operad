@@ -563,7 +563,7 @@ export interface PluginBaseContext {
   readonly secrets: SecretStore;
   /** Set when the kernel can cancel a run for this plugin. */
   readonly runs?: RunControl | undefined;
-  /** The setup guides; set on commands and actions. */
+  /** The setup guides; set on commands, actions and sources. */
   readonly setup?: SetupReader | undefined;
 }
 
@@ -1748,6 +1748,11 @@ export interface SourceContext extends PluginBaseContext {
   readonly repositories?: (() => Promise<readonly SettingsRepository[]>) | undefined;
   /** A loaded harness's `interactiveCommand` under its settings, read when called. */
   readonly harnessCommand?: ((harness: string) => Promise<string | undefined>) | undefined;
+  /**
+   * Whether a loaded harness reports its agent signed in (ADR 0022);
+   * undefined when it cannot tell or is not loaded.
+   */
+  readonly signedIn?: ((harness: string) => MaybePromise<boolean | undefined>) | undefined;
   /** Sends one event through the kernel's rules. */
   emit(event: SourceEvent): Promise<void>;
   /**
