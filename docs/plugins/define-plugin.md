@@ -55,7 +55,7 @@ A plugin that is well formed but cannot be used is *refused* instead: the other 
 | `actions` | list of [actions](actions.md) | `[]` | Each `name` + `on` pair is unique; `on` names a loaded object type, and an action without `on` targets no object | At load | `actions: duplicate action "<a>" on object type "<t>"`; `action "<a>": on: unknown object type "<t>"` |
 | `steps` | list of [step types](steps.md) | `[]` | Unique non-empty `name`; `results` is a list of distinct non-empty strings; a harness plugin's results are end results | At load | `steps: duplicate step "<s>"`; `steps[<i>]: results: must be an array`; `step "<s>": duplicate result "<r>"` |
 | `flows` | list of [flows](flows.md) from `defineFlow` | `[]` | Each flow valid against the step types of every loaded plugin; names unique within the plugin | At load | `plugin "<name>": flow "<f>": step "<s>": <field>: <what>`; `flows: duplicate flow "<f>"` |
-| `commands` | list of [commands](#commands) | `[]` | Unique non-empty `name`; `args` a string; `run` a function; `stdin` a boolean when set | At load | `commands: duplicate command "<c>"`; `commands[<i>]: args: must be a string` |
+| `commands` | list of [commands](#commands) | `[]` | Unique non-empty `name`; `args` a string; `run` a function; `stdin` a boolean or a function when set | At load | `commands: duplicate command "<c>"`; `commands[<i>]: args: must be a string` |
 | `views` | record, object type name to [views](views.md) | `{}` | Each key names an object type of this plugin; each value has functions `row`, `sections`, `load`, optionally `showScope`, `context`, `skills`, `file` and `tail` | At load; the functions on each call | `views.<t>: the plugin declares no object type "<t>"`; `views.<t>: row: must be a function` |
 | `keys` | record, key to action | `{}` | Each value is `<plugin>:<action>`; the person's `keys.json` overrides it | At load | `keys.<k>: must name an action as "<plugin>:<action>"` |
 | `rules` | list of [trigger rules](events.md#rules) | `[]` | The same shape as `triggers.json`; each `start.flow` names a loaded flow | At load | the rule's own message; `rules: rule <i>: start.flow: unknown flow "<f>"` |
@@ -107,11 +107,17 @@ commands: [
 
 `args` is the usage text printed in help; the kernel does not parse it, and `argv` is the rest of the command line after the verb.
 
-A command that takes text on stdin declares `stdin: true` and reads it only from `ctx.input`. When stdin is not a terminal, the command line reads it and passes it there; a pipe that delivers nothing for 2 seconds, or ends empty, gives no input. The command line reads no stdin for a command without `stdin: true`.
+A command that takes text on stdin declares `stdin` and reads it only from `ctx.input`, never from the process. `stdin: true` always takes it; a function, `(argv) => boolean`, takes it only for the arguments it returns `true` for:
+
+```ts
+stdin: (argv) => !argv.includes("--from"),
+```
+
+When the command takes stdin and stdin is not a terminal, the command line reads it and passes it as `ctx.input`. A pipe that ends empty gives no input. So does a pipe that delivers nothing for 2 seconds, and the command line then says so on stderr; once the first bytes arrive it reads to the end. The command line reads no stdin otherwise, so a command that reads `ctx.input` without declaring `stdin` gets none from it, although [HTTP](../user/http.md) and the MCP `command` tool pass their `input` to every command.
 
 What `run` returns is printed: a string as it is, `undefined` as nothing, anything else as indented JSON.
 A throw is printed as the error.
-The context is the [base context](#the-context-every-hook-gets) plus `input`, the text read from stdin when the caller supplied one, and `flows`, the names of every loaded flow, so a command can refuse a flow that cannot start.
+The context is the [base context](#the-context-every-hook-gets) plus `input`, the text the caller supplied (from the command line, the text read from stdin), and `flows`, the names of every loaded flow, so a command can refuse a flow that cannot start.
 
 ## The context every hook gets
 

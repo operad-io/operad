@@ -65,8 +65,8 @@ working directory. `fields` filters on frontmatter keys. A directory's
 `_about.md`, when present, is returned with the hits found inside that directory
 as `about`.
 
-Two commands expose it: `memory search` and `memory read`. Both take JSON on
-stdin, and both accept words on the command line (`memory search --scope wiki
+Two commands expose it: `memory search` and `memory read`. With no arguments
+both take JSON on stdin; both also accept words on the command line (`memory search --scope wiki
 --field tags=project tea`, `memory read <id> [from] [to] [--json]`). The operad
 MCP server offers them to a bot as the `search` and `read` tools. A read prints
 text by default and JSON with `--json`; JSON input asks for JSON too.

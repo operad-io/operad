@@ -26,6 +26,7 @@ export default {
   commands: [
     { name: "takes", args: "", stdin: true, run },
     { name: "none", args: "", run },
+    { name: "bare", args: "[word]", stdin: (argv) => argv.length === 0, run },
   ],
 };
 `;
@@ -89,6 +90,27 @@ describe("stdin of a plugin command", () => {
     expect(output.reads()).toBe(0);
   });
 
+  test("a command that decides by its arguments reads stdin only when they ask for it", async () => {
+    const home = await echoHome();
+    const bare = capture("text");
+    expect(await main(["echo", "bare"], { home, io: bare.io })).toBe(0);
+    expect(JSON.parse(bare.text())).toEqual({ input: "text" });
+    const worded = capture("text");
+    expect(await main(["echo", "bare", "word"], { home, io: worded.io })).toBe(0);
+    expect(JSON.parse(worded.text())).toEqual({ input: null });
+    expect(worded.reads()).toBe(0);
+  });
+
+  test("memory search and read leave stdin unread when the command line has the arguments", async () => {
+    const home = await memoryHome();
+    for (const argv of [["memory", "search", "limit"], ["memory", "read", "wiki:flags.md"]]) {
+      const output = capture('{"query":"nothing","id":"wiki:none.md"}');
+      expect(await main(argv, { home, io: output.io })).toBe(0);
+      expect(output.text()).toContain("wiki:flags.md");
+      expect(output.reads()).toBe(0);
+    }
+  });
+
   test("memory search finds by the text of a query given as JSON on stdin", async () => {
     const home = await memoryHome();
     const output = capture('{"query":"--limit 3","scope":"wiki","limit":8}');
@@ -117,8 +139,40 @@ describe("stdin of a plugin command", () => {
     expect(output.text()).toContain('proposed skill "brain"');
   });
 
+  test("bot skill --from leaves stdin unread", async () => {
+    const { home } = await makeHome({ plugins: [CHAT, BOT] });
+    const from = join(home, "brain");
+    mkdirSync(from);
+    writeFileSync(join(from, "SKILL.md"), "---\nname: brain\n---\nWrite notes.\n");
+    const output = capture("text");
+    expect(await main(["bot", "skill", "default", "brain", "--from", from], { home, io: output.io })).toBe(0);
+    expect(output.text()).toContain('proposed skill "brain"');
+    expect(output.reads()).toBe(0);
+  });
+
+  test("bot mcp takes a pasted entry from stdin, and reads none when given a command", async () => {
+    const { home } = await makeHome({ plugins: [CHAT, BOT] });
+    const pasted = capture('{"url":"https://example.com/mcp"}');
+    expect(await main(["bot", "mcp", "default", "notes"], { home, io: pasted.io })).toBe(1);
+    expect(pasted.text()).toContain("remote server");
+    const worded = capture("text");
+    expect(await main(["bot", "mcp", "default", "notes", "no-such-program-t0870"], { home, io: worded.io })).toBe(1);
+    expect(worded.reads()).toBe(0);
+  });
+
+  test("bot setup-dev and setup-git take their proposal from stdin", async () => {
+    const { home } = await makeHome({ plugins: [CHAT, BOT] });
+    for (const verb of ["setup-dev", "setup-git"]) {
+      const output = capture("not json");
+      expect(await main(["bot", verb, "default", home], { home, io: output.io })).toBe(1);
+      expect(output.reads()).toBe(1);
+      expect(output.text()).toContain("JSON");
+    }
+  });
+
   test("a stream that stays silent is no input and is released", async () => {
     let destroyed = false;
+    let told = 0;
     const silent = {
       [Symbol.asyncIterator]: () => ({
         next: () => new Promise<IteratorResult<string>>(() => undefined),
@@ -127,7 +181,8 @@ describe("stdin of a plugin command", () => {
         destroyed = true;
       },
     };
-    expect(await readPipedInput(silent, Promise.resolve())).toBeUndefined();
+    expect(await readPipedInput(silent, Promise.resolve(), () => (told += 1))).toBeUndefined();
+    expect(told).toBe(1);
     expect(destroyed).toBe(true);
   });
 
@@ -138,23 +193,31 @@ describe("stdin of a plugin command", () => {
     }
     async function* empty(): AsyncGenerator<string> {}
     const never = new Promise<void>(() => undefined);
-    expect(await readPipedInput(chunks(), never)).toBe("one two");
-    expect(await readPipedInput(empty(), never)).toBeUndefined();
+    let told = 0;
+    const tell = (): void => {
+      told += 1;
+    };
+    expect(await readPipedInput(chunks(), never, tell)).toBe("one two");
+    expect(await readPipedInput(empty(), never, tell)).toBeUndefined();
+    expect(told).toBe(0);
   });
 
   async function spawned(
     home: string,
     stdin: "pipe" | "ignore" | Blob,
-  ): Promise<unknown> {
+  ): Promise<{ readonly value: unknown; readonly err: string }> {
     const child = Bun.spawn([process.execPath, CLI_ENTRY, "echo", "takes"], {
       env: { ...process.env, OPERAD_HOME: home },
       stdin,
       stdout: "pipe",
-      stderr: "inherit",
+      stderr: "pipe",
     });
-    const out = await new Response(child.stdout).text();
+    const [out, err] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+    ]);
     expect(await child.exited).toBe(0);
-    return JSON.parse(out);
+    return { value: JSON.parse(out), err };
   }
 
   test("the real command reads nothing from a terminal", async () => {
@@ -189,9 +252,12 @@ describe("stdin of a plugin command", () => {
 
   test("the real command reads a pipe, and ends on an empty or a silent one", async () => {
     const home = await echoHome();
-    expect(await spawned(home, new Blob(['{"a":1}']))).toEqual({ input: '{"a":1}' });
-    expect(await spawned(home, "ignore")).toEqual({ input: null });
-    // The pipe is left open with nothing written: the command still ends.
-    expect(await spawned(home, "pipe")).toEqual({ input: null });
+    expect(await spawned(home, new Blob(['{"a":1}']))).toEqual({ value: { input: '{"a":1}' }, err: "" });
+    expect(await spawned(home, "ignore")).toEqual({ value: { input: null }, err: "" });
+    // The pipe is left open with nothing written: the command still ends, and says why it has no input.
+    expect(await spawned(home, "pipe")).toEqual({
+      value: { input: null },
+      err: "operad: nothing arrived on stdin within 2 seconds; continuing without input\n",
+    });
   });
 });

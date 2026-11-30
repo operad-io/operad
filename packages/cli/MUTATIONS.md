@@ -764,3 +764,10 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 | T-0869-M3 | packages/cli/src/main.ts | the real command did not look whether stdin is a terminal | `stdin of a plugin command > the real command reads nothing from a terminal` |
 | T-0869-M4 | packages/cli/src/stdin.ts | a silent pipe gave an empty text, not no input | `stdin of a plugin command > a stream that stays silent is no input and is released` |
 | T-0869-M5 | packages/cli/src/stdin.ts | a pipe that ended empty gave an empty text, not no input | `stdin of a plugin command > a stream is read to its end, and an empty one is no input` |
+
+## T-0870 — follow-ups of plugin command stdin
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0870-M10 | packages/cli/src/stdin.ts | giving up on a silent stream was not reported | `stdin of a plugin command > a stream that stays silent is no input and is released` |
+| T-0870-M11 | packages/cli/src/main.ts | the real command said nothing when it gave up on a silent pipe | `stdin of a plugin command > the real command reads a pipe, and ends on an empty or a silent one` |

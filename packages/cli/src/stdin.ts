@@ -13,10 +13,12 @@ export type InputStream = AsyncIterable<Uint8Array | string> & {
  * delivers nothing before the deadline, is no input: a caller may leave stdin
  * open and write nothing. Once data starts the read goes on to the end.
  * `giveUp` settles when a silent stream is given up on; the default is a timer.
+ * `gaveUp` is then called, so the person learns that nothing more is waited for.
  */
 export async function readPipedInput(
   stream: InputStream,
   giveUp?: Promise<void> | undefined,
+  gaveUp?: (() => void) | undefined,
 ): Promise<string | undefined> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline =
@@ -30,6 +32,7 @@ export async function readPipedInput(
     if (step === undefined) {
       // Releases the handle, so the process can end with the pipe still open.
       stream.destroy?.();
+      gaveUp?.();
       return undefined;
     }
     const chunks: Buffer[] = [];

@@ -2,8 +2,8 @@
  * `memory search` and `memory read`: the verbs behind the operad tools a bot
  * gets. Both refresh the index first, so a file another process wrote and a
  * chat that just gained a message are found without a watcher having to catch
- * up. A caller may give the arguments as JSON on stdin (the MCP tools do) or as
- * words on the command line.
+ * up. A caller may give the arguments as words on the command line or, when it
+ * gives none there, as JSON on stdin (the MCP tools do).
  */
 
 import { isRecord, type CommandContext } from "@operad-io/engine";
@@ -50,8 +50,14 @@ function limitOf(value: unknown): number | undefined {
   return requestedLimit(number);
 }
 
-function jsonInput(input: string | undefined): Record<string, unknown> | undefined {
-  const text = input?.trim() ?? "";
+/** True when the arguments are to come as JSON on stdin: the command line has none. */
+export function takesJsonArguments(argv: readonly string[]): boolean {
+  return argv.length === 0;
+}
+
+function jsonInput(ctx: CommandContext, argv: readonly string[]): Record<string, unknown> | undefined {
+  if (!takesJsonArguments(argv)) return undefined;
+  const text = ctx.input?.trim() ?? "";
   if (!text.startsWith("{")) return undefined;
   let parsed: unknown;
   try {
@@ -123,7 +129,7 @@ function searchFromArgv(argv: readonly string[]): SearchInput {
 }
 
 function searchInput(ctx: CommandContext, argv: readonly string[]): SearchInput {
-  const parsed = jsonInput(ctx.input);
+  const parsed = jsonInput(ctx, argv);
   return parsed === undefined ? searchFromArgv(argv) : searchFromJson(parsed);
 }
 
@@ -142,7 +148,7 @@ function lineNumber(value: unknown, name: string): number | undefined {
 }
 
 function readInput(ctx: CommandContext, argv: readonly string[]): ReadInput {
-  const parsed = jsonInput(ctx.input);
+  const parsed = jsonInput(ctx, argv);
   if (parsed !== undefined) {
     return {
       id: textOf(parsed["id"], "id"),

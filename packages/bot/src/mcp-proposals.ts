@@ -190,17 +190,6 @@ export async function ingestReports(store: ObjectStore, home: string): Promise<v
   }
 }
 
-/** The pasted entry: the text the caller supplied, else what is piped to the command. */
-async function pastedText(input: string | undefined): Promise<string> {
-  if (input !== undefined) return input;
-  if (process.stdin.isTTY === true) return "";
-  const chunks: Buffer[] = [];
-  for await (const chunk of process.stdin as AsyncIterable<Buffer | string>) {
-    chunks.push(typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk);
-  }
-  return Buffer.concat(chunks).toString("utf8");
-}
-
 /**
  * Parses `<bot> <name> [<command> [args...]]` for the `bot mcp` command. With no
  * command, stdin is a pasted `mcpServers` entry.
@@ -217,7 +206,7 @@ export async function runMcpCommand(ctx: CommandContext, argv: readonly string[]
     const command = words[0] ?? "";
     registration = { command, args: words.slice(1), variables: [], given: {} };
   } else {
-    const text = (await pastedText(ctx.input)).trim();
+    const text = (ctx.input ?? "").trim();
     if (text.length === 0) throw new BotError("give the server as a command with arguments, or paste its mcpServers entry on stdin");
     registration = parsePasted(text, name);
   }

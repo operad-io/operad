@@ -40,6 +40,13 @@ The commands the CLI owns accept `--help` after the command name where it is
 noted below; a plugin verb receives its arguments unchanged. `operad --help`
 and `operad help` print the whole table.
 
+`memory search`, `memory read`, `bot skill` (without `--from`), `bot mcp` (with
+no command), `bot setting`, `bot setup-dev` and `bot setup-git` take text on
+stdin when it is not a terminal. They wait 2 seconds for its first bytes: when
+none arrive, the command says so on stderr and goes on without input, and what
+arrives later is not read. So a program that is slow to start writing needs its
+output saved to a file first, then `< file`.
+
 | Command | Arguments | What it does and prints |
 |---|---|---|
 | `operad` | none | Creates the home when it has none, starts `serve` when none answers, and opens [the terminal client](tui.md) on the default bot's main chat: the chat bound to Telegram when there is one, else its latest open chat (a chat a scheduled prompt opened does not count). With no open chat it opens a new chat with the cursor in its input, and the first message creates it. A new chat is `bot:chat` on the bot. |
@@ -99,8 +106,8 @@ and `operad help` print the whole table.
 | `operad bot schedule <bot> add\|edit\|remove <name>` | `--words <text>`, `--schedule <cron>`, `--prompt <text>`, `--model <model>`, `--effort <effort>` | Proposes adding, changing or removing a routine; a person approves it. |
 | `operad bot follow-up <chat> --at <time> --do <sentence>` | `--at <time>`, `--do <sentence>` | Sets a Follow-up in a bot chat; it takes effect at once. For the chat's agent; see [Follow-ups](chats-and-bots.md#follow-ups). |
 | `operad bot follow-ups <chat>` | `--cancel <id>` | Lists the chat's follow-ups, or cancels one with `--cancel`. |
-| `operad memory search <query>` | `--scope <scope>`, `--field <name>=<value>`, `--limit <n>` | Searches the shared wiki, the bot's memory and the bot's chats. Prints each result's document id, title, line range and snippet, then the directory notes that came back with it. `--scope` takes `wiki`, `memory` or `chats`; `--field` narrows by frontmatter; `--limit` caps the results. The same arguments may be given as JSON on stdin when it is not a terminal. |
-| `operad memory read <id>` | `from`, `to`, `--json` | Reads one document a search returned, or the line range named by `from` and `to` (both 1-based). A read of a note another note links to ends with its `Backlinks`, each with the linking note's path, line and an excerpt. Prints text by default; `--json` gives the same result, including a `backlinks` array. The id and range may also be given as JSON on stdin when it is not a terminal. |
+| `operad memory search <query>` | `--scope <scope>`, `--field <name>=<value>`, `--limit <n>` | Searches the shared wiki, the bot's memory and the bot's chats. Prints each result's document id, title, line range and snippet, then the directory notes that came back with it. `--scope` takes `wiki`, `memory` or `chats`; `--field` narrows by frontmatter; `--limit` caps the results. With no arguments, they may be given as JSON on stdin when it is not a terminal. |
+| `operad memory read <id>` | `from`, `to`, `--json` | Reads one document a search returned, or the line range named by `from` and `to` (both 1-based). A read of a note another note links to ends with its `Backlinks`, each with the linking note's path, line and an excerpt. Prints text by default; `--json` gives the same result, including a `backlinks` array. With no arguments, the id and range may be given as JSON on stdin when it is not a terminal. |
 | `operad memory score` | `--cases <dir>`, `--bot <name>`, `--memory <dir>`, `--window <n>`, `--no-record`, `--answer-with <program>` | Runs the memory regression set against the bot's current memory and appends the score to `memory-scores.jsonl` in the home. Prints the score, the change since the last run of the same set, and each case that fails. See [the regression set](memory.md#the-regression-set). |
 | `operad memory propose` | `--chat <id>` | Finds corrections in the chat record and stores each as a pending item; approving one with the phrases a right answer states adds a case. Prints how many were proposed. |
 

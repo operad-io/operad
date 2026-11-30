@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, delimiter, join } from "node:path";
 import { createViews, guideBody } from "@operad-io/engine";
-import { PROPOSAL_TYPE, proposalData, readPiped, renderGuide } from "../src/index.ts";
+import { PROPOSAL_TYPE, proposalData, renderGuide } from "../src/index.ts";
 import { cleanupRoots, rig } from "./support.ts";
 
 afterAll(cleanupRoots);
@@ -217,24 +217,6 @@ describe("Setup Dev without git", () => {
 });
 
 describe("the Setup Dev page", () => {
-  test("piped input: a stream with dev.json is read whole; a silent one or a given text is not waited for", async () => {
-    async function* chunks(): AsyncGenerator<string> {
-      yield DEV_JSON.slice(0, 5);
-      yield DEV_JSON.slice(5);
-    }
-    expect(await readPiped(undefined, { stream: chunks() })).toBe(DEV_JSON);
-    expect(await readPiped("given", { stream: chunks() })).toBe("given");
-    let destroyed = false;
-    const silent = {
-      [Symbol.asyncIterator]: () => ({ next: () => new Promise<IteratorResult<string>>(() => undefined) }),
-      destroy: () => {
-        destroyed = true;
-      },
-    };
-    expect(await readPiped(undefined, { stream: silent, giveUp: Promise.resolve() })).toBe("");
-    expect(destroyed).toBe(true);
-  });
-
   test("shows the prompt the bot is given", () => {
     const page = readFileSync(join(import.meta.dir, "../../../docs/user/setup-prompt.md"), "utf8");
     const guide = readFileSync(join(import.meta.dir, "../../dev/skills/setup/SKILL.md"), "utf8");

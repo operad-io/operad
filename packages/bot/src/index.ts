@@ -878,12 +878,14 @@ export function createBotPlugin() {
       {
         name: "skill",
         args: "<bot> <name> [--from <dir>]",
-        stdin: true,
+        stdin: (argv) => !argv.includes("--from"),
         run: runSkillCommand,
       },
       {
         name: "mcp",
         args: "<bot> <name> [<command> [args...]]",
+        // With no command, the pasted entry is on stdin.
+        stdin: (argv) => argv.length === 2,
         run: runMcpCommand,
       },
       {
@@ -895,11 +897,13 @@ export function createBotPlugin() {
       {
         name: "setup-dev",
         args: "<bot> <repository directory> [< dev.json]",
+        stdin: true,
         run: runSetupDev,
       },
       {
         name: "setup-git",
         args: "<bot> <folder> [< {gitignore, identity}]",
+        stdin: true,
         run: runSetupGit,
       },
       {

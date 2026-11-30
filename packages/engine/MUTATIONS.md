@@ -1764,3 +1764,10 @@ resume window`. Rows are append-only, so the old lines stay as history.
 |---|---|---|---|
 | T-0869-M2 | packages/engine/src/plugin/registry.ts | every command counted as one that takes stdin | `stdin of a plugin command > stdin is not read for a command that takes none` |
 | T-0869-M6 | packages/engine/src/plugin/validate.ts | a `stdin` that is not a boolean was not refused | `plugin registry validation > rejects a command stdin that is not a boolean` |
+
+## T-0870 — follow-ups of plugin command stdin
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0870-M1 | packages/engine/src/plugin/registry.ts | a `stdin` function counted as true whatever the arguments | `stdin of a plugin command > a command that decides by its arguments reads stdin only when they ask for it` |
+| T-0870-M2 | packages/engine/src/plugin/validate.ts | a `stdin` function was refused | `stdin of a plugin command > a command that decides by its arguments reads stdin only when they ask for it` |

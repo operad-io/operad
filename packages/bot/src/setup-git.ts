@@ -23,7 +23,6 @@ import {
 import { isRecord, messageOf, type CommandContext } from "@operad-io/engine";
 import type { GitFinderHost } from "@operad-io/engine/platform";
 import { BotError, readBots } from "./bot.ts";
-import { readPiped, type PipedInput } from "./setup-dev.ts";
 import { renderGuide } from "./setup.ts";
 
 /** The directory under the home where requests for `dev` are left (the one Setup Dev uses). */
@@ -311,13 +310,12 @@ export async function runSetupGitCommand(
   ctx: CommandContext,
   argv: readonly string[],
   propose: (bot: string, change: GitChange) => Promise<string>,
-  piped: PipedInput = {},
 ): Promise<string> {
   const bot = argv[0];
   const folder = argv[1];
   if (bot === undefined || folder === undefined || argv.length > 2) throw new BotError(USAGE);
   if (readBots(ctx.home)[bot] === undefined) throw new BotError(`there is no bot "${bot}"`);
-  const text = (await readPiped(ctx.input, piped)).trim();
+  const text = (ctx.input ?? "").trim();
   if (text.length === 0) return setupGitSteps(bot, isAbsolute(folder) ? folder : resolve(ctx.cwd, folder));
   return propose(bot, proposeGit(ctx.home, bot, folder, text, ctx.cwd));
 }
