@@ -73,6 +73,8 @@ export const schedulerTestHooks: {
   write?: ((line: string) => void) | undefined;
   /** Called before a generated flow is handed to the kernel; a test counts them. */
   declare?: ((flow: FlowDefinition) => void) | undefined;
+  /** Called once a pass has read the tasks and plans; a test writes them there. */
+  afterRead?: (() => Promise<void>) | undefined;
 } = {};
 
 export function writeSchedulerLine(line: string): void {
@@ -1290,6 +1292,7 @@ async function runPass(ctx: TickContext): Promise<void> {
     tasks: await listAll(ctx.store, "task"),
     plans: await listAll(ctx.store, "plan"),
   };
+  await schedulerTestHooks.afterRead?.();
   for (const repository of repositories) {
     try {
       await scheduleRepository(ctx, repository, snapshot);

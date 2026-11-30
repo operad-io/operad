@@ -1814,6 +1814,12 @@ the row fields.
 | T-0880-M3 | packages/dev/src/flaky.ts | the flaky-tests plan of a repository with no confirmed plan started at `off`, not the repository's level | `a flaky test proposes a task > a repository without any plan gets the flaky-tests plan, once, at the default level` |
 | T-0880-M4 | packages/dev/src/index.ts | the tick no longer registered the repositories Setup Dev asked for | `a repository Setup Dev registers in a running serve > gets its confirmed task started without a restart, with dev on before approval` |
 | T-0880-M5 | packages/dev/skills/setup/SKILL.md | the guide told the bot to keep `autoDefault` at `off` | `the Setup Dev page > the guide proposes no auto level, so new plans start at the default` |
+| T-0886-M1 | packages/dev/src/service.ts | a recount wrote the counts of the tasks its caller had read, not of those read under the lock | `a write that lands while a pass holds older reads > a task added during a pass stays counted and its plan can be confirmed` |
+| T-0886-M2 | packages/dev/src/service.ts | a recount wrote the plan without the repository lock | `a write that lands while a pass holds older reads > a recount waits for the repository lock and keeps what its holder wrote` |
+| T-0886-M3 | packages/dev/src/service.ts | the finished mark was written without looking for open tasks | `a write that lands while a pass holds older reads > a plan given a new task during a pass is not marked finished` |
+| T-0886-M4 | packages/dev/src/actions.ts | `dev:priority` on a plan at auto off suggested `--level merge` again | `dev actions > priority on a plan whose auto level is off says the scheduler will not start it` |
+| T-0886-M5 | packages/dev/src/service.ts | a recount that gave up on a held repository lock failed its caller | `a write that lands while a pass holds older reads > a recount that gives up on a held lock leaves the counts and does not fail` |
+| T-0886-M6 | packages/dev/src/service.ts | a recount of a removed repository's plan failed its caller | `a write that lands while a pass holds older reads > a recount of a removed repository's plan leaves the counts and does not fail` |
 
 ## T-0873 — guides ask in the chat and name no operad command
 

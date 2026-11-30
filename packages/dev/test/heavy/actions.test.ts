@@ -299,7 +299,7 @@ describe("dev actions", () => {
       actor: ACTOR,
     });
     expect(run.value).toBe(
-      "P-0001-work has auto off: the scheduler does not start its tasks; run operad dev:auto P-0001-work --level merge",
+      "P-0001-work has auto off: the scheduler does not start its tasks; run operad dev:auto P-0001-work --level run",
     );
     await registry.runAction("dev/auto", { level: "merge" }, {
       object: await getPlan(store, plan.id),
