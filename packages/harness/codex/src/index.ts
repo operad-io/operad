@@ -538,6 +538,19 @@ export function createCodexHarnessPlugin(options: CodexHarnessOptions = {}) {
                 if (question.isSecret === true) answers[question.id] = [];
               }
               const asked = personQuestions(request);
+              // No fact may hold a stored secret: a form that quotes one is not
+              // asked. The agent's own strings are read, before any is cut.
+              const quoted = asked.flatMap((question) => [
+                question.id,
+                question.question,
+                question.header ?? "",
+                ...(question.options ?? []).flatMap((option) => [option.label, option.description ?? ""]),
+              ]);
+              if (storeSecrets.some((secret) => secret.length > 0 && quoted.some((value) => value.includes(secret)))) {
+                for (const question of asked) answers[question.id] = [];
+                void ctx.logger.write("the question holds a secret value, so nobody is asked about it");
+                return answers;
+              }
               const questions = askQuestions(
                 asked.map((question) => ({
                   id: question.id,

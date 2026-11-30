@@ -149,7 +149,9 @@ options, and codex has no multiple choice. After the grace the request is left
 unanswered, the app-server is ended, and the late answer reaches the resumed
 thread in the step's prompt.
 A question whose `isSecret` is true is answered empty and never asked, so a
-secret answer never reaches the pending item or the fact log. `isBlocking` and
+secret answer never reaches the pending item or the fact log. A form that holds
+a stored secret value in a question's id, text, header, option label or option
+description is answered empty and never asked either. `isBlocking` and
 `autoResolutionMs` do not skip the other questions: every one waits for the
 person with the kernel's usual grace. An app-server that sends the
 method when no question is expected gets the method-not-found error, as before.

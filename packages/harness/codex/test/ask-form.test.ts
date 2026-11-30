@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  FileSecretStore,
   MemoryPluginStore,
   PluginRegistry,
   Runner,
@@ -134,7 +135,7 @@ async function setup(questions?: readonly Record<string, unknown>[]) {
     await questionOpened(log, info.runId, run, responses);
     return { run };
   };
-  return { log, registry, runId: info.runId, flow: found.flow, marker, runner, sent, responses, ask };
+  return { root, log, registry, runId: info.runId, flow: found.flow, marker, runner, sent, responses, ask };
 }
 
 test("a codex question is a pending form on the chat, and the answer reaches codex", async () => {
@@ -184,6 +185,29 @@ test("beside a secret question the others are asked, and the secret one stays em
   expect(await run).toBe("ended");
   expect(env.responses()).toEqual([{ answers: { token: { answers: [] }, name: { answers: ["operad"] } } }]);
 }, 30_000);
+
+const STORED = 'store"d-value\\1234567890';
+const PLAIN = { id: "name", header: "Name", question: "What name?", options: [{ label: "operad", description: "the project" }] };
+
+for (const [field, holding] of [
+  ["id", { ...PLAIN, id: STORED }],
+  ["text", { ...PLAIN, question: `Deploy with token ${STORED}?` }],
+  ["text past the cut", { ...PLAIN, question: `${"x".repeat(600)} ${STORED}` }],
+  ["header", { ...PLAIN, header: STORED }],
+  ["choice label", { ...PLAIN, options: [{ label: STORED, description: "the project" }] }],
+  ["choice description", { ...PLAIN, options: [{ label: "operad", description: `uses ${STORED}` }] }],
+] as const) {
+  test(`a form with a stored secret in a question's ${field} is answered empty and never asked`, async () => {
+    const other = { ...PLAIN, id: "other" };
+    const env = await setup([other, holding]);
+    await new FileSecretStore({ home: env.root, plugin: "codex" }).set("TOKEN", STORED);
+    expect(await env.runner(new FakeTimer()).run()).toBe("ended");
+    expect(env.responses()).toEqual([{ answers: { other: { answers: [] }, [holding.id]: { answers: [] } } }]);
+    const list = await facts(env.log, env.runId);
+    expect(list.filter((fact) => fact.kind === "ask_opened")).toEqual([]);
+    expect(JSON.stringify(list)).not.toContain(JSON.stringify(STORED).slice(1, -1));
+  }, 30_000);
+}
 
 test("silence while a question is open is not a stall, and silence after the answer is", async () => {
   const root = await tempRoot();
