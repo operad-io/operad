@@ -13,7 +13,7 @@ import { added, hasSkill, isDirectory, skillsInside } from "@operad-io/chat";
 import { defaultAccess as builtInAccess } from "@operad-io/access-match";
 import { readKeptWorkers, withLockFile, writeFileAtomicSync } from "@operad-io/engine/platform";
 import { MEMORY_SKILL_DIR, ensureMemoryLayout, memoryEnabled, wikiDirectoryOfHome } from "@operad-io/memory";
-import { configPath, isMissingFile, isRecord, prepareSettings, type ActionArgsSchema, type HarnessCapabilities, type JsonValue, type ObjectStore } from "@operad-io/engine";
+import { configPath, isMissingFile, isRecord, modelIds, prepareSettings, type ActionArgsSchema, type HarnessCapabilities, type HarnessEfforts, type HarnessModels, type JsonValue, type ObjectStore } from "@operad-io/engine";
 
 /** The object type of a bot. */
 export const BOT_TYPE = "bot";
@@ -943,15 +943,45 @@ export function resolveBot(
   };
 }
 
+/** The agent a bot with none set prefers while it is signed in (ADR 0030 D20). */
+const PREFERRED_AGENT = "claude";
+
+/** What choosing the agent of a new chat reads. */
+export interface NewChatChoice {
+  /** The loaded agents that are on this machine, in the order the home loads them. */
+  readonly harnesses: readonly string[];
+  /** The access level the chat starts at. */
+  readonly level: string;
+  /** The model and effort the chat starts with, when something sets them. */
+  readonly model?: string | undefined;
+  readonly effort?: string | undefined;
+  /** Left out when the host cannot say; then every agent counts as carrying the level. */
+  readonly capabilities?: ((harness: string) => HarnessCapabilities | undefined) | undefined;
+  readonly models?: ((harness: string) => HarnessModels | undefined) | undefined;
+  readonly efforts?: ((harness: string) => HarnessEfforts | undefined) | undefined;
+  readonly signedIn?: ((harness: string) => boolean | undefined | Promise<boolean | undefined>) | undefined;
+}
+
 /**
- * The agent a chat gets when nothing names one: the first loaded agent that can
- * carry the level, else the first loaded one (a refusal then names the levels).
+ * The agent a chat gets when nothing names one: claude when it is signed in and
+ * can take the chat's level, model and effort; else the first loaded agent that
+ * can carry the level, else the first loaded one (a refusal then names the
+ * levels). A model claude does not list keeps the chat off claude, on pi unless
+ * only another agent lists it.
  */
-export function defaultAgent(
-  harnesses: readonly string[],
-  capabilities: Readonly<Record<string, HarnessCapabilities>> | undefined,
-  level: string,
-): string | undefined {
-  if (capabilities === undefined) return harnesses[0];
-  return harnesses.find((name) => (capabilities[name]?.accessLevels ?? []).includes(level)) ?? harnesses[0];
+export async function newChatAgent(choice: NewChatChoice): Promise<string | undefined> {
+  const { harnesses, level, model, effort, capabilities } = choice;
+  const carries = (name: string): boolean =>
+    capabilities === undefined || (capabilities(name)?.accessLevels ?? []).includes(level);
+  const first = harnesses.find(carries) ?? harnesses[0];
+  if (!harnesses.includes(PREFERRED_AGENT)) return first;
+  const lists = (name: string): boolean => model !== undefined && modelIds(choice.models?.(name)).includes(model);
+  if (model !== undefined && !lists(PREFERRED_AGENT)) {
+    const others = harnesses.filter((name) => name !== PREFERRED_AGENT && carries(name));
+    const pi = others.find((name) => name === "pi");
+    return (pi !== undefined && lists(pi) ? pi : others.find(lists)) ?? pi ?? first;
+  }
+  const takesEffort = effort === undefined || (choice.efforts?.(PREFERRED_AGENT)?.list.includes(effort) ?? false);
+  if (!carries(PREFERRED_AGENT) || !takesEffort) return first;
+  return (await choice.signedIn?.(PREFERRED_AGENT)) === true ? PREFERRED_AGENT : first;
 }

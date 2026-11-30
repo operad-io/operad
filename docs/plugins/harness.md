@@ -76,6 +76,8 @@ A model's `capabilities` is a list of `vision` (accepts images), `reasoning`, `t
 
 A chat reads `capabilities.takesMessagesMidRun` through `ctx.harnessCapabilities`; a step reads the inbox the chat passes in its params with `inboxOf(params)` from `@operad-io/harness-process`. The listener answers false when the run can no longer take a message, so the host does not count it as taken. `claude`, `pi` and `codex` declare it.
 
+An action, a `standing` hook and a source may ask `signedIn(<plugin>)`; a `standing` hook and a source also read `harnessCapabilities`, `harnessModels` and `harnessEfforts` by plugin name. The `bot` plugin chooses a new chat's agent with them.
+
 A source reads `capabilities.backgroundModel` through `ctx.harnessCapabilities`, beside `ctx.harnesses`; a bot's memory tidy uses it when the bot sets no `backgroundModel` of its own. `claude` declares `haiku`; `pi` and `codex` leave it unset.
 
 A chat reads `capabilities.accessLevels` the same way. `claude` and `pi` list `plan`, `ask`, `edits` and `full`; `codex` lists none, so a chat at any level refuses the reply at its start with a message naming the level.

@@ -698,8 +698,9 @@ The step's results and the model-error rules are in
 ### The `claude` settings
 
 `claude` runs `claude`, Anthropic's coding agent. A new home
-enables it only when `claude` is on `PATH`; enable it later with
-`operad plugin enable claude`.
+enables it only when `claude` is found. Installed later, a running
+`operad serve` enables it by itself, unless `config.json` already names it;
+`operad plugin enable claude` does the same by hand.
 
 Outside a workspace checkout, enabling installs `@operad-io/harness-claude` and
 the Agent SDK client it needs into a Bun project under `~/.operad/plugins`,

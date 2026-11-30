@@ -1,4 +1,7 @@
+import { addAgentFolders } from "./agent-path.ts";
+import { watchForAgent, watchTimer } from "./agent-watch.ts";
 import {
+  ADOPTED_AGENT,
   INIT_HARNESS_PLUGINS,
   INSTALL_AFTER_START,
   INSTALL_ON_ENABLE,
@@ -94,6 +97,7 @@ import {
   rotateHttpToken,
   serve,
   serveLockPath,
+  addOfferedPlugin,
   setPluginEnabled,
   shareOptionalPlugins,
   shareStandInPlugins,
@@ -1104,7 +1108,7 @@ function systemDoctorEnv(home: string, io: CliIo): DoctorEnv & { close(): Promis
       if (host.length === 0) return undefined;
       const probe = Bun.spawn(
         ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host, "true"],
-        { stdin: "ignore", stdout: "ignore", stderr: "ignore" },
+        { env: process.env, stdin: "ignore", stdout: "ignore", stderr: "ignore" },
       );
       return { host, reachable: (await probe.exited) === 0 };
     },
@@ -2392,6 +2396,7 @@ async function commandServe(
   let outcome = "stopped" as "stopped" | "reload";
   let unreleased: HttpStopError | undefined;
   let watch: CodeWatch | undefined;
+  let stopAgentWatch: (() => void) | undefined;
   const installStop = new AbortController();
   let installing: Promise<void> | undefined;
   // What clients asked to install. A reload would end it, so a reload waits.
@@ -2526,6 +2531,22 @@ async function commandServe(
       outcome = "reload";
       controller.abort();
     });
+    const every = watchTimer();
+    const namesAgent = context.config.plugins.some(
+      (entry) => entry.name === ADOPTED_AGENT || entry.module === defaultPluginModule(ADOPTED_AGENT),
+    );
+    if (every !== undefined && !namesAgent && !controller.signal.aborted) {
+      stopAgentWatch = watchForAgent({
+        every,
+        present: () => commandPresent(ADOPTED_AGENT),
+        // The write of config.json is what reloads serve, once the install is over.
+        adopt: () => {
+          plugins.adopt(ADOPTED_AGENT).catch((error: unknown) => {
+            io.error(`operad: ${messageOf(error)}\n`);
+          });
+        },
+      });
+    }
     await serve({
       home: context.home,
       lock,
@@ -2547,6 +2568,7 @@ async function commandServe(
     });
   } finally {
     serveStage("stopping");
+    stopAgentWatch?.();
     installStop.abort();
     await installing?.catch((error: unknown) => {
       io.error(`operad: ${messageOf(error)}\n`);
@@ -3174,7 +3196,10 @@ export function pluginAdminFor(
   } = {},
   /** Holds the installs; `serve` waits for them before a reload and ends them at a stop. */
   installs: PluginInstalls = new PluginInstalls(),
-): PluginAdmin {
+): PluginAdmin & {
+  /** Installs a shipped plugin the file does not name and turns it on (ADR 0012 D8). */
+  readonly adopt: (name: string) => Promise<void>;
+} {
   const loaded = new Map<string, PluginIdentity | null>();
   /** The configured plugins, then the shipped optional ones the file does not name. */
   const rowsNow = async (): Promise<(PluginInfo & { readonly key: string })[]> => {
@@ -3221,6 +3246,40 @@ export function pluginAdminFor(
       return { plugin: found.plugin, enabled: found.enabled, missing: found.missing };
     },
     installs: () => installs.list(),
+    adopt: async (name) => {
+      const failed = async (error: unknown): Promise<void> => {
+        if (installs.stopping) return;
+        const reason = messageOf(error).replace(/\s+/g, " ").trim();
+        await createPluginLogger(context.storeRoot, name, "install").write(`not set up: ${reason}`);
+      };
+      await installs
+        .run({
+          key: switchKey(name),
+          name,
+          later: async (outcome) => {
+            if ("error" in outcome) await failed(outcome.error);
+          },
+          work: async (report) => {
+            await installPluginPackage({
+              home: context.home,
+              entry: { name, module: defaultPluginModule(name), enabled: true, settings: {} },
+              ...(installRun === undefined ? {} : { run: installRun }),
+              from: places.from,
+              onPackage: report.package,
+              onInstall: report.started,
+              onProgress: (_plugin, line) => report.progress(line),
+              signal: report.signal,
+            });
+            report.signal.throwIfAborted();
+            // A person's own entry, written meanwhile, stands.
+            await addOfferedPlugin(context.home, name, true, pluginOffer(context.home));
+            const row = (await rowsNow()).find((item) => item.key === name);
+            if (row === undefined) throw new ViewError("not-found", `plugins.${name}: no such plugin`);
+            return publicRow(row);
+          },
+        })
+        .catch(failed);
+    },
     install: async (specifier, options) => {
       if (!options.confirmed) {
         throw new ViewError(
@@ -3318,6 +3377,10 @@ export function pluginAdminFor(
         if (unwritten !== undefined) {
           confirmOff();
           await endInstall();
+          // `serve` would turn this one on again, so the switch off is written.
+          if (key === ADOPTED_AGENT && commandPresent(key)) {
+            await addOfferedPlugin(context.home, key, false, pluginOffer(context.home));
+          }
         }
         const plugin = unwritten === undefined ? await change() : publicRow(unwritten);
         installs.forget(switchKey(key));
@@ -3814,6 +3877,8 @@ export async function main(
   const home = options.home ?? defaultOperadHome();
   const tty = options.isTTY ?? (isatty(1) && isatty(0));
   const command = args[0];
+  // Before anything looks for an agent, here or in a process this one starts.
+  addAgentFolders();
 
   try {
     if (command === "--version" || command === "-V") {

@@ -31,6 +31,13 @@ export const INSTALL_ON_ENABLE: readonly string[] = ["claude", "terminal"];
 export const INSTALL_AFTER_START: readonly string[] = ["terminal"];
 
 /**
+ * The shipped agent plugin `serve` turns on by itself once the agent's command
+ * is there, in a home whose `config.json` does not name it (ADR 0012 D8). Its
+ * name is the command's.
+ */
+export const ADOPTED_AGENT = "claude";
+
+/**
  * What stands in for a package that is not installed, by module name: for
  * those of `INSTALL_ON_ENABLE`, a plugin for `terminal` and for `claude` its
  * setup guide alone, a copy of the package's own; for radian, which operad no

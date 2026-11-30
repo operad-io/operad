@@ -51,7 +51,9 @@ function fakeClaude(
   const lines = ["#!/bin/sh"];
   if (emptyFirst !== undefined) {
     lines.push(
-      `count=$(cat '${emptyFirst}' 2>/dev/null || echo 0)`,
+      // Shell builtins only: the probe runs with the test's PATH, which holds no `cat`.
+      "count=0",
+      `if [ -f '${emptyFirst}' ]; then read -r count < '${emptyFirst}'; fi`,
       "count=$((count + 1))",
       `printf '%s' "$count" > '${emptyFirst}'`,
       'if [ "$count" -eq 1 ]; then exit 0; fi',

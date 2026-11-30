@@ -25,6 +25,8 @@ import {
   type ActionTypeDefinition,
   type ClientApi,
   type HarnessCapabilities,
+  type HarnessEfforts,
+  type HarnessModels,
   type JsonValue,
   type ObjectRow,
   type ObjectStore,
@@ -54,6 +56,7 @@ import {
   BOT_TYPE,
   BotError,
   ensureBotMemory,
+  newChatAgent,
   readBots,
   workingDirectory,
   type BotSettings,
@@ -628,21 +631,32 @@ export interface TidySourceContext {
   readonly facts?: SourceContext["facts"] | undefined;
   readonly harnesses?: readonly string[] | undefined;
   readonly harnessCapabilities?: ((harness: string) => HarnessCapabilities | undefined) | undefined;
+  readonly harnessModels?: ((harness: string) => HarnessModels | undefined) | undefined;
+  readonly harnessEfforts?: ((harness: string) => HarnessEfforts | undefined) | undefined;
+  readonly signedIn?: ((harness: string) => boolean | undefined | Promise<boolean | undefined>) | undefined;
   /** How the check reads its work; a test replaces it to see whether it ran. */
   readonly work?: ((store: ObjectStore, bot: string, cwd: string) => Promise<TidyWork>) | undefined;
 }
 
-function backgroundModel(
+async function backgroundModel(
   settings: BotSettings,
   ctx: TidySourceContext,
-): string | undefined {
+): Promise<string | undefined> {
   if (typeof settings.backgroundModel === "string" && settings.backgroundModel.length > 0) {
     return settings.backgroundModel;
   }
-  // The chat starts at "ask": the first agent that carries it, else the first loaded one.
+  // The chat starts at "ask".
   const harness = settings.harness ??
-    ctx.harnesses?.find((name) => (ctx.harnessCapabilities?.(name)?.accessLevels ?? []).includes("ask")) ??
-    ctx.harnesses?.[0];
+    (await newChatAgent({
+      harnesses: ctx.harnesses ?? [],
+      level: "ask",
+      model: settings.model,
+      effort: settings.effort,
+      capabilities: ctx.harnessCapabilities,
+      models: ctx.harnessModels,
+      efforts: ctx.harnessEfforts,
+      signedIn: ctx.signedIn,
+    }));
   return harness === undefined ? undefined : ctx.harnessCapabilities?.(harness)?.backgroundModel;
 }
 
@@ -884,7 +898,7 @@ export class BotTidySource {
       auto,
     };
     await this.put(bot, running, "source:bot/tidy");
-    const model = backgroundModel(settings, this.ctx);
+    const model = await backgroundModel(settings, this.ctx);
     let chatId: string | undefined;
     // The tidy never changes the person's instructions: read-only until the run's commit.
     lockInstructions(join(cwd, "memory"));

@@ -52,6 +52,7 @@ export function programAnswerer(command: readonly string[], timeoutMs = 120_000)
   return async (input) => {
     const child = Bun.spawn({
       cmd: [...command],
+      env: process.env,
       stdin: new Blob([JSON.stringify(input)]),
       stdout: "pipe",
       stderr: "ignore",

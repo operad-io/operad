@@ -104,3 +104,4 @@ the row fields.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0831-M8 | packages/terminal/src/host.ts | the terminal kept the first answer about agents | `starting a terminal > offers an agent installed while it runs` |
+| T-0891-M18 | packages/terminal/src/folders.ts | git was spawned without an environment | `a process a package starts > is given an environment, so it sees PATH as it is now` (`scripts/test/spawn-env.test.ts`) |
