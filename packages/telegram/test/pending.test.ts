@@ -44,7 +44,7 @@ function actionInfo(plugin: string, action: string, noteRequired: boolean): View
 class StubClient {
   items: PendingItem[] = [];
   readonly acts: { name: string; id: string | undefined; note?: string | undefined; actor: unknown }[] = [];
-  readonly answers: { runId: string; waitId: string; choice: string | undefined; note?: string | undefined; actor: unknown }[] = [];
+  readonly answers: { runId: string; waitId: string; choice: string | undefined; note?: string | undefined; answers?: unknown; actor: unknown }[] = [];
   /** Refuse every act and answer, as the client does for an item already answered. */
   refuse = false;
   /** What the history section of a chat reads. */
@@ -114,6 +114,7 @@ class StubClient {
           waitId: options.waitId,
           choice: options.choice,
           note: options.note,
+          answers: options.answers,
           actor: options.actor,
         });
         this.items = this.items.filter((item) => item.waitId !== options.waitId);
@@ -789,6 +790,268 @@ describe("pending items go to Telegram", () => {
     expect(written["fresh//42"]).toBeDefined();
     expect(written["run-0/wait:0/42"]).toBeUndefined();
     expect(written[`run-${PENDING_STATE_MAX - 1}/wait:${PENDING_STATE_MAX - 1}/42`]).toBeDefined();
+    await w.close();
+  });
+});
+
+/** A step's form waiting in `chat`, with the object's actions beside it as a login has them. */
+function form(chat: string | undefined, questions: NonNullable<PendingItem["questions"]>, choices: readonly string[] = []): PendingItem {
+  return item({
+    runId: "r-form",
+    waitId: "w-form",
+    flow: "bot:login",
+    kind: "run",
+    prompt: "Set up the agent",
+    questions,
+    choices,
+    object: "bot:default",
+    actions: [ACT_MERGE],
+    covers: [`chat:${chat}`],
+  });
+}
+
+const buttons = (request: { readonly keyboard?: readonly (readonly { readonly text: string }[])[] | undefined } | undefined) =>
+  request?.keyboard?.map((row) => row.map((button) => button.text));
+
+describe("free-text questions in Telegram", () => {
+  test("a text question has no action button, and a reply to it is the answer", async () => {
+    const { w, api, chat, client, sender, source } = await setup();
+    client.items = [form(chat, [{ id: "value", text: "Which host?", freeText: true, url: "https://example.com/h", code: "AB-12" }])];
+    await sender.sync();
+    expect(api.sent).toHaveLength(1);
+    expect(api.sent[0]?.keyboard).toBeUndefined();
+    expect(api.sent[0]?.text).toBe(
+      "Set up the agent\n\nWhich host?\n\nhttps://example.com/h\n\nAB-12\n\nReply to this message with your answer.",
+    );
+    const card = 9_000 + api.sent.length;
+
+    api.updates = [replyUpdate(401, 42, 555, "example.org", card)];
+    await source.poll();
+    expect(client.answers).toEqual([
+      {
+        runId: "r-form",
+        waitId: "w-form",
+        choice: undefined,
+        answers: [{ id: "value", text: "example.org" }],
+        actor: { via: "telegram", id: "42" },
+      },
+    ]);
+    expect(client.acts).toEqual([]);
+    expect(api.edits.at(-1)).toMatchObject({ messageId: card });
+    expect(api.edits.at(-1)?.text).toEndWith("answered: example.org");
+    expect(allMessages(w.store, chat ?? "").map((message) => message.text)).toEqual(["hello"]);
+
+    api.updates = [replyUpdate(402, 42, 555, "again", card)];
+    await source.poll();
+    expect(api.sent.at(-1)?.text).toBe("already answered: example.org");
+    expect(client.answers).toHaveLength(1);
+    await w.close();
+  });
+
+  test("a question with choices and free text has buttons, and a tap or a reply answers it", async () => {
+    const questions = [
+      { id: "model", text: "Which model?", freeText: true, choices: [{ label: "small", description: "Fast" }, { label: "large" }] },
+    ];
+    for (const how of ["tap", "reply"] as const) {
+      const { w, api, chat, client, sender, source } = await setup();
+      client.items = [form(chat, questions, ["small", "large"])];
+      await sender.sync();
+      expect(buttons(api.sent[0])).toEqual([["small"], ["large"]]);
+      expect(api.sent[0]?.text).toBe(
+        "Set up the agent\n\nWhich model?\n\nsmall: Fast\n\nReply to this message to answer in your own words.",
+      );
+      const card = 9_000 + api.sent.length;
+      api.updates = [how === "tap" ? tap(411, 42, 555, card, "o:1") : replyUpdate(411, 42, 555, "medium", card)];
+      await source.poll();
+      expect(client.answers.map((answer) => [answer.choice, answer.answers])).toEqual([
+        [undefined, [how === "tap" ? { id: "model", choices: ["large"] } : { id: "model", text: "medium" }]],
+      ]);
+      expect(api.edits.at(-1)?.text).toEndWith(how === "tap" ? "answered: large" : "answered: medium");
+      await w.close();
+    }
+  });
+
+  test("a form of several questions is one message each, and the last answer sends them all", async () => {
+    const { w, api, chat, client, ctx, sender, source } = await setup();
+    client.items = [
+      form(chat, [
+        { id: "name", text: "What name?", freeText: true },
+        { id: "size", text: "What size?", choices: [{ label: "small" }, { label: "large" }] },
+      ]),
+    ];
+    await sender.sync();
+    expect(api.sent.map((request) => request.text)).toEqual([
+      "Set up the agent\n\nWhat name?\n\nReply to this message with your answer.",
+      "What size?",
+    ]);
+    expect(api.sent.map(buttons)).toEqual([undefined, [["small"], ["large"]]]);
+    const [first, second] = [9_001, 9_002];
+
+    // A question with only choices takes no reply: that text is an ordinary message.
+    api.updates = [replyUpdate(420, 42, 555, "huge", second)];
+    await source.poll();
+    expect(allMessages(w.store, chat ?? "").map((message) => message.text)).toEqual(["hello", "huge"]);
+
+    api.updates = [tap(421, 42, 555, second, "o:1")];
+    await source.poll();
+    expect(client.answers).toEqual([]);
+    expect(api.edits.map((edit) => [edit.messageId, edit.text])).toEqual([[second, "What size?\n\nanswered: large"]]);
+    api.updates = [tap(422, 42, 555, second, "o:0")];
+    await source.poll();
+    expect(api.callbacks.at(-1)?.text).toBe("already answered: large");
+
+    // A new process holds the answer given before it started.
+    await sender.sync();
+    expect(api.edits).toHaveLength(1);
+    const later = new PendingSender(ctx, { api });
+    const reply = replyUpdate(423, 42, 555, "blue", first).message;
+    if (reply === undefined) throw new Error("no reply");
+    await later.handleReply(reply);
+    expect(client.answers.map((answer) => answer.answers)).toEqual([
+      [
+        { id: "size", choices: ["large"] },
+        { id: "name", text: "blue" },
+      ],
+    ]);
+    expect(api.edits.slice(1).map((edit) => [edit.messageId, edit.text.split("\n\n").at(-1)]).sort()).toEqual([
+      [first, "answered: blue"],
+      [second, "answered: large"],
+    ]);
+    await w.close();
+  });
+
+  test("a form answered elsewhere closes every message, also one with a kept answer", async () => {
+    const { w, api, chat, client, sender, source } = await setup();
+    client.items = [
+      form(chat, [
+        { id: "a", text: "First?", freeText: true },
+        { id: "b", text: "Second?", freeText: true },
+      ]),
+    ];
+    await sender.sync();
+    api.updates = [replyUpdate(431, 42, 555, "one", 9_001)];
+    await source.poll();
+    client.items = [];
+    await sender.sync();
+    expect(api.edits.slice(1).map((edit) => edit.text.split("\n\n").at(-1))).toEqual(["answered", "answered"]);
+    expect(client.answers).toEqual([]);
+    await w.close();
+  });
+
+  test("a refused form leaves the last question open to answer again", async () => {
+    const { w, api, chat, client, sender, source } = await setup();
+    client.items = [form(chat, [{ id: "a", text: "First?", freeText: true }])];
+    await sender.sync();
+    client.refuse = true;
+    api.updates = [replyUpdate(441, 42, 555, "one", 9_001)];
+    await source.poll();
+    expect(api.sent.at(-1)?.text).toBe("already answered");
+    expect(api.edits).toEqual([]);
+    client.refuse = false;
+    api.updates = [replyUpdate(442, 42, 555, "two", 9_001)];
+    await source.poll();
+    expect(client.answers.map((answer) => answer.answers)).toEqual([[{ id: "a", text: "two" }]]);
+    await w.close();
+  });
+
+  test("an answer too long for a form is refused and not kept", async () => {
+    const { w, api, chat, client, sender, source } = await setup();
+    client.items = [
+      form(chat, [
+        { id: "a", text: "First?", freeText: true },
+        { id: "b", text: "Second?", freeText: true },
+      ]),
+    ];
+    await sender.sync();
+    api.updates = [replyUpdate(451, 42, 555, "x".repeat(4_001), 9_001)];
+    await source.poll();
+    expect(api.sent.at(-1)?.text).toBe("An answer holds at most 4000 characters.");
+    expect(readPending(w.home)["r-form/w-form/555/0"]?.given).toBeUndefined();
+    expect(api.edits).toEqual([]);
+    await w.close();
+  });
+
+  test("a question's message that did not go is sent by the next pass, and no other is sent again", async () => {
+    const { w, api, chat, client, sender } = await setup();
+    client.items = [
+      form(chat, [
+        { id: "a", text: "First?", freeText: true },
+        { id: "b", text: "Second?", freeText: true },
+        { id: "c", text: "Third?", freeText: true },
+      ]),
+    ];
+    const send = api.sendMessage.bind(api);
+    let failing = true;
+    api.sendMessage = async (request) => {
+      if (failing && request.text.startsWith("Second?")) throw new Error("offline");
+      return send(request);
+    };
+    await sender.sync();
+    expect(api.sent).toHaveLength(1);
+    failing = false;
+    await sender.sync();
+    await sender.sync();
+    expect(api.sent.map((request) => request.text.split("\n\n").at(-2))).toEqual(["First?", "Second?", "Third?"]);
+    expect(await sender.prepare(chat ?? "")).toBe("1 waiting; 1 already sent");
+    await w.close();
+  });
+
+  test("a form with several choices to pick and no free text is answered in the app", async () => {
+    const { w, api, chat, client, sender, source } = await setup();
+    client.items = [
+      form(chat, [
+        { id: "a", text: "First?", freeText: true },
+        { id: "b", text: "Which ones?", multiple: true, choices: [{ label: "x" }, { label: "y" }] },
+      ]),
+    ];
+    await sender.sync();
+    expect(api.sent.map((request) => [request.text, request.keyboard])).toEqual([
+      ["Set up the agent\n\nAnswer this in the app.", undefined],
+    ]);
+    api.updates = [replyUpdate(461, 42, 555, "x", 9_001)];
+    await source.poll();
+    expect(client.answers).toEqual([]);
+    expect(allMessages(w.store, chat ?? "").map((message) => message.text)).toEqual(["hello", "x"]);
+    await w.close();
+  });
+
+  test("a question of several choices with free text lists them and takes a reply", async () => {
+    const { w, api, chat, client, sender } = await setup();
+    client.items = [
+      form(chat, [{ id: "b", text: "Which ones?", multiple: true, freeText: true, choices: [{ label: "x" }, { label: "y" }] }]),
+    ];
+    await sender.sync();
+    expect(api.sent[0]?.keyboard).toBeUndefined();
+    expect(api.sent[0]?.text).toBe("Set up the agent\n\nWhich ones?\n\nx\n\ny\n\nReply to this message with your answer.");
+    await w.close();
+  });
+
+  test("a plain message while a text question waits goes to the chat", async () => {
+    const { w, api, chat, client, sender, source } = await setup();
+    client.items = [form(chat, [{ id: "value", text: "Which host?", freeText: true }])];
+    await sender.sync();
+    api.updates = [update(471, 42, 555, "what do you mean?")];
+    await source.poll();
+    expect(client.answers).toEqual([]);
+    expect(allMessages(w.store, chat ?? "").map((message) => message.text)).toEqual(["hello", "what do you mean?"]);
+    await w.close();
+  });
+
+  test("a form with a secret question among others is one message whose reply is dropped", async () => {
+    const { w, api, chat, client, sender, source } = await setup();
+    client.items = [
+      form(chat, [
+        { id: "name", text: "Name?", freeText: true },
+        { id: "key", text: "Key?", freeText: true, secret: true },
+      ]),
+    ];
+    await sender.sync();
+    expect(api.sent).toHaveLength(1);
+    api.updates = [replyUpdate(481, 42, 555, "sk-secret-0892", 9_001)];
+    await source.poll();
+    expect(client.answers).toEqual([]);
+    expect(allMessages(w.store, chat ?? "").map((message) => message.text)).toEqual(["hello"]);
+    expect(readFileSync(telegramPendingPath(w.home), "utf8")).not.toContain("sk-secret-0892");
     await w.close();
   });
 });
