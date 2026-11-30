@@ -168,7 +168,8 @@ describe("operad command", () => {
       expect(first.text()).toContain("created");
       expect(first.text()).toContain("pi: pi 1.5.0");
       expect(first.text()).toContain("shell: ready");
-      expect(first.text()).toContain("dev: no repositories registered");
+      expect(first.text()).not.toContain("dev: ");
+      expect(first.text()).toEndWith("\nrun `operad` to start chatting\n");
       expect(
         JSON.parse(readFileSync(join(fresh, "config.json"), "utf8")),
       ).toMatchObject({

@@ -148,6 +148,11 @@ the transcript's data and can offer a Log in button (see
 and `pi` are recognised; with `radian` (which operad does not ship), or when pi cannot say whether an expired
 credential or the network was at fault, the line carries the agent's text.
 
+While a bot's agent can be logged in to through operad and is signed out,
+`operad pending` also holds one item for that bot, `bot "default" is not logged
+in to a model`, whose one action is `bot:login`. The bot's other actions stay on
+`operad show bot:default`.
+
 Tool output is cut in the
 transcript; the full output is in a file in the chat's directory. A reply that is
 still being written shows its unfinished text and thinking as a `tail`; `mark`
