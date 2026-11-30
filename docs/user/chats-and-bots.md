@@ -48,8 +48,10 @@ read-only chat needs. A repository chat starts at `plan`; a bot chat starts at t
 which starts at `full`. The
 access level is changed in the chat with `/access <level>` (see [Access
 level](#access-level)). `bot:chat` offers every loaded agent; its default is
-the bot's `harness`,
-or the first loaded.
+the bot's `harness`. A bot that names none uses `claude` while it is installed
+and signed in, else the first loaded agent that can take the chat's access
+level. A bot that names a model `claude` does not list stays off `claude` and
+uses `pi`, unless only another agent lists the model. A chat keeps its agent.
 
 A chat has these actions:
 
@@ -148,7 +150,9 @@ the transcript's data and can offer a Log in button (see
 and `pi` are recognised; with `radian` (which operad does not ship), or when pi cannot say whether an expired
 credential or the network was at fault, the line carries the agent's text.
 
-While a bot's agent can be logged in to through operad and is signed out,
+While a bot's agent can be logged in to through operad and is signed out
+(for a bot that names no agent, the agent its new chats would use, so there is
+none while that is `claude`)
 `operad pending` also holds one item for that bot, `bot "default" is not logged
 in to a model`, whose one action is `bot:login`. The bot's other actions stay on
 `operad show bot:default`.
@@ -308,7 +312,7 @@ MCP servers.
 | `bot.bots` | object | `{ "default": {} }` | One entry per bot name | Read when a bot is resolved, every reply. A bot removed from the map is marked removed and its chats stop answering. |
 | `bot.bots.<name>` | object | `{}` | The keys below | One bot. A name is lowercase letters, digits, `-` and `_`, and starts with a letter or digit; any other name is `bot "<name>": a name is lowercase letters, digits, "-" and "_", and starts with a letter or digit`. |
 | `bot.bots.<name>.cwd` | string | `$OPERAD_HOME/bot/<name>`, so `$OPERAD_HOME/bot/default` for `default` | A path | The working directory of the bot's chats. It must be inside `$OPERAD_HOME/bot` or outside the operad home; another path is refused when the bot is resolved. No bot's directory may hold another bot's or be the same, links followed: both bots of such a pair are refused, with a message that names them, until a `cwd` is changed; the other bots work. A bot directory has a `memory/` directory, made when missing. |
-| `bot.bots.<name>.harness` | string | the first loaded agent | A loaded agent name | The agent a new chat uses when it names none. An unloaded name is refused when a chat opens: `agent "<name>" is not loaded; the loaded ones are: …`. |
+| `bot.bots.<name>.harness` | string | `claude` while it is signed in, else the first loaded agent | A loaded agent name | The agent a new chat uses when it names none. An unloaded name is refused when a chat opens: `agent "<name>" is not loaded; the loaded ones are: …`. |
 | `bot.bots.<name>.useOwnSettings` | boolean | `false` | `true`, `false` | Every reply: when `true`, the bot's agent reads your own configuration of that agent (see [Using your own agent settings](#using-your-own-agent-settings)). The bot's access profile still refuses what it refuses. |
 | `bot.bots.<name>.skills` | array of strings | `[]` | A directory with a `SKILL.md`, a directory whose direct subdirectories each hold one (such as `~/.agents/skills`), or a `.agents` directory (such as `~/.agents`) whose `skills` directory is read that way; a relative path is under the working directory | Every reply; every skill directly inside a listed directory is given to the agent, including one added later, and the agent may read but not change it. A missing or unreadable skill is reported at the reply. |
 | `bot.bots.<name>.model` | string | the agent's default | A model the chat's agent lists | When a new chat starts; an unlisted model is refused by name. The chat can change it later with `chat:model`. |

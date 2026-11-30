@@ -1798,3 +1798,5 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0879-M14 | packages/engine/src/plugin/registry.ts | a source was not told whether an agent is signed in | `serve starts the source, which opens the chat` (`packages/bot/test/first-chat.test.ts`) |
+| T-0891-M5 | packages/engine/src/config/config.ts | adding an offered plugin overwrote an entry written meanwhile | `plugins over HTTP > an agent written off while serve adopts it stays off` (`packages/cli/test/plugins-http.test.ts`) |
+| T-0891-M13 | packages/engine/src/plugin/registry.ts | an action was not told which agent is signed in | `a bot that names no agent > uses claude once it is signed in, offers it and has no login item; an old chat keeps its agent` (`packages/bot/test/agent-choice.test.ts`) |

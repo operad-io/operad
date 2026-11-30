@@ -1,0 +1,100 @@
+// The agent of a bot that names none (ADR 0030 D19): claude while it is signed
+// in, and the login item follows the agent the bot's new chats would use.
+
+import { afterAll, describe, expect, test } from "bun:test";
+import { definePlugin, createViews, type PluginStepResult } from "@operad-io/engine";
+import { CHAT_TYPE, chatData } from "@operad-io/chat";
+import { cleanupRoots, rig } from "./support.ts";
+
+afterAll(cleanupRoots);
+
+const LEVELS = ["plan", "ask", "edits", "full"];
+
+/** pi signed out, with a login step, loaded first; claude after it, as in a home that got it later. */
+async function agents(bots: Record<string, unknown>, claude: { signedIn: boolean | undefined; levels?: string[] }) {
+  const done = (): PluginStepResult => ({ result: "done" });
+  const harness = (name: string, signedIn: () => boolean | undefined, login: boolean, levels: string[]) =>
+    definePlugin({
+      name,
+      kind: "harness",
+      version: "0.0.0",
+      capabilities: { accessLevels: levels },
+      models: { list: [`${name}/model`], default: `${name}/model` },
+      efforts: { list: [`${name}-effort`], default: `${name}-effort` },
+      signedIn: async () => signedIn(),
+      steps: [
+        { name: "agent", results: ["done"], run: done },
+        ...(login ? [{ name: "login", results: ["done"], run: done }] : []),
+      ],
+    });
+  const r = await rig(bots, [], undefined, [
+    harness("pi", () => false, true, LEVELS),
+    harness("claude", () => claude.signedIn, false, claude.levels ?? LEVELS),
+  ]);
+  const views = createViews({ registry: r.registry, store: r.store, onLog: () => undefined });
+  return {
+    ...r,
+    items: async () => (await r.registry.standing()).map((item) => item.id),
+    agentOf: async (id: string) => chatData((await r.store.get(CHAT_TYPE, id))?.data ?? {}).harness,
+    /** The agent `bot:chat` offers when a person picks none. */
+    offered: async (bot: string) => {
+      const action = (await views.get(`bot:${bot}`)).actions.find((item) => item.name === "bot:chat");
+      return action?.args?.properties?.["agent"]?.default;
+    },
+  };
+}
+
+describe("a bot that names no agent", () => {
+  test("uses claude once it is signed in, offers it and has no login item; an old chat keeps its agent", async () => {
+    const claude = { signedIn: false as boolean | undefined };
+    const r = await agents({ default: {} }, claude);
+    expect(await r.items()).toEqual(["login:default"]);
+    expect(await r.offered("default")).toBe("pi");
+    const old = await r.open("default");
+    claude.signedIn = true;
+    expect(await r.items()).toEqual([]);
+    expect(await r.offered("default")).toBe("claude");
+    expect(await r.agentOf(await r.open("default"))).toBe("claude");
+    expect(await r.agentOf(old)).toBe("pi");
+  });
+
+  test.each([false, undefined])("is not taken over by a claude whose sign-in answers %p", async (signedIn) => {
+    const r = await agents({ default: {} }, { signedIn });
+    expect(await r.agentOf(await r.open("default"))).toBe("pi");
+    expect(await r.items()).toEqual(["login:default"]);
+  });
+
+  test("keeps pi when it names a pi model", async () => {
+    const r = await agents({ default: { model: "pi/model" } }, { signedIn: true });
+    expect(await r.agentOf(await r.open("default"))).toBe("pi");
+    expect(await r.offered("default")).toBe("pi");
+    expect(await r.items()).toEqual(["login:default"]);
+  });
+
+  test("uses claude for a model claude lists", async () => {
+    const r = await agents({ default: { model: "claude/model" } }, { signedIn: true });
+    expect(await r.agentOf(await r.open("default"))).toBe("claude");
+    expect(await r.items()).toEqual([]);
+  });
+
+  test("a model given for one chat decides that chat's agent", async () => {
+    const r = await agents({ default: {} }, { signedIn: true });
+    expect(await r.agentOf(await r.open("default", { model: "pi/model" }))).toBe("pi");
+  });
+
+  test("stays off claude for an effort claude does not list", async () => {
+    const r = await agents({ default: { effort: "pi-effort" } }, { signedIn: true });
+    expect(await r.agentOf(await r.open("default"))).toBe("pi");
+  });
+
+  test("stays off a claude that cannot carry the bot's access level", async () => {
+    const r = await agents({ default: {} }, { signedIn: true, levels: ["full"] });
+    expect(await r.agentOf(await r.open("default"))).toBe("pi");
+  });
+
+  test("a bot that names an agent keeps it, and its login item", async () => {
+    const r = await agents({ default: { harness: "pi" } }, { signedIn: true });
+    expect(await r.agentOf(await r.open("default"))).toBe("pi");
+    expect(await r.items()).toEqual(["login:default"]);
+  });
+});

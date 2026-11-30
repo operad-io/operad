@@ -76,7 +76,7 @@ set is replaced or removed.
 | `EDITOR` | command | unset | An editor command line | `operad dev task edit`, when stdin is a terminal or carries no brief: the editor opens the current brief. It is run through `/bin/sh -c '<editor> "$1"'`. A non-zero exit fails the command with `"<editor>" exited with code <n>`. |
 | `VISUAL` | command | unset | An editor command line | Used only when `EDITOR` is unset. `EDITOR` set to an empty or blank value does not fall back to `VISUAL`; the command reports that no editor is set. |
 | `HOME` | path | the account's home | A directory path | The default home (`~/.operad`) and `~` expansion. |
-| `PATH` | list of directories | the account's `PATH` | Directories separated by `:` | Finding `pi`, `claude`, `codex`, git and the other programs a command starts. A command named without a `/` must be on `PATH`. |
+| `PATH` | list of directories | the account's `PATH` | Directories separated by `:` | Finding `pi`, `claude`, `codex`, git and the other programs a command starts. A command named without a `/` must be on `PATH`. `operad` appends `~/.local/bin`, `~/.claude/local`, `/opt/homebrew/bin` and `/usr/local/bin` where `PATH` lacks them, for itself and the processes it starts. |
 | `BASH_ENV` | path | unset | A file path | The pi worker deletes it from its own environment before it starts, so a shell startup file cannot change a tool call. |
 | `ENV` | path | unset | A file path | Deleted by the pi worker for the same reason. |
 | `TMPDIR` | path | the system temporary directory | A directory path | Passed to a bot's MCP server, so the server can find temporary files. |

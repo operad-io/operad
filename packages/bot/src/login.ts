@@ -21,7 +21,7 @@ import {
   type StandingItem,
   type StepContext,
 } from "@operad-io/engine";
-import { BOT_TYPE, BotError, readBots } from "./bot.ts";
+import { BOT_TYPE, BotError, newChatAgent, readBots } from "./bot.ts";
 import { noAgent } from "./no-agent.ts";
 import { updateBotsFile, validateBots } from "./proposals.ts";
 
@@ -267,8 +267,9 @@ async function chatsWaiting(
 }
 
 /**
- * The bots whose agent can log in and is not signed in. An item covers the
- * chats whose message waits for that login.
+ * The bots whose agent can log in and is not signed in; for a bot that names no
+ * agent, the agent its new chats would use. An item covers the chats whose
+ * message waits for that login.
  */
 export async function loginItems(ctx: StandingContext): Promise<readonly StandingItem[]> {
   const loaded = ctx.harnesses ?? ctx.loaded;
@@ -278,6 +279,22 @@ export async function loginItems(ctx: StandingContext): Promise<readonly Standin
   for (const [name, settings] of Object.entries(bots)) {
     const harness = loginHarness(settings.harness, loaded, canLogin);
     if (harness === undefined) continue;
+    // A bot that names no agent waits for a login only when its new chats would use that agent.
+    if (
+      (settings.harness ?? "") === "" &&
+      (await newChatAgent({
+        harnesses: loaded,
+        level: settings.accessLevel ?? "edits",
+        model: settings.model,
+        effort: settings.effort,
+        capabilities: ctx.harnessCapabilities,
+        models: ctx.harnessModels,
+        efforts: ctx.harnessEfforts,
+        signedIn: ctx.signedIn,
+      })) !== harness
+    ) {
+      continue;
+    }
     const active = await ctx.runLookup?.active(`${BOT_TYPE}:${name}`);
     if (active?.some((run) => run.flow === LOGIN_FLOW) === true) continue;
     if ((await ctx.signedIn?.(harness)) !== false) continue;

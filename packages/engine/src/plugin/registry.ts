@@ -1539,6 +1539,7 @@ export class PluginRegistry {
       models: this.loadedModels(),
       efforts: this.loadedEfforts(),
       capabilities: this.loadedCapabilities(),
+      signedIn: (harness) => this.signedInFor(harness),
       stepLoaded: (use) => this.stepIndex.has(use),
       ...(this.onCancelRun === undefined ? {} : { runs: this.runControl() }),
     };
@@ -1574,7 +1575,7 @@ export class PluginRegistry {
     }
     if (holds !== true) throw new PluginError(await this.refusalLine(found, ref, env));
     const schema =
-      found.action.argsFor?.(object, env) ?? found.action.args;
+      (await found.action.argsFor?.(object, env)) ?? found.action.args;
     const personArgs = validateActionArgs(
       schema,
       args,
@@ -1624,7 +1625,7 @@ export class PluginRegistry {
     const label = `action "${found.plugin.name}:${found.action.name}"`;
     const env = this.actionEnv(object === undefined ? undefined : { type: object.type, id: object.id });
     const personArgs = validateActionArgs(
-      (object === undefined ? undefined : found.action.argsFor?.(object, env)) ?? found.action.args,
+      (object === undefined ? undefined : await found.action.argsFor?.(object, env)) ?? found.action.args,
       args,
       label,
     );
@@ -1679,6 +1680,7 @@ export class PluginRegistry {
       models: this.loadedModels(),
       efforts: this.loadedEfforts(),
       capabilities: this.loadedCapabilities(),
+      signedIn: (harness) => this.signedInFor(harness),
       actions: object === undefined ? [] : await this.actionInfosFor(object),
       ...(object === undefined
         ? {}
@@ -2017,6 +2019,9 @@ export class PluginRegistry {
       secrets: this.secretsFor(plugin),
       loaded: this.plugins.map((item) => item.name),
       harnesses: this.loadedHarnesses(),
+      harnessCapabilities: (name) => this.loadedCapabilities()[name],
+      harnessModels: (name) => this.loadedModelFor(name),
+      harnessEfforts: (name) => this.loadedEfforts()[name],
       ...(lookup === undefined ? {} : { runLookup: lookup }),
       signedIn: (harness) => this.signedInFor(harness),
       stepLoaded: (use) => this.stepIndex.has(use),
@@ -2334,6 +2339,8 @@ export class PluginRegistry {
           return harnesses();
         },
         harnessCapabilities: (name) => this.loadedCapabilities()[name],
+        harnessModels: (name) => this.loadedModelFor(name),
+        harnessEfforts: (name) => this.loadedEfforts()[name],
         settings: this.settingsFor(plugin.name),
         secrets: this.secretsFor(plugin.name),
         emit,

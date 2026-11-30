@@ -1917,7 +1917,7 @@ export class Views {
     const schema =
       object === undefined
         ? target.action.args
-        : target.action.argsFor?.(object, env) ?? target.action.args;
+        : (await target.action.argsFor?.(object, env)) ?? target.action.args;
     let personArgs: Record<string, unknown>;
     try {
       personArgs = validateActionArgs(
@@ -2217,7 +2217,7 @@ export class Views {
       }
       if (holds !== true) continue;
       const key = keys.get(info.name);
-      const args = action.argsFor?.(object, env) ?? info.args;
+      const args = (await action.argsFor?.(object, env)) ?? info.args;
       actions.push({
         ...info,
         ...(args === undefined ? {} : { args }),
