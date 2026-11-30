@@ -95,10 +95,19 @@ const SETUP_GUIDES: Readonly<Record<string, Readonly<Record<string, string>>>> =
   },
 };
 
+/** Setup Operad Bot asks one form and acts on the answers: it leaves the person no step to check. */
+const BOT_GUIDE = "bot/skills/setup/SKILL.md";
+
 describe("the guides operad ships", () => {
   test("are the setup guides checked here and the memory skill, which asks nothing", () => {
     expect(guidesUnder("").sort()).toEqual(
-      [...Object.keys(SETUP_GUIDES), "memory/skills/memory/SKILL.md"].sort(),
+      [...Object.keys(SETUP_GUIDES), BOT_GUIDE, "memory/skills/memory/SKILL.md"].sort(),
+    );
+  });
+
+  test("Setup Operad Bot asks by the question tool", () => {
+    expect(oneLine(readFileSync(join(PACKAGES, BOT_GUIDE), "utf8"))).toContain(
+      "Ask everything missing in one form, with your question tool (`operad_ask`, or the one your agent has), and not as text in your reply.",
     );
   });
 

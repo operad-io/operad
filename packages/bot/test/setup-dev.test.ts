@@ -136,6 +136,28 @@ describe("Setup Dev", () => {
   });
 });
 
+describe("Setup Dev and the way of working", () => {
+  /** Proposes `workIn: "branch"` for a repository with this `dev.json`, approves it and reads the file. */
+  async function approvedOver(existing: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const r = await rig();
+    const path = repository(r);
+    mkdirSync(join(path, ".operad"));
+    writeFileSync(join(path, ".operad", "dev.json"), JSON.stringify(existing));
+    const proposed = JSON.stringify({ name: "repo", mainBranch: "main", workIn: "branch" });
+    await r.command("bot", "setup-dev", ["default", path], proposed);
+    await r.act(PROPOSAL_TYPE, await proposalId(r), "approve");
+    return JSON.parse(readFileSync(join(path, ".operad", "dev.json"), "utf8")) as Record<string, unknown>;
+  }
+
+  test("a dev.json that already works in separate folders keeps doing so in the proposal", async () => {
+    expect((await approvedOver({ name: "repo", workIn: "worktree" })).workIn).toBe("worktree");
+  });
+
+  test("a dev.json that chose no way takes the proposed one", async () => {
+    expect((await approvedOver({ name: "repo" })).workIn).toBe("branch");
+  });
+});
+
 describe("Setup Dev without a remote", () => {
   test("a git repository with no remote is proposed, and the file written names no remote", async () => {
     const r = await rig();
@@ -235,7 +257,8 @@ describe("the Setup Dev page", () => {
     const guide = readFileSync(join(import.meta.dir, "../../dev/skills/setup/SKILL.md"), "utf8");
     const body = renderGuide(guideBody(guide), "default", "/repo").replace(/\s+/g, " ");
     expect(body).toContain('"workIn": "branch",');
-    expect(body).toContain('`workIn` is always `"branch"`');
+    expect(body).toContain("already sets it, keep that value");
+    expect(body).toContain('Otherwise it is `"branch"`');
     expect(body).toContain("Do not ask me which way to work.");
     expect(body.replace("Do not ask me which way to work.", "")).not.toMatch(/ask[^.]*which way/i);
     expect(body).not.toContain("Offer two ways");
@@ -246,7 +269,8 @@ describe("the Setup Dev page", () => {
     const guide = readFileSync(join(import.meta.dir, "../../dev/skills/setup/SKILL.md"), "utf8");
     const body = renderGuide(guideBody(guide), "default", "/repo").replace(/\s+/g, " ");
     const report = body.slice(body.indexOf("Report."), body.indexOf("Ask me with the form to approve it"));
-    expect(report).toContain("which way of working you chose and how to switch later");
+    expect(report).toContain("which way of working is in use and how to switch later");
+    expect(report).toContain("so that work happens in my folder, one thing at a time");
     expect(report).toContain("work happens on a new branch in my folder, one thing at a time");
     expect(report).toContain("ask you to change `workIn` in `.operad/dev.json`");
     expect(report).toContain("each piece of work gets its own separate folder");

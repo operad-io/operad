@@ -60,8 +60,10 @@ and https://operad.io/llms.txt.
    - Workers and reviewer: use agents that are actually installed. If two or more are
      installed, use a different one for the reviewer than for the worker. `use` is
      `<plugin>/<step>`, such as `claude/agent`, `pi/agent`, `codex/agent`.
-   - `workIn` is always `"branch"`: the agent makes a new branch in my folder and works
-     there, one thing at a time. Do not ask me which way to work. Leave out `concurrency`.
+   - `workIn`: when {target} is a git repository whose `.operad/dev.json` already sets it,
+     keep that value and the file's `concurrency`. Otherwise it is `"branch"`: the agent
+     makes a new branch in my folder and works there, one thing at a time. Do not ask me
+     which way to work. With `"branch"`, leave out `concurrency`.
    - Leave `autoDefault` out: a task starts once I confirm it, and nothing merges without me.
    - Do not invent model names or flags. Leave `args` empty unless I give you some.
 
@@ -72,12 +74,14 @@ and https://operad.io/llms.txt.
 
 6. Report. Show me the `.operad/dev.json` you proposed, say in one line why you chose each
    check command, worker and reviewer, and list anything you were unsure about. Say in one
-   sentence, in plain words, which way of working you chose and how to switch later: work
-   happens on a new branch in my folder, one thing at a time (best not to edit the folder
-   meanwhile), and when no task is running I can ask you to change `workIn` in
-   `.operad/dev.json` so that each piece of work gets its own separate folder. Do not use
-   the words clone, worktree or concurrency. When {target} is not a git repository, say only
-   which way it works.
+   sentence, in plain words, which way of working is in use and how to switch later. With
+   `"branch"`: work happens on a new branch in my folder, one thing at a time (best not to
+   edit the folder meanwhile), and when no task is running I can ask you to change `workIn`
+   in `.operad/dev.json` so that each piece of work gets its own separate folder. With the
+   other value: each piece of work gets its own separate folder, and when no task is running
+   and no task's folder is left I can ask you to change `workIn` in `.operad/dev.json` so
+   that work happens in my folder, one thing at a time. Do not use the words clone, worktree
+   or concurrency. When {target} is not a git repository, say only which way it works.
 
 7. Ask me with the form to approve it, with the choices "Done" (I approved it), "Change
    something" and "I rejected it". On "Change something", ask what, then propose again. On "I
