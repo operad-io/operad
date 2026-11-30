@@ -29,6 +29,25 @@ Every step is recorded: `operad history <task>` shows what ran, what a test or r
 
 The keys for each part are in the sections below: [the repository and its workers](#the-repository-and-its-workers), [the gate and its checks](#the-gate-and-its-checks), [work, review, integration and cleanup](#work-review-integration-and-cleanup) and [flows and their stages](#flows-and-their-stages).
 
+## From the command line
+
+The same path can be typed, in a terminal in the repository. `request.md` holds the request and `task.md` the task's brief.
+
+```sh
+operad init                 # create the home and check the plugins; quiet about those not set up
+operad plugin enable dev    # only for a home made earlier with dev off; also turns on pool and shell
+operad dev repo add .       # register this repository
+operad dev plan add --slug hello --title "Add a greeting" < request.md
+operad dev task add --plan P-0001-hello --slug greet --title "Print the greeting" < task.md
+operad dev:confirm P-0001-hello   # its tasks may start now
+operad serve                # run the loop; it starts them, and each one waits for you at the merge
+
+operad pending              # what waits for you
+operad dev:merge T-0001-greet --yes
+```
+
+Not sure what goes in `.operad/dev.json`? Ask your bot to [Setup Dev](setup-prompt.md): it reads the repository, proposes the file, and writes nothing until you approve.
+
 ## Where a task works
 
 `workIn` ("Work in") in `.operad/dev.json` sets where work happens. The two values are `branch` ("A branch in this folder") and `worktree` ("A separate worktree", the default). Together with `concurrency` they make four steps; you move up one at a time, and the check commands in `dev.json` stay the same.

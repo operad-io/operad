@@ -64,20 +64,11 @@ A new home turns every shipped plugin on, except `claude` when `claude` is not o
 
 ## Quickstart
 
-```sh
-operad init                 # create the home and check the plugins; quiet about those not set up
-operad plugin enable dev    # only for a home made earlier with dev off; also turns on pool and shell
-operad dev repo add .       # register this repository
-operad dev plan add --slug hello --title "Add a greeting" < request.md
-operad dev task add --plan P-0001-hello --slug greet --title "Print the greeting" < task.md
-operad dev:confirm P-0001-hello   # its tasks may start now
-operad serve                # run the loop; it starts them, and each one waits for you at the merge
+1. **Open a chat.** Run `operad`, or open the desktop app: you are in a chat with your assistant. If it asks, sign in to a model first.
+2. **Set up the dev flow for a project.** In the desktop app, click **Add project** and pick the folder: [Setup Dev](docs/user/setup-prompt.md) starts at once. In the terminal, tell the bot "set up the dev flow for ~/code/myrepo", naming your folder. Approve what it proposes; in a git repository it then asks you to commit the new `.operad/dev.json`.
+3. **Say what you want done**, such as "add a greeting to myrepo". The bot creates the task. Confirm it and it starts; when it is ready, merge it from pending.
 
-operad pending              # what waits for you
-operad dev:merge T-0001-greet --yes
-```
-
-Not sure what goes in `.operad/dev.json`? Ask your bot to [Setup Dev](docs/user/setup-prompt.md): it reads the repository, proposes the file, and writes nothing until you approve.
+Prefer commands? See [the dev flow from the command line](docs/user/dev.md#from-the-command-line).
 
 ## How it works
 
