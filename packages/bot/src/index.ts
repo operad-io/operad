@@ -890,7 +890,7 @@ export function createBotPlugin() {
       },
       {
         name: "setup-dev",
-        args: "<bot> <repository directory> [< dev.json]",
+        args: "<bot> <repository directory> [--work-in branch|worktree] [< dev.json]",
         stdin: true,
         run: runSetupDev,
       },

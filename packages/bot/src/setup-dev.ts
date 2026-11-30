@@ -45,7 +45,14 @@ export interface DevChange {
   readonly plugins: readonly string[];
 }
 
-const USAGE = "usage: operad bot setup-dev <bot> <repository directory> [< dev.json]";
+const USAGE =
+  "usage: operad bot setup-dev <bot> <repository directory> [--work-in branch|worktree] [< dev.json]";
+
+type WorkIn = "branch" | "worktree";
+
+function isWorkIn(value: unknown): value is WorkIn {
+  return value === "branch" || value === "worktree";
+}
 
 /** The line a bot chat starts with, so a sentence is enough to start Setup Dev. */
 export const SETUP_DEV_INSTRUCTION =
@@ -123,8 +130,12 @@ async function pluginsOff(home: string): Promise<string[]> {
   return Object.keys(SETUP_DEV_PLUGINS).filter((name) => !enabled.includes(name));
 }
 
-/** The `workIn` a `dev.json` text chose; undefined when there is no text or it chose none. */
-function chosenWorkIn(text: string | null): "branch" | "worktree" | undefined {
+/**
+ * How the folder's present `dev.json` works: the `workIn` it sets, or
+ * `worktree` when it sets none (ADR 0039 D1). Undefined when there is no file
+ * or what it says cannot be told.
+ */
+function presentWorkIn(text: string | null): WorkIn | undefined {
   if (text === null) return undefined;
   let parsed: unknown;
   try {
@@ -133,7 +144,8 @@ function chosenWorkIn(text: string | null): "branch" | "worktree" | undefined {
     return undefined;
   }
   if (!isRecord(parsed)) return undefined;
-  return parsed.workIn === "branch" || parsed.workIn === "worktree" ? parsed.workIn : undefined;
+  if (parsed.workIn === undefined) return "worktree";
+  return isWorkIn(parsed.workIn) ? parsed.workIn : undefined;
 }
 
 /** Proposes Setup Dev for a repository; nothing is turned on or written. */
@@ -145,6 +157,8 @@ export async function proposeDev(
   jsonText: string,
   cwd: string,
   makeProposal: (change: DevChange) => Promise<string>,
+  /** The way of working the person asked for in the chat, over what the file or the text says. */
+  requested?: WorkIn | undefined,
 ): Promise<string> {
   if (readBots(home)[bot] === undefined) throw new BotError(`there is no bot "${bot}"`);
   const repo = rootOf(isAbsolute(repoPath) ? repoPath : resolve(cwd, repoPath));
@@ -167,14 +181,16 @@ export async function proposeDev(
   } catch (error) {
     if (!isMissingFile(error)) throw error;
   }
-  // A way of working the folder's file already chose is kept, whatever the text says.
-  const chosen = chosenWorkIn(before);
-  if (chosen !== undefined) parsed.workIn = chosen;
   // Without a repository the work is done in the folder itself, whatever the file or the text says.
-  if (toplevelOf(repo) === undefined) {
-    parsed.workIn = "branch";
-    delete parsed.concurrency;
+  const noRepository = toplevelOf(repo) === undefined;
+  if (noRepository && requested === "worktree") {
+    throw new BotError(`setup-dev: "${repo}" has no git, so work can only happen in the folder itself`);
   }
+  // The folder keeps the way it works today, whatever the text says, unless the person asked to change it.
+  const workIn = noRepository ? "branch" : (requested ?? presentWorkIn(before));
+  if (workIn !== undefined) parsed.workIn = workIn;
+  // `branch` runs one task at a time (ADR 0039 D2).
+  if (noRepository || requested === "branch") delete parsed.concurrency;
   return makeProposal({
     repo,
     json: `${JSON.stringify(parsed, null, 2)}\n`,
@@ -232,18 +248,29 @@ export function devChangeOf(value: unknown): DevChange | undefined {
   };
 }
 
-/** `bot setup-dev <bot> <directory>`: with `dev.json` on stdin it proposes, without it answers the steps. */
+/** `bot setup-dev <bot> <directory> [--work-in <way>]`: with `dev.json` on stdin it proposes, without it answers the steps. */
 export async function runSetupDevCommand(
   ctx: CommandContext,
   argv: readonly string[],
   propose: (bot: string, change: DevChange) => Promise<string>,
 ): Promise<string> {
-  const bot = argv[0];
-  const repo = argv[1];
-  if (bot === undefined || repo === undefined || argv.length > 2) throw new BotError(USAGE);
+  const [bot, repo, flag, requested] = argv;
+  if (bot === undefined || repo === undefined) throw new BotError(USAGE);
+  if (argv.length > 2 && (argv.length !== 4 || flag !== "--work-in" || !isWorkIn(requested))) {
+    throw new BotError(USAGE);
+  }
   if (readBots(ctx.home)[bot] === undefined) throw new BotError(`there is no bot "${bot}"`);
   const text = (ctx.input ?? "").trim();
   const resolved = isAbsolute(repo) ? repo : resolve(ctx.cwd, repo);
   if (text.length === 0) return setupDevPrompt(ctx.setup, bot, resolved);
-  return proposeDev(ctx.store, ctx.home, bot, repo, text, ctx.cwd, (change) => propose(bot, change));
+  return proposeDev(
+    ctx.store,
+    ctx.home,
+    bot,
+    repo,
+    text,
+    ctx.cwd,
+    (change) => propose(bot, change),
+    isWorkIn(requested) ? requested : undefined,
+  );
 }

@@ -629,3 +629,5 @@ changes for bots, in the order they were recorded. The root
 |---|---|---|---|
 | T-0873-M17 | packages/bot/src/setup-dev.ts | the way of working an existing `dev.json` chose gave way to the proposed text | `Setup Dev and the way of working > a dev.json that already works in separate folders keeps doing so in the proposal` |
 | T-0873-M18 | packages/bot/skills/setup/SKILL.md | Setup Operad Bot allowed its questions as text in the reply | `the guides operad ships > Setup Operad Bot asks by the question tool` |
+| T-0901-M1 | packages/bot/src/setup-dev.ts | an existing `dev.json` with no `workIn` counted as no choice again, so the proposed `branch` replaced how the folder works | `Setup Dev and the way of working > a dev.json that sets no workIn keeps working in separate folders` |
+| T-0901-M2 | packages/bot/src/setup-dev.ts | the file's way of working won over the one the person asked for | `Setup Dev and the way of working > the way the person asked for replaces the file's and the text's` |
