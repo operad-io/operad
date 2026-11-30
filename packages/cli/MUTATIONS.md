@@ -780,4 +780,9 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 | T-0876-M2 | packages/cli/src/main.ts | `init` ended without the next step | ``operad init` says what to do next > a home with the bot off ends with a line that promises no chat` |
 | T-0876-M3 | packages/cli/src/main.ts | a failed `init` also printed the next step | ``operad init` still fails on a real failure > a plugin that cannot load, beside plugins that load` |
 | T-0876-M4 | packages/cli/src/main.ts | the next step promised a chat with the bot off | ``operad init` says what to do next > a home with the bot off ends with a line that promises no chat` |
+
+## T-0894 — serve's startup line
+
+| id | file | mutation | failing test |
+|---|---|---|---|
 | T-0894-M1 | packages/cli/test/heavy/http.test.ts | the test configured a port picked before serve started (the old way), and another listener held it when serve bound | `operad serve http > serve resolves ids from no directory: a bare id is not scoped to where serve started` (`the server never printed its address`, stderr `cannot listen on 127.0.0.1 port ...`) |

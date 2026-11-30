@@ -209,21 +209,21 @@ describe("operad settings", () => {
       const token = await readHttpToken(home);
       if (token === undefined) throw new Error("no token");
       const headers = { authorization: `Bearer ${token.token}`, "content-type": "application/json" };
-      const base = `${first}/v1/settings`;
-      const post = await fetch(base, {
+      const post = await fetch(`${first}/v1/settings`, {
         method: "POST",
         headers,
         body: JSON.stringify({ name: "webtest.limit", value: 6 }),
       });
       expect(post.status).toBe(200);
-      const listed = (await (await fetch(`${base}?scope=global`, { headers })).json()) as {
+      // The serve takes the new value up: it reloads, and the plugin's action
+      // then sees 6, not the default 2.
+      // The new serve takes a port of its own; the first address may be gone
+      // from here on.
+      const second = await until(/reloading: settings[\s\S]*?\nhttp (\S+)\n/);
+      const listed = (await (await fetch(`${second}/v1/settings?scope=global`, { headers })).json()) as {
         settings: { name: string; value: number }[];
       };
       expect(listed.settings.find((item) => item.name === "webtest.limit")?.value).toBe(6);
-      // The serve takes the new value up: it reloads, and the plugin's action
-      // then sees 6, not the default 2.
-      // The new serve takes a port of its own.
-      const second = await until(/reloading: settings[\s\S]*?\nhttp (\S+)\n/);
       const acted = await fetch(`${second}/v1/act`, {
         method: "POST",
         headers,

@@ -5,6 +5,7 @@ import {
   readFileSync,
   readdirSync,
   statSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -197,7 +198,8 @@ describe("the lock file", () => {
   });
 
   // Far from this process's zone or locale, whatever the machine's are. Each
-  // alone: an unreadable time in one locale would hide a wrong zone.
+  // alone: an unreadable time in one locale would hide a wrong zone. Holder and
+  // waiter both ask `ps`, also where `/proc` exists.
   test.each([
     ["time zone", { TZ: "Asia/Tokyo" }],
     ["locale", { LC_ALL: "fr_FR.UTF-8" }],
@@ -205,14 +207,19 @@ describe("the lock file", () => {
     const { root, repositoryPath } = await setup();
     const lock = lockPathOf(repositoryPath);
     const child = Bun.spawn({
-      cmd: [process.execPath, HOLDER, lock, join(root, "result")],
+      cmd: [process.execPath, HOLDER, lock, join(root, "result"), "without-proc"],
       env: { ...process.env, ...env },
       stdin: "pipe",
       stdout: "pipe",
       stderr: "inherit",
     });
     try {
+      lockTestHooks.withoutProc = true;
       expect(await startQueue([child])()).toBe(child.pid);
+      expect(JSON.parse(readFileSync(lock, "utf8"))).toMatchObject({
+        startedAt: null,
+        startedAtUtc: expect.any(Number),
+      });
       let tick = 0;
       let entered = false;
       const failure = await withRepositoryLock(
@@ -230,16 +237,22 @@ describe("the lock file", () => {
       expect(entered).toBe(false);
       expect(failure).toBeInstanceOf(LockTimeoutError);
     } finally {
+      lockTestHooks.withoutProc = undefined;
       await child.stdin.write("go\n");
       await child.stdin.end();
       await child.exited;
     }
   });
 
-  // Where `/proc` exists, `startedAt` is its tick count and is compared.
-  test.skipIf(existsSync("/proc/self/stat"))(
-    "without /proc, a live holder an older version recorded keeps its lock",
-    async () => {
+  // This process stands for the one that has the recorded pid now. The lock
+  // file's time says whether it was already running when the lock was written.
+  test.each([
+    { written: "now", fromStart: undefined, taken: false },
+    { written: "30 seconds before the process started", fromStart: -30, taken: false },
+    { written: "an hour before the process started", fromStart: -3600, taken: true },
+  ])(
+    "without /proc, an older version's lock written $written is taken over: $taken",
+    async ({ fromStart, taken }) => {
       const { repositoryPath } = await setup();
       const lock = leaveLock(repositoryPath, process.pid);
       // The older form: a local time in milliseconds, which names no zone.
@@ -248,15 +261,33 @@ describe("the lock file", () => {
         JSON.stringify({ pid: process.pid, startedAt: 1_700_000_000_000, nonce: "older" }),
         "utf8",
       );
+      if (fromStart !== undefined) {
+        const at = Date.now() / 1000 - process.uptime() + fromStart;
+        utimesSync(lock, at, at);
+      }
       let tick = 0;
-      const failure = await withRepositoryLock(repositoryPath, () => undefined, {
-        clock: () => (tick === 0 ? 0 : 10_001),
-        wait: async () => {
-          tick += 1;
-        },
-      }).catch((error: unknown) => error);
-      expect(failure).toBeInstanceOf(LockTimeoutError);
-      expect(existsSync(lock)).toBe(true);
+      let entered = false;
+      lockTestHooks.withoutProc = true;
+      try {
+        const failure = await withRepositoryLock(
+          repositoryPath,
+          () => {
+            entered = true;
+          },
+          {
+            clock: () => (tick === 0 ? 0 : 10_001),
+            wait: async () => {
+              tick += 1;
+            },
+          },
+        ).catch((error: unknown) => error);
+        expect(entered).toBe(taken);
+        if (taken) expect(tick).toBe(0);
+        else expect(failure).toBeInstanceOf(LockTimeoutError);
+        expect(existsSync(lock)).toBe(!taken);
+      } finally {
+        lockTestHooks.withoutProc = undefined;
+      }
     },
   );
 

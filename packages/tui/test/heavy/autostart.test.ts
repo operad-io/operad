@@ -620,7 +620,8 @@ describe("a real serve", () => {
     // The TUI refuses port 0, and a port picked here could be taken before
     // serve binds it. So the TUI reads settings that name a port, the started
     // serve reads port 0, and each request to the named address goes to the
-    // address serve printed. The named port itself is never asked.
+    // address serve printed. The named port itself is never asked. Once serve
+    // holds a port, the settings name it and the TUI's own fetch asks it.
     const { home, cleanup } = await makeAutostartHome({ enabled: true, port: 8765, listen: ["127.0.0.1"] });
     const named = "http://127.0.0.1:8765";
     const config = join(home, "config.json");
@@ -648,12 +649,15 @@ describe("a real serve", () => {
           // The settings go back below while serve runs; it must not reload for that.
           const quiet = process.env.OPERAD_RELOAD_QUIET_MS;
           process.env.OPERAD_RELOAD_QUIET_MS = "600000";
-          const started = real(log);
-          if (quiet === undefined) delete process.env.OPERAD_RELOAD_QUIET_MS;
-          else process.env.OPERAD_RELOAD_QUIET_MS = quiet;
-          pid = started.pid;
-          exited = started.exited;
-          return started;
+          try {
+            const started = real(log);
+            pid = started.pid;
+            exited = started.exited;
+            return started;
+          } finally {
+            if (quiet === undefined) delete process.env.OPERAD_RELOAD_QUIET_MS;
+            else process.env.OPERAD_RELOAD_QUIET_MS = quiet;
+          }
         },
       });
       expect(url).toBe(named);
@@ -672,16 +676,20 @@ describe("a real serve", () => {
 
       // The second call finds it running and starts nothing.
       let again = 0;
-      // Serve has read its settings; the second TUI reads the named port again.
-      writeFileSync(config, namedSettings);
-      await ensureServer({
+      // The second TUI reads settings that name the port serve holds, and asks
+      // that address with its own fetch.
+      const printed = /^http (\S+)\n/m.exec(readFileSync(join(home, "serve.log"), "utf8"))?.[1] ?? "";
+      const settings = JSON.parse(namedSettings) as { http: { port: number } };
+      settings.http.port = Number(new URL(printed).port);
+      writeFileSync(config, JSON.stringify(settings));
+      const found = await ensureServer({
         home,
-        fetch: toServe,
         spawn: () => {
           again += 1;
           return { exited: new Promise(() => undefined) };
         },
       });
+      expect(found).toBe(printed);
       expect(again).toBe(0);
     } finally {
       // Stop only the child this test started.
