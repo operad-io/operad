@@ -319,6 +319,17 @@ _This section repeats the T-0766 rows above it; the rows above stand._
 |---|---|---|---|
 | T-0860-M12 | packages/harness/process/src/step.ts | the step's data dropped `chosenModel` | `pi/agent > a run with no model starts from pi's default provider and reports the model the worker chose` |
 
+## T-0871 — a question tool for pi
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0871-M2 | packages/harness/process/src/worker-step.ts | a form whose grace passed was answered as a refusal, so the step did not end `waiting`; with the old code, which answered `stop` without ending the program, the same test times out | `pi: the agent's own question > unanswered in time, the same item stays pending and a later answer resumes the session` |
+| T-0871-M3 | packages/harness/process/src/worker-step.ts | stdin stayed open only when the access profile could ask, so an answer had no way back | `pi: the agent's own question > is a pending form on the chat, and the answers are the tool's result` |
+| T-0871-M8 | packages/harness/process/src/ask-tool.ts | a question without choices took no free text | `the tool's input becomes a form; a question without choices takes free text` |
+| T-0871-M9 | packages/harness/process/src/ask-tool.ts | more questions than a form holds were passed on | `an input with no question, or with more than a form holds, is no form` |
+| T-0871-M10 | packages/harness/process/src/ask-tool.ts | more choices than a form holds were kept | `a question keeps no more choices than a form holds` |
+| T-0871-M11 | packages/harness/process/src/ask-tool.ts | a skipped question lost its id and so its line named no question | `the result names every question, a skipped one too, and quotes the note` |
+
 ## T-0872: proposals and the login item in the chat that caused them
 
 | id | file | mutation | failing test |

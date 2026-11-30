@@ -11,6 +11,7 @@ export * from "./agent-step.ts";
 export * from "./always-allow.ts";
 export * from "./ask-call.ts";
 export * from "./ask-note.ts";
+export * from "./ask-tool.ts";
 export * from "./event-note.ts";
 export * from "./flows.ts";
 export * from "./grants.ts";

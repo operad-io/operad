@@ -538,3 +538,13 @@ _The second "## T-0766" section above repeats the rows of the first; the rows of
 | T-0864-M11 | packages/harness/pi/src/model-list.ts | the list waited for the providers child to end | `the models pi declares > an answered list does not wait out a slow providers child, whose names are added later` |
 | T-0864-M12 | packages/harness/pi/src/model-list.ts | late names were dropped | `the models pi declares > an answered list does not wait out a slow providers child, whose names are added later` |
 | T-0864-M13 | packages/harness/pi/src/providers-worker.ts | the child used pi's credentials file store, which creates the file | `a refresh names pi's own providers and a custom one from the models file` |
+
+## T-0871 — a question tool for pi
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0871-M1 | packages/harness/pi/src/index.ts | the step did not put the agent's forms to a person | `pi: the agent's own question > is a pending form on the chat, and the answers are the tool's result` |
+| T-0871-M4 | packages/harness/pi/src/worker.ts | `operad_ask` was not among operad's own tools, so a profile with rules refused it | `the profile's rules do not stop operad_ask, also with the owner's settings on` |
+| T-0871-M5 | packages/harness/pi/src/worker.ts | a refused question gave the model a result instead of a tool error | `a question nobody answered is a tool error and the run goes on` |
+| T-0871-M6 | packages/harness/pi/src/worker.ts | a question holding a secret value was asked | `a question that holds a secret value is put to nobody` |
+| T-0871-M7 | packages/harness/pi/src/worker.ts | the silent flush turn could ask | `the silent flush turn before a compaction asks nobody` |

@@ -306,6 +306,33 @@ before it answers `used: true`; only then does the call run. A second identical
 call finds the grant used and is checked against the profile as usual.
 
 
+### Asking the agent's own question
+
+pi has no tool a model asks a person with, so the worker registers one,
+`operad_ask`, in every run whose host can put a form (ADR 0026 D6). The step
+keeps the worker's stdin open for the answer, whatever the access profile says.
+Its name, description and schema are `ASK_TOOL_NAME`, `ASK_TOOL_DESCRIPTION`
+and `ASK_TOOL_SCHEMA` of `@operad-io/harness-process`. The input is
+`{ "questions": [...] }`, 1 to 8 questions of `text`, and optionally `header`,
+`choices` (at most 8 of `label` and `description`), `multiple` and `freeText`.
+A question without choices takes free text. The access profile does not judge
+the call: the answers are not a permission.
+
+The worker writes `{"type":"ask_form","id":n,"questions":[...],"session":"<session>"}`
+with the kernel's form (ids `q1`, `q2`, ...), reads
+`{"type":"ask_form_ack","id":n,"decision":"answered"|"rejected"|"stop","answers"?,"note"?}`,
+then writes `{"type":"ask_resolved","id":n}`.
+
+- `answered`: the tool's result has one line per question, `(skipped)` for one
+  left alone, then the person's note, quoted.
+- `stop` (not answered in time): the worker holds the call, the host ends the
+  program and the step ends `waiting`; the same pending item stays. The late
+  answer runs the step again with `resumeSession` and `askAnswer`, and the
+  answers are in the prompt of the resumed session.
+- `rejected`, an input with no question, a question that holds a value of the
+  secret store, and a call in the silent flush turn before a compaction are tool
+  errors; the run goes on.
+
 ### Asking about a call
 
 A call the profile's `askCommands` matches (and that no deny rule matched: deny
