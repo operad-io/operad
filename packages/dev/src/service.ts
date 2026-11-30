@@ -18,7 +18,7 @@ import { git } from "./git.ts";
 import { assertCanCreateTask, GitStateError, gitStateOf, type GitState } from "./git-state.ts";
 import { withdrawIntegration } from "./integration-queue.ts";
 import { switchBackToStart } from "./mainclone.ts";
-import { withRepositoryLock } from "./lock.ts";
+import { withRepositoryLock, type RepositoryLockOptions } from "./lock.ts";
 import {
   appendChange,
   idOfKey,
@@ -109,12 +109,17 @@ export async function withRepoLock<T>(
   store: ObjectStore,
   repository: string,
   work: (fresh: RepositoryData) => Promise<T> | T,
+  lock?: RepositoryLockOptions | undefined,
 ): Promise<T> {
   const initial = await repositoryOf(store, repository);
-  return withRepositoryLock(initial.path, async () => {
-    const fresh = await repositoryOf(store, repository);
-    return work(fresh);
-  });
+  return withRepositoryLock(
+    initial.path,
+    async () => {
+      const fresh = await repositoryOf(store, repository);
+      return work(fresh);
+    },
+    lock,
+  );
 }
 
 /**
@@ -820,13 +825,17 @@ export async function refreshPlanCounts(
   store: ObjectStore,
   plan: StoredObject,
   tasks?: readonly StoredObject[] | undefined,
+  lock?: RepositoryLockOptions | undefined,
 ): Promise<StoredObject> {
   if (tasks !== undefined && countedPlan(planData(plan.data), tasks) === undefined) {
     return plan;
   }
   try {
-    return await withRepoLock(store, planData(plan.data).repository, () =>
-      recountPlan(store, plan.id),
+    return await withRepoLock(
+      store,
+      planData(plan.data).repository,
+      () => recountPlan(store, plan.id),
+      lock,
     );
   } catch (error) {
     if (isBusy(error)) return plan;
