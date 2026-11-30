@@ -689,6 +689,7 @@ export function createPiHarnessPlugin(options: PiHarnessOptions = {}) {
             clock,
             now,
             toolEvent: toolExecutionEvent,
+            forms: true,
             modelFromResult: true,
           });
         },

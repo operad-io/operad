@@ -5,7 +5,7 @@
  * names a tool call differ.
  */
 
-import { AskTimeoutError, type PluginStepResult } from "@operad-io/engine";
+import type { PluginStepResult } from "@operad-io/engine";
 import type { AgentStepAccess, AgentStepValues } from "./agent-step.ts";
 import { askFormRequest, askToolEvent, createCallAsker, formAnswer, type AskForm } from "./ask-call.ts";
 import { answerGrant } from "./grants.ts";
@@ -54,14 +54,9 @@ export async function runWorkerStep(spec: WorkerStepSpec): Promise<PluginStepRes
     ...(spec.forms === true
       ? {
           // The agent's own questions are one form the person fills in.
-          async askForm(form: AskForm) {
-            try {
-              return formAnswer(await ctx.ask(askFormRequest(form)));
-            } catch (error) {
-              if (error instanceof AskTimeoutError) return { decision: "stop" as const };
-              throw error;
-            }
-          },
+          // A grace that passed is thrown, as for a call: the asker ends the
+          // program and the step throws it.
+          askForm: async (form: AskForm) => formAnswer(await ctx.ask(askFormRequest(form))),
         }
       : {}),
     onStop: () => stopper.abort(),
@@ -78,7 +73,8 @@ export async function runWorkerStep(spec: WorkerStepSpec): Promise<PluginStepRes
     args: spec.args,
     cwd: values.cwd,
     stdin: JSON.stringify(spec.stdin),
-    interactive: access.interactive,
+    // An answer to the agent's own question travels on stdin too.
+    interactive: access.interactive || spec.forms === true,
     inbox,
     ...(spec.keep === undefined ? {} : { keep: spec.keep }),
     wallMs: values.wallTimeSecs * 1000,
