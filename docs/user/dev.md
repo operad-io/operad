@@ -16,7 +16,7 @@ plan -> tasks (draft) -> confirm -> ready -> code -> test -> review -> you merge
                                                +-------+--------+  rework
 ```
 
-1. **Plan and tasks.** A plan is one request (`operad dev plan add`). Each task in it has a brief, the instructions for the worker (`operad dev task add`). A task may wait for another with `--after`. `operad dev:confirm <plan>` moves the plan's draft tasks to ready; a confirmed plan is what `operad serve` schedules. A new plan's auto level is `off` (`autoDefault`), which waits for you to start its tasks: run `operad dev:auto <plan> --level run` after confirming and `serve` starts them.
+1. **Plan and tasks.** A plan is one request (`operad dev plan add`). Each task in it has a brief, the instructions for the worker (`operad dev task add`). A task may wait for another with `--after`. `operad dev:confirm <plan>` moves the plan's draft tasks to ready; a confirmed plan is what `operad serve` schedules. A new plan's auto level is `run`: once it is confirmed, `serve` starts its tasks with no other step, and each one still waits for you at the merge. A repository that wants to start tasks by hand sets `"autoDefault": "off"` in `.operad/dev.json`.
 2. **Start.** `serve` starts ready tasks, up to the repository's `concurrency` and each pool's cap. With the default `workIn` of `worktree`, each task gets its own git worktree and branch, so tasks never touch each other or your checkout; with `branch` it gets a branch in your folder (see [where a task works](#where-a-task-works)).
 3. **Code.** A worker, chosen from `workers` through a pool, runs in the task's worktree with the brief and commits there. A worker whose model is unavailable can hand the work to its `fallback`.
 4. **Test.** The commands in `gate.commands` run against the commit. A failing test is run again on its own first, so a flaky test is told apart from a real failure.
@@ -25,7 +25,7 @@ plan -> tasks (draft) -> confirm -> ready -> code -> test -> review -> you merge
 7. **Waiting for you.** A task that passed test and review waits in `operad pending` as `ready to merge`, with the actions `dev:merge`, `dev:reject`, `dev:rework`, `dev:reverify` and `dev:cancel`. A task also waits when something needs a person: review findings, a failed gate, the rework limit, a worker that added no commit. A worker's own question, such as a permission ask from its harness, is a pending item too; `allow_once` or `reject_once` answers it, and the same worker continues.
 8. **Merge and clean up.** `dev:merge` puts the verified commit on main (`integration.style`), runs `integration.keyCommands`, and pushes to the remote (a repository with no remote moves its local main branch instead). Then cleanup removes the task's worktrees and branches. Tasks of one repository integrate one at a time. If the remote refuses the push, nothing is written and the task waits with a note.
 
-Every step is recorded: `operad history <task>` shows what ran, what a test or review found, and what you chose. A run whose process died starts again from its last recorded step. A plan can go further without you: `operad dev:auto <plan> --level merge` merges reviewed work after the test passes, `--level run` starts the plan's tasks without you and still stops each one for you at the merge, and `--level off` waits for you at every start and merge. `autoDefault` sets the level for new plans.
+Every step is recorded: `operad history <task>` shows what ran, what a test or review found, and what you chose. A run whose process died starts again from its last recorded step. A plan can go further without you: `operad dev:auto <plan> --level merge` merges reviewed work after the test passes, `--level run` starts the plan's tasks without you and still stops each one for you at the merge, and `--level off` waits for you at every start and merge. `autoDefault` sets the level for new plans (default `run`); a plan already made keeps its level.
 
 The keys for each part are in the sections below: [the repository and its workers](#the-repository-and-its-workers), [the gate and its checks](#the-gate-and-its-checks), [work, review, integration and cleanup](#work-review-integration-and-cleanup) and [flows and their stages](#flows-and-their-stages).
 
@@ -235,7 +235,7 @@ when run alone, is handled as before.
 | `dev.hooks.afterMerge` | array of strings | the five commands that remove the worktrees, prune, delete the local branch and delete the remote branch | shell lines run in the repository root with `OPERAD_TASK` and `OPERAD_WORKTREE` set | When cleanup runs after a merge | Refused: `hooks.afterMerge: must be an array of strings` or `hooks.afterMerge[<i>]: must be a non-empty string`; a failure is recorded and does not fail the task |
 | `dev.maxAutoRework` | integer | `2` | `0` or more | When an automatic rework would start | Refused: `maxAutoRework: must be zero or a positive integer`; more waits for a person |
 | `dev.workIn` | string | `"worktree"` | `branch` (A branch in this folder), `worktree` (A separate worktree) | When a task starts | Refused: `workIn: must be "branch" or "worktree"`; `"branch"` with `concurrency` above 1 or workers that add up to more than 1 is refused, and the message says which to change. A `branch` repository runs one task at a time |
-| `dev.autoDefault` | string | `"off"` | `off`, `run`, `merge` | When a new plan is made | Refused: `autoDefault: must be "off", "run" or "merge"` |
+| `dev.autoDefault` | string | `"run"` | `off`, `run`, `merge` | When a new plan is made | Refused: `autoDefault: must be "off", "run" or "merge"` |
 | `dev.retry` | object | `{ "environmentWaitMinutes": 60 }` | the key below | When a step fails for a reason outside the task's own work | Refused: `retry: must be an object` or `retry.<key>: is not a retry setting` |
 | `dev.retry.environmentWaitMinutes` | integer | `60` | `1` or more minutes | When a step waits for what was missing | Refused: `retry.environmentWaitMinutes: must be a positive integer` |
 
@@ -995,7 +995,7 @@ which carries whatever the task's branch had when it started.
   "reviewer": { "use": "claude/agent", "fixLevel": "major" },
   "integration": { "style": "merge", "batch": 1 },
   "maxAutoRework": 2,
-  "autoDefault": "off"
+  "autoDefault": "run"
 }
 ```
 

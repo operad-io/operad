@@ -439,7 +439,7 @@ export const DEFAULT_DEV_SETTINGS: DevSettings = {
     afterMerge: DEFAULT_AFTER_MERGE,
   },
   maxAutoRework: 2,
-  autoDefault: "off",
+  autoDefault: "run",
   retry: { environmentWaitMinutes: 60 },
   flows: {},
 };

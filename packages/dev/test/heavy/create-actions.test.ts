@@ -174,7 +174,7 @@ describe("dev:plan and dev:task", () => {
         title: "Ship the build",
         request: "Make the build ship.",
         status: "draft",
-        auto: "off",
+        auto: "run",
         flow: "quick",
       });
 

@@ -225,6 +225,13 @@ describe("the Setup Dev page", () => {
     );
   });
 
+  test("the guide proposes no auto level, so new plans start at the default", () => {
+    const guide = readFileSync(join(import.meta.dir, "../../dev/skills/setup/SKILL.md"), "utf8");
+    const body = renderGuide(guideBody(guide), "default", "/repo");
+    expect(body).not.toContain('"autoDefault"');
+    expect(body).toContain("Leave `autoDefault` out");
+  });
+
   test("the guide asks which way to work in plain words and writes workIn", () => {
     const guide = readFileSync(join(import.meta.dir, "../../dev/skills/setup/SKILL.md"), "utf8");
     const body = renderGuide(guideBody(guide), "default", "/repo");
