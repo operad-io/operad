@@ -172,7 +172,8 @@ describe("the lock file", () => {
     const lock = leaveLock(repositoryPath, process.pid);
     writeFileSync(
       lock,
-      JSON.stringify({ pid: process.pid, startedAt: 0, nonce: "dead-nonce" }),
+      // One start time of each form, since a platform compares only its own.
+      JSON.stringify({ pid: process.pid, startedAt: 0, startedAtUtc: 0, nonce: "dead-nonce" }),
       "utf8",
     );
     let tick = 0;
@@ -194,6 +195,70 @@ describe("the lock file", () => {
     expect(existsSync(lock)).toBe(false);
     expect(staleFiles(repositoryPath)).toEqual([]);
   });
+
+  // Far from this process's zone or locale, whatever the machine's are. Each
+  // alone: an unreadable time in one locale would hide a wrong zone.
+  test.each([
+    ["time zone", { TZ: "Asia/Tokyo" }],
+    ["locale", { LC_ALL: "fr_FR.UTF-8" }],
+  ])("a holder in another %s keeps its lock", async (_what, env) => {
+    const { root, repositoryPath } = await setup();
+    const lock = lockPathOf(repositoryPath);
+    const child = Bun.spawn({
+      cmd: [process.execPath, HOLDER, lock, join(root, "result")],
+      env: { ...process.env, ...env },
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "inherit",
+    });
+    try {
+      expect(await startQueue([child])()).toBe(child.pid);
+      let tick = 0;
+      let entered = false;
+      const failure = await withRepositoryLock(
+        repositoryPath,
+        () => {
+          entered = true;
+        },
+        {
+          clock: () => (tick === 0 ? 0 : 10_001),
+          wait: async () => {
+            tick += 1;
+          },
+        },
+      ).catch((error: unknown) => error);
+      expect(entered).toBe(false);
+      expect(failure).toBeInstanceOf(LockTimeoutError);
+    } finally {
+      await child.stdin.write("go\n");
+      await child.stdin.end();
+      await child.exited;
+    }
+  });
+
+  // Where `/proc` exists, `startedAt` is its tick count and is compared.
+  test.skipIf(existsSync("/proc/self/stat"))(
+    "without /proc, a live holder an older version recorded keeps its lock",
+    async () => {
+      const { repositoryPath } = await setup();
+      const lock = leaveLock(repositoryPath, process.pid);
+      // The older form: a local time in milliseconds, which names no zone.
+      writeFileSync(
+        lock,
+        JSON.stringify({ pid: process.pid, startedAt: 1_700_000_000_000, nonce: "older" }),
+        "utf8",
+      );
+      let tick = 0;
+      const failure = await withRepositoryLock(repositoryPath, () => undefined, {
+        clock: () => (tick === 0 ? 0 : 10_001),
+        wait: async () => {
+          tick += 1;
+        },
+      }).catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(LockTimeoutError);
+      expect(existsSync(lock)).toBe(true);
+    },
+  );
 
   test("exactly one of five spawned waiters holds the lock at a time", async () => {
     const { root, repositoryPath } = await setup();
