@@ -21,7 +21,7 @@ import {
   type Views,
 } from "@operad-io/engine";
 
-import { freePort, tempRoot as sharedTempRoot } from "@operad-io/engine/testing";
+import { tempRoot as sharedTempRoot } from "@operad-io/engine/testing";
 
 /**
  * A scratch directory for one harness. It stays out of the shared cleanup
@@ -30,8 +30,6 @@ import { freePort, tempRoot as sharedTempRoot } from "@operad-io/engine/testing"
 export function testRoot(): Promise<string> {
   return sharedTempRoot("tui-test-", { track: false });
 }
-
-export { freePort };
 
 const pluginPath = fileURLToPath(
   new URL("./fixtures/plugin.ts", import.meta.url),
@@ -61,15 +59,16 @@ export async function makeHarness(
   const root = await testRoot();
   const home = join(root, "home");
   mkdirSync(home, { recursive: true });
-  const port = await freePort();
-  writeFileSync(
-    join(home, "config.json"),
-    JSON.stringify({
-      plugins: [pluginPath],
-      store: { backend: "sqlite", path: join(root, "store", "log.sqlite") },
-      http: { enabled: true, port, listen: ["127.0.0.1"] },
-    }),
-  );
+  const writeSettings = (port: number): void =>
+    writeFileSync(
+      join(home, "config.json"),
+      JSON.stringify({
+        plugins: [pluginPath],
+        store: { backend: "sqlite", path: join(root, "store", "log.sqlite") },
+        http: { enabled: true, port, listen: ["127.0.0.1"] },
+      }),
+    );
+  writeSettings(0);
   const config = await readConfig(home);
   const storeRoot = storeRootOf(config);
   const store = new MemoryPluginStore({ root: storeRoot });
@@ -84,7 +83,7 @@ export async function makeHarness(
   });
   const server = await startHttpServer({
     home,
-    config: { enabled: true, port, listen: ["127.0.0.1"] },
+    config: { enabled: true, port: 0, listen: ["127.0.0.1"] },
     views,
     log,
     registry,
@@ -95,7 +94,10 @@ export async function makeHarness(
   });
   const token = await readHttpToken(home);
   if (token === undefined) throw new Error("the server created no token");
-  const base = server.urls[0] ?? `http://127.0.0.1:${port}`;
+  const base = server.urls[0];
+  if (base === undefined) throw new Error("the server bound no port");
+  // A client finds the server from the home, so its settings name the bound port.
+  writeSettings(server.port);
 
   return {
     root,

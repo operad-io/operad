@@ -16,7 +16,6 @@ import {
   discoverServer,
 } from "../../src/index.ts";
 import {
-  freePort,
   makeHarness,
   testRoot,
   type TuiHarness,
@@ -323,13 +322,24 @@ describe("TuiClient", () => {
   });
 
   test("reports a server that answers nothing as unreachable", async () => {
-    const port = await freePort();
+    // Held while the client asks, so no other process can answer on this port.
+    const silent = Bun.listen({
+      hostname: "127.0.0.1",
+      port: 0,
+      socket: {
+        open: (socket) => {
+          socket.end();
+        },
+        data: () => undefined,
+      },
+    });
     const unreachable = await new TuiClient({
-      url: `http://127.0.0.1:${port}`,
+      url: `http://127.0.0.1:${silent.port}`,
       token: "a-token",
     })
       .types()
-      .catch((error: unknown) => error);
+      .catch((error: unknown) => error)
+      .finally(() => silent.stop(true));
     expect(unreachable).toBeInstanceOf(TuiUnreachableError);
     expect((unreachable as TuiUnreachableError).status).toBeUndefined();
     expect((unreachable as TuiUnreachableError).kind).toBe("unreachable");

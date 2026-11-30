@@ -16,7 +16,6 @@ import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ENGINE_VERSION } from "@operad-io/engine";
 import { waitForChange } from "@operad-io/engine/platform";
-import { freePort } from "@operad-io/engine/testing";
 import { fakePi } from "./fake-pi.ts";
 
 const root = dirname(dirname(dirname(dirname(fileURLToPath(import.meta.url)))));
@@ -584,13 +583,12 @@ async function newTerminalHome(prefix: string) {
     // Cannot answer: everything but what a test serves is a local tarball.
     BUN_CONFIG_REGISTRY: "http://127.0.0.1:9/",
   };
-  const port = await freePort();
-  // Runs `init` and gives the home's `serve` a port of its own.
+  // Runs `init` and lets the home's `serve` take a port of its own.
   const init = (extra: Record<string, string> = {}): Ran => {
     const ran = run([binary, "init"], scratchRoot, { ...env, ...extra });
     const path = join(home, "config.json");
     const config = JSON.parse(readFileSync(path, "utf8")) as { http: { port: number } };
-    config.http.port = port;
+    config.http.port = 0;
     writeFileSync(path, JSON.stringify(config));
     return ran;
   };

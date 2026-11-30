@@ -7,7 +7,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openConfigLog, readConfig, readHttpToken, type PendingItem } from "@operad-io/engine";
 import { waitForChange } from "@operad-io/engine/platform";
-import { freePort, makeHome } from "@operad-io/engine/testing";
+import { makeHome } from "@operad-io/engine/testing";
 import { cleanupTempRoots } from "../../../engine/test/plugin/support.ts";
 import { testEnv } from "../env.ts";
 
@@ -135,7 +135,7 @@ function handedOver(home: string): string[] {
 async function httpHome(plugins: unknown[]) {
   return makeHome({
     plugins,
-    extra: { http: { enabled: true, port: await freePort(), listen: ["127.0.0.1"] } },
+    extra: { http: { enabled: true, port: 0, listen: ["127.0.0.1"] } },
   });
 }
 

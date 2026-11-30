@@ -7,7 +7,6 @@ import { networkInterfaces } from "node:os";
 import { readHttpToken, readLockPid } from "../../../engine/src/index.ts";
 import { waitForChange } from "../../../engine/src/platform/index.ts";
 import { cleanupTempRoots, tempRoot } from "../../../engine/test/plugin/support.ts";
-import { freePort } from "@operad-io/engine/testing";
 import { operad as runCli } from "@operad-io/test-support";
 
 afterAll(cleanupTempRoots);
@@ -633,6 +632,11 @@ function urlOf(address: string, port: number): string {
   return address.includes(":") ? `http://[${address}]:${port}` : `http://${address}:${port}`;
 }
 
+/** The last `count` addresses serve printed: one per entry of `http.listen`, in its order. */
+function listened(output: Output, count: number): string[] {
+  return [...output.text.matchAll(/^http (http:\/\/\S+)\n/gm)].slice(-count).map((match) => match[1] ?? "");
+}
+
 /** True when an operad server answers at the url (it asks for a token). */
 async function answers(url: string): Promise<boolean> {
   try {
@@ -669,19 +673,25 @@ function setHttpPort(home: string, port: number): void {
 
 describe("a reload with two listen addresses", () => {
   test("ends with the new code serving both, while an event stream is open on the second", async () => {
-    const port = await freePort();
     const second = secondAddress();
-    const s = await setup({ port, listen: ["127.0.0.1", second] });
+    const s = await setup({ port: 0, listen: ["127.0.0.1", second] });
     const serve = spawnOperad(s, ["serve"]);
     const output = new Output(serve.stdout, serve.stderr);
     let closeStream: (() => void) | undefined;
     try {
       await output.until(/serving /);
+      // A reload has to take the same port back, so the settings must name one:
+      // the port serve got on the first address. Serve takes that change up,
+      // and from then on holds the port on both addresses.
+      const port = Number(new URL(listened(output, 2)[0] ?? "").port);
+      setHttpPort(s.home, port);
+      await output.until(/reloading: /);
+      await output.until(/serving /, 2);
       const firstPid = readLockPid(join(s.home, "serve.lock"));
       closeStream = await openEvents(s.home, urlOf(second, port));
       writeFileSync(s.plugin, pluginSource("v2", s.work));
-      await output.until(/reloading: /);
-      await output.until(/serving /, 2);
+      await output.until(/reloading: /, 2);
+      await output.until(/serving /, 3);
       expect(readLockPid(join(s.home, "serve.lock"))).not.toBe(firstPid);
       expect(await answers(urlOf("127.0.0.1", port))).toBe(true);
       expect(await answers(urlOf(second, port))).toBe(true);
@@ -697,9 +707,8 @@ describe("a reload with two listen addresses", () => {
 
   for (const changed of ["plugin", "engine"] as const) {
     test(`a bind that keeps failing after a ${changed} change leaves the old code serving both addresses; the next real change reloads`, async () => {
-      const port = await freePort();
       const second = secondAddress();
-      const s = await setup({ port, listen: ["127.0.0.1", second] });
+      const s = await setup({ port: 0, listen: ["127.0.0.1", second] });
       // Both the new code and the restored old code retry for this long. The
       // test frees the address only after it reads the new code's give-up
       // line, so the restored code's window must outlast a slow reader: at
@@ -715,7 +724,7 @@ describe("a reload with two listen addresses", () => {
       // between choosing and binding.
       const blocker = Bun.serve({ hostname: second, port: 0, fetch: () => new Response("") });
       const blocked = blocker.port;
-      if (blocked === undefined || blocked === port) throw new Error("the blocker has no port of its own");
+      if (blocked === undefined) throw new Error("the blocker has no port of its own");
       // A file of the engine package that no module imports: it counts as engine code.
       const marker = fileURLToPath(new URL("../../../engine/zz-reload-test-marker.txt", import.meta.url));
       try {
@@ -746,8 +755,8 @@ describe("a reload with two listen addresses", () => {
         expect(serve.pid).toBe(supervisorPid);
         expect(serve.exitCode).toBeNull();
 
-        // The next real change puts the port back and goes through the load check.
-        setHttpPort(s.home, port);
+        // The next real change leaves the blocked port and goes through the load check.
+        setHttpPort(s.home, 0);
         writeFileSync(s.plugin, pluginSource("v3", s.work));
         await output.until(/reloading: /, 2);
         await output.until(/serving /, 3);
@@ -756,8 +765,9 @@ describe("a reload with two listen addresses", () => {
         expect(lines).toHaveLength(2);
         expect(lines[1]).toContain("plugin reloadflow");
         expect(serve.exitCode).toBeNull();
-        expect(await answers(urlOf("127.0.0.1", port))).toBe(true);
-        expect(await answers(urlOf(second, port))).toBe(true);
+        const urls = listened(output, 2);
+        expect(urls).not.toContain(urlOf(second, blocked));
+        for (const url of urls) expect(await answers(url)).toBe(true);
       } finally {
         await blocker.stop(true);
         // The marker goes only after serve has ended: serve watches the engine

@@ -6,7 +6,7 @@ import { createReadStream, mkdirSync, readFileSync, realpathSync, writeFileSync 
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readHttpToken } from "@operad-io/engine";
-import { cleanupTempRoots, freePort, makeHome } from "@operad-io/engine/testing";
+import { cleanupTempRoots, makeHome } from "@operad-io/engine/testing";
 import { main } from "../../src/main.ts";
 import { testEnv } from "../env.ts";
 
@@ -15,8 +15,11 @@ afterAll(cleanupTempRoots);
 const CLI_ENTRY = fileURLToPath(new URL("../../bin/operad.ts", import.meta.url));
 const REPOSITORIES = fileURLToPath(new URL("../fixtures/repository-plugin.ts", import.meta.url));
 
-/** Settles once the child's output holds `needle`; fails when the output ends first. */
-async function printed(child: Bun.Subprocess<"ignore", "pipe", "pipe">, needle: string): Promise<void> {
+/**
+ * Resolves with the address serve printed, once the child's output also holds
+ * `needle`; fails when the output ends first.
+ */
+async function printed(child: Bun.Subprocess<"ignore", "pipe", "pipe">, needle: string): Promise<string> {
   const reader = child.stdout.getReader();
   const decoder = new TextDecoder();
   let text = "";
@@ -26,13 +29,15 @@ async function printed(child: Bun.Subprocess<"ignore", "pipe", "pipe">, needle: 
     text += decoder.decode(read.value, { stream: true });
   }
   reader.releaseLock();
+  const url = /^http (\S+)\n/m.exec(text)?.[1];
+  if (url === undefined) throw new Error(`serve printed no address; saw: ${text}`);
+  return url;
 }
 
 test("a home that enables terminal serves it, and stopping serve ends its terminals", async () => {
-  const port = await freePort();
   const { root, home } = await makeHome({
     plugins: { "repository-fixture": { module: REPOSITORIES } },
-    extra: { http: { enabled: true, port, listen: ["127.0.0.1"] } },
+    extra: { http: { enabled: true, port: 0, listen: ["127.0.0.1"] } },
   });
   const quiet = { write: () => undefined, error: () => undefined };
   expect(await main(["plugin", "enable", "terminal"], { home, io: quiet })).toBe(0);
@@ -66,9 +71,9 @@ test("a home that enables terminal serves it, and stopping serve ends its termin
   });
   try {
     // Printed once the plugins that serve starts are running.
-    await printed(child, `serving ${home}`);
+    const url = await printed(child, `serving ${home}`);
     const token = (await readHttpToken(home))?.token ?? "";
-    const started = await fetch(`http://127.0.0.1:${port}/v1/terminal`, {
+    const started = await fetch(`${url}/v1/terminal`, {
       method: "POST",
       headers: { authorization: `Bearer ${token}` },
       body: JSON.stringify({
@@ -91,10 +96,9 @@ test("a home that enables terminal serves it, and stopping serve ends its termin
 });
 
 test("serve whose trigger rules cannot be loaded still serves terminals", async () => {
-  const port = await freePort();
   const { home } = await makeHome({
     plugins: {},
-    extra: { http: { enabled: true, port, listen: ["127.0.0.1"] } },
+    extra: { http: { enabled: true, port: 0, listen: ["127.0.0.1"] } },
   });
   const quiet = { write: () => undefined, error: () => undefined };
   expect(await main(["plugin", "enable", "terminal"], { home, io: quiet })).toBe(0);
@@ -109,9 +113,9 @@ test("serve whose trigger rules cannot be loaded still serves terminals", async 
     stderr: "pipe",
   });
   try {
-    await printed(child, `serving ${home}`);
+    const url = await printed(child, `serving ${home}`);
     const token = (await readHttpToken(home))?.token ?? "";
-    const listed = await fetch(`http://127.0.0.1:${port}/v1/terminal`, {
+    const listed = await fetch(`${url}/v1/terminal`, {
       headers: { authorization: `Bearer ${token}` },
     });
     expect(listed.status).toBe(200);

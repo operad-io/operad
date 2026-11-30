@@ -4,7 +4,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openConfigLog, readConfig, readHttpToken, type LoadedFlow } from "@operad-io/engine";
 import { waitForChange } from "@operad-io/engine/platform";
-import { freePort, makeHome } from "@operad-io/engine/testing";
+import { makeHome } from "@operad-io/engine/testing";
 import { cleanupTempRoots } from "../../../engine/test/plugin/support.ts";
 import { operad } from "@operad-io/test-support";
 import { testEnv } from "../env.ts";
@@ -78,7 +78,7 @@ async function address(child: Bun.Subprocess<"ignore", "pipe", "inherit">): Prom
 test("serve lists the flows over HTTP and runs one a client starts to its end", async () => {
   const { home } = await makeHome({
     plugins: [stepsPlugin, ownFlowPlugin],
-    extra: { http: { enabled: true, port: await freePort(), listen: ["127.0.0.1"] } },
+    extra: { http: { enabled: true, port: 0, listen: ["127.0.0.1"] } },
   });
   mkdirSync(join(home, "flows"), { recursive: true });
   writeFileSync(join(home, "flows", "echo.flow.ts"), FLOW);
@@ -151,7 +151,7 @@ test("serve lists the flows over HTTP and runs one a client starts to its end", 
 test("a run serve starts from the flow it holds waits for a file that loads", async () => {
   const { home, storeRoot } = await makeHome({
     plugins: [stepsPlugin],
-    extra: { http: { enabled: true, port: await freePort(), listen: ["127.0.0.1"] } },
+    extra: { http: { enabled: true, port: 0, listen: ["127.0.0.1"] } },
   });
   mkdirSync(join(home, "flows"), { recursive: true });
   const file = join(home, "flows", "echo.flow.ts");
@@ -195,7 +195,7 @@ test("a run serve starts from the flow it holds waits for a file that loads", as
 test("serve runs a flow added after it read the home to its end", async () => {
   const { home } = await makeHome({
     plugins: [stepsPlugin],
-    extra: { http: { enabled: true, port: await freePort(), listen: ["127.0.0.1"] } },
+    extra: { http: { enabled: true, port: 0, listen: ["127.0.0.1"] } },
   });
   mkdirSync(join(home, "flows"), { recursive: true });
   // So long a quiet time that this serve never reloads: it keeps what it read.
