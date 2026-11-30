@@ -1784,3 +1784,9 @@ resume window`. Rows are append-only, so the old lines stay as history.
 |---|---|---|---|
 | T-0872-M1 | packages/engine/src/plugin/registry.ts | a command's context dropped the caller | `the chat the tools serve > reaches the command the `command` tool runs` |
 | T-0872-M11 | packages/engine/src/plugin/registry.ts | a standing item's `actions` was ignored | `a message to a bot that is not logged in > puts the login item in that chat, offering the login alone, until the agent is signed in` |
+
+## T-0879 — Setup Operad Bot
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0879-M14 | packages/engine/src/plugin/registry.ts | a source was not told whether an agent is signed in | `serve starts the source, which opens the chat` (`packages/bot/test/first-chat.test.ts`) |

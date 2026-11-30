@@ -21,6 +21,7 @@
   "license": "MIT",
   "files": [
     "src",
+    "skills",
     "bot.schema.json",
     "README.md",
     "LICENSE"

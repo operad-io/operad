@@ -23,6 +23,7 @@ import {
   BOT_TYPE,
   BotError,
   botDir,
+  defaultAgent,
   defaultBotHomeMigrated,
   ensureBotMemory,
   memoryDir,
@@ -39,6 +40,7 @@ import { MEMORY_COMMIT_STEP, memoryNotes, wikiDirectoryOfHome } from "@operad-io
 import { createBot, knownMcpServers, knownSkills } from "./create.ts";
 import { LOGIN_EVENT, LOGIN_SOURCE, loginAction, loginFlow, loginItems, runLogin as runLoginStep, runLoginTarget } from "./login.ts";
 import { chatSetupAction, runSetup, setupDevPrompt, setupPrompt, setupTitle } from "./setup.ts";
+import { BOT_SETUP_GUIDE, checkBot, startGuide } from "./guide.ts";
 import { ingestReports, runMcpCommand } from "./mcp-proposals.ts";
 import {
   PROPOSAL_TYPE,
@@ -176,6 +178,8 @@ export async function syncBots(
     if (current !== undefined && Array.isArray(current.data.scheduled)) {
       await migrateScheduled(store, name, current.data);
     }
+    // The chat the bot's own guide opened in stays recorded (ADR 0030 D18).
+    if (current?.data.guide !== undefined) data.guide = current.data.guide as JsonValue;
     // So are its follow-ups (ADR 0030 D16).
     if (Array.isArray(current?.data.followUps)) {
       data.followUps = current.data.followUps as JsonValue[];
@@ -220,19 +224,6 @@ export interface OpenChat {
   /** True for the record of a run of a routine, which is not a chat. */
   readonly run?: boolean | undefined;
   readonly cause: string;
-}
-
-/**
- * The agent a chat gets when nothing names one: the first loaded agent that can
- * carry the level, else the first loaded one (a refusal then names the levels).
- */
-export function defaultAgent(
-  harnesses: readonly string[],
-  capabilities: Readonly<Record<string, HarnessCapabilities>> | undefined,
-  level: string,
-): string | undefined {
-  if (capabilities === undefined) return harnesses[0];
-  return harnesses.find((name) => (capabilities[name]?.accessLevels ?? []).includes(level)) ?? harnesses[0];
 }
 
 /**
@@ -754,7 +745,7 @@ export async function runSettings(ctx: StepContext, params: unknown): Promise<Pl
         // The memory plugin records what this reply wrote, once the round ends.
         ...(ctx.stepLoaded !== undefined && ctx.stepLoaded(MEMORY_COMMIT_STEP) ? { after: MEMORY_COMMIT_STEP } : {}),
         // A run of a routine is not a chat: it proposes no schedule and sets no follow-up.
-        ...(chatData(stored.data).run === true ? {} : { context: scheduledChatContext(stored.id) }),
+        ...(chatData(stored.data).run === true ? {} : { context: scheduledChatContext(stored.id, bot.speaker ?? undefined) }),
       },
     };
   } catch (error) {
@@ -873,6 +864,9 @@ export function createBotPlugin() {
         mode: "auto" as const,
       },
     ],
+    // Setup Operad Bot (ADR 0030 D18): what the default bot still misses, and the steps.
+    check: checkBot,
+    guide: BOT_SETUP_GUIDE,
     actions: [chatAction, setupDevAction, setupAction, chatSetupAction, createAction, loginAction, ...proposalActions, ...scheduleActions, ...routineActions, ...followUpActions, ...tidyActions],
     commands: [
       {
@@ -942,6 +936,9 @@ export function createBotPlugin() {
       await closeOldScheduledChats(ctx.store, ctx.client);
       const scheduled = await startScheduled(ctx);
       const tidy = await startTidy(ctx);
+      // The default bot opens its first chat itself (ADR 0030 D18).
+      await syncBots(ctx.store, ctx.home, ctx.settings);
+      const guide = startGuide(ctx);
       // Idle chats close and old routine runs leave, at start and then hourly (injected clock).
       const sweep = async (): Promise<void> => {
         try {
@@ -957,6 +954,7 @@ export function createBotPlugin() {
       return {
         stop: async () => {
           clearInterval(sweeper);
+          await guide.stop();
           await scheduled.stop();
           await tidy.stop();
         },
@@ -979,6 +977,7 @@ export * from "./schedule.ts";
 export * from "./idle.ts";
 export * from "./routine.ts";
 export * from "./follow-up.ts";
+export * from "./guide.ts";
 export * from "./tidy.ts";
 export * from "./mcp.ts";
 export * from "./mcp-proposals.ts";

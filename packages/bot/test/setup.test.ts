@@ -60,7 +60,7 @@ describe("Setup <plugin> (ADR 0010 D7)", () => {
   test("a plugin with no guide, a missing bot and a bad usage are refused", async () => {
     const r = await rig();
     await expect(r.command("bot", "setup", ["default", "chat"])).rejects.toThrow(
-      'the plugin "chat" has no setup guide; plugins with one: dev',
+      'the plugin "chat" has no setup guide; plugins with one: bot, dev',
     );
     await expect(r.command("bot", "setup", ["nobody", "dev"])).rejects.toThrow('there is no bot "nobody"');
     await expect(r.command("bot", "setup", ["default"])).rejects.toThrow("usage: operad bot setup");

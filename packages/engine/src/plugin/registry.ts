@@ -2311,6 +2311,8 @@ export class PluginRegistry {
         client: options.client,
         repositories: () => this.registeredRepositories(),
         harnessCommand: (name) => this.interactiveCommandFor(name),
+        signedIn: (name) => this.signedInFor(name),
+        setup: this.setupReader(),
         ...(this.onCancelRun === undefined ? {} : { runs: this.runControl() }),
       };
       let handle: SourceHandle | undefined;
