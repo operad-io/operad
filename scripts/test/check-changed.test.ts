@@ -60,6 +60,8 @@ function repository(): { root: string; base: string } {
   for (const name of ["check-changed.sh", "run-tests.sh", "changed-packages.ts", "slowest-tests.ts"]) {
     copyFileSync(join(source, name), join(root, "scripts", name));
   }
+  mkdirSync(join(root, "scripts", "test"), { recursive: true });
+  copyFileSync(join(source, "test", "per-file-tmpdir.ts"), join(root, "scripts", "test", "per-file-tmpdir.ts"));
   write(join(root, "packages", "a", "package.json"), JSON.stringify({ name: "@operad-io/a" }));
   write(join(root, "packages", "a", "src", "index.ts"), "export const a = 1;\n");
   write(

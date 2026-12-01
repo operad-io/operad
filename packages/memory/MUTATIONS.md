@@ -266,3 +266,9 @@ The four rows above reused the ids T-0775-M1 to M4, which the chat package alrea
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0890-M16 | packages/memory/src/memory.ts | `wikiDir` lost its `personOnly` mark | `the memory settings > the wiki directory is an editable setting with a title` |
+
+## T-0929 — follow-ups of the Windows server review
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0929-M23 | packages/memory/src/memory.ts | memory's git call was not windowless on Windows | `a git process opens no console window on Windows` (`packages/memory/test/git-commands.test.ts`) |

@@ -140,15 +140,24 @@ const DIFFING: ReadonlySet<string> = new Set(["diff", "log", "show"]);
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
+/** The start options of one of memory's git calls; windowless on every system. */
+export function memoryGitStartOptions(env: Environment) {
+  return {
+    stdin: "ignore" as const,
+    stdout: "pipe" as const,
+    stderr: "pipe" as const,
+    env,
+    // A console-less process must not open a window for git (ADR 0041 D10).
+    windowsHide: true,
+    timeout: 20_000,
+    killSignal: "SIGKILL" as const,
+  };
+}
+
 function spawnGit(program: string, cwd: string, args: readonly string[], env: Environment) {
   return Bun.spawnSync({
     cmd: [program, "-C", cwd, ...NO_COMMANDS, ...args],
-    stdin: "ignore",
-    stdout: "pipe",
-    stderr: "pipe",
-    env,
-    timeout: 20_000,
-    killSignal: "SIGKILL",
+    ...memoryGitStartOptions(env),
   });
 }
 

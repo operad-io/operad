@@ -115,6 +115,46 @@ describe("a supervisor and the stop request file", () => {
     expect(killed).toBe(0);
   });
 
+  test("a signal already present when a serve is spawned does not kill it on Windows", async () => {
+    let killed = 0;
+    const signals: SupervisorSignals = {
+      on: (_signal, listener) => listener(),
+      removeListener: () => undefined,
+    };
+    const result = await superviseServe(undefined, () => undefined, {
+      platform: "win32",
+      signals,
+      spawn: (): SupervisedChild => ({
+        exited: Promise.resolve(0),
+        kill: () => {
+          killed += 1;
+        },
+      }),
+    });
+    expect(result).toBe(0);
+    expect(killed).toBe(0);
+  });
+
+  test("a signal already present when a serve is spawned is passed on elsewhere", async () => {
+    let killed = 0;
+    const signals: SupervisorSignals = {
+      on: (_signal, listener) => listener(),
+      removeListener: () => undefined,
+    };
+    const result = await superviseServe(undefined, () => undefined, {
+      platform: "darwin",
+      signals,
+      spawn: (): SupervisedChild => ({
+        exited: Promise.resolve(0),
+        kill: () => {
+          killed += 1;
+        },
+      }),
+    });
+    expect(result).toBe(0);
+    expect(killed).toBe(1);
+  });
+
   test("a request that arrived before the first serve starts starts none", async () => {
     let spawned = 0;
     const result = await superviseServe(

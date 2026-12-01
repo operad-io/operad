@@ -142,6 +142,40 @@ describe("the stop request file", () => {
     expect(serveRequestAction(undefined, 8, 9)).toBe("remove");
   });
 
+  test("a fallback read sees a request the watch missed, and a reissued one", () => {
+    const home = directory();
+    writeServeStopRequest(home, [12]);
+    const seen: number[][] = [];
+    let tick: (() => void) | undefined;
+    let period: number | undefined;
+    const stop = watchServeStopRequest(
+      home,
+      (pids) => seen.push([...pids]),
+      {
+        watch: () => () => undefined,
+        repeat: (ms, callback) => {
+          period = ms;
+          tick = callback;
+          return () => {
+            tick = undefined;
+          };
+        },
+        pollMs: 40,
+      },
+    );
+    expect(period).toBe(40);
+    expect(seen).toEqual([[12]]);
+    // Removed by a stop that finished, then written again with the same pids:
+    // a stop the watch never saw is still acted on.
+    clearServeStopRequest(home);
+    tick?.();
+    writeServeStopRequest(home, [12]);
+    tick?.();
+    expect(seen).toEqual([[12], [12]]);
+    stop();
+    expect(tick).toBeUndefined();
+  });
+
   test("a watcher looks once at start and again when the request changes", () => {
     const home = directory();
     writeServeStopRequest(home, [12]);

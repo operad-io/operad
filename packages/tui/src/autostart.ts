@@ -105,13 +105,18 @@ export function serveSpawnOptions(
 
 /**
  * The real spawner: the runtime and entry of the current process, detached
- * from it so the serve keeps running after the TUI quits.
+ * from it so the serve keeps running after the TUI quits. A test supplies
+ * its own `start` to see the options it is given.
  */
-export function spawnServe(home: string, entry: string): ServeSpawner {
+export function spawnServe(
+  home: string,
+  entry: string,
+  start: typeof spawn = spawn,
+): ServeSpawner {
   return (log) => {
     const fd = openSync(log, "a");
     try {
-      const child = spawn(process.execPath, [entry, "serve"], {
+      const child = start(process.execPath, [entry, "serve"], {
         cwd: home,
         env: { ...process.env, OPERAD_HOME: home },
         ...serveSpawnOptions(),

@@ -5,7 +5,7 @@
 // the signal does not reach it; stress.sh stops on its own when its parent is
 // gone, and its helpers stop when stress.sh is gone.
 import { killProcessGroup } from "@operad-io/engine/platform";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -13,6 +13,8 @@ export const root = join(import.meta.dir, "..", "..");
 export const script = join(root, "scripts", "stress.sh");
 
 const groups = new Set<number>();
+/** One directory for each run, for its lock and the log stress.sh keeps. */
+const scratches: string[] = [];
 const EXIT_CODES = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 } as const;
 
 // Handlers exist only while a group runs: the runner is shared with other
@@ -35,10 +37,14 @@ function disarm(): void {
   for (const [signal, handler] of handlers) process.off(signal, handler);
 }
 
-/** Kills every group still running; a test calls it in afterEach, which runs after a timeout too. */
+/**
+ * Kills every group still running and removes every run's directory; a test
+ * calls it in afterEach, which runs after a timeout too.
+ */
 export function killAll(): void {
   for (const pgid of groups) killProcessGroup(pgid, "SIGKILL");
   groups.clear();
+  for (const scratch of scratches.splice(0)) rmSync(scratch, { recursive: true, force: true });
   disarm();
 }
 
@@ -57,13 +63,16 @@ export interface Stress {
 
 /** Starts stress.sh as the leader of a new process group. */
 export function spawnStress(args: string[], env: Record<string, string> = {}): Stress {
+  if (groups.size === 0 && scratches.length === 0) arm();
+  const scratch = mkdtempSync(join(tmpdir(), "stress-lock-"));
+  scratches.push(scratch);
   // Bun.spawn accepts `detached` at runtime; bun-types does not declare it yet, so
   // Object.assign adds it after the checked literal.
   const options = Object.assign(
     {
       cwd: root,
       // Each run gets a lock of its own unless the test names one: a developer's stress run must not stall the tests.
-      env: { ...process.env, STRESS_LOCK: join(mkdtempSync(join(tmpdir(), "stress-lock-")), "lock"), ...env },
+      env: { ...process.env, TMPDIR: scratch, STRESS_LOCK: join(scratch, "lock"), ...env },
       stdin: "ignore" as const,
       stdout: "pipe" as const,
       stderr: "pipe" as const,
@@ -71,7 +80,6 @@ export function spawnStress(args: string[], env: Record<string, string> = {}): S
     { detached: true },
   );
   const child = Bun.spawn(["bash", script, ...args], options);
-  if (groups.size === 0) arm();
   groups.add(child.pid);
   return {
     child: { stdout: child.stdout, stderr: child.stderr, exited: child.exited },
@@ -79,7 +87,6 @@ export function spawnStress(args: string[], env: Record<string, string> = {}): S
     kill: () => {
       killProcessGroup(child.pid, "SIGKILL");
       groups.delete(child.pid);
-      if (groups.size === 0) disarm();
     },
   };
 }

@@ -2,11 +2,29 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { cleanupTempRoots, tempRoot } from "../../../engine/test/plugin/support.ts";
+import { readProcessTable } from "@operad-io/engine/platform";
+import { alive, cleanupTempRoots, endEnvCarriers, tempRoot } from "../../../engine/test/plugin/support.ts";
 import { testEnv } from "../env.ts";
 import { waitForServeFile } from "../serve-file.ts";
 
-afterAll(cleanupTempRoots);
+const homes: string[] = [];
+const children: Bun.Subprocess[] = [];
+
+/** Wait for every child this file started, and what those started, before the roots go. */
+async function cleanupRoots(): Promise<void> {
+  // The children stay in the test run's process group, so a stop of the run ends
+  // them too; what they started is found by its home below.
+  for (const child of children) {
+    child.kill("SIGKILL");
+    await child.exited;
+  }
+  // A kept claude worker leads a group of its own and outlives serve. One that
+  // is still starting writes Bun's cache into the root after the last test.
+  for (const home of homes) await endEnvCarriers("OPERAD_HOME", home);
+  await cleanupTempRoots();
+}
+
+afterAll(cleanupRoots);
 
 const CLI_ENTRY = fileURLToPath(new URL("../../bin/operad.ts", import.meta.url));
 
@@ -45,12 +63,17 @@ interface Started {
   /** What `operad doctor` prints while serve runs. */
   readonly doctor: string;
   readonly plugins: readonly string[];
+  readonly root: string;
+  readonly bunHome: string;
 }
 
 /** Runs `init`, then `serve` as a real process on the new home, and asks what waits. */
 async function freshHome(agents: Readonly<Record<string, string>>, prepare: (home: string) => void): Promise<Started> {
   const root = await tempRoot();
+  const bunHome = join(root, "bun-home");
+  mkdirSync(bunHome, { recursive: true });
   const home = join(root, "home");
+  homes.push(home);
   const bin = join(root, "bin");
   mkdirSync(bin, { recursive: true });
   mkdirSync(home, { recursive: true });
@@ -59,16 +82,26 @@ async function freshHome(agents: Readonly<Record<string, string>>, prepare: (hom
   prepare(home);
   // pi's install fails here, but a first install still writes in the cache
   // directory: this one is the test's own, not the machine's.
-  const cache = join(root, "bun-cache");
+  const cache = join(bunHome, "cache");
   const env = {
     // A registry that cannot answer: a home with no pi downloads nothing, as offline.
-    ...testEnv({ PATH: `${bin}:/usr/bin:/bin`, HOME: root, BUN_CONFIG_REGISTRY: "http://127.0.0.1:9/" }),
+    ...testEnv({ PATH: `${bin}:/usr/bin:/bin`, HOME: bunHome, BUN_CONFIG_REGISTRY: "http://127.0.0.1:9/" }),
     OPERAD_HOME: home,
+    // A worker's temporary files are under the test's root, removed with it.
+    TMPDIR: join(root, "tmp"),
     BUN_INSTALL_CACHE_DIR: cache,
+    BUN_INSTALL: bunHome,
     OPERAD_SERVE_INTERVAL_MS: "200",
   };
   const run = async (args: readonly string[], codes: readonly number[] = [0]): Promise<string> => {
-    const child = Bun.spawn({ cmd: [process.execPath, CLI_ENTRY, ...args], env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+    const child = Bun.spawn({
+      cmd: [process.execPath, CLI_ENTRY, ...args],
+      env,
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    children.push(child);
     const [out, err] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()]);
     expect(codes).toContain(await child.exited);
     expect({ args, err }).toEqual({ args, err: "" });
@@ -80,7 +113,14 @@ async function freshHome(agents: Readonly<Record<string, string>>, prepare: (hom
   config.http.port = 0;
   writeFileSync(file, JSON.stringify(config));
 
-  const serve = Bun.spawn({ cmd: [process.execPath, CLI_ENTRY, "serve"], env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  const serve = Bun.spawn({
+    cmd: [process.execPath, CLI_ENTRY, "serve"],
+    env,
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  children.push(serve);
   const errors = new Response(serve.stderr).text();
   try {
     const reader = serve.stdout.getReader();
@@ -92,6 +132,10 @@ async function freshHome(agents: Readonly<Record<string, string>>, prepare: (hom
       seen += decoder.decode(read.value, { stream: true });
     }
     reader.releaseLock();
+    // A stop of the test run signals its process group: serve has to be in it.
+    const rows = await readProcessTable();
+    const groupOf = (pid: number): number | undefined => rows.find((row) => row.pid === pid)?.pgid;
+    expect(groupOf(serve.pid)).toBe(groupOf(process.pid));
     // With a claude on PATH, serve installs pi once it is serving; with none,
     // init did. Serve's install has ended when its log is written.
     if ("claude" in agents) {
@@ -104,7 +148,7 @@ async function freshHome(agents: Readonly<Record<string, string>>, prepare: (hom
     const doctor = await run(["doctor"], [0, 1]);
     await run(["serve", "stop"]);
     await serve.exited;
-    return { pending, doctor, serveErrors: await errors, plugins: Object.keys(config.plugins) };
+    return { pending, doctor, serveErrors: await errors, plugins: Object.keys(config.plugins), root, bunHome };
   } finally {
     serve.kill("SIGKILL");
     await serve.exited;
@@ -112,6 +156,34 @@ async function freshHome(agents: Readonly<Record<string, string>>, prepare: (hom
 }
 
 describe("serve on a new home with nothing set up", () => {
+  test("the fresh home's Bun folder is inside the root removed after the test", async () => {
+    const started = await freshHome({}, homePi);
+    expect(started.bunHome.startsWith(`${started.root}/`)).toBe(true);
+  });
+
+  test("cleanup ends a process that outlived serve before it removes the root", async () => {
+    const root = await tempRoot();
+    const home = join(root, "home");
+    homes.push(home);
+    // A kept worker is reached only through the home in its environment.
+    const straggler = Bun.spawn({
+      cmd: [process.execPath, "-e", "setInterval(() => {}, 1000)"],
+      env: testEnv({ OPERAD_HOME: home }),
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "ignore",
+    });
+    try {
+      await cleanupRoots();
+
+      expect(alive(straggler.pid)).toBe(false);
+      expect(existsSync(root)).toBe(false);
+    } finally {
+      straggler.kill("SIGKILL");
+      await straggler.exited;
+    }
+  });
+
   test("with no agent but operad's pi and no token, only the bot's login waits", async () => {
     const started = await freshHome({}, homePi);
     expect(started.plugins).toEqual(expect.arrayContaining(["telegram", "dev", "pool", "terminal", "codex", "pi"]));

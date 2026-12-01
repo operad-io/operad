@@ -29,6 +29,7 @@ import type {
   PluginFact,
   PluginStore,
   PluginStoreLocation,
+  ObjectFactsFunction,
   StoredObject,
 } from "./types.ts";
 import { isRecord, requireName } from "../util.ts";
@@ -43,11 +44,15 @@ import {
   type ObjectChange,
   objectChangeOf,
 } from "./object-facts.ts";
+import { assertAppendableType, putFactsOf, storedPutFact } from "./put-facts.ts";
+import { migrateToVersion3, migrateWaitingType, waitingTypes, wholeFieldChange } from "./store-migration.ts";
 
 export interface SqlitePluginStoreOptions extends FollowOptions {
   readonly root: string;
   /** The database file; defaults to `<root>/plugins.sqlite`. */
   readonly file?: string | undefined;
+  /** Where the store says what a migration did; defaults to stderr. */
+  readonly onLog?: ((message: string) => void) | undefined;
   readonly clock?: (() => number) | undefined;
   /**
    * Starts a repeating timer that calls `callback` every `ms` and returns a
@@ -122,8 +127,6 @@ const SCHEMA = `
   );
   CREATE INDEX IF NOT EXISTS facts_by_object
     ON facts (object_type, object_id, sequence);
-  CREATE INDEX IF NOT EXISTS facts_old_shape
-    ON facts (object_type, object_id) WHERE type = object_type;
   CREATE INDEX IF NOT EXISTS facts_by_object_id
     ON facts (object_id, object_type);
   CREATE TABLE IF NOT EXISTS declared_index (
@@ -132,6 +135,9 @@ const SCHEMA = `
     PRIMARY KEY (type, field)
   );
   CREATE TABLE IF NOT EXISTS declared_types (
+    type TEXT PRIMARY KEY
+  );
+  CREATE TABLE IF NOT EXISTS waiting_types (
     type TEXT PRIMARY KEY
   );
 `;
@@ -152,74 +158,12 @@ const LIST_META_SQL =
 
 /**
  * The plugin store's schema version. Version 1 wrote a whole object snapshot
- * on every put; version 2 writes the changed fields and the removed names.
+ * on every put; version 2 wrote each changed top-level field whole; version 3
+ * writes small changes and each type's own facts with them (ADR 0005 D2, D5).
  */
-export const PLUGIN_STORE_SCHEMA_VERSION = 2;
+export const PLUGIN_STORE_SCHEMA_VERSION = 3;
 
-interface ObjectKeyRow {
-  readonly type: string;
-  readonly id: string;
-}
-
-interface HistoryRow {
-  readonly sequence: number;
-  readonly type: string;
-  readonly data: string;
-}
-
-/**
- * Rewrites every old full-snapshot put fact as a change, one transaction per
- * object, keeping its sequence, cause and time. It runs on every open: an
- * older process still writing to the same file keeps appending snapshots. The
- * partial index `facts_old_shape` finds them without a scan, and an object
- * already rewritten is not listed, so a repeat changes nothing.
- */
-function migrateObjectFacts(database: Database): void {
-  const objects = database
-    .query<ObjectKeyRow, []>(
-      `SELECT DISTINCT object_type AS type, object_id AS id
-       FROM facts
-       WHERE object_type IS NOT NULL AND object_id IS NOT NULL
-         AND type = object_type
-       ORDER BY object_type, object_id`,
-    )
-    .all();
-  const history = database.prepare(
-    `SELECT sequence, type, data FROM facts
-     WHERE object_type = ? AND object_id = ?
-     ORDER BY sequence`,
-  );
-  const update = database.prepare("UPDATE facts SET type = ?, data = ? WHERE sequence = ?");
-  try {
-    for (const object of objects) {
-      writeImmediate(database, () => {
-        const rows = history.all(object.type, object.id) as HistoryRow[];
-        let previous: ObjectData | undefined;
-        for (const row of rows) {
-          const data = parseData(row.data);
-          if (row.type === OBJECT_CHANGE_FACT) {
-            const change = objectChangeOf(data);
-            if (change !== undefined) previous = applyObjectChange(previous ?? {}, change);
-          } else if (row.type === object.type) {
-            const change: ObjectChange =
-              previous === undefined
-                ? { changed: data, removed: [] }
-                : (diffObject(previous, data) ?? { changed: {}, removed: [] });
-            update.run(OBJECT_CHANGE_FACT, JSON.stringify(change), row.sequence);
-            previous = data;
-          }
-        }
-      });
-    }
-  } finally {
-    // Bun keeps a closed database's file handles until every statement made
-    // from it is finalized. These two would keep the store open past its close.
-    history.finalize();
-    update.finalize();
-  }
-}
-
-function ensureSchema(database: Database, file: string): void {
+function ensureSchema(database: Database, file: string, onLog: (message: string) => void): void {
   let version = readSchemaVersion(database);
   if (version === undefined) {
     // A store with tables but no version was written before this version
@@ -251,13 +195,8 @@ function ensureSchema(database: Database, file: string): void {
   if (!hasIndex(database, "objects_meta")) {
     writeImmediate(database, () => database.exec(OBJECTS_META_INDEX));
   }
-  migrateObjectFacts(database);
   if (version < PLUGIN_STORE_SCHEMA_VERSION) {
-    writeImmediate(database, () => {
-      database.run("UPDATE schema_version SET version = ? WHERE id = 1", [
-        PLUGIN_STORE_SCHEMA_VERSION,
-      ]);
-    });
+    migrateToVersion3(database, file, onLog);
     version = readSchemaVersion(database);
   }
   if (version !== PLUGIN_STORE_SCHEMA_VERSION) {
@@ -287,6 +226,11 @@ export class SqlitePluginStore implements PluginStore {
   private readonly follow: boolean;
   private readonly repeat: (ms: number, callback: () => void) => () => void;
   private readonly onQuery: ((sql: string) => void) | undefined;
+  private readonly onLog: (message: string) => void;
+  /** The facts each type this process declared writes with a put. */
+  private readonly factsByType = new Map<string, ObjectFactsFunction>();
+  /** The types whose history waits for its migration (ADR 0005 D5), as last read. */
+  private waiting = new Set<string>();
   private readonly listeners = new Set<(object: ObjectRef) => void>();
   private readonly factListeners = new Set<Subscription>();
   /** The last sequence any subscription has been told about. */
@@ -305,6 +249,7 @@ export class SqlitePluginStore implements PluginStore {
     this.follow = followsChanges(options);
     this.repeat = options.repeat ?? repeatEvery;
     this.onQuery = options.onQuery;
+    this.onLog = options.onLog ?? ((message: string) => console.error(message));
     const file = options.file ?? join(options.root, SCHEMA_FILE);
     this.location = { backend: "sqlite", root: options.root, file };
     mkdirSync(dirname(file), { recursive: true });
@@ -313,7 +258,8 @@ export class SqlitePluginStore implements PluginStore {
       setBusyTimeout(this.db);
       setPageCache(this.db);
       enableWal(this.db);
-      ensureSchema(this.db, file);
+      ensureSchema(this.db, file, this.onLog);
+      this.waiting = waitingTypes(this.db);
     } catch (error) {
       this.db.close();
       throw error;
@@ -326,9 +272,28 @@ export class SqlitePluginStore implements PluginStore {
    * declaration differs, so a command that only reads never waits for the
    * write lock a running `serve` keeps taking (and never fails with "database
    * is locked" when serve holds it past the busy timeout). A change is one
-   * transaction, so a reader never sees the index half replaced.
+   * transaction, so a reader never sees the index half replaced. A type whose
+   * history still waits for its migration is migrated here, with the facts it
+   * declares (ADR 0005 D5).
    */
-  declare(type: string, index: readonly string[]): void {
+  declare(type: string, index: readonly string[], facts?: ObjectFactsFunction): void {
+    if (facts === undefined) this.factsByType.delete(type);
+    else this.factsByType.set(type, facts);
+    if (this.waiting.has(type)) {
+      const started = Date.now();
+      const objects = migrateWaitingType(this.db, type, facts);
+      this.waiting.delete(type);
+      this.listedMeta.delete(type);
+      if (objects !== undefined) {
+        this.onLog(
+          `plugin store: migrated ${objects} ${type} object(s) to schema version 3 in ${Date.now() - started} ms`,
+        );
+      }
+    }
+    this.declareIndex(type, index);
+  }
+
+  private declareIndex(type: string, index: readonly string[]): void {
     const fields = [...new Set(index)].sort();
     const stored = this.declaredIndex(type);
     if (
@@ -350,7 +315,12 @@ export class SqlitePluginStore implements PluginStore {
     });
   }
 
-  put(type: string, id: string, data: ObjectData, cause: string): StoredObject {
+  put(
+    type: string,
+    id: string,
+    data: ObjectData,
+    cause: string,
+  ): StoredObject {
     requireName(type, "object type");
     requireName(id, "object id");
     requireName(cause, "cause");
@@ -359,14 +329,16 @@ export class SqlitePluginStore implements PluginStore {
       // Read the previous version under the write lock, so a put another
       // process committed since this call began is the base of this change.
       const previous = this.get(type, id);
-      let change: ObjectChange;
-      if (previous === undefined) {
-        change = { changed: { ...data }, removed: [] };
-      } else {
-        // An unchanged put still records its cause: dev's attempts table reads
-        // the cause of a step's put even when the step changed no field.
-        change = diffObject(previous.data, data) ?? { changed: {}, removed: [] };
-      }
+      // A type whose history waits for its migration keeps whole fields, so
+      // the migration loses nothing; it writes the type's own facts then.
+      const waiting = this.stillWaiting(type);
+      // Made before the first write: a throw rolls back a transaction with nothing in it.
+      const extra = waiting ? [] : putFactsOf(this.factsByType.get(type), previous?.data, data);
+      // An unchanged put still records its cause: dev's attempts table reads
+      // the cause of a step's put even when the step changed no field.
+      const change: ObjectChange = waiting
+        ? wholeFieldChange(previous?.data ?? {}, data)
+        : (diffObject(previous?.data ?? {}, data) ?? { changed: {}, removed: [] });
       const object: StoredObject = {
         type,
         id,
@@ -393,11 +365,20 @@ export class SqlitePluginStore implements PluginStore {
           cause,
           object.at,
         );
-      this.insertFact({ type: OBJECT_CHANGE_FACT, object: { type, id }, data: change, cause });
+      const written = this.insertFact({ type: OBJECT_CHANGE_FACT, object: { type, id }, data: change, cause });
+      for (const fact of extra) this.insertFact(storedPutFact(fact, { type, id }, cause, written.sequence));
       return object;
     });
     this.listedMeta.delete(type);
     return written;
+  }
+
+  /** Whether a type's history still waits for its migration; read again under the write lock. */
+  private stillWaiting(type: string): boolean {
+    if (!this.waiting.has(type)) return false;
+    if (this.db.query("SELECT 1 FROM waiting_types WHERE type = ?").get(type) !== null) return true;
+    this.waiting.delete(type);
+    return false;
   }
 
   get(type: string, id: string): StoredObject | undefined {
@@ -619,6 +600,7 @@ export class SqlitePluginStore implements PluginStore {
   }
 
   append(input: StoreFactInput): PluginFact {
+    assertAppendableType(input.type);
     return writeImmediate(this.db, () => this.insertFact(input));
   }
 

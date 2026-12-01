@@ -4,14 +4,16 @@
  * describe. The committed file is not changed. No model is called and no pi login is read.
  */
 
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { createChatPlugin } from "@operad-io/chat";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { PluginRegistry } from "@operad-io/engine";
 import { createShellPlugin } from "@operad-io/shell";
 import { createDevPlugin, validateDevSettings } from "../src/index.ts";
-import { storeAt, tempRoot } from "./support.ts";
+import { cleanupTempRoots, storeAt, tempRoot } from "./support.ts";
+
+afterAll(cleanupTempRoots);
 
 const CONFIG = fileURLToPath(new URL("../../../.operad/dev.json", import.meta.url));
 

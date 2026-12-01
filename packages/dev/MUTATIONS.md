@@ -1905,3 +1905,39 @@ the row fields.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0932-M1 | packages/dev/test/heavy/example-repo.test.ts | a prompt's scratch path was read as repository text (the `state.root` normalization was removed) | `a repository that is not JavaScript > a plan and a task go from add through work, check, review and merge without bun or its conventions` |
+## T-0931 — the committed dev.json's separate claude pool
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0931-M2 | packages/dev/test/dogfood-config.test.ts | the check looked only at the default pool, so a worker in its own pool was not counted | `this repository's committed dev.json > validates as it is, with a default pool and every worker in a pool` |
+| T-0931-M3 | packages/dev/test/dogfood-config.test.ts | the single-worker form kept a flow that names a pool the form no longer has | `this repository's dev.json with the pi worker > worker.use pi/agent validates and the dev flow resolves it` |
+
+## FACTS — step 1: dev writes a task's content facts
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| FACTS-M6 | packages/dev/src/followups.ts | the follow-ups write of a task left out `TASK_PUT_OPTIONS` | `every task write in the dev source passes the content facts option` (`packages/dev/test/heavy/content-facts.test.ts`) |
+| FACTS-M7 | packages/dev/src/service.ts | the central task write (`putTaskKeepingPlanCost`) left out `TASK_PUT_OPTIONS` | `content facts of a task's writes > creating, moving, reworking and cancelling a task record each brief change once`, `> the reject action's rework is recorded with the task's write`, `> an answer and a review round are each recorded once, after the change that wrote them`, `every task write in the dev source passes the content facts option` (`packages/dev/test/heavy/content-facts.test.ts`), `dev/work > the worker's final message is kept whole on the attempt (T-0317)` (`packages/dev/test/heavy/work.test.ts`) |
+| FACTS-M8 | packages/dev/src/content-facts.ts | an answer was recorded on every write instead of only when it differs from the version before | `task content facts > an answer is recorded once, cleared once, and again for a new attempt` (`packages/dev/test/content-facts.test.ts`), `content facts of a task's writes > an answer and a review round are each recorded once, after the change that wrote them` (`packages/dev/test/heavy/content-facts.test.ts`) |
+| FACTS-M9 | packages/dev/src/content-facts.ts | a review round's record was never recorded | `task content facts > a review round is recorded when its record changes, keyed by attempt and round` (`packages/dev/test/content-facts.test.ts`), `dev/review fallback and retry > a 429 falls back once, and the round passes without a rework` (`packages/dev/test/heavy/gate.test.ts`) |
+| FACTS-M10 | packages/dev/src/content-facts.ts | the brief replacement's start could fall between the two UTF-16 units of one character | `brief splice > a character of two UTF-16 units is never cut in half` (`packages/dev/test/content-facts.test.ts`) |
+| FACTS-M11 | packages/dev/src/followups.ts | the follow-ups write of a task left out `TASK_PUT_OPTIONS` (the scan now covers every package's `src`) | `every task write in packages/*/src passes TASK_PUT_OPTIONS` (`packages/dev/test/task-puts.test.ts`) |
+
+## FACTS — step 2: the sections read a task's content facts
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| FACTS-M12 | packages/dev/src/content-facts.ts | `foldTaskFacts` passed over answer facts | `folding a task's facts > a version takes its attempt's answer and review from the facts written with it` (`packages/dev/test/content-facts.test.ts`), `the sections that read a task's history > an answer and a review come from the content facts, not the change` (`packages/dev/test/heavy/content-facts-readers.test.ts`) |
+| FACTS-M13 | packages/dev/src/content-facts.ts | `foldTaskFacts` passed over review facts | the same two tests as FACTS-M12 |
+| FACTS-M14 | packages/dev/src/content-facts.ts | an attempt's answer fact was laid over a version whose change holds no answer | `folding a task's facts > an attempt with no answer or review keeps none, and another attempt's facts do not apply` (`packages/dev/test/content-facts.test.ts`) |
+| FACTS-M15 | packages/dev/src/content-facts.ts | a version was yielded before the facts written with it were read | `folding a task's facts > a version takes its attempt's answer and review from the facts written with it` (`packages/dev/test/content-facts.test.ts`), `the sections that read a task's history > a task with content facts renders the same`, `> an answer and a review come from the content facts, not the change` (`packages/dev/test/heavy/content-facts-readers.test.ts`) |
+| FACTS-M16 | packages/dev/src/views.ts | the Answer section dropped the content facts before folding | `the sections that read a task's history > an answer and a review come from the content facts, not the change` (`packages/dev/test/heavy/content-facts-readers.test.ts`, its Answer assertion) |
+| FACTS-M17 | packages/dev/src/views.ts | the Review section dropped the content facts before folding | the same test (its Review assertion) |
+| FACTS-M18 | packages/dev/src/views.ts | the task's Metrics dropped the content facts before folding | the same test (its Metrics row assertion) |
+| FACTS-M19 | packages/dev/src/throughput.ts | the repository's throughput dropped the content facts before folding | the same test (its stopped-for-a-person assertion) |
+| FACTS-M33 | packages/dev/src/content-facts.ts | a task write recorded no verify or integration result | `task content facts > an attempt's verify and integration results are recorded when they change` (`packages/dev/test/content-facts.test.ts`) |
+| FACTS-M34 | packages/dev/src/content-facts.ts | folding a task's facts ignored the outcome facts | `the sections that read a task's history > an answer, a review and a result come from the content facts, not the change` (`packages/dev/test/heavy/content-facts-readers.test.ts`) |
+| FACTS-M35 | packages/dev/src/content-facts.ts | a content fact was placed at the last change before it, not at the change it names | `folding a task's facts > a content fact is placed by its change, wherever it sits in the history` (`packages/dev/test/content-facts.test.ts`) |
+| FACTS-M36 | packages/dev/src/content-facts.ts | the Answer section kept an attempt's answer after it was cleared | `folding a task's facts > the answers are each attempt's last, and a cleared one is gone` (`packages/dev/test/content-facts.test.ts`) |
+| FACTS-M37 | packages/dev/src/views.ts | the Review section left out the rounds its review facts recorded | `the sections that read a task's history > a task written now renders as the readers rendered it before content facts` (`packages/dev/test/heavy/content-facts-readers.test.ts`) |
+| FACTS-M38 | packages/dev/src/index.ts | the task type did not declare its content facts | `the task type declares taskContentFacts` (`packages/dev/test/task-puts.test.ts`) |

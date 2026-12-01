@@ -7,11 +7,11 @@
  */
 
 import {
-  foldObjectFacts,
   formatElapsed,
   type StoredObject,
   type ViewContext,
 } from "@operad-io/engine";
+import { foldTaskFacts } from "./content-facts.ts";
 import {
   allFactsOf,
   listAll,
@@ -150,7 +150,7 @@ async function readTask(
   const attemptCosts = new Map<number, number>();
   const reasons = new Set<string>();
   const facts = await allFactsOf(ctx.store, object);
-  for (const version of foldObjectFacts(facts)) {
+  for (const version of foldTaskFacts(facts)) {
     const data = taskData(version.data);
     const attempt = data.attempt;
     if (data.phase === "merged" && mergedAt === undefined) mergedAt = version.fact.at;

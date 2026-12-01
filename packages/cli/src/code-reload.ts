@@ -485,7 +485,9 @@ export async function superviseServe(
     for (;;) {
       if (requested) return 0;
       child = spawnChild({ ...process.env, [SUPERVISED_ENV]: "1" });
-      if (stopping !== undefined) child.kill(stopping);
+      // On Windows the console reaches the child itself; a kill would end it
+      // at once without its handlers (ADR 0041 D11).
+      if (stopping !== undefined && platform !== "win32") child.kill(stopping);
       const code = await child.exited;
       // A stop that reached the supervisor while the child left for new code is still a stop.
       if (stopping !== undefined) return code === RELOAD_EXIT ? 0 : code;

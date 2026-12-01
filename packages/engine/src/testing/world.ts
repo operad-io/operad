@@ -6,6 +6,7 @@
  * source would and then let that pass run until nothing changes.
  */
 
+import { mkdtempSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -57,10 +58,17 @@ interface World {
 
 const worlds = new Set<World>();
 const worldOf = new WeakMap<FlowRun, World>();
+/** The directories of the default stores, which `cleanup` removes with the worlds. */
+const memoryRoots = new Set<string>();
 
-/** An empty in-memory object store. */
+/**
+ * An empty in-memory object store. Its directory holds the step logs a plugin
+ * writes, so it is one of this call's own and `cleanup` removes it.
+ */
 export function memoryStore(): PluginStore {
-  return new MemoryPluginStore({ root: join(tmpdir(), "operad-testing-memory") });
+  const root = mkdtempSync(join(tmpdir(), "operad-testing-memory-"));
+  memoryRoots.add(root);
+  return new MemoryPluginStore({ root });
 }
 
 function isDefinition(plugin: PluginUnderTest): plugin is PluginDefinition {
@@ -147,6 +155,8 @@ async function closeWorld(world: World): Promise<void> {
 /** Closes every world made so far and removes its scratch directory. */
 export async function cleanup(): Promise<void> {
   for (const world of [...worlds]) await closeWorld(world);
+  for (const root of memoryRoots) await rm(root, { recursive: true, force: true });
+  memoryRoots.clear();
 }
 
 function flowNamed(world: World, flow: string | FlowDefinition): FlowDefinition {

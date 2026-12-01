@@ -1,11 +1,15 @@
 /**
  * `operad serve stop`: stops the `serve` that holds this home's `serve.lock`.
  *
- * The lock names a PID, and a PID can be reused after `serve` died without
- * releasing it. So before it signals, the command asks the OS for that
- * process's command line (`ps -p <pid> -o command=`, the same on macOS and
- * Linux) and signals only a process whose command line has `serve` as a word.
- * It sends SIGTERM, the stop `serve` already handles, and never SIGKILL.
+ * On macOS and Linux the lock names a PID, and a PID can be reused after
+ * `serve` died without releasing it. So before it signals, the command asks the
+ * OS for that process's command line (`ps -p <pid> -o command=`) and signals
+ * only a process whose command line has `serve` as a word. It sends SIGTERM,
+ * the stop `serve` already handles, and never SIGKILL.
+ *
+ * On Windows no pid is read: each serve and supervisor listens on a named pipe
+ * made from the home and its pid, and `serve stop` asks only the pipes that
+ * answer, then writes `serve-stop.json` (ADR 0041 D11).
  */
 
 import { StateError, pidAlive, readLockPid, serveLockPath } from "@operad-io/engine";

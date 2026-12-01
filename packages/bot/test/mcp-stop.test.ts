@@ -103,3 +103,30 @@ test("a Windows MCP server that ignores its closed input is ended after the grac
   // The last kill also closes the job after the program ended.
   expect(kills).toEqual(["SIGKILL", "SIGKILL"]);
 });
+
+test("StdioServer.close ends the tree through its injected kernel, not a pid", async () => {
+  const root = mkdtempSync(join(tmpdir(), "operad-mcp-stop-"));
+  const marker = join(root, "how");
+  const kernel = new FakeKernel();
+  const server = new StdioServer({
+    command: process.execPath,
+    args: [FIXTURE, marker],
+    cwd: root,
+    env: { PATH: process.env.PATH ?? "" },
+    platform: "win32",
+    timeoutMs: 5_000,
+    jobKernel: kernel,
+    launcherPath: FAKE_LAUNCHER,
+  });
+  try {
+    expect(kernel.jobs.size).toBe(1);
+    await server.close();
+    expect(readFileSync(marker, "utf8")).toBe("end");
+    // The last kill after the program ended closed its job; waiting only for
+    // the fixture's exit would leave it open.
+    expect([...kernel.jobs.values()].every((job) => job.closed)).toBe(true);
+  } finally {
+    await server.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 15_000);

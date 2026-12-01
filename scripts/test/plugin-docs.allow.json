@@ -1,5 +1,7 @@
 {
  "exports": {
+  "@operad-io/engine/platform:readJobMembers": "the Windows job's member list is read inside the platform and by its own tests; a plugin uses the trees, never this kernel32 buffer reader",
+  "@operad-io/engine/platform:watchLauncherNotice": "the Windows launcher's join notice is watched inside the platform, so a terminal or MCP start can report it; a plugin never watches it directly",
   "@operad-io/engine/platform:lockTestHooks": "a seam the lock's own tests use to stop between the write and the link; a plugin never sets it",
   "@operad-io/engine/platform:lockHeldByLiveHolder": "serve's install watch asks whether another process still holds a lock; host code, a plugin never calls it",
   "@operad-io/engine:installLockHeld": "serve's install watch asks whether another process is installing into the home; host code, a plugin never calls it",
@@ -305,6 +307,7 @@
   "@operad-io/engine/testing:answerRun": "the testing helpers run an answer in the test's own process; a plugin never calls them",
   "@operad-io/engine/testing:alive": "test-only helpers make scratch directories and homes and wait for files or processes; a plugin never calls them from its source",
   "@operad-io/engine/testing:cleanupTempRoots": "test-only helpers make scratch directories and homes and wait for files or processes; a plugin never calls them from its source",
+  "@operad-io/engine/testing:endEnvCarriers": "test-only helpers end the processes a test left running; a plugin never calls them from its source",
   "@operad-io/engine/testing:makeDirectory": "test-only helpers make scratch directories and homes and wait for files or processes; a plugin never calls them from its source",
   "@operad-io/engine/testing:makeHome": "test-only helpers make scratch directories and homes and wait for files or processes; a plugin never calls them from its source",
   "@operad-io/engine/testing:manualClock": "test-only helpers make scratch directories and homes and wait for files or processes; a plugin never calls them from its source",
@@ -313,6 +316,7 @@
   "@operad-io/engine/testing:signalable": "test-only helpers make scratch directories and homes and wait for files or processes; a plugin never calls them from its source",
   "@operad-io/engine/testing:tempRoot": "test-only helpers make scratch directories and homes and wait for files or processes; a plugin never calls them from its source",
   "@operad-io/engine/testing:tempRoots": "test-only helpers make scratch directories and homes and wait for files or processes; a plugin never calls them from its source",
+  "@operad-io/engine/testing:tempRootSync": "test-only helpers make scratch directories and homes and wait for files or processes; a plugin never calls them from its source",
   "@operad-io/engine/testing:waitForFile": "test-only helpers make scratch directories and homes and wait for files or processes; a plugin never calls them from its source",
   "@operad-io/engine/testing:waitForGone": "test-only helpers make scratch directories and homes and wait for files or processes; a plugin never calls them from its source",
   "@operad-io/engine/testing:waitForPid": "test-only helpers make scratch directories and homes and wait for files or processes; a plugin never calls them from its source",

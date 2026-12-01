@@ -1,6 +1,5 @@
-import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import type { TextChunk } from "@opentui/core";
 import { initialState, reduce, type TuiState } from "../src/state.ts";
@@ -19,9 +18,12 @@ import {
 import { runTui } from "../src/app.ts";
 import { drawState } from "../src/view/index.ts";
 import { treeRows } from "./support.ts";
+import { cleanupTempRoots, tempRootSync } from "@operad-io/engine/testing";
+
+afterAll(cleanupTempRoots);
 
 function home(config?: string): string {
-  const dir = mkdtempSync(join(tmpdir(), "operad-theme-"));
+  const dir = tempRootSync("operad-theme-");
   if (config !== undefined) writeFileSync(tuiConfigPath(dir), config);
   return dir;
 }

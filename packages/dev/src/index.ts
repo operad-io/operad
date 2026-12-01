@@ -1,5 +1,6 @@
 /** The dev plugin: repositories, plans, tasks and their commands and views. */
 
+import { taskContentFacts } from "./content-facts.ts";
 import { fileURLToPath } from "node:url";
 import pkg from "../package.json" with { type: "json" };
 import { definePlugin } from "@operad-io/engine";
@@ -50,6 +51,7 @@ export function createDevPlugin() {
         filters: TASK_FILTERS,
         index: ["repository"],
         answeredAutomatically: taskWaitAnsweredAutomatically,
+        facts: taskContentFacts,
         resolve: (ctx, type, id) => resolveDevKey(ctx.store, type, id, ctx.cwd, ctx.scope),
       },
     ],

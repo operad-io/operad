@@ -22,7 +22,7 @@ The plugins are deliberately cautious. A chat on a repository is read-only until
 
 ## How it works
 
-1. A chat is opened by a plugin: `dev:chat` on a repository, `bot:chat` on a bot. The agent is chosen then and does not change; the model, effort and access level can be changed later with `chat:model`, `chat:effort` and `chat:access`.
+1. A chat is opened by a plugin: `dev:chat` on a repository, `bot:chat` on a bot. The agent is chosen then; it, the model, the effort and the access level can be changed later with `chat:agent`, `chat:model`, `chat:effort` and `chat:access`.
 2. `chat:send` records a message. A message is an event whose source is `ios`, `telegram`, `cli`, `tui` or `other`, and the `chat` plugin's own rule starts `chat:reply` for it (see [Chats](#chats)).
 3. `chat:reply` takes the messages that no reply answers yet from the chat's own record, continues the agent's session, and records the reply. A message sent while the reply is being written is given to the agent in that same reply when its agent takes messages mid-run (`claude`, `pi`, `codex`); otherwise, or when it has an attachment, it waits for the next round as a **queued** message. If messages are still waiting it goes round again, at most 20 rounds. Without `operad serve` the message is only recorded and is answered when `serve` runs. A reply being written can be stopped; its half-written text stays in the transcript, and `/retry` answers the last message again after a failed or stopped reply. A `pi` chat retries a failed model request by itself with pi's bounded backoff; the live transcript shows the attempt, the time of the next try and why, and a successful retry leaves no line behind.
 4. While the agent works, the `transcript` section shows the messages, tool calls and the unfinished text of the current reply. When the agent itself needs a decision or a detail from you (`claude`, `pi`, `codex`), its question is a pending item on the chat too: one or more questions, each answered with a choice, your own words where the question takes them, or skipped. The answer goes back to the agent and is not a chat message; an item you answer late still reaches the agent, which carries on from there.
@@ -53,7 +53,7 @@ and signed in, else the first loaded agent that can take the chat's access
 level. When that first agent is `claude` and it says it is signed out, another
 agent that is signed in and can take the chat is used instead, `pi` before the
 others. A bot that names a model `claude` does not list stays off `claude` and
-uses `pi`, unless only another agent lists the model. A chat keeps its agent.
+uses `pi`, unless only another agent lists the model. A chat keeps its agent until a person changes it. `chat:agent` changes it to another loaded agent at the next reply, and a reply being written is not interrupted.
 
 A chat has these actions:
 
@@ -62,6 +62,7 @@ A chat has these actions:
 | `chat:send` | `note`, `attachments` (uploaded file refs), `ref` | Records a message and starts the reply. The message may be only attachments. Prints `sent <message id>`; with no `serve` it prints `recorded <id>; it is answered when operad serve runs`. A closed chat refuses it. |
 | `chat:withdraw` | `message` | Withdraws a queued message before any run takes it. The message leaves the transcript, is not sent to the agent, and one history entry says it was withdrawn. A message a run has taken is refused. Prints `withdrew message <id>`. |
 | `chat:edit` | `message`, `text` | Changes the text of a queued message before any run takes it; its attachments stay. A message a run has taken is refused. Prints `changed message <id>`. |
+| `chat:agent` | `agent` | Changes the agent the next reply uses; the agent must be loaded. The next reply starts a new session of that agent, handed the transcript of the chat's current session (see [Changing the agent](#changing-the-agent)); prints `chat <id> now uses agent <agent>; the next reply starts a new session`. A closed chat refuses it. |
 | `chat:model` | `model` | Changes the model the next reply uses. The model must be one the chat's agent lists; prints `chat <id> now uses <model>; the next reply uses it`. |
 | `chat:effort` | `effort` | Changes the effort the next reply uses, from the agent's list; prints `chat <id> now uses effort <effort>; the next reply uses it`. |
 | `chat:access` | `level` (`plan`, `ask`, `edits` or `full`) | Changes the access level of the chat; every tool call from then on uses it, including a reply being written. Prints `chat <id> now uses access level <level>; replies follow it`. See [Access level](#access-level). |
@@ -70,6 +71,14 @@ A chat has these actions:
 | `chat:retry` | none | Answers the last message again after a reply failed, was stopped or was interrupted. It appears only while it would answer: the chat is open, a message waits for a reply and no reply is being written. The failed or stopped attempt stays in the record and the agent's session continues. Otherwise typing it says why and starts nothing. |
 | `chat:status` | none | Shows the agent, the model and effort in force, whether a reply is being written and since when, how many messages wait, the session's cost and token usage, and the last reply's usage and time to first output. It reads only, costs no tokens and works while a reply is being written. An agent that reports no cost leaves it `unknown`. |
 | `chat:close` | none; asks to confirm | Records `chat.closed` and ends the chat. Prints `closed <id>`. The transcript stays readable; no other action appears. |
+
+### Changing the agent
+
+`chat:agent C-0001 --agent claude` changes the agent of a chat, or `/agent claude` in the chat. The change takes effect at the next reply: a reply being written finishes on the agent it started with. The values are the loaded agents, and a change to the agent the chat already uses changes nothing.
+
+The next reply starts a new session of the new agent. Its starting text is the transcript of the chat's current session: the messages and replies since that session began, unchanged, built from the chat's own record without a model call. What the earlier agent read through its tools is not in that transcript, so the new agent reads those files again. When the transcript is longer than half of the new agent's model window, or the window is not known, the starting text is instead the short brief that `/new <goal>` would make, written by the earlier agent from its session. The earlier agent's session reference stays on the chat.
+
+After the change the model and effort go back to the new agent's defaults, and the `Context used` figure is empty until the next reply. Cost goes on accumulating across agents. An agent that cannot carry the chat's access level refuses the next reply at its start and names the level; it never runs at a lower one.
 
 A message is queued from when it is sent until a run takes it: the messages of
 a run's first prompt are taken when it starts, and a message handed to an agent
@@ -81,7 +90,7 @@ each of them. A message a run has taken never changes, and both actions refuse
 it with a line naming the message.
 
 A line that starts with `/` and names one of the chat's actions runs that action
-instead of going to the agent: `/model sonnet`, `/effort high`, `/access edits`, `/stop`, `/new`, `/new <what comes next>` (the new session starts with a short brief of the old one for that goal), `/private` (a bot chat only; see below), `/retry`,
+instead of going to the agent: `/agent claude`, `/model sonnet`, `/effort high`, `/access edits`, `/stop`, `/new`, `/new <what comes next>` (the new session starts with a short brief of the old one for that goal), `/private` (a bot chat only; see below), `/retry`,
 `/status`, `/close`, `/help`. `chat:withdraw` and `chat:edit` are actions of the
 queued message, not chat commands.
 The rest of the line is the action's arguments, in the order its fields are

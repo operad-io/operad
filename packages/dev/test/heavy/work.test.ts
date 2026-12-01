@@ -7,13 +7,11 @@ import {
   appendFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   rmSync,
   writeFileSync,
   readdirSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
   definePlugin,
@@ -39,6 +37,8 @@ import {
   taskViews,
 } from "../../src/index.ts";
 import { readDevSettings } from "../../src/settings.ts";
+import { ANSWER_FACT } from "../../src/content-facts.ts";
+import { expectContentFacts } from "../content-facts-check.ts";
 import {
   advanceMain,
   commitIn,
@@ -54,6 +54,7 @@ import {
   storeAt,
   tempRoot,
 } from "../support.ts";
+import { tempRootSync } from "@operad-io/engine/testing";
 
 afterAll(cleanupTempRoots);
 guardLockHandles();
@@ -231,7 +232,7 @@ function fakeHarness(record: string) {
             } else {
               // Another task merged on the remote; dev fast-forwards the clone.
               const url = gitOrThrow(main, ["remote", "get-url", "origin"]).trim();
-              const other = join(mkdtempSync(join(tmpdir(), "t0739-")), "other");
+              const other = join(tempRootSync("t0739-"), "other");
               gitOrThrow(main, ["clone", "-q", url, other]);
               writeFileSync(join(other, "merged.txt"), "merged\n");
               gitOrThrow(other, ["add", "merged.txt"]);
@@ -603,6 +604,13 @@ describe("dev/work", () => {
     const state = await fixture("commit-standard");
     await runWork(state);
     expect((await taskDataOf(state)).attempt?.finalMessage).toBe(FAKE_FINAL_MESSAGE);
+    // The answer is also recorded once, as a fact written with the task (ADR 0005 D3),
+    // after the worktree step cleared the new attempt's answer.
+    const answers = expectContentFacts(state.store, state.taskKey).filter((fact) => fact.type === ANSWER_FACT);
+    expect(answers.map((fact) => [fact.cause, fact.data])).toEqual([
+      ["dev:worktree", { attempt: 1, finalMessage: null, change: expect.any(Number) }],
+      ["dev:work", { attempt: 1, finalMessage: FAKE_FINAL_MESSAGE, change: expect.any(Number) }],
+    ]);
   });
 
   test("an unknown cost (a subscription login) does not stop or block the work, and is not recorded as 0", async () => {
@@ -1094,7 +1102,7 @@ describe("dev/work", () => {
   });
 
   test("a work stage's workerBrief file must exist (T-0380)", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "operad-wb-"));
+    const dir = tempRootSync("operad-wb-");
     mkdirSync(join(dir, ".operad"));
     writeFileSync(
       join(dir, ".operad", "dev.json"),
@@ -1111,7 +1119,7 @@ describe("dev/work", () => {
     expect(message).toContain("flows.image.stages[0].workerBrief");
     writeFileSync(join(dir, ".operad", "missing.md"), "here now");
     await readDevSettings(dir);
-    const other = mkdtempSync(join(tmpdir(), "operad-wb-"));
+    const other = tempRootSync("operad-wb-");
     mkdirSync(join(other, ".operad"));
     writeFileSync(join(other, ".operad", "brief.md"), "here");
     writeFileSync(

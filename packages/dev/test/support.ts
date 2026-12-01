@@ -1,8 +1,9 @@
 /** Scratch directories and git repositories for the dev tests. */
 
-import { afterEach, expect } from "bun:test";
+import { applyBriefSplice, BRIEF_FACT, taskContentFacts, type BriefFactData } from "../src/content-facts.ts";
+import { afterAll, afterEach, expect } from "bun:test";
 import { mkdir, writeFile } from "node:fs/promises";
-import { realpathSync } from "node:fs";
+import { realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -10,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { GIT_TIMEOUT_MS, GitTimeoutError } from "../src/git.ts";
 import {
   SqlitePluginStore,
+  isOmitted,
   objectValueAfter,
   type ObjectStore,
   type PluginFact,
@@ -42,8 +44,11 @@ export {
 } from "@operad-io/engine/testing";
 
 // A test that reads settings must never keep a copy in the real home.
-if (process.env.OPERAD_HOME === undefined) {
-  process.env.OPERAD_HOME = join(realpathSync(tmpdir()), `operad-dev-test-home-${process.pid}`);
+const testHome = join(realpathSync(tmpdir()), `operad-dev-test-home-${process.pid}`);
+process.env.OPERAD_HOME ??= testHome;
+// A file that gets this process's directory, made for it or for an earlier file, removes it.
+if (process.env.OPERAD_HOME === testHome) {
+  afterAll(() => rmSync(testHome, { recursive: true, force: true }));
 }
 
 function git(cwd: string, args: readonly string[]): void {
@@ -78,7 +83,10 @@ export async function makeGitRepository(
 }
 
 export function storeAt(path: string): SqlitePluginStore {
-  return new SqlitePluginStore({ root: join(path, "store") });
+  const store = new SqlitePluginStore({ root: join(path, "store") });
+  // The registry declares it so in a real home; a test store does the same.
+  store.declare("task", ["repository"], taskContentFacts);
+  return store;
 }
 
 /** The Markdown of the rework sections, for a test that reads a brief. */
@@ -124,17 +132,30 @@ export async function addRework(
   });
 }
 
-/** Rebuilds the objects a store's facts describe, in append order; a test helper. */
+/**
+ * Rebuilds the objects a store's facts describe, in append order; a test
+ * helper. A task's brief comes from its brief facts, which follow the change
+ * they were written with: a long brief is in its changes by name only.
+ */
 export function rebuildObjects(
   facts: readonly PluginFact[],
 ): Map<string, Record<string, unknown>> {
   const objects = new Map<string, Record<string, unknown>>();
+  const briefs = new Map<string, string>();
   for (const fact of facts) {
     const object = fact.object;
     if (object === undefined) continue;
     const key = `${object.type}:${object.id}`;
+    if (fact.type === BRIEF_FACT) {
+      const brief = applyBriefSplice(briefs.get(key) ?? "", fact.data as BriefFactData);
+      briefs.set(key, brief);
+      objects.set(key, { ...objects.get(key), brief });
+      continue;
+    }
     const value = objectValueAfter(fact, objects.get(key) ?? {});
-    if (value !== undefined) objects.set(key, { ...value });
+    if (value === undefined) continue;
+    const brief = briefs.get(key);
+    objects.set(key, brief === undefined || !isOmitted(value.brief) ? { ...value } : { ...value, brief });
   }
   return objects;
 }

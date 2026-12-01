@@ -4,7 +4,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openConfigLog, readConfig } from "../../../engine/src/index.ts";
 import { waitForChange } from "../../../engine/src/platform/index.ts";
-import { cleanupTempRoots, tempRoot } from "../../../engine/test/plugin/support.ts";
+import { cleanupTempRoots, endEnvCarriers, tempRoot } from "../../../engine/test/plugin/support.ts";
 import { waitForFile } from "@operad-io/engine/testing";
 import { testEnv } from "../env.ts";
 
@@ -226,8 +226,10 @@ describe("serve while another process holds the store's write lock", () => {
         holder.kill("SIGKILL");
         await holder.exited;
       }
-      if (serve.exitCode === null) serve.kill("SIGTERM");
+      serve.kill("SIGKILL");
       await serve.exited;
+      // What serve started may still write; it goes before the root does.
+      await endEnvCarriers("OPERAD_HOME", home);
     }
   }, 60_000);
 });

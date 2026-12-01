@@ -21,7 +21,7 @@ import { secretValues } from "./reply.ts";
 import { readChatSkills, skillSummaries, type ObjectReader } from "./skills.ts";
 import { foldLogTail, agentLogPath } from "./tail.ts";
 import { segmentsOf, type Segment } from "./segments.ts";
-import { PRIVATE_STATUS, agentLine, answeredOfFact, attachmentsOf, CHAT_TYPE, deliveryHeader, deliveryOf, chatData, chatRef, COMMAND_FACT, commandOfFact, ENTRY_FACT, entryOfFact, factsOf, IMAGE_TYPES, lastReplyContext, lastReplyOutcome, latestRunOf, MESSAGE_CHANGE_FACT, MESSAGE_FACT, memoryShownOf, memoryUsedLine, memoryWroteLine, messageChangeOfFact, messageFactsInForce, modelAndCost, queuedData, queuedMessages, queuedOf, readChat, RUN_FACT, stopOfFact, timingsOf, unanswered, ANSWER_FACT, type Attachment, type ChatContext, type ChatRead, type Command, type Entry, type Message, type MemoryShown, type MessageChange, type ToolResult } from "./model.ts";
+import { PRIVATE_STATUS, agentLine, answeredOfFact, attachmentsOf, CHAT_TYPE, deliveryHeader, deliveryOf, chatData, chatRef, COMMAND_FACT, commandOfFact, ENTRY_FACT, entryOfFact, factsOf, IMAGE_TYPES, lastReplyContext, lastReplyOutcome, latestRunOf, runAgentOf, MESSAGE_CHANGE_FACT, MESSAGE_FACT, memoryShownOf, memoryUsedLine, memoryWroteLine, messageChangeOfFact, messageFactsInForce, modelAndCost, queuedData, queuedMessages, queuedOf, readChat, RUN_FACT, stopOfFact, timingsOf, unanswered, ANSWER_FACT, type Attachment, type ChatContext, type ChatRead, type Command, type Entry, type Message, type MemoryShown, type MessageChange, type ToolResult } from "./model.ts";
 import type { TailRead } from "./tail.ts";
 import { NOT_SIGNED_IN } from "./sign-in.ts";
 import { waitingInChat, withPending } from "./pending.ts";
@@ -1360,7 +1360,8 @@ async function liveOf(
   let cut: number | undefined;
   let items: readonly ReplyItem[] | undefined;
   let liveRun: string | undefined;
-  if (runId !== undefined && chat.harness.length > 0 && ctx.runTimes !== undefined && times !== undefined && times.endedAt === null) {
+  const logAgent = runId === undefined ? chat.harness : runAgentOf(facts, runId) ?? chat.harness;
+  if (runId !== undefined && logAgent.length > 0 && ctx.runTimes !== undefined && times !== undefined && times.endedAt === null) {
     liveRun = runId;
     secrets = await secretValues(ctx);
     const said = new Set<string>();
@@ -1394,7 +1395,7 @@ async function liveOf(
       if (entry.kind === "tool") return calls.has(maskSecrets(entry.callId, secrets));
       return said.has(maskSecrets(entry.text, secrets).trim());
     };
-    read = foldLogTail(agentLogPath(ctx.store.root, chat.harness, runId), held);
+    read = foldLogTail(agentLogPath(ctx.store.root, logAgent, runId), held);
     const waiting = read?.state.retry;
     // The retry's own line stamps when the wait began; a later line's time
     // would move `until` on every read, so it is not used as a fallback.
@@ -1426,7 +1427,7 @@ async function liveOf(
       // A finished entry is shown until the facts hold it; then `said` and `called` drop it.
       for (const entry of read.state.entries) {
         // Radian gives no text or thinking increments; its chats show tool lines only.
-        if (chat.harness === "radian" && entry.kind !== "tool") continue;
+        if (logAgent === "radian" && entry.kind !== "tool") continue;
         const item = replyItemOfFold(entry, secrets);
         if (entry.kind === "tool") {
           if (calls.has(maskSecrets(entry.callId, secrets))) continue;
@@ -1440,7 +1441,7 @@ async function liveOf(
                 error: entry.error === null ? null : maskSecrets(entry.error, secrets),
               },
               speaker,
-              chat.harness,
+              logAgent,
             ),
             item,
           );
@@ -1448,10 +1449,10 @@ async function liveOf(
         }
         const text = fresh(entry.text);
         if (text === undefined) continue;
-        push(entry.at, entryMarkdown({ ...entry, text }, speaker, chat.harness), item);
+        push(entry.at, entryMarkdown({ ...entry, text }, speaker, logAgent), item);
       }
       // Radian gives no text or thinking increments; its chats show the tool lines only.
-      if (chat.harness !== "radian") {
+      if (logAgent !== "radian") {
         const thinking = fresh(read.state.thinking);
         if (thinking !== undefined) {
           push(
@@ -1484,13 +1485,13 @@ async function liveOf(
       if (structured.length > 0) items = structured;
       tail = cut === undefined
         ? (tailItems.length === 0 ? undefined : tailItems.map((item) => item.markdown).join("\n\n"))
-        : heldTail(facts, cut, tailItems, speaker, ctx.home, chat.harness);
+        : heldTail(facts, cut, tailItems, speaker, ctx.home, logAgent);
     } else if (retry !== undefined) {
       tail = retryMarkdown(retry);
     }
     // The log may not exist yet; the mid-run message still belongs in the tail.
     if (cut !== undefined && tail === undefined) {
-      tail = heldTail(facts, cut, [], speaker, ctx.home, chat.harness);
+      tail = heldTail(facts, cut, [], speaker, ctx.home, logAgent);
     }
   }
   const status = statusOf(facts, pending, runId, times, read, called, secrets);

@@ -4,7 +4,7 @@ import type { ChildProcess } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { JobHandle, JobKernel } from "@operad-io/engine/platform";
-import { cleanupTempRoots, tempRoot, waitForFile } from "../../process/test/support.ts";
+import { cleanupTempRoots, tempRoot, waitForFile, waitForGone, waitForPid } from "../../process/test/support.ts";
 import { spawnWatched } from "../src/worker.ts";
 
 afterAll(cleanupTempRoots);
@@ -97,7 +97,7 @@ test("a kill asked of the process claude was handed ends its job", async () => {
   writeFileSync(
     script,
     `const fs = require("node:fs");\n` +
-      `fs.writeFileSync(${JSON.stringify(marker)}, "yes");\n` +
+      `fs.writeFileSync(${JSON.stringify(marker)}, String(process.pid));\n` +
       `setInterval(() => { if (fs.existsSync(${JSON.stringify(die)})) process.exit(0); }, 10);\n`,
   );
   const kernel = new FakeKernel();
@@ -113,8 +113,9 @@ test("a kill asked of the process claude was handed ends its job", async () => {
   );
   const child = proc as ChildProcess;
   const exited = new Promise<void>((resolve) => proc.once("exit", () => resolve()));
+  let scriptPid: number | undefined;
   try {
-    await waitForFile(marker);
+    scriptPid = await waitForPid(marker);
     expect(proc.kill("SIGKILL")).toBe(true);
     expect([...kernel.jobs.values()][0]?.terminated).toBe(true);
     expect([...kernel.jobs.values()][0]?.closed).toBe(true);
@@ -129,5 +130,8 @@ test("a kill asked of the process claude was handed ends its job", async () => {
         // The launcher already ended.
       }
     }
+    // The script is not the launcher: it must have read `die` and left before
+    // the root, `die` with it, is removed.
+    if (scriptPid !== undefined) await waitForGone(scriptPid);
   }
 }, 20_000);
