@@ -51,7 +51,8 @@ person-only: the one proposal that changes it adds a sender kept during setup,
 and nothing else.
 
 To set it up by hand instead, run `operad secret set telegram token` and write
-your user id in `config.json`:
+your user id in `config.json`. To find your id, send `/start` to the Telegram
+account @userinfobot; it answers with your numeric id:
 
 ```json
 {
@@ -105,9 +106,11 @@ A user whose id is in `telegram.users`, writing in a private chat with the bot:
   has an answer. Until then the item still waits, and an answer you gave in
   Telegram cannot be changed there; answering the form in the app replaces all
   of them. A reply holds at most 4000 characters.
-  Telegram cannot pick several choices at once: such a question that also takes
-  your own words lists its choices and takes a reply as those words, and one
-  that takes only choices makes its whole form say to answer it in the app.
+  Every question of a form has a **Skip** button, which leaves that question
+  unanswered. Telegram cannot pick several choices at once: such a question that
+  also takes your own words lists its choices and takes a reply as those words,
+  and one that takes only choices says to answer it in the app; the form's other
+  questions are still asked on their own messages.
 - Answers an item that needs words, such as a reject, by replying to its
   message. With several such actions, begin the reply
   with the action's name and a colon, such as `reject:`. Text that is not a reply
