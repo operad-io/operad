@@ -1,9 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { testEnv } from "../env.ts";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { tempRoot } from "../../../engine/test/plugin/support.ts";
+import { cleanupTempRoots, tempRoot } from "../../../engine/test/plugin/support.ts";
+
+afterAll(cleanupTempRoots);
 
 const CLI_ENTRY = fileURLToPath(new URL("../../bin/operad.ts", import.meta.url));
 

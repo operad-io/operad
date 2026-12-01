@@ -3,12 +3,14 @@ import { fileURLToPath } from "node:url";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { loadPluginRegistry } from "@operad-io/engine";
-import { fakeClock, makeHome, runFlow } from "@operad-io/engine/testing";
+import { cleanup, fakeClock, makeHome, runFlow } from "@operad-io/engine/testing";
 import { createShellPlugin } from "../../shell/src/index.ts";
 import { main, type CliIo } from "../src/main.ts";
 import { cleanupTempRoots } from "../../engine/test/plugin/support.ts";
 
 afterAll(cleanupTempRoots);
+// Closes the worlds runFlow made.
+afterAll(cleanup);
 
 const cronPluginPath = fileURLToPath(
   new URL("../../source-cron/src/index.ts", import.meta.url),

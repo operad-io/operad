@@ -228,7 +228,12 @@ export function startWindowsProgram(options: WindowsProgramOptions): WindowsTree
     rmSync(dir, { recursive: true, force: true });
     throw error;
   }
-  tree.child.once("close", () => {
+  // An exiting launcher is gone even if the caller keeps its stdio open; clean
+  // then too, so the temporary directory does not wait for a later close event.
+  let finished = false;
+  const finish = (): void => {
+    if (finished) return;
+    finished = true;
     try {
       if (readFileSync(noticePath, "utf8").trim() === "fallback") {
         warn(WINDOWS_NO_JOB_NOTICE);
@@ -237,7 +242,9 @@ export function startWindowsProgram(options: WindowsProgramOptions): WindowsTree
       // No notice: the launcher joined its job, or never got that far.
     }
     rmSync(dir, { recursive: true, force: true });
-  });
+  };
+  tree.child.once("close", finish);
+  tree.child.once("exit", finish);
   return tree;
 }
 

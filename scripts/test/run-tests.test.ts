@@ -1,7 +1,18 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { killProcessGroup } from "@operad-io/engine/platform";
+import { waitUntil } from "@operad-io/engine/testing";
 
 const roots: string[] = [];
 afterAll(() => {
@@ -21,6 +32,8 @@ function repository(failing = false): { root: string; times: string } {
     mkdirSync(join(root, "scripts"), { recursive: true });
     copyFileSync(join(import.meta.dir, "..", file), join(root, "scripts", file));
   }
+  mkdirSync(join(root, "scripts", "test"), { recursive: true });
+  copyFileSync(join(import.meta.dir, "per-file-tmpdir.ts"), join(root, "scripts", "test", "per-file-tmpdir.ts"));
   write(root, "packages/a/package.json", JSON.stringify({ name: "@operad-io/a" }));
   write(
     root,
@@ -51,6 +64,7 @@ function run(
     cwd: root,
     env: {
       ...inherited,
+      TMPDIR: root,
       OPERAD_TEST_PARALLEL: parallel,
       OPERAD_TEST_HEAVY_PARALLEL: "2",
       OPERAD_TEST_OVERLAP: "0",
@@ -60,6 +74,11 @@ function run(
     stdin: "ignore",
   });
   return { code: result.exitCode, out: `${result.stdout}${result.stderr}` };
+}
+
+/** The run's own temporary directory, named `ort.XXXXXX` under its TMPDIR. */
+function scratchDirs(root: string): string[] {
+  return readdirSync(root).filter((name) => name.startsWith("ort."));
 }
 
 /** Adds a heavy test under `test/heavy/` of package `a`. */
@@ -161,6 +180,7 @@ test("stays open until released", async () => {
       cwd: root,
       env: {
         ...process.env,
+        TMPDIR: root,
         OPERAD_TEST_PARALLEL: parallel,
         OPERAD_TEST_OVERLAP: "0",
         OPERAD_TEST_TIMES: times,
@@ -277,6 +297,103 @@ test("stays open until released", async () => {
     expect(out).toContain("heavy runs");
     expect(readFileSync(times, "utf8")).toContain("result=fail");
   });
+
+  test("a test that leaves an entry in the temporary directory fails the run and names it", () => {
+    const { root, times } = repository();
+    write(
+      root,
+      "packages/a/test/leak.test.ts",
+      `import { mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "bun:test";
+test("leaves a directory", () => { mkdirSync(join(tmpdir(), "operad-leftover-abc123")); });
+`,
+    );
+    const { code, out } = run(root, times, ["a"]);
+    expect(code).not.toBe(0);
+    expect(out).toContain("the tests left");
+    expect(out).toContain("entries in the temporary directory");
+    expect(out).toContain("packages/a/test/leak.test.ts left");
+    expect(out).toContain("operad-leftover");
+  });
+
+  test("a serial step gives each test file its own temporary directory", () => {
+    const { root, times } = repository();
+    write(root, "packages/tui/package.json", JSON.stringify({ name: "@operad-io/tui" }));
+    for (const name of ["a", "b"]) {
+      write(
+        root,
+        `packages/tui/test/${name}.test.ts`,
+        `import { mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "bun:test";
+test("leaves ${name}", () => { mkdirSync(join(tmpdir(), "operad-leftover-${name}-abc123")); });
+`,
+      );
+    }
+    const { code, out } = run(root, times, ["tui"]);
+    expect(code).not.toBe(0);
+    expect(out).toContain("packages/tui/test/a.test.ts left");
+    expect(out).toContain("packages/tui/test/b.test.ts left");
+    expect(out).toContain("operad-leftover-a");
+    expect(out).toContain("operad-leftover-b");
+  });
+
+  test("a failing run removes its temporary directory", () => {
+    const { root, times } = repository(true);
+    const { code } = run(root, times, []);
+    expect(code).not.toBe(0);
+    expect(scratchDirs(root)).toEqual([]);
+  });
+
+  test("a stopped run removes its temporary directory", async () => {
+    const { root, times } = repository();
+    const started = join(root, "started");
+    write(
+      root,
+      "packages/a/test/hang.test.ts",
+      `import { writeFileSync } from "node:fs";
+import { test } from "bun:test";
+test("stays open", async () => {
+  writeFileSync(${JSON.stringify(started)}, String(process.pid));
+  await new Promise(() => {});
+});
+`,
+    );
+    // Its own process group, so the signal reaches the test process too; the
+    // script's trap runs once the foreground step has ended.
+    const child = Bun.spawn(
+      ["bash", "scripts/run-tests.sh"],
+      Object.assign(
+        {
+          cwd: root,
+          env: {
+            ...process.env,
+            TMPDIR: root,
+            OPERAD_TEST_PARALLEL: parallel,
+            OPERAD_TEST_OVERLAP: "0",
+            OPERAD_TEST_TIMES: times,
+            OPERAD_TEST_HEARTBEAT_SECS: "0",
+          },
+          stdin: "ignore" as const,
+          stdout: "ignore" as const,
+          stderr: "ignore" as const,
+        },
+        { detached: true },
+      ),
+    );
+    try {
+      await waitUntil(() => existsSync(started));
+      expect(scratchDirs(root)).toHaveLength(1);
+      killProcessGroup(child.pid, "SIGTERM");
+      expect(await child.exited).toBe(143);
+      expect(scratchDirs(root)).toEqual([]);
+    } finally {
+      killProcessGroup(child.pid, "SIGKILL");
+    }
+  }, 60_000);
 
   test("a failing test fails the run, which still lists the slowest and records the failure", () => {
     const { root, times } = repository(true);

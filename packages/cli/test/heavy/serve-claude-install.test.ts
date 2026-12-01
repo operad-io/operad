@@ -2,9 +2,10 @@
 // installed into a folder that is not on their PATH (ADR 0012 D8).
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { killProcessGroup, stopAllKeptWorkers } from "@operad-io/engine/platform";
 import { cleanupTempRoots, tempRoot } from "../../../engine/test/plugin/support.ts";
 import { AGENT_DIRS_ENV } from "../../src/agent-path.ts";
 import { AGENT_WATCH_ENV } from "../../src/agent-watch.ts";
@@ -12,17 +13,34 @@ import { SUPERVISED_ENV } from "../../src/code-reload.ts";
 import { testEnv } from "../env.ts";
 import { fakePi } from "../fake-pi.ts";
 
-afterAll(cleanupTempRoots);
+const madeRoots: string[] = [];
+const children: { child: Bun.Subprocess; group: boolean }[] = [];
+
+/** Wait for every child this file started before its roots go. */
+async function cleanupRoots(): Promise<void> {
+  for (const { child, group } of children) {
+    // A group child may have left a descendant after its leader exited; kill the
+    // group too, so no late cache write can remake the root.
+    if (group) killProcessGroup(child.pid, "SIGKILL");
+    else if (child.exitCode === null) child.kill("SIGKILL");
+    await child.exited;
+  }
+  await cleanupTempRoots();
+  for (const root of madeRoots) rmSync(root, { recursive: true, force: true });
+}
+
+afterAll(cleanupRoots);
 
 const CLI = fileURLToPath(new URL("../../bin/operad.ts", import.meta.url));
 const LOGIN_ITEM = 'bot "default" is not logged in to a model';
 
-const started: Bun.Subprocess[] = [];
+const started: { child: Bun.Subprocess; home: string }[] = [];
 
 afterEach(async () => {
-  for (const serve of started.splice(0)) {
-    serve.kill("SIGKILL");
-    await serve.exited;
+  for (const { child, home } of started.splice(0)) {
+    killProcessGroup(child.pid, "SIGKILL");
+    await child.exited;
+    await stopAllKeptWorkers({ home }).catch(() => undefined);
   }
 });
 
@@ -50,6 +68,7 @@ function installClaude(folder: string, loggedIn: boolean): void {
 /** A machine with a signed-out `pi` on PATH and an install folder that is not on it. */
 async function machine() {
   const root = await tempRoot();
+  madeRoots.push(root);
   const home = join(root, "home");
   const bin = join(root, "bin");
   const folder = join(root, ".local", "bin");
@@ -57,6 +76,8 @@ async function machine() {
   const env = testEnv({
     HOME: root,
     OPERAD_HOME: home,
+    // A worker's temporary plugin is under the test's root, removed with it.
+    TMPDIR: join(root, "tmp"),
     PATH: [bin, "/usr/bin", "/bin"].join(delimiter),
     [AGENT_DIRS_ENV]: folder,
     [AGENT_WATCH_ENV]: "20",
@@ -64,14 +85,20 @@ async function machine() {
     OPERAD_RELOAD_POLL_MS: "200",
   });
   const operad = async (...argv: string[]): Promise<string> => {
-    const child = Bun.spawn({
-      cmd: [process.execPath, CLI, ...argv],
-      cwd: root,
-      env,
-      stdin: "ignore",
-      stdout: "pipe",
-      stderr: "pipe",
-    });
+    const child = Bun.spawn(
+      Object.assign(
+        {
+          cmd: [process.execPath, CLI, ...argv],
+          cwd: root,
+          env,
+          stdin: "ignore" as const,
+          stdout: "pipe" as const,
+          stderr: "pipe" as const,
+        },
+        { detached: true },
+      ),
+    );
+    children.push({ child, group: true });
     const [out, err, code] = await Promise.all([
       new Response(child.stdout).text(),
       new Response(child.stderr).text(),
@@ -91,15 +118,21 @@ async function machine() {
     (JSON.parse(readFileSync(join(home, "config.json"), "utf8")) as { plugins: Record<string, unknown> }).plugins;
   /** A supervised `serve`: it ends, and does not restart, when it reloads. */
   const serve = async () => {
-    const child = Bun.spawn({
-      cmd: [process.execPath, CLI, "serve"],
-      cwd: root,
-      env: { ...env, [SUPERVISED_ENV]: "1" },
-      stdin: "ignore",
-      stdout: "pipe",
-      stderr: "inherit",
-    });
-    started.push(child);
+    const child = Bun.spawn(
+      Object.assign(
+        {
+          cmd: [process.execPath, CLI, "serve"],
+          cwd: root,
+          env: { ...env, [SUPERVISED_ENV]: "1" },
+          stdin: "ignore" as const,
+          stdout: "pipe" as const,
+          stderr: "inherit" as const,
+        },
+        { detached: true },
+      ),
+    );
+    started.push({ child, home });
+    children.push({ child, group: true });
     const reader = child.stdout.getReader();
     const decoder = new TextDecoder();
     let out = "";
@@ -115,8 +148,11 @@ async function machine() {
       read,
       exited: child.exited,
       end: async () => {
-        child.kill("SIGKILL");
+        killProcessGroup(child.pid, "SIGKILL");
         await child.exited;
+        await stopAllKeptWorkers({ home }).catch(() => undefined);
+        const at = started.findIndex((item) => item.child === child);
+        if (at >= 0) started.splice(at, 1);
       },
     };
   };

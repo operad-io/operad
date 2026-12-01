@@ -1,6 +1,6 @@
 /** Scratch directories, file and process waits, and a free port, for a test only. */
 
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname } from "node:path";
@@ -25,6 +25,16 @@ export async function tempRoot(
 ): Promise<string> {
   const root = await mkdtemp(`${realpathSync(tmpdir())}/${prefix}`);
   if (options.track !== false) roots.push(root);
+  return root;
+}
+
+/**
+ * `tempRoot` for a test that cannot await: the directory is registered for
+ * `cleanupTempRoots` too, so a file that calls it has `afterAll(cleanupTempRoots)`.
+ */
+export function tempRootSync(prefix = "operad-test-"): string {
+  const root = mkdtempSync(`${realpathSync(tmpdir())}/${prefix}`);
+  roots.push(root);
   return root;
 }
 

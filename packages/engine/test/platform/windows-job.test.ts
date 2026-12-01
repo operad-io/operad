@@ -1,5 +1,5 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -349,6 +349,34 @@ describe("a Windows launcher", () => {
     expect(warnings).toEqual([WINDOWS_NO_JOB_NOTICE]);
     expect(stderr).not.toContain("fallback");
     killWindowsTree(kernel, pid, "SIGKILL");
+  }, 20_000);
+
+  test("removes the launcher's directory when the launcher exits, not only on close", async () => {
+    const root = await tempRoot();
+    const launcher = join(root, "launcher.ts");
+    // A grandchild keeps the inherited stderr open, so close arrives later.
+    writeFileSync(
+      launcher,
+      `Bun.spawn([process.execPath, "-e", "await Bun.sleep(1_000)"], { stdio: ["ignore", "ignore", "inherit"] }); process.exit(0);\n`,
+    );
+    const previous = process.env.TMPDIR;
+    process.env.TMPDIR = root;
+    try {
+      const started = startWindowsProgram({
+        program: process.execPath,
+        args: ["-e", ""],
+        cwd: root,
+        env: { ...process.env },
+        kernel: new FakeKernel(),
+        launcherPath: launcher,
+        warn: () => undefined,
+      });
+      await new Promise<void>((resolve) => started.child.once("exit", () => resolve()));
+      expect(readdirSync(root).filter((name) => name.startsWith("operad-launcher-"))).toEqual([]);
+    } finally {
+      if (previous === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = previous;
+    }
   }, 20_000);
 });
 

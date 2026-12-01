@@ -1,8 +1,8 @@
 /** Scratch directories and git repositories for the dev tests. */
 
-import { afterEach, expect } from "bun:test";
+import { afterAll, afterEach, expect } from "bun:test";
 import { mkdir, writeFile } from "node:fs/promises";
-import { realpathSync } from "node:fs";
+import { realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -42,8 +42,11 @@ export {
 } from "@operad-io/engine/testing";
 
 // A test that reads settings must never keep a copy in the real home.
-if (process.env.OPERAD_HOME === undefined) {
-  process.env.OPERAD_HOME = join(realpathSync(tmpdir()), `operad-dev-test-home-${process.pid}`);
+const testHome = join(realpathSync(tmpdir()), `operad-dev-test-home-${process.pid}`);
+process.env.OPERAD_HOME ??= testHome;
+// A file that gets this process's directory, made for it or for an earlier file, removes it.
+if (process.env.OPERAD_HOME === testHome) {
+  afterAll(() => rmSync(testHome, { recursive: true, force: true }));
 }
 
 function git(cwd: string, args: readonly string[]): void {

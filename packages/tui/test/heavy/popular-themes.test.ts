@@ -1,7 +1,6 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { initialState, reduce, type TuiState } from "../../src/state.ts";
 import {
@@ -16,6 +15,9 @@ import {
 } from "../../src/theme.ts";
 import { SHIPPED_THEMES, THEME_FAMILIES, shippedThemeFile } from "../../src/themes.ts";
 import { drawState } from "../../src/view/index.ts";
+import { cleanupTempRoots, tempRootSync } from "@operad-io/engine/testing";
+
+afterAll(cleanupTempRoots);
 
 const PACKAGE = join(import.meta.dir, "..", "..");
 const THEMES = join(PACKAGE, "themes");
@@ -46,7 +48,7 @@ function contrast(a: string, b: string): number {
 }
 
 function home(): string {
-  const dir = mkdtempSync(join(tmpdir(), "operad-popular-"));
+  const dir = tempRootSync("operad-popular-");
   mkdirSync(join(dir, "themes"));
   return dir;
 }
@@ -132,7 +134,7 @@ describe("shipped themes: the files", () => {
     // its dependencies through links to the real node_modules directories, both
     // the repository's and the package's (the install may hoist into either).
     const repository = join(PACKAGE, "..", "..");
-    const root = mkdtempSync(join(tmpdir(), "operad-lazy-theme-"));
+    const root = tempRootSync("operad-lazy-theme-");
     const copy = join(root, "packages", "tui");
     const missing = join(copy, "themes", "rose-pine-main.json");
     try {

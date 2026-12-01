@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { killProcessGroup } from "@operad-io/engine/platform";
 import { makeRemote } from "../git-support.ts";
 import { cleanupTempRoots, osTempRoot } from "../support.ts";
 import { operad as runCli } from "@operad-io/test-support";
@@ -141,15 +142,26 @@ describe("a fresh home follows the Quickstart", () => {
     const auto = await runOperad(home, repository, ["dev:auto", "P-0001-hello", "--level", "run"]);
     expect(auto.code).toBe(0);
 
-    const serve = Bun.spawn({
-      cmd: [process.execPath, CLI_ENTRY, "serve"],
-      cwd: repository,
-      // The fake pi again, so `serve` installs none from the network.
-      env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH ?? ""}`, OPERAD_HOME: home },
-      stdin: "ignore",
-      stdout: "pipe",
-      stderr: "pipe",
-    });
+    const serve = Bun.spawn(
+      Object.assign(
+        {
+          cmd: [process.execPath, CLI_ENTRY, "serve"],
+          cwd: repository,
+          // The fake pi again, so `serve` installs none from the network.
+          env: {
+            ...process.env,
+            PATH: `${bin}${delimiter}${process.env.PATH ?? ""}`,
+            OPERAD_HOME: home,
+            // A worker's temporary files are under the test's root, removed with it.
+            TMPDIR: join(root, "tmp"),
+          },
+          stdin: "ignore" as const,
+          stdout: "pipe" as const,
+          stderr: "pipe" as const,
+        },
+        { detached: true },
+      ),
+    );
     // Drain stderr so a chatty serve cannot fill the pipe and stall.
     void new Response(serve.stderr).text();
     try {
@@ -163,7 +175,9 @@ describe("a fresh home follows the Quickstart", () => {
       const pending = await runOperad(home, repository, ["pending"]);
       expect(pending.out).not.toContain("plugin pool is not loaded");
     } finally {
-      serve.kill();
+      // The workers serve started are in its group; none may write after the
+      // test removes the root.
+      killProcessGroup(serve.pid, "SIGKILL");
       await serve.exited;
     }
   }, 60_000);

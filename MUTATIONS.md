@@ -277,3 +277,14 @@ passing after it.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0928-M1 | scripts/test/docs-coverage.test.ts | `walk` read a hidden `.page.md.<pid>` beside a page, so a pack renaming it made the walk's `stat` fail | `the user docs > the walk leaves a hidden temporary page alone` |
+
+## T-0919 — tests remove the temporary folders they make
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0919-M3 | scripts/run-tests.sh | the check after the last bun process no longer failed on entries left in the run's temporary directory | `run-tests.sh > a test that leaves an entry in the temporary directory fails the run and names it` (`scripts/test/run-tests.test.ts`) |
+| T-0919-M4 | scripts/test/stress-group.ts | `killAll` killed the groups but kept each run's directory, with its lock and log | `scripts/stress.sh > a run's temporary directory goes when the test ends` (`scripts/test/stress.test.ts`) |
+| T-0919-M5 | scripts/remote-check.sh | the host no longer removed an old temporary entry an earlier run left, so the host kept its `operad-test-*`, `stress.*` and other T-0919 folders | `remote-check.sh > before the command it removes a temporary entry an earlier run left a day ago, not a fresh one` (`scripts/test/remote-check.test.ts`) |
+| T-0919-M6 | scripts/run-tests.sh | `cleanup` no longer removed the run's own `ort.XXXXXX` temporary directory | `run-tests.sh > a failing run removes its temporary directory` and `run-tests.sh > a stopped run removes its temporary directory` (`scripts/test/run-tests.test.ts`) |
+| T-0919-M15 | scripts/run-tests.sh | the per-test-file `--preload` was removed, so all files shared the run's temporary directory and a leftover no longer named its file | `run-tests.sh > a test that leaves an entry in the temporary directory fails the run and names it` (`scripts/test/run-tests.test.ts`) |
+| T-0919-M16 | scripts/run-tests.sh | the tui step ran without `--parallel=1`, so its serial run shared the first file's temporary directory | `run-tests.sh > a serial step gives each test file its own temporary directory` (`scripts/test/run-tests.test.ts`) |
