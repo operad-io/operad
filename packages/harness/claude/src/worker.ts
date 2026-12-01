@@ -62,9 +62,9 @@ import {
   startWindowsProgram,
   type JobKernel,
 } from "@operad-io/engine/platform";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { spawn as spawnProcess } from "node:child_process";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { findClaude } from "./claude-install.ts";
 import {
@@ -343,6 +343,45 @@ function finite(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
 }
 
+/**
+ * What claude's saved cost state says a session had spent before this turn, in
+ * micros. Claude's `total_cost_usd` in a resumed run includes every earlier
+ * turn, so the worker subtracts this to report only the turn it ran.
+ */
+function savedSessionCostMicros(configDir: string, sessionId: string): number | undefined {
+  const projects = join(configDir, "projects");
+  let dirs: readonly string[];
+  try {
+    dirs = readdirSync(projects);
+  } catch {
+    return undefined;
+  }
+  for (const dir of dirs) {
+    let text: string;
+    try {
+      text = readFileSync(join(projects, dir, `${sessionId}.jsonl`), "utf8");
+    } catch {
+      continue;
+    }
+    let total: number | undefined;
+    for (const line of text.split("\n")) {
+      if (!line.includes('"cost-state"')) continue;
+      let value: unknown;
+      try {
+        value = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      const state = recordOf(value);
+      if (state === undefined || state["type"] !== "cost-state") continue;
+      const cost = numberOf(state["totalCostUSD"]);
+      if (cost !== undefined) total = cost;
+    }
+    if (total !== undefined) return Math.round(total * 1e6);
+  }
+  return undefined;
+}
+
 function usageOf(value: unknown): Required<WorkerUsage> {
   const read = (key: string): number =>
     typeof value === "object" && value !== null ? finite(Reflect.get(value, key)) : 0;
@@ -615,6 +654,8 @@ class ClaudeSession {
   private reading: Promise<void> | undefined;
   private turn: Turn | undefined;
   private sessionId: string | null = null;
+  /** The session's cumulative cost before this turn, in micros. */
+  private costBaseMicros = 0;
   private initLine:
     | { readonly claudeVersion: string; readonly apiKeySource: string; readonly model: string }
     | undefined;
@@ -727,6 +768,18 @@ class ClaudeSession {
     };
   }
 
+  /** Where claude keeps sessions: `CLAUDE_CONFIG_DIR`, else `~/.claude`. */
+  private sessionCostBefore(sessionId: string): number | undefined {
+    const env = this.options.env ?? {};
+    const explicit = env["CLAUDE_CONFIG_DIR"];
+    const home = env["HOME"] ?? env["USERPROFILE"];
+    const configDir =
+      explicit !== undefined && explicit.length > 0
+        ? explicit
+        : join(home !== undefined && home.length > 0 ? home : homedir(), ".claude");
+    return savedSessionCostMicros(configDir, sessionId);
+  }
+
   /** The user's own claude, found at start unless a test supplies the spawn. */
   private executable(input: WorkerInput): string {
     if (this.hooks.spawnClaudeCodeProcess !== undefined) return "claude";
@@ -766,6 +819,12 @@ class ClaudeSession {
       new Increments(io, this.now, this.secrets, { firstImmediately: false }),
     );
     this.turn = turn;
+    if (first) {
+      // A new session starts at zero; a resumed one carries what its transcript
+      // already saved, which its first result reports again as a cumulative total.
+      this.costBaseMicros =
+        input.resumeSession === undefined ? 0 : (this.sessionCostBefore(input.resumeSession) ?? 0);
+    }
     const onCancel = (): void => {
       turn.cancelled = true;
       this.controller.abort();
@@ -1011,6 +1070,13 @@ class ClaudeSession {
     const text = "result" in final && typeof final.result === "string" ? final.result : null;
     const names = Object.keys(final.modelUsage ?? {});
     const hasModel = names.length > 0;
+    const totalMicros = Math.round(finite(final.total_cost_usd) * 1e6);
+    // A successful result after a /clear starts its running total again. A
+    // failed result below the saved total is a startup or crash result with
+    // zeroed values, so the saved total stays the base for the next turn.
+    const cleared = totalMicros < this.costBaseMicros && final.subtype === "success" && !final.is_error;
+    const turnMicros = cleared ? totalMicros : Math.max(0, totalMicros - this.costBaseMicros);
+    if (totalMicros >= this.costBaseMicros || cleared) this.costBaseMicros = totalMicros;
     const window = claudeContextWindow(turn.input.model ?? names[0]);
     const context =
       turn.lastUsage === undefined
@@ -1026,7 +1092,7 @@ class ClaudeSession {
       type: "result" as const,
       sessionId: final.session_id,
       usage: counts,
-      cost: hasModel ? { micros: Math.round(finite(final.total_cost_usd) * 1e6), quality } : null,
+      cost: hasModel ? { micros: turnMicros, quality } : null,
       finalMessage: text,
       model: names[0] ?? null,
       ...(context === undefined ? {} : { context }),
@@ -1057,7 +1123,7 @@ class ClaudeSession {
         counts.output === 0 &&
         counts.cache_read === 0 &&
         counts.cache_write === 0 &&
-        finite(final.total_cost_usd) === 0;
+        turnMicros === 0;
       const reason = emptyText && noUsage ? noAnswerReason(final, errors) : undefined;
       return {
         line: { ...base, result: "done", ...(reason === undefined ? {} : { message: reason }) },
