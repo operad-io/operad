@@ -34,7 +34,8 @@ describe("this repository's committed dev.json", () => {
     const settings = validateDevSettings(file());
     const names = settings.workers?.workers.map((worker) => worker.name) ?? [];
     expect(names.length).toBeGreaterThan(0);
-    expect(settings.workers?.pools.default).toEqual(names);
+    expect(settings.workers?.pools.default).toEqual(["pi"]);
+    expect(settings.workers?.pools.claude).toEqual(["claude"]);
   });
 });
 
