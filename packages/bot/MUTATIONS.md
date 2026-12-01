@@ -656,3 +656,4 @@ changes for bots, in the order they were recorded. The root
 | T-0901-M7 | packages/bot/src/setup-dev.ts | separate folders asked for a folder without git were no longer refused | `Setup Dev and the way of working > separate folders without git are refused` |
 | T-0901-M8 | packages/bot/src/setup-dev.ts | the check of `--work-in` only counted the arguments, so an unknown flag or value was ignored | `Setup Dev and the way of working > a way that is neither of the two is answered with the usage` |
 | T-0901-M9 | packages/bot/src/setup-dev.ts | a requested `branch` was proposed with workers of a pool adding up to more than 1 | `Setup Dev and the way of working > a requested branch with workers adding up to more than one is refused, and one worker is proposed` |
+| T-0895-M10 | packages/bot/src/index.ts | `schedule`, a proposal, was closed to agents | `the commands open to an agent > are those of ADR 0013 D5` (`packages/cli/test/heavy/agent-command.test.ts`) |

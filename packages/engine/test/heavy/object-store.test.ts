@@ -523,6 +523,17 @@ describe("object facts hold changes", () => {
       });
     });
 
+    test(`a field set to undefined is recorded as removed (${backend})`, async () => {
+      const store = await open(backend);
+      await store.put("note", "n1", { title: "One", held: "busy" }, "seed");
+      await store.put("note", "n1", { title: "One", held: undefined }, "clear");
+      await store.put("note", "n1", { title: "One", held: undefined, other: undefined }, "same");
+      const facts = store.facts({ type: "note", id: "n1" }).facts;
+      expect(facts[1]?.data).toEqual({ changed: {}, removed: ["held"] });
+      expect(facts[2]?.data).toEqual({ changed: {}, removed: [] });
+      expect([...foldObjectFacts(facts)].at(-1)?.data).toStrictEqual({ title: "One" });
+    });
+
     test(`a put that changes nothing keeps an empty change fact (${backend})`, async () => {
       const store = await open(backend);
       const first = await store.put(

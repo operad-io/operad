@@ -395,7 +395,9 @@ bound to it gets them as buttons; the same item is in Pending. Once you confirm,
 sets `autoDefault`), and the merge still waits for you (see
 [dev](dev.md#how-a-task-goes-from-request-to-merge)). A task added to a plan you
 already confirmed waits in the chat on its own. The agent can confirm only when
-you list `dev:confirm` in [`mcp.actions`](mcp.md#lead-permissions).
+you list `dev:confirm` in [`mcp.actions`](mcp.md#lead-permissions). It cannot
+add or remove a repository, change a task or start one; it asks you to run the
+command (see [`command`](mcp.md#command)).
 
 ### Set up git here
 

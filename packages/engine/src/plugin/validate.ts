@@ -761,10 +761,17 @@ function normalizeCommands(
     if (stdin !== undefined && typeof stdin !== "boolean" && typeof stdin !== "function") {
       throw new PluginError(`${at}[${index}]: stdin: must be a boolean or a function`);
     }
+    const agentMayRun = entry.agentMayRun;
+    if (agentMayRun !== undefined && typeof agentMayRun !== "boolean" && typeof agentMayRun !== "function") {
+      throw new PluginError(`${at}[${index}]: agentMayRun: must be a boolean or a function`);
+    }
     commands.push({
       name,
       args: entry.args,
       ...(stdin === undefined ? {} : { stdin: stdin as CommandDefinition["stdin"] }),
+      ...(agentMayRun === undefined
+        ? {}
+        : { agentMayRun: agentMayRun as CommandDefinition["agentMayRun"] }),
       run: entry.run as CommandDefinition["run"],
     });
   });

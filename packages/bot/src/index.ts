@@ -901,11 +901,13 @@ export function createBotPlugin() {
     check: checkBot,
     guide: BOT_SETUP_GUIDE,
     actions: [chatAction, setupDevAction, setupAction, chatSetupAction, createAction, loginAction, ...proposalActions, ...scheduleActions, ...routineActions, ...followUpActions, ...tidyActions],
+    // Each is open to agents: it proposes, reads, or handles the agent's own follow-ups (ADR 0013 D5).
     commands: [
       {
         name: "skill",
         args: "<bot> <name> [--from <dir>]",
         stdin: (argv) => !argv.includes("--from"),
+        agentMayRun: true,
         run: runSkillCommand,
       },
       {
@@ -913,44 +915,52 @@ export function createBotPlugin() {
         args: "<bot> <name> [<command> [args...]]",
         // With no command, the pasted entry is on stdin.
         stdin: (argv) => argv.length === 2,
+        agentMayRun: true,
         run: runMcpCommand,
       },
       {
         name: "setting",
         args: "<bot>",
         stdin: true,
+        agentMayRun: true,
         run: runSettingCommand,
       },
       {
         name: "setup-dev",
         args: "<bot> <repository directory> [--work-in branch|worktree] [< dev.json]",
         stdin: true,
+        agentMayRun: true,
         run: runSetupDev,
       },
       {
         name: "setup-git",
         args: "<bot> <folder> [< {gitignore, identity}]",
         stdin: true,
+        agentMayRun: true,
         run: runSetupGit,
       },
       {
         name: "setup",
         args: "<bot> <plugin> [target]",
+        agentMayRun: true,
         run: runSetup,
       },
       {
         name: "schedule",
         args: "<bot> add|edit|remove <name> [--words <text>] [--schedule <cron>] [--prompt <text>] [--model <model>] [--effort <effort>]",
+        agentMayRun: true,
         run: runScheduleCommand,
       },
       {
         name: "follow-up",
         args: "<chat> --at <time> --do <one sentence>",
+        agentMayRun: true,
         run: runFollowUpCommand,
       },
       {
         name: "follow-ups",
         args: "<chat> [--cancel <id>]",
+        agentMayRun: true,
         run: runFollowUpsCommand,
       },
     ],

@@ -1516,6 +1516,14 @@ export interface CommandDefinition {
    * The command line then reads stdin for it, and reads none otherwise.
    */
   readonly stdin?: boolean | ((argv: readonly string[]) => boolean) | undefined;
+  /**
+   * True, or a function of the arguments after the verb that returns true,
+   * when an agent may run the command through operad's tools: it only reads,
+   * what it makes waits for a person, or what it changes is the agent's own.
+   * Absent closes the command to agents (ADR 0013 D5). The kernel only
+   * carries it.
+   */
+  readonly agentMayRun?: boolean | ((argv: readonly string[]) => boolean) | undefined;
   readonly run: (
     ctx: CommandContext,
     argv: readonly string[],

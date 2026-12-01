@@ -215,3 +215,4 @@ All fail in `packages/mcp/test/web-proxy.test.ts`. M6 also stands for a redirect
 | T-0888-M18 | packages/mcp/src/web-proxy.ts | an https proxy was spoken to without TLS | `a web read through the environment's proxy > reaches a proxy that speaks TLS` |
 | T-0888-M19 | packages/mcp/src/web-proxy.ts | the certificate of an https proxy was not checked | `a web read through the environment's proxy > checks the certificate of a proxy that speaks TLS` |
 | T-0888-M20 | packages/mcp/src/web-proxy.ts | the tunnelled request said `connection: close`, as Bun does by itself | `a web read through the environment's proxy > closes its connections when the page is read` |
+| T-0895-M1 | packages/mcp/src/tools.ts | the `command` tool did not ask whether a command is open to agents | `the command tool of a chat's agent > refuses to remove a repository, and the person's command line still removes it` (`packages/cli/test/heavy/agent-command.test.ts`) |

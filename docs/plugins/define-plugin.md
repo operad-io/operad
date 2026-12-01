@@ -55,7 +55,7 @@ A plugin that is well formed but cannot be used is *refused* instead: the other 
 | `actions` | list of [actions](actions.md) | `[]` | Each `name` + `on` pair is unique; `on` names a loaded object type, and an action without `on` targets no object | At load | `actions: duplicate action "<a>" on object type "<t>"`; `action "<a>": on: unknown object type "<t>"` |
 | `steps` | list of [step types](steps.md) | `[]` | Unique non-empty `name`; `results` is a list of distinct non-empty strings; a harness plugin's results are end results | At load | `steps: duplicate step "<s>"`; `steps[<i>]: results: must be an array`; `step "<s>": duplicate result "<r>"` |
 | `flows` | list of [flows](flows.md) from `defineFlow` | `[]` | Each flow valid against the step types of every loaded plugin; names unique within the plugin | At load | `plugin "<name>": flow "<f>": step "<s>": <field>: <what>`; `flows: duplicate flow "<f>"` |
-| `commands` | list of [commands](#commands) | `[]` | Unique non-empty `name`; `args` a string; `run` a function; `stdin` a boolean or a function when set | At load | `commands: duplicate command "<c>"`; `commands[<i>]: args: must be a string` |
+| `commands` | list of [commands](#commands) | `[]` | Unique non-empty `name`; `args` a string; `run` a function; `stdin` and `agentMayRun` a boolean or a function when set | At load | `commands: duplicate command "<c>"`; `commands[<i>]: args: must be a string` |
 | `views` | record, object type name to [views](views.md) | `{}` | Each key names an object type of this plugin; each value has functions `row`, `sections`, `load`, optionally `showScope`, `context`, `skills`, `file` and `tail` | At load; the functions on each call | `views.<t>: the plugin declares no object type "<t>"`; `views.<t>: row: must be a function` |
 | `keys` | record, key to action | `{}` | Each value is `<plugin>:<action>`; the person's `keys.json` overrides it | At load | `keys.<k>: must name an action as "<plugin>:<action>"` |
 | `rules` | list of [trigger rules](events.md#rules) | `[]` | The same shape as `triggers.json`; each `start.flow` names a loaded flow | At load | the rule's own message; `rules: rule <i>: start.flow: unknown flow "<f>"` |
@@ -114,6 +114,14 @@ stdin: (argv) => !argv.includes("--from"),
 ```
 
 When the command takes stdin and stdin is not a terminal, the command line reads it and passes it as `ctx.input`. A pipe that ends empty gives no input. So does a pipe that delivers nothing for 2 seconds, and the command line then says so on stderr; once the first bytes arrive it reads to the end. The command line reads no stdin otherwise, so a command that reads `ctx.input` without declaring `stdin` gets none from it, although [HTTP](../user/http.md) and the MCP `command` tool pass their `input` to every command.
+
+An agent that works on an object, such as a chat's agent, runs a command through operad's tools only when the command declares `agentMayRun`, in the same two shapes as `stdin`; a command without it is closed to agents, and the call is refused before `run`:
+
+```ts
+agentMayRun: (argv) => argv[0] === "list",
+```
+
+Declare it only for a use that reads, that makes something a person must approve before it takes effect, or that changes only what is the agent's own. A function must decide by the same words `run` reads, so that no other use passes. The command line, HTTP and a lead's `operad mcp` run every command whatever it declares.
 
 What `run` returns is printed: a string as it is, `undefined` as nothing, anything else as indented JSON.
 A throw is printed as the error.

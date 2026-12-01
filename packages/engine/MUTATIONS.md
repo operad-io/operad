@@ -1820,3 +1820,5 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | T-0891-M21 | packages/engine/src/plugin/registry.ts | a source was not given the efforts of a harness | `Setup Operad Bot in the first chat (ADR 0030 D18) > a bot with no agent and an effort claude lists opens on a signed-in claude, past a signed-out pi` (`packages/bot/test/first-chat.test.ts`) |
 
 | T-0901-M5 | packages/engine/src/plugin/registry.ts | a waiting run's item offered an action declared `offeredOnWaits: false` | `plugin registry > an action declared off waits is left out of a waiting run's item and kept by a standing item that names it` |
+| T-0895-M4 | packages/engine/src/plugin/object-facts.ts | a field set to undefined was not recorded as removed (the old code) | `a flow hold that cleared leaves no waiting note in the rebuilt history` (`packages/dev/test/heavy/replay.test.ts`), `object facts hold changes > a field set to undefined is recorded as removed (sqlite)` |
+| T-0895-M5 | packages/engine/src/plugin/validate.ts | a command's `agentMayRun` of any type was accepted | `plugin registry validation > rejects a command agentMayRun that is not a boolean or a function` |

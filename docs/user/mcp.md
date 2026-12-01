@@ -500,6 +500,24 @@ the named plugin does not declare (`serve`, `init`, `plugin ...`, `secret ...`,
 `http ...`, and the other commands the CLI owns), and any other verb it does not
 declare, is refused with a tool error.
 
+An agent that operad gave these tools while it works on a chat or another object
+runs fewer commands than a lead, at every [access level](access.md). It runs the
+ones that read, and the ones that make something that waits for your
+approval:
+
+| Plugin | A chat's agent may run | Only you (or a lead) |
+|---|---|---|
+| `dev` | `repo list`, `plan add`, `task add`, `reruns` | `repo add`, `repo remove`, `task edit`, `task update`, `start` |
+| `bot` | every command: each reads, proposes, or handles the agent's own follow-ups | none |
+| `memory` | `search`, `read`, `propose` | `score` |
+| `cron` | `routines list` | the other uses of `routines` |
+
+Anything else, a command of another plugin that does not open itself to agents
+included, is refused and changes nothing. The tool error gives the command line
+for you to run. This does not cover the agent's own shell: a shell command,
+`operad` among them, follows the chat's access level. `operad mcp`, which serves
+a lead and no chat, runs every command.
+
 ### `act`
 
 Input:
