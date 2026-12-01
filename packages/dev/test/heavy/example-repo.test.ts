@@ -88,8 +88,8 @@ function stubs(prompts: Prompts) {
 }
 
 /** The example repository as a git clone with an origin, its dev.json (with the two stubs) committed. */
-async function exampleFixture() {
-  const root = await osTempRoot();
+async function exampleFixture(givenRoot?: string) {
+  const root = givenRoot ?? (await osTempRoot());
   const remote: RemoteSetup = await makeRemote(root);
   cpSync(EXAMPLE, remote.seed, { recursive: true });
   // The example's own dev.json plus the two stubs, committed in the repository.
@@ -134,7 +134,12 @@ describe("a repository that is not JavaScript", () => {
   });
 
   test("a plan and a task go from add through work, check, review and merge without bun or its conventions", async () => {
-    const state = await exampleFixture();
+    // A temporary path may name this repository's own layout; that is not the
+    // repository's convention, and the prompts must be read without it.
+    const base = await osTempRoot();
+    const root = join(base, "packages", "dev", "test", "heavy");
+    mkdirSync(root, { recursive: true });
+    const state = await exampleFixture(root);
     expect(await state.step("worktree", "worktree-run")).toMatchObject({ result: "ready" });
     // `prepare` ran in the checkout the worker uses.
     expect(readFileSync(join(state.worktree, ".prepared"), "utf8")).toBe("prepared\n");
@@ -146,7 +151,10 @@ describe("a repository that is not JavaScript", () => {
 
     const checkouts = [state.worktree, state.gate];
     for (const checkout of checkouts) expect(conventionsIn(filesUnder(checkout))).toEqual([]);
-    expect(conventionsIn(new Map([...state.prompts.worker, ...state.prompts.reviewer].map((text, i) => [`prompt ${i}`, text])))).toEqual([]);
+    // The scratch path is not the repository's own text: a temporary directory
+    // can sit under a path that names this repository's layout.
+    const prompts = [...state.prompts.worker, ...state.prompts.reviewer].map((text) => text.replaceAll(state.root, "<scratch>"));
+    expect(conventionsIn(new Map(prompts.map((text, i) => [`prompt ${i}`, text])))).toEqual([]);
     expect(state.prompts.worker).toHaveLength(1);
     expect(state.prompts.reviewer).toHaveLength(1);
 
