@@ -24,7 +24,24 @@ A plugin can carry default bindings (`{ "m": "dev:merge" }`). A user overrides t
 
 When operad's tools are given to an agent that works on an object, the host passes that object, as `<type>:<id>`, to every command the agent runs through the `command` tool (`ctx.caller`). The harness starts or opens the tools with it; no argument of the command can set or change it. A command a person runs on the command line or over HTTP has none. The kernel reads no meaning into it. The `chat` reply gives its chat.
 
-### D5: Only the person answers a question
+### D5: A command knows the agents that are loaded
+
+A command is given what an action is given about agents: the loaded agents that
+are on this machine, how to set up the missing ones, and each agent's models,
+efforts, capabilities and signed-in answer. A command that proposes something an
+agent will run can so refuse at once what could not run (ADR 0030 D10).
+
+### D6: A wrong verb is answered with the plugin's verbs
+
+When the `command` tool names a verb its plugin does not declare, the refusal
+lists the verbs that plugin declares, each on one line as
+`<plugin> <verb> <arguments>`. The verb `help` (also `--help` and `-h`) of a
+plugin that declares no such verb answers that list and is not a refusal, and so
+does a declared verb whose only argument is `--help` or `-h`: the command is not
+run. A plugin that is not loaded, or declares no verb, is answered with the names
+of the plugins that declare verbs.
+
+### D7: Only the person answers a question
 
 A question that waits for a person is the person's: a permission question (ADR 0025 D4), a question an agent asked, a form, a flow wait. No question is addressed to an agent, so the tools an agent is given (`operad mcp` and a chat's tools) record no answer to one, whether it belongs to the agent's own run or another.
 
@@ -32,7 +49,7 @@ One kind of question stands for actions: its choices are all actions of its obje
 
 These are the tools only. What an agent runs in its own shell is held back by the access profile (ADR 0025 D15).
 
-### D6: A command needs the owner's grant unless it says it needs none
+### D8: A command needs the owner's grant unless it says it needs none
 
 The `command` tool keeps the same allow list as `act`. A plugin command declares which calls need no grant (`noGrant`, true or a function of the arguments after the verb): a call that only reads, or only proposes what a person then approves. The tool runs any other call only when `mcp.actions` names `<plugin>:<verb>`; when an action of that name asks to confirm, `mcp.confirmActions` must name it too. A command that declares nothing needs the grant for every call, so a plugin that has not said what its verb changes is held back. The kernel carries the field and reads no meaning into it. This holds for a lead and for a chat's agent alike; a person's command line and HTTP ask no grant.
 

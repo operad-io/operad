@@ -1224,6 +1224,12 @@ export interface ActionEnv {
   readonly runs?: RunControl | undefined;
 }
 
+/** What a caller asks of a `signedIn` answer. */
+export interface SignInAsk {
+  /** Ask the agent again, past an answer kept from an earlier check. */
+  readonly fresh?: boolean | undefined;
+}
+
 /** What a harness knows a model can do; only the ones it truly knows are listed. */
 export type HarnessModelCapability = "vision" | "reasoning" | "tools" | "web";
 
@@ -1456,14 +1462,19 @@ export interface ActionContext extends PluginBaseContext {
   readonly missingAgents?: Readonly<Record<string, string>> | undefined;
   /** What each loaded harness plugin declares it can do, by plugin name. */
   readonly capabilities?: Readonly<Record<string, HarnessCapabilities>> | undefined;
-  /** As `StandingContext.signedIn`. */
-  readonly signedIn?: ((harness: string) => MaybePromise<boolean | undefined>) | undefined;
+  /** As `StandingContext.signedIn`; `ask.fresh` has the harness check again. */
+  readonly signedIn?: ((harness: string, ask?: SignInAsk) => MaybePromise<boolean | undefined>) | undefined;
   /** The kernel's runs, when the host supplies them; a plugin can avoid starting a second one. */
   readonly runLookup?: RunLookup | undefined;
   /** Whether a plugin that declares this step is loaded now. */
   readonly stepLoaded?: ((use: string) => boolean) | undefined;
   /** The models each loaded harness plugin declares, by plugin name. */
   readonly models: Readonly<Record<string, HarnessModels>>;
+  /**
+   * One harness's models, waiting for a first read when it keeps no list yet;
+   * `models` answers at once and may still be empty in a new process.
+   */
+  readonly harnessModelsReady?: ((harness: string) => Promise<HarnessModels | undefined>) | undefined;
   /** The efforts each loaded harness plugin declares, by plugin name. */
   readonly efforts: Readonly<Record<string, HarnessEfforts>>;
   /** Sends an event through the kernel's rules; set when the host can route events. */
@@ -1520,7 +1531,7 @@ export interface CommandDefinition {
    * True, or a function of the arguments after the verb that returns true, when
    * an agent may make the call without the owner's grant: it only reads, or it
    * only proposes what a person then approves. Every other call needs the grant
-   * (ADR 0013 D6). The kernel carries it and reads no meaning into it.
+   * (ADR 0013 D8). The kernel carries it and reads no meaning into it.
    */
   readonly noGrant?: boolean | ((argv: readonly string[]) => boolean) | undefined;
   readonly run: (
@@ -1541,6 +1552,31 @@ export interface CommandContext extends PluginBaseContext {
    * host sets it, never the command's arguments.
    */
   readonly caller?: string | undefined;
+  /**
+   * The names of the loaded plugins of kind `harness`; the kernel always sets
+   * it and the six fields below, as an action reads them.
+   */
+  readonly harnesses?: readonly string[] | undefined;
+  /** As `ActionContext.missingAgents`. */
+  readonly missingAgents?: Readonly<Record<string, string>> | undefined;
+  /** What a loaded harness plugin declares it can do; undefined when it is not loaded. */
+  readonly harnessCapabilities?: ((harness: string) => HarnessCapabilities | undefined) | undefined;
+  /** The models one loaded harness plugin declares. */
+  readonly harnessModels?: ((harness: string) => HarnessModels | undefined) | undefined;
+  /** As `ActionContext.harnessModelsReady`. */
+  readonly harnessModelsReady?: ((harness: string) => Promise<HarnessModels | undefined>) | undefined;
+  /** The efforts one loaded harness plugin declares. */
+  readonly harnessEfforts?: ((harness: string) => HarnessEfforts | undefined) | undefined;
+  /** As `StandingContext.signedIn`. */
+  readonly signedIn?: ((harness: string) => MaybePromise<boolean | undefined>) | undefined;
+}
+
+/** A verb a loaded plugin declares, with its usage. */
+export interface CommandUsage {
+  readonly plugin: string;
+  readonly name: string;
+  /** The `args` of its declaration. */
+  readonly args: string;
 }
 
 /** Options for running a command through the registry. */
@@ -1887,10 +1923,11 @@ export interface PluginShape {
    * A harness plugin: whether its agent is signed in now. `true` or `false`
    * when it can tell, `undefined` when it cannot; only that answer is exposed,
    * never a credential. A function is called with the plugin's settings each
-   * time the answer is read.
+   * time the answer is read; a harness that keeps its answer asks again when
+   * `ask.fresh` is set.
    */
   readonly signedIn?:
-    | ((settings: Readonly<Record<string, JsonValue>>) => MaybePromise<boolean | undefined>)
+    | ((settings: Readonly<Record<string, JsonValue>>, ask?: SignInAsk) => MaybePromise<boolean | undefined>)
     | undefined;
   /**
    * A harness plugin: one sentence saying how to set its agent up when the

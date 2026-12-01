@@ -272,7 +272,7 @@ a plugin later does not add its actions; list them by hand.
 | `answer` | `runId`, `waitId`, `choice` | The action record, for a question that stands for an allowed action; optional `note`, `confirmed`. |
 | `running` | none | `{ "items": [...], "load": { "load1", "cores" } }`. |
 | `history` | `id` | `{ "id", "markdown", "next" }`, the History section. |
-| `command` | `plugin`, `verb` | The plugin verb's value, the same as `operad <plugin> <verb>`; optional `args` and `input`. |
+| `command` | `plugin`, `verb` | The plugin verb's value, the same as `operad <plugin> <verb>`; optional `args` and `input`. A verb the plugin does not declare is refused with the list of its verbs and their arguments; the verb `help` answers that list, and `--help` as a declared verb's only argument answers its usage without running it. |
 | `act` | `action` | The action record; optional `id`, `args`, `note`. |
 
 The rest of this page gives each tool's full input schema and the result shape.
@@ -502,7 +502,12 @@ its name matches a kernel command. A plugin whose name is itself a kernel verb
 is refused, even when the pair resolves to one of its commands. A kernel verb
 the named plugin does not declare (`serve`, `init`, `plugin ...`, `secret ...`,
 `http ...`, and the other commands the CLI owns), and any other verb it does not
-declare, is refused with a tool error.
+declare, is refused with a tool error. The refusal of a verb that is no kernel
+command lists the plugin's verbs, one `<plugin> <verb> <arguments>` line each,
+or, for a plugin that declares none, the plugins that do. The verb `help` (also
+`--help` and `-h`) of a plugin that declares no such verb answers that list
+without an error, and `--help` or `-h` as a declared verb's only argument answers
+its line without running it.
 
 A call runs without a grant only when it reads, or only proposes what you then
 approve:

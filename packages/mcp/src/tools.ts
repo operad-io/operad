@@ -411,6 +411,24 @@ function structuredValue(value: unknown): object {
   return { value };
 }
 
+/** The verbs that ask which verbs there are. */
+const HELP_WORDS: readonly string[] = ["help", "--help", "-h"];
+
+/**
+ * The verbs of one plugin, or one of them, each on a line with its usage; for a
+ * plugin that declares none, the plugins that do.
+ */
+function commandHelp(registry: PluginRegistry, plugin: string, verb?: string): string {
+  const all = registry.commandUsages();
+  const found = all.filter((item) => item.plugin === plugin && (verb === undefined || item.name === verb));
+  if (found.length === 0) {
+    const plugins = [...new Set(all.map((item) => item.plugin))];
+    return `no verbs for plugin "${plugin}"; the plugins that declare verbs are: ${plugins.join(", ") || "none"}`;
+  }
+  const lines = found.map((item) => `- ${item.plugin} ${item.name} ${item.args}`.trimEnd());
+  return [`${verb === undefined ? `the verbs of plugin "${plugin}"` : "usage"}:`, ...lines].join("\n");
+}
+
 /** Runs one of the memory plugin's search verbs with JSON arguments. */
 async function runMemoryVerb(
   context: ToolContext,
@@ -525,7 +543,7 @@ export async function runTool(
         return toolError(`there is no open question "${waitId}" in run "${runId}"`);
       }
       // An agent answers no question of its own accord: every question waits for
-      // the person (ADR 0013 D5). One whose choices are the object's actions
+      // the person (ADR 0013 D7). One whose choices are the object's actions
       // stands for those actions, so the owner's allow list and the action's own
       // confirmation decide; no other answer is recorded.
       const throughAction =
@@ -655,14 +673,24 @@ export async function runTool(
         resolved.plugin !== plugin ||
         resolved.command !== verb
       ) {
+        // A request for help is answered with the plugin's verbs (ADR 0013 D6).
+        if (HELP_WORDS.includes(verb)) {
+          const help = commandHelp(context.registry, plugin);
+          return { content: [text(`${help}\n`)], structuredContent: { value: help } };
+        }
         if (KERNEL_VERBS.some((name) => name === verb)) {
           return toolError(
             `"${verb}" is a kernel verb; it is not reachable through MCP`,
           );
         }
         return toolError(
-          `no loaded plugin "${plugin}" declares the verb "${verb}"`,
+          `no loaded plugin "${plugin}" declares the verb "${verb}"\n${commandHelp(context.registry, plugin)}`,
         );
+      }
+      const [only, ...more] = commandArgs;
+      if (only !== undefined && more.length === 0 && (only === "--help" || only === "-h")) {
+        const help = commandHelp(context.registry, plugin, verb);
+        return { content: [text(`${help}\n`)], structuredContent: { value: help } };
       }
       try {
         // A call that is not declared free of a grant is listed like an action.
@@ -683,7 +711,7 @@ export async function runTool(
         );
         if (run === undefined) {
           return toolError(
-            `no loaded plugin "${plugin}" declares the verb "${verb}"`,
+            `no loaded plugin "${plugin}" declares the verb "${verb}"\n${commandHelp(context.registry, plugin)}`,
           );
         }
         return {

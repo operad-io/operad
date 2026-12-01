@@ -314,11 +314,13 @@ web search of its own.
 
 The tool reads the proxy variables of the environment its program runs with:
 `HTTP_PROXY` for an `http` address, `HTTPS_PROXY` for an `https` one, else
-`ALL_PROXY`; the lower-case names work too and come first. The proxy must be an
-`http` or `https` one, such as `http://127.0.0.1:7890`; a SOCKS proxy is
-refused with an error. `NO_PROXY` lists hosts to read directly, separated by
-commas: a name covers its subdomains, an entry may end in `:port`, and `*`
-means every host. An address range such as `10.0.0.0/8` is not understood there.
+`ALL_PROXY`; the lower-case names work too and come first. The proxy is an
+`http`, `https` or SOCKS5 one, such as `http://127.0.0.1:7890` or
+`socks5://127.0.0.1:7891`. `socks5`, `socks5h` and `socks` mean the same: the
+proxy looks the host name up. A SOCKS4 proxy is refused with an error.
+`NO_PROXY` lists hosts to read directly, separated by commas: a name covers its
+subdomains, a name or address may end in `:port`, and `*` means every host. An
+address range such as `10.0.0.0/8` covers only an address written as an IP.
 
 Through a proxy the proxy looks the host name up, so operad checks only the
 address as written: private and loopback IP addresses, `localhost`, names

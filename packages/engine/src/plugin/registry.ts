@@ -46,6 +46,7 @@ import {
   type Answer,
   type CommandContext,
   type CommandDefinition,
+  type CommandUsage,
   type CommandRun,
   type CommandRunOptions,
   type FactInput,
@@ -86,6 +87,7 @@ import {
   type WaitingRun,
   type CoveredWait,
   type StandingContext,
+  type SignInAsk,
 } from "./types.ts";
 import type {
   SourceEvent,
@@ -1500,7 +1502,7 @@ export class PluginRegistry {
    * `signedIn`, or the check fails. This is the one answer a client receives;
    * a credential is never read out.
    */
-  async signedInFor(plugin: string): Promise<boolean | undefined> {
+  async signedInFor(plugin: string, ask?: SignInAsk): Promise<boolean | undefined> {
     const found = this.byName.get(plugin);
     if (found === undefined || found.kind !== "harness" || found.signedIn === undefined) {
       return undefined;
@@ -1508,7 +1510,7 @@ export class PluginRegistry {
     // An agent that is not there is not set up, which is not "signed out".
     if (this.agentMissing(found) !== undefined) return undefined;
     try {
-      return await found.signedIn(this.settingsFor(plugin));
+      return await found.signedIn(this.settingsFor(plugin), ask);
     } catch {
       return undefined;
     }
@@ -1678,9 +1680,10 @@ export class PluginRegistry {
       ...(this.runLookup === undefined ? {} : { runLookup: this.runLookup }),
       stepLoaded: (use) => this.stepIndex.has(use),
       models: this.loadedModels(),
+      harnessModelsReady: (name) => this.loadedModelsReadyFor(name),
       efforts: this.loadedEfforts(),
       capabilities: this.loadedCapabilities(),
-      signedIn: (harness) => this.signedInFor(harness),
+      signedIn: (harness, ask) => this.signedInFor(harness, ask),
       actions: object === undefined ? [] : await this.actionInfosFor(object),
       ...(object === undefined
         ? {}
@@ -1914,6 +1917,13 @@ export class PluginRegistry {
     };
   }
 
+  /** The verbs the loaded plugins declare, in load order. */
+  commandUsages(): readonly CommandUsage[] {
+    return this.plugins.flatMap((plugin) =>
+      plugin.commands.map((command) => ({ plugin: plugin.name, name: command.name, args: command.args })),
+    );
+  }
+
   /** True when the command a CLI verb resolves to takes stdin with these arguments. */
   commandTakesStdin(argv: readonly string[]): boolean {
     const resolved = this.resolveCommand(argv);
@@ -1982,6 +1992,13 @@ export class PluginRegistry {
       ...(options.input === undefined ? {} : { input: options.input }),
       ...(options.caller === undefined ? {} : { caller: options.caller }),
       ...(this.onCancelRun === undefined ? {} : { runs: this.runControl() }),
+      harnesses: this.loadedHarnesses(),
+      missingAgents: this.missingAgentSentences(),
+      harnessCapabilities: (name) => this.loadedCapabilities()[name],
+      harnessModels: (name) => this.loadedModelFor(name),
+      harnessModelsReady: (name) => this.loadedModelsReadyFor(name),
+      harnessEfforts: (name) => this.loadedEfforts()[name],
+      signedIn: (harness) => this.signedInFor(harness),
     };
     const value = await command.run(ctx, resolved.argv);
     return { ...resolved, value };

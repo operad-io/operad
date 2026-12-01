@@ -7,10 +7,15 @@ import { openPluginStore, readHttpToken } from "@operad-io/engine";
 import { main, type CliIo } from "../../src/main.ts";
 import { cleanupTempRoots, tempRoot } from "../../../engine/test/plugin/support.ts";
 import { makeHome } from "@operad-io/engine/testing";
+import { takeCodeSnapshot } from "../../src/code-reload.ts";
+import { ADDRESS_AFTER_SETTINGS_RELOAD, codeChangedSince, watchServe } from "../watch-serve.ts";
 
 afterAll(cleanupTempRoots);
-afterEach(() => {
+/** What the running test still has to end, also when it timed out. */
+const unfinished: (() => Promise<void>)[] = [];
+afterEach(async () => {
   delete process.env.OPERAD_TEST_REPOS;
+  for (const finish of unfinished.splice(0)) await finish();
 });
 
 const CLI_ENTRY = fileURLToPath(new URL("../../bin/operad.ts", import.meta.url));
@@ -184,6 +189,8 @@ describe("operad settings", () => {
     );
     const store = openPluginStore({ root: join(root, "store") });
     await store.put("item", "one", { title: "One", state: "new" }, "seed");
+    // The code the serve is about to load, to tell a change from outside the test.
+    const code = takeCodeSnapshot(home, [{ name: "webtest", module: httpPlugin, enabled: true }]);
     const child = Bun.spawn({
       cmd: [process.execPath, CLI_ENTRY, "serve"],
       cwd: home,
@@ -192,50 +199,49 @@ describe("operad settings", () => {
       stdout: "pipe",
       stderr: "pipe",
     });
-    try {
-      const reader = child.stdout.getReader();
-      let seen = "";
-      /** Reads until `pattern` matches, and returns the address it captured. */
-      const until = async (pattern: RegExp): Promise<string> => {
-        for (;;) {
-          const url = pattern.exec(seen)?.[1];
-          if (url !== undefined) return url;
-          const read = await reader.read();
-          if (read.done) throw new Error(`serve ended: ${seen}`);
-          seen += new TextDecoder().decode(read.value);
-        }
-      };
-      const first = await until(/^http (\S+)\n/m);
-      const token = await readHttpToken(home);
-      if (token === undefined) throw new Error("no token");
-      const headers = { authorization: `Bearer ${token.token}`, "content-type": "application/json" };
-      const post = await fetch(`${first}/v1/settings`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ name: "webtest.limit", value: 6 }),
-      });
-      expect(post.status).toBe(200);
-      // The serve takes the new value up: it reloads, and the plugin's action
-      // then sees 6, not the default 2.
-      // The new serve takes a port of its own; the first address may be gone
-      // from here on.
-      const second = await until(/reloading: settings[\s\S]*?\nhttp (\S+)\n/);
-      const listed = (await (await fetch(`${second}/v1/settings?scope=global`, { headers })).json()) as {
-        settings: { name: string; value: number }[];
-      };
-      expect(listed.settings.find((item) => item.name === "webtest.limit")?.value).toBe(6);
-      const acted = await fetch(`${second}/v1/act`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ action: "webtest:limit", id: "one" }),
-      });
-      expect(acted.status).toBe(200);
-      expect(((await acted.json()) as { value: unknown }).value).toBe(6);
-      const shown = await runOperad(home, "settings");
-      expect(shown.out).toContain("global  webtest.limit  6  default 2");
-    } finally {
+    const serve = watchServe(child, () => codeChangedSince(code));
+    let step = "the first address";
+    let passed = false;
+    // A timeout skips the rest of the test: afterEach then says where it stood
+    // and what serve had written.
+    unfinished.push(async () => {
+      if (!passed) process.stderr.write(`stopped at ${step}\n${serve.output()}`);
       child.kill("SIGTERM");
       await child.exited;
-    }
+    });
+    const first = await serve.until(/^http (\S+)\n/m);
+    const token = await readHttpToken(home);
+    if (token === undefined) throw new Error("no token");
+    const headers = { authorization: `Bearer ${token.token}`, "content-type": "application/json" };
+    step = "the POST";
+    const post = await fetch(`${first}/v1/settings`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ name: "webtest.limit", value: 6 }),
+    });
+    expect(post.status).toBe(200);
+    step = "the reload";
+    // The serve takes the new value up: it reloads, and the plugin's action
+    // then sees 6, not the default 2.
+    // The new serve takes a port of its own; the first address may be gone
+    // from here on.
+    const second = await serve.until(ADDRESS_AFTER_SETTINGS_RELOAD);
+    step = "the GET from the new serve";
+    const listed = (await (await fetch(`${second}/v1/settings?scope=global`, { headers })).json()) as {
+      settings: { name: string; value: number }[];
+    };
+    expect(listed.settings.find((item) => item.name === "webtest.limit")?.value).toBe(6);
+    step = "the action";
+    const acted = await fetch(`${second}/v1/act`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ action: "webtest:limit", id: "one" }),
+    });
+    expect(acted.status).toBe(200);
+    expect(((await acted.json()) as { value: unknown }).value).toBe(6);
+    step = "the CLI";
+    const shown = await runOperad(home, "settings");
+    expect(shown.out).toContain("global  webtest.limit  6  default 2");
+    passed = true;
   });
 });

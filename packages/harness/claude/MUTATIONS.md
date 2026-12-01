@@ -442,3 +442,4 @@ setup it depends on, in the order they were recorded. The root
 |---|---|---|---|
 | T-0873-M2 | packages/harness/claude/skills/setup/SKILL.md | the guide no longer named pi's question form | `the guides operad ships > each setup guide names the form of every agent that has one` |
 | T-0873-M5 | packages/harness/claude/skills/setup/SKILL.md | the guide no longer said at the start how many steps are missing | `how a setup guide talks to the person > harness/claude/skills/setup/SKILL.md counts the steps at the start` |
+| T-0903-M11 | packages/harness/claude/src/index.ts | a fresh answer was served from the cache | `claude's signedIn answer > asks claude again inside the cache period when a fresh answer is asked for` |
