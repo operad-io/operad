@@ -43,6 +43,22 @@ export interface CheckRun {
 /** The line drawn between the two runs in the check log. */
 export const RERUN_SEPARATOR = "===== check failed; running it once more =====";
 
+/**
+ * The lines `run-tests.sh` writes when a test leaves entries in its temporary
+ * directory. The script exits 1 for this, as it does for a failed test, so the
+ * line is what tells the two apart.
+ */
+const LEFTOVER_LINE =
+  /^run-tests: (?:.+ left \d+ entries? in its temporary directory|entries outside a test file's temporary directory|the tests left \d+ entries? in the temporary directory); a test removes what it makes[.:]/;
+
+/** The first line of `text` that reports a test run's leftover, or undefined. */
+export function leftoverFailure(text: string): string | undefined {
+  for (const line of text.replace(/\r\n/g, "\n").split("\n")) {
+    if (LEFTOVER_LINE.test(line)) return line;
+  }
+  return undefined;
+}
+
 async function once(
   runStep: NonNullable<StepContext["runStep"]>,
   params: Readonly<Record<string, unknown>>,
@@ -69,6 +85,22 @@ async function once(
 
 function dataOf(outcome: PluginStepResult | undefined): Record<string, unknown> {
   return outcome !== undefined && isRecord(outcome.data) ? outcome.data : {};
+}
+
+/** The outcome with the leftover line as its reason, so a rerun cannot clear it. */
+function withLeftover(
+  outcome: PluginStepResult | undefined,
+  leftover: string,
+): PluginStepResult | undefined {
+  if (outcome === undefined) return undefined;
+  return {
+    ...outcome,
+    data: {
+      ...dataOf(outcome),
+      reason: "leftover",
+      message: leftover,
+    },
+  };
 }
 
 /** The step's log path, when the outcome names one. */
@@ -124,15 +156,29 @@ export async function runCheckWithRerun(
   const firstStart = logStartOf(first.outcome);
   const started = firstStart === undefined ? {} : { logStart: firstStart };
   const failed = first.hostError !== undefined || first.outcome?.result === "fail";
-  // Only a plain failure is rerun: not a cancel, not a hang.
+  const leftover = failed
+    ? leftoverFailure(readSince(logOf(first.outcome), firstStart ?? 0))
+    : undefined;
+  // Only a plain failure is rerun: not a cancel, not a hang, and not a run
+  // whose temporary directory kept entries, which a second run cannot clear.
   if (
     !failed ||
     rerun <= 0 ||
+    leftover !== undefined ||
     firstData.reason === "timeout" ||
     firstData.reason === "stall" ||
     first.hostError !== undefined
   ) {
-    return { ...first, ...started, rerun: false, note: undefined, passedOnRerun: [] };
+    return {
+      ...first,
+      ...started,
+      ...(leftover === undefined
+        ? {}
+        : { outcome: withLeftover(first.outcome, leftover) }),
+      rerun: false,
+      note: undefined,
+      passedOnRerun: [],
+    };
   }
   const label =
     typeof firstData.lineNumber === "number"
@@ -369,8 +415,19 @@ export async function runCheckCommands(
       return finish(numbered);
     }
     const log = logOf(first.outcome);
-    const names = failedNames(failed, readSince(log, logStartOf(first.outcome) ?? 0));
-    if (names.length === 0 || names.length > failed.max) return finish(numbered);
+    const text = readSince(log, logStartOf(first.outcome) ?? 0);
+    const leftover = leftoverFailure(text);
+    const leftoverResult = {
+      outcome:
+        leftover === undefined
+          ? numbered.outcome
+          : withLineNumber(withLeftover(first.outcome, leftover), lineNumber),
+      hostError: undefined,
+    };
+    const names = failedNames(failed, text);
+    if (names.length === 0 || names.length > failed.max) {
+      return finish(leftover === undefined ? numbered : leftoverResult);
+    }
 
     reran = true;
     for (const name of names) {
@@ -398,6 +455,9 @@ export async function runCheckCommands(
         hostError: again.hostError,
       }, again.hostError === undefined);
     }
+    // The failed test passed alone, but the run still left its leftover: that
+    // failure stands, so the check does not become a rerun-passed pass.
+    if (leftover !== undefined) return finish(leftoverResult);
     const note = describePass(passed);
     if (note !== undefined) notes.push(note);
     index += 1;
