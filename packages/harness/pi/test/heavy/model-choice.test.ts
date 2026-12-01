@@ -5,14 +5,34 @@
  */
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { waitForChange } from "@operad-io/engine/platform";
 import { cleanupTempRoots, tempRoot } from "../../../process/test/support.ts";
 import { serveWorker, type WorkerHooks } from "../../src/worker.ts";
 import { FakeProvider } from "../fake-provider.ts";
 
-afterAll(cleanupTempRoots);
+const madeRoots: string[] = [];
+
+/** pi reads its model store in the background, which can remake a removed agent directory. */
+async function cleanupRoots(): Promise<void> {
+  await cleanupTempRoots();
+  let quiet = 0;
+  while (quiet < 100) {
+    let present = false;
+    for (const root of madeRoots) {
+      if (!existsSync(root)) continue;
+      rmSync(root, { recursive: true, force: true });
+      present = true;
+    }
+    await waitForChange(tmpdir(), "", 100);
+    quiet = present ? 0 : quiet + 1;
+  }
+}
+
+afterAll(cleanupRoots);
 
 const DEV_PI = fileURLToPath(new URL("../../node_modules/.bin/pi", import.meta.url));
 
@@ -24,6 +44,7 @@ type Stream = NonNullable<Parameters<Register>[1]>;
 
 async function setup(auth: Record<string, unknown>): Promise<Record<string, unknown>> {
   const dir = await tempRoot();
+  madeRoots.push(dir);
   const agentDir = join(dir, "agent");
   const cwd = join(dir, "work");
   mkdirSync(agentDir);
