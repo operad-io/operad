@@ -17,14 +17,14 @@ export const SENDERS_SHOWN = 5;
 /** The longest name kept: it is a stranger's text, read by a person and an agent. */
 export const SENDER_NAME_MAX = 64;
 
-function oneLine(text: string): string {
+function senderText(text: string): string {
   return text.replace(/[\p{C}\p{Zl}\p{Zp}\s]+/gu, " ").trim().slice(0, SENDER_NAME_MAX);
 }
 
 /** Keeps one sender; a later message replaces the earlier record. */
 export async function recordSender(store: ObjectStore, from: TelegramUser, at: number): Promise<void> {
-  const name = oneLine([from.first_name, from.last_name].filter((part) => part !== undefined).join(" "));
-  const username = oneLine(from.username ?? "");
+  const name = senderText([from.first_name, from.last_name].filter((part) => part !== undefined).join(" "));
+  const username = senderText(from.username ?? "");
   await store.put(
     SENDER_TYPE,
     String(from.id),
