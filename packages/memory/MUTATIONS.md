@@ -260,3 +260,9 @@ The four rows above reused the ids T-0775-M1 to M4, which the chat package alrea
 | T-0909-M26 | packages/memory/src/index.ts | `memory search` needed a grant | `the command tool > asks a lead no grant for exactly the shipped calls that are open to agents` (`packages/mcp/test/command-grant.test.ts`) |
 | T-0909-M27 | packages/memory/src/index.ts | `memory read` needed a grant | `the command tool > asks a lead no grant for exactly the shipped calls that are open to agents` (`packages/mcp/test/command-grant.test.ts`) |
 | T-0909-M28 | packages/memory/src/index.ts | `memory propose` needed a grant | `the command tool > asks a lead no grant for exactly the shipped calls that are open to agents` (`packages/mcp/test/command-grant.test.ts`) |
+
+## T-0890 — a bot proposes plugin switches and settings
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0890-M16 | packages/memory/src/memory.ts | `wikiDir` lost its `personOnly` mark | `the memory settings > the wiki directory is an editable setting with a title` |

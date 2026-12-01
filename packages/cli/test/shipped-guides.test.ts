@@ -6,6 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { KERNEL_VERBS } from "@operad-io/engine";
+import terminalStandIn from "../src/stand-in/terminal/plugin.ts";
 
 const PACKAGES = join(import.meta.dir, "../..");
 
@@ -56,13 +57,15 @@ const CHECKED = {
   "counts the steps at the start": "Start by saying how many steps are missing",
   "checks after each step": "After each step, check again: call the operad `command` tool with plugin `bot`, verb `setup`",
   "says how many steps are left": "Say how many steps are left.",
+  "proposes a switch or a setting and waits for the approval":
+    'ask me with the form to approve it, with the choices "Done" (I approved it) and "I rejected it". On "Done", check again.',
+  "proposes turning the plugin on": "propose turning `",
 };
 
-/** A harness's guide also has a setting no client can change. */
+/** A harness's guide also has a setting no client can change, which it proposes. */
 const HARNESS = {
   ...CHECKED,
-  "has the person change the command setting in the file": "ask me to open `config.json` in operad's folder",
-  "rechecks the changed setting": 'Then ask with "Done" and "I need help", and check again.',
+  "proposes the right command setting": "`set` and `command`, and as its input",
 };
 
 /** Each setup guide operad ships, with the sentences that carry how it talks. */
@@ -141,6 +144,20 @@ describe("the guides operad ships", () => {
         expect({ path, tool, named: guide.includes(tool) }).toEqual({ path, tool, named: true });
       }
     }
+  });
+});
+
+describe("the check of terminals whose package is not installed", () => {
+  test("says to turn the plugin on again and names no operad command", async () => {
+    expect(await terminalStandIn.check?.()).toMatchObject({
+      missing: [
+        {
+          name: "install",
+          description:
+            "the terminal package is not installed; operad installs it when it starts, or turn the `terminal` plugin on again",
+        },
+      ],
+    });
   });
 });
 

@@ -822,3 +822,18 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 
 | T-0906-M8 | packages/cli/src/main.ts | the home directory was told as the folder | `operad with no command > tells the terminal app the folder it was started in, but not the home directory or the operad home` |
 | T-0906-M9 | packages/cli/src/main.ts | the operad home and its folders were told | `operad with no command > tells the terminal app the folder it was started in, but not the home directory or the operad home` |
+
+## T-0890 — a bot proposes plugin switches and settings
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0890-M12 | packages/cli/src/main.ts | the command line switched no plugin for an approval | `a plugin change a bot's chat proposes > approved from the command line, with the plugins it needs, they are all turned on` |
+| T-0890-M13 | packages/cli/src/main.ts | opening a home did not share what each plugin needs | `a plugin change a bot's chat proposes > the tools server a harness starts names the plugins that are turned on with one` |
+| T-0890-M14 | packages/cli/src/main.ts | serve did not tell an approval that its install failed | `an approved switch in serve > is confirmed, says an install goes on, and tells one that failed` |
+
+## T-0890 — review findings
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0890-M22 | packages/cli/src/stand-in/terminal/plugin.ts | terminals that are not installed named `operad` commands again | `the check of terminals whose package is not installed > says to turn the plugin on again and names no operad command` |
+| T-0890-M23 | packages/cli/src/main.ts | `serve` did not look for a stand-in's package after its start, so one that arrived with `config.json` unchanged loaded at no reload | `serve while it installs the terminal package > reloads once an approved turn-on-again has installed the package, with config.json as it was` |

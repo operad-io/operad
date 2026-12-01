@@ -14,7 +14,7 @@ import {
   pluginOffer,
   standInPlugins,
 } from "./defaults.ts";
-import { awaitedPlugins, installAfterStart } from "./after-start.ts";
+import { arrivedPlugins, awaitedPlugins, installAfterStart } from "./after-start.ts";
 import { handOnEnded, PluginInstalls, takeEnded, type InstallReport } from "./plugin-installs.ts";
 import { pluginDescription } from "./plugin-description.ts";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, writeSync } from "node:fs";
@@ -100,6 +100,8 @@ import {
   addOfferedPlugin,
   setPluginEnabled,
   shareOptionalPlugins,
+  sharePluginNeeds,
+  type PluginSwitch,
   shareStandInPlugins,
   skippedPluginNote,
   splitActionName,
@@ -591,6 +593,26 @@ interface Context extends OpenedHome {
   readonly code: CodeSnapshot | undefined;
   /** The plugins that were to load as a stand-in, by name (ADR 0029 D4). */
   readonly standingIn: ReadonlySet<string>;
+  /** Hands the switch of an approved change to `serve`'s plugin switch, as `useKernelForEvents` does. */
+  usePluginSwitch(next: PluginSwitch): void;
+}
+
+/**
+ * An approved plugin switch (ADR 0030 D24) through the switch a client of
+ * `serve` uses: an install goes on after the answer, and one that fails is told.
+ */
+export function switchThroughAdmin(admin: Pick<PluginAdmin, "set">): PluginSwitch {
+  return async (name, enabled, request) => {
+    const answer = await admin.set(name, enabled, {
+      // The person's approval is the confirmation.
+      confirmed: true,
+      actor: request.actor,
+      onLater: async (outcome) => {
+        if (outcome.error !== undefined) await request.onFailed(messageOf(outcome.error));
+      },
+    });
+    return { installing: answer.install !== undefined };
+  };
 }
 
 interface OpenContextOptions {
@@ -629,9 +651,11 @@ export async function openContext(
   // a kernel with rules hands it over, so serve does not build a second one.
   let eventKernel: Kernel | undefined;
   let opened: OpenedHome | undefined;
+  let serveSwitch: PluginSwitch | undefined;
   const { optional } = pluginOffer(home);
-  // The tools server a harness opens for an agent reads the same list.
+  // The tools server a harness opens for an agent reads the same lists.
   shareOptionalPlugins(optional);
+  sharePluginNeeds(PLUGIN_NEEDS);
   const standIns = standInPlugins();
   shareStandInPlugins(standIns);
   // Also before anything loads: a package that arrives while loading is then
@@ -649,6 +673,22 @@ export async function openContext(
     ...(viewsCwd === undefined ? {} : { viewsCwd }),
     cancelSource: "cli",
     onLog: (message) => io.error(`${message}\n`),
+    switchPlugin: async (name, enabled, request) => {
+      if (serveSwitch !== undefined) return serveSwitch(name, enabled, request);
+      if (opened === undefined) throw new StateError("the home is not open yet");
+      // A command waits for the install and says its lines, as `plugin enable` does.
+      const fresh: Context = {
+        ...opened,
+        config: await readConfig(home),
+        code,
+        standingIn,
+        usePluginSwitch: () => undefined,
+      };
+      await changePlugin(fresh, name, enabled, COMMAND_REFUSALS, undefined, {
+        onProgress: (plugin, line) => io.write(`${plugin}: ${line}\n`),
+      });
+      return { installing: false };
+    },
     afterAnswer: async () => {
       if (!lockHeld(serveLockPath(home))) {
         io.write("recorded; it runs when `operad serve` is running\n");
@@ -683,6 +723,9 @@ export async function openContext(
     standingIn,
     useKernelForEvents(kernel: Kernel): void {
       eventKernel = kernel;
+    },
+    usePluginSwitch(next: PluginSwitch): void {
+      serveSwitch = next;
     },
   };
 }
@@ -2403,6 +2446,7 @@ async function commandServe(
   let unreleased: HttpStopError | undefined;
   let watch: CodeWatch | undefined;
   let stopAgentWatch: (() => void) | undefined;
+  let stopArrivalWatch: (() => void) | undefined;
   const installStop = new AbortController();
   let installing: Promise<void> | undefined;
   // What clients asked to install. A reload would end it, so a reload waits.
@@ -2412,6 +2456,8 @@ async function commandServe(
   // The ended installs a reloading serve leaves for the one that follows it.
   const endedFile = join(context.storeRoot, "ended-installs.json");
   const plugins = pluginAdminFor(context, loadPlugin, installRun, {}, clientInstalls);
+  // An approval answered in this process switches as a client's request does.
+  context.usePluginSwitch(switchThroughAdmin(plugins));
   const olderNotice = olderCodeNotice(context.home);
   olderNotice.clear();
   const afterStart = context.config.plugins.filter(installsAfterStart);
@@ -2419,6 +2465,24 @@ async function commandServe(
   const awaited = new Set(
     afterStart.flatMap(({ name }) => (name !== undefined && context.standingIn.has(name) ? [name] : [])),
   );
+  /** A package that arrived is loaded by a fresh process, as changed code is. */
+  const reloadFor = (installed: readonly string[]): void => {
+    io.write(`reloading: installed ${installed.join(", ")}\n`);
+    outcome = "reload";
+    controller.abort();
+  };
+  const watchArrivals = (): void => {
+    const every = watchTimer();
+    if (every === undefined || context.standingIn.size === 0 || controller.signal.aborted) return;
+    const arrived = (): readonly string[] =>
+      arrivedPlugins(context.home, context.config.plugins, standInPlugins(), context.standingIn);
+    stopArrivalWatch = watchForAgent({
+      every,
+      // A reload would end an install under way, so it waits for them.
+      present: () => !clientInstalls.busy() && arrived().length > 0,
+      adopt: () => reloadFor(arrived()),
+    });
+  };
   try {
     await clientInstalls.takeOver(takeEnded(endedFile));
     serveStage("starting the http server");
@@ -2529,13 +2593,11 @@ async function commandServe(
         await createPluginLogger(context.storeRoot, name, "install").write(`${state}: ${reason}`);
       },
     }).then(async (installed) => {
-      if (installed.length === 0) return;
+      // Only then, so a package this install brings is reloaded for once.
+      if (installed.length === 0) return watchArrivals();
       await clientInstalls.settled();
-      // The new package is loaded by a fresh process, as changed code is.
       if (controller.signal.aborted) return;
-      io.write(`reloading: installed ${installed.join(", ")}\n`);
-      outcome = "reload";
-      controller.abort();
+      reloadFor(installed);
     });
     const every = watchTimer();
     const namesAgent = context.config.plugins.some(
@@ -2579,6 +2641,7 @@ async function commandServe(
     await installing?.catch((error: unknown) => {
       io.error(`operad: ${messageOf(error)}\n`);
     });
+    stopArrivalWatch?.();
     await clientInstalls.settled();
     watch?.stop();
     olderNotice.clear();

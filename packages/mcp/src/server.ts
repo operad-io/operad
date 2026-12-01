@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { Kernel, ViewError, defaultOperadHome, isRecord, listPending, loadTriggerRules, messageOf, openHome, type ActionInfo, type LogBackend, type OperadConfig, type PluginRegistry, type Views,
   shareOptionalPlugins,
   shareStandInPlugins,
+  sharePluginNeeds,
   sharedOptionalPlugins,
   sharedStandInPlugins,
 } from "@operad-io/engine";
@@ -121,6 +122,8 @@ export interface McpServerOptions {
   readonly optional?: Readonly<Record<string, string>> | undefined;
   /** What loads in place of a package not installed yet; absent, the ones this process was handed. */
   readonly standIns?: Readonly<Record<string, string>> | undefined;
+  /** The plugins each plugin needs; absent, the ones this process was handed. */
+  readonly needs?: Readonly<Record<string, readonly string[]>> | undefined;
 }
 
 interface OpenContext {
@@ -456,6 +459,7 @@ export async function runMcpServer(
   // A harness started from inside this process reads the same lists.
   if (options.optional !== undefined) shareOptionalPlugins(options.optional);
   if (options.standIns !== undefined) shareStandInPlugins(options.standIns);
+  if (options.needs !== undefined) sharePluginNeeds(options.needs);
 
   const opened = await openContext(
     home,

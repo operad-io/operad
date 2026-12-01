@@ -497,7 +497,7 @@ export function createPiHarnessPlugin(options: PiHarnessOptions = {}) {
       (settings.command !== undefined && settings.command !== DEFAULT_PI_COMMAND) ||
       piPresent(context.home)
         ? undefined
-        : "pi is not installed; `operad serve` installs it when it starts, or run `operad plugin enable pi`",
+        : "pi is not installed; operad installs it when it starts, or turn the `pi` plugin on again",
     signedIn: async (settings) => {
       const authPath = expandHome(
         typeof settings.authPath === "string" ? settings.authPath : DEFAULT_AUTH_PATH,
