@@ -360,7 +360,7 @@ export interface EnsureInstalledOptions {
 }
 
 /** The lock file that makes the home's installs in every process take turns. */
-export function installLockPath(home: string): string {
+function installLockPath(home: string): string {
   return join(pluginProjectPath(home), ".install.lock");
 }
 

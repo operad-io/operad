@@ -8,7 +8,6 @@ export {
   DownloadError,
   ensureInstalledPackage,
   installLockHeld,
-  installLockPath,
   IncompleteInstallError,
   INSTALL_WAITING_LINE,
   installedPackageFile,
