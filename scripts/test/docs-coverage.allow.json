@@ -6,6 +6,9 @@
     "plugin radian stallSecs": "radian is not shipped; no user page lists it",
     "plugin radian wallTimeSecs": "radian is not shipped; no user page lists it"
   },
- "envVars": {},
+ "envVars": {
+    "OPERAD_AGENT_DIRS": "internal: the test preload empties the usual agent install folders; a person has PATH",
+    "OPERAD_AGENT_WATCH_MS": "internal: the test preload turns off the look for an agent installed later; tests shorten it"
+  },
  "cliEntries": {}
 }

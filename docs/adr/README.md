@@ -45,7 +45,7 @@ An ADR states a decision that is in force, as if it had always been the decision
 | [0027](0027-chat-record.md) | Chat Attachments and the Record of a Reply | Uploads to the chat's directory, entries as facts, text through the section's tail |
 | [0028](0028-repository-and-bot-chats.md) | Repository Chats and Bot Chats | Two kinds by origin, read-only main clone, MCP tools, first message creates, channels |
 | [0029](0029-serve-and-clients.md) | `operad serve` and the Clients | The display interface over HTTP, one backend, an app that knows no plugin |
-| [0030](0030-bot.md) | The Bot Plugin | The bot object, its directory, changes only through proposals, MCP servers in settings, Setup Dev, Setup Operad Bot |
+| [0030](0030-bot.md) | The Bot Plugin | The bot object, its directory, changes only through proposals, MCP servers in settings, Setup Dev, Setup Operad Bot, the docs an agent reads |
 | [0031](0031-bot-mcp-servers.md) | MCP Servers on a Bot | No directory, pending registration, pinned versions, tool-change stop, secrets at start |
 | [0032](0032-triggers-sources-and-channels.md) | Triggers, Sources and Channels | One start entry, rules, three modes, `source` plugins, run results as events, four channels |
 | [0033](0033-telegram.md) | The Telegram Plugin | In-process channel and source, automatic binding, buttons and replies |
@@ -56,3 +56,4 @@ An ADR states a decision that is in force, as if it had always been the decision
 | [0038](0038-full-text-search.md) | Full-Text Search | One FTS5 index per home, trigram with a substring fallback, scopes bound to a bot, `search` and `read` tools, search inside one chat |
 | [0039](0039-where-a-repository-works.md) | Where a Repository Works | `workIn` `branch` or `worktree`, concurrency 1 and `pool` required for `branch`, `dev.json` read once per attempt, a folder needs git only to create a task, "Set up git here" |
 | [0040](0040-terminal-plugin.md) | The Terminal Plugin | The `terminal` plugin: a command on a pseudo terminal kept by serve, output on the event stream, this machine only, replay, folder release, groups |
+| [0041](0041-process-layer-on-windows.md) | The Platform Process Layer on Windows | One Job Object per process tree, a launcher that joins it first, asking before ending, kept workers and terminals by job name, `serve stop` by a request file, `taskkill` without a job |

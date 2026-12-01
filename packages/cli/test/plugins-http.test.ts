@@ -398,7 +398,7 @@ describe("plugins over HTTP", () => {
         expect(body.install).toEqual(installing);
         expect(body.plugin).toMatchObject({ name: "claude", enabled: false, progress: "Resolving dependencies" });
         // Nothing is written or recorded before the install has ended.
-        expect(rig.configText()).not.toContain("claude");
+        expect(rig.configText()).not.toContain('"claude"');
         expect((await rig.globalFacts()).filter((fact) => fact.kind === "plugin_switched")).toEqual([]);
         const during = await listing(rig);
         expect(during.installs).toEqual([installing]);
@@ -522,6 +522,93 @@ describe("plugins over HTTP", () => {
       plugins,
       { from: await publishedInstall() },
     );
+  });
+
+  /** The admin `serve` holds, on the rig's home, for what `serve` asks of it itself. */
+  async function withAdmin(
+    rig: Rig,
+    installRun: InstallRunner,
+    body: (admin: ReturnType<typeof pluginAdminFor>) => Promise<void>,
+  ): Promise<void> {
+    const context = await openContext(rig.home, capture().io);
+    try {
+      await body(pluginAdminFor(context, loadPlugin, installRun, { from: await publishedInstall() }, rig.installs));
+    } finally {
+      context.views.close();
+      await context.log.close();
+    }
+  }
+  const claudeEntry = (rig: Rig): unknown =>
+    (JSON.parse(rig.configText()) as { plugins: Record<string, unknown> }).plugins["claude"];
+
+  test("an agent serve adopts is installed, listed, and then written on", async () => {
+    const held = heldInstall(claudeArrives);
+    await withRig(async (rig) => {
+      await withAdmin(rig, held.run, async (admin) => {
+        await admin.adopt("claude");
+        expect((await listing(rig)).installs).toMatchObject([{ name: "claude", state: "installing" }]);
+        expect(claudeEntry(rig)).toBeUndefined();
+        held.release();
+        await rig.installs.settled();
+        expect(held.calls).toEqual(["install"]);
+        expect(claudeEntry(rig)).toEqual({ module: CLAUDE_PACKAGE, enabled: true });
+      });
+    });
+  });
+
+  test("an agent written off while serve adopts it stays off", async () => {
+    const held = heldInstall(claudeArrives);
+    await withRig(async (rig) => {
+      await withAdmin(rig, held.run, async (admin) => {
+        await admin.adopt("claude");
+        const config = JSON.parse(rig.configText()) as { plugins: Record<string, unknown> };
+        config.plugins["claude"] = OFF.claude;
+        writeFileSync(join(rig.home, "config.json"), JSON.stringify(config));
+        held.release();
+        await rig.installs.settled();
+        expect(claudeEntry(rig)).toEqual(OFF.claude);
+      });
+    });
+  });
+
+  test("an adoption whose install fails writes nothing", async () => {
+    const held = heldInstall(noNetwork);
+    await withRig(async (rig) => {
+      await withAdmin(rig, held.run, async (admin) => {
+        await admin.adopt("claude");
+        held.release();
+        await rig.installs.settled();
+        expect(rig.installs.list()).toMatchObject([{ name: "claude", state: "failed" }]);
+        expect(claudeEntry(rig)).toBeUndefined();
+      });
+    });
+  });
+
+  test.each([
+    { there: "is on the machine", found: true, entry: OFF.claude },
+    { there: "is not on the machine", found: false, entry: undefined },
+  ])("claude turned off during its install, when it $there, leaves the right entry", async ({ found, entry }) => {
+    const bin = await tempRoot();
+    if (found) writeFileSync(join(bin, "claude"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    const previous = process.env.PATH;
+    process.env.PATH = bin;
+    const endless = endlessInstall();
+    try {
+      await withRig(
+        async (rig) => {
+          await call(rig, "POST", { name: "claude", enabled: true });
+          await endless.started;
+          expect((await call(rig, "POST", { name: "claude", enabled: false, confirmed: true })).status).toBe(200);
+          expect(claudeEntry(rig)).toEqual(entry);
+        },
+        endless.run,
+        {},
+        { from: await publishedInstall() },
+      );
+    } finally {
+      if (previous === undefined) delete process.env.PATH;
+      else process.env.PATH = previous;
+    }
   });
 
   test("an install that ends well after its plugin was turned off turns nothing on", async () => {

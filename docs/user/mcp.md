@@ -271,8 +271,17 @@ a plugin later does not add its actions; list them by hand.
 | `answer` | `runId`, `waitId`, `choice` | `{ "runId", "waitId", "choice" }`; optional `note`, `confirmed`. |
 | `running` | none | `{ "items": [...], "load": { "load1", "cores" } }`. |
 | `history` | `id` | `{ "id", "markdown", "next" }`, the History section. |
-| `command` | `plugin`, `verb` | The plugin verb's value, the same as `operad <plugin> <verb>`; optional `args` and `input`. |
+| `command` | `plugin`, `verb` | The plugin verb's value, the same as `operad <plugin> <verb>`; optional `args` and `input`. A verb the plugin does not declare is refused with the list of its verbs and their arguments; the verb `help` answers that list, and `--help` as a declared verb's only argument answers its usage without running it. |
 | `act` | `action` | The action record; optional `id`, `args`, `note`. |
+| `read` | `id` | A web page, a document a search returned, or a page of this manual (below); optional `from`, `to`. |
+
+`read` takes `operad-docs:<page>` for the manual that ships with operad: a page
+by its file name (`operad-docs:config.md`), a page for plugin authors as
+`operad-docs:plugins/<file name>`, and `operad-docs:` alone for the index. A
+`#<heading>` reads that section alone, as in
+`operad-docs:chats-and-bots.md#routines`. At most 50,000 characters come back,
+with the line to read from next. No other file of the install can be read this
+way.
 
 The rest of this page gives each tool's full input schema and the result shape.
 
@@ -498,7 +507,31 @@ its name matches a kernel command. A plugin whose name is itself a kernel verb
 is refused, even when the pair resolves to one of its commands. A kernel verb
 the named plugin does not declare (`serve`, `init`, `plugin ...`, `secret ...`,
 `http ...`, and the other commands the CLI owns), and any other verb it does not
-declare, is refused with a tool error.
+declare, is refused with a tool error. The refusal of a verb a plugin does not
+declare lists the plugin's verbs, one `<plugin> <verb> <arguments>` line each,
+or, for a plugin that declares none, the plugins that do. The verb `help` (also
+`--help` and `-h`) of a plugin that declares no such verb answers that list
+without an error, and `--help` or `-h` as a declared verb's only argument answers
+its line without running it. Each of these answers ends with the plugin's docs
+page for `read`, or the index for a plugin that has none of its own.
+
+An agent that operad gave these tools while it works on a chat or another object
+runs fewer commands than a lead, at every [access level](access.md). It runs the
+ones that read, and the ones that make something that waits for your
+approval:
+
+| Plugin | A chat's agent may run | Only you (or a lead) |
+|---|---|---|
+| `dev` | `repo list`, `plan add`, `task add`, `reruns` | `repo add`, `repo remove`, `task edit`, `task update`, `start` |
+| `bot` | every command: each reads, proposes, or handles the agent's own follow-ups | none |
+| `memory` | `search`, `read`, `propose` | `score` |
+| `cron` | `routines list` | the other uses of `routines` |
+
+Anything else, a command of another plugin that does not open itself to agents
+included, is refused and changes nothing. The tool error gives the command line
+for you to run. This does not cover the agent's own shell: a shell command,
+`operad` among them, follows the chat's access level. `operad mcp`, which serves
+a lead and no chat, runs every command.
 
 ### `act`
 

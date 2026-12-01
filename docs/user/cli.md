@@ -100,10 +100,10 @@ output saved to a file first, then `< file`.
 | `operad bot skill <bot> <name>` | `--from <dir>` | Proposes a new or changed skill; a person approves it. |
 | `operad bot mcp <bot> <name> [<command> [args…]]` | none of its own; the command's words are the server's | Proposes a local MCP server after reading its tools. With no command, reads a pasted `mcpServers` entry from stdin. |
 | `operad bot setting <bot>` | none | Proposes a settings change for one bot from JSON on stdin; a person approves it. |
-| `operad bot setup-dev <bot> <repository directory>` | `< dev.json` | Setup Dev: with no input it prints the steps for the agent; with the repository's `dev.json` on stdin it proposes turning `dev` on for that repository, and a person approves it. |
+| `operad bot setup-dev <bot> <repository directory> [--work-in branch\|worktree]` | `< dev.json` | Setup Dev: with no input it prints the steps for the agent; with the repository's `dev.json` on stdin it proposes turning `dev` on for that repository, and a person approves it. `--work-in` sets where work is done, when the person asked for it. |
 | `operad bot setup-git <bot> <folder>` | `< {"gitignore", "identity"}` | Set up git here, for a bot's agent: with no input it prints the steps (install git when it is missing, with each command an approved pending item, then the proposal); with a JSON object on stdin (`{}` for the defaults) it proposes the first commit of a folder that has no git or no commit: the `.gitignore`, the list of files and the name and email (prefilled from the computer account), and a person approves it in Pending. A folder inside another git repository, the home folder and a disk root are refused. |
 | `operad bot setup <bot> <plugin> [target]` | | Setup <name>: prints what the plugin's own check finds missing and the steps of its setup guide, for a bot's agent to follow. In a bot chat, `/setup <plugin> [target]` sends the same to the chat. |
-| `operad bot schedule <bot> add\|edit\|remove <name>` | `--words <text>`, `--schedule <cron>`, `--prompt <text>`, `--model <model>`, `--effort <effort>` | Proposes adding, changing or removing a routine; a person approves it. |
+| `operad bot schedule <bot> add\|edit\|remove <name>` | `--words <text>`, `--schedule <cron>`, `--prompt <text>`, `--agent <agent>`, `--model <model>`, `--effort <effort>` | Proposes adding, changing or removing a routine; a person approves it. |
 | `operad bot follow-up <chat> --at <time> --do <sentence>` | `--at <time>`, `--do <sentence>` | Sets a Follow-up in a bot chat; it takes effect at once. For the chat's agent; see [Follow-ups](chats-and-bots.md#follow-ups). |
 | `operad bot follow-ups <chat>` | `--cancel <id>` | Lists the chat's follow-ups, or cancels one with `--cancel`. |
 | `operad memory search <query>` | `--scope <scope>`, `--field <name>=<value>`, `--limit <n>` | Searches the shared wiki, the bot's memory and the bot's chats. Prints each result's document id, title, line range and snippet, then the directory notes that came back with it. `--scope` takes `wiki`, `memory` or `chats`; `--field` narrows by frontmatter; `--limit` caps the results. With no arguments, they may be given as JSON on stdin when it is not a terminal. |
@@ -159,7 +159,8 @@ A client of `serve` does the same over HTTP with `GET /v1/plugins` and `POST /v1
 | `--words <text>` | `bot schedule` | The schedule in words, shown in the proposal next to the cron expression. |
 | `--schedule <cron>` | `bot schedule` | A five-field cron expression in the machine's local time zone. |
 | `--prompt <text>` | `bot schedule` | The first message of the chat a firing opens. |
-| `--model <model>` | `bot schedule` | The model a firing's chat uses; `--model ""` clears it. |
+| `--agent <agent>` | `bot schedule` | The agent a routine's run uses, such as `claude` or `pi`; `--agent ""` clears it, and the bot's agent is used. |
+| `--model <model>` | `bot schedule` | The model a firing's chat uses, one the routine's agent lists; `--model ""` clears it. |
 | `--effort <effort>` | `bot schedule` | The effort a firing's chat uses; `--effort ""` clears it. |
 | `--at <time>` | `bot follow-up` | When the follow-up is due: `2026-12-01 09:00` (local time) or relative, such as `+2h`. At most 30 days ahead. |
 | `--do <sentence>` | `bot follow-up` | One sentence of what to do when it is due. |
@@ -477,8 +478,9 @@ servers are not changed here; use `bot mcp`.
 `operad bot schedule <bot> add|edit|remove <name>` proposes adding, changing
 or removing one routine. `add` takes `--schedule`, `--words` and
 `--prompt`; `edit` takes the field or fields to change and `--words`;
-`remove` takes `--words`. Optional `--model` and `--effort` set or clear those
-fields. The proposal shows the schedule in words and as cron, the prompt, the
+`remove` takes `--words`. Optional `--agent`, `--model` and `--effort` set or
+clear those fields, and an agent or model that could not run is refused. The
+proposal shows the schedule in words and as cron, the prompt, the agent, the
 model and the effort, and nothing runs until a person approves it.
 
 ## Runnable examples

@@ -4,9 +4,10 @@
  */
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
 import { cleanupTempRoots, tempRoot } from "../../process/test/support.ts";
+import { inspectClaude } from "../src/claude-install.ts";
 import { SIGNED_IN_CACHE_MS, createClaudeHarnessPlugin } from "../src/index.ts";
 
 afterAll(cleanupTempRoots);
@@ -81,6 +82,64 @@ exit 1`);
     clock += SIGNED_IN_CACHE_MS + 1;
     expect(await plugin.signedIn?.({ command })).toBe(true);
     expect(readFileSync(counter, "utf8").length).toBe(2);
+  });
+
+  test("asks claude again inside the cache period when a fresh answer is asked for", async () => {
+    const root = await tempRoot();
+    const command = join(root, "claude");
+    script(command, `printf '%s\\n' '{"loggedIn":false}'\nexit 1`);
+    const plugin = createClaudeHarnessPlugin({ now: () => 1_000 });
+    expect(await plugin.signedIn?.({ command })).toBe(false);
+    script(command, `printf '%s\\n' '{"loggedIn":true}'`);
+    expect(await plugin.signedIn?.({ command })).toBe(false);
+    expect(await plugin.signedIn?.({ command }, { fresh: true })).toBe(true);
+    expect(await plugin.signedIn?.({ command })).toBe(true);
+  });
+});
+
+describe("a claude whose interpreter is in a folder added to PATH while operad runs", () => {
+  /** A `claude` script run by `env`, with its interpreter in a folder `PATH` did not start with. */
+  async function launcher(): Promise<{ readonly command: string; readonly folder: string }> {
+    const root = await tempRoot();
+    const folder = join(root, "added");
+    const command = join(root, "claude");
+    mkdirSync(folder);
+    script(
+      join(folder, "claude-interpreter"),
+      [
+        'if [ "$2" = "--version" ]; then echo "2.1.319 (Claude Code)"; exit 0; fi',
+        `printf '%s\\n' '{"loggedIn":true,"authMethod":"claude.ai"}'`,
+      ].join("\n"),
+    );
+    writeFileSync(command, "#!/usr/bin/env claude-interpreter\n");
+    chmodSync(command, 0o755);
+    return { command, folder };
+  }
+
+  /** Runs `body` with `folder` appended to this process's `PATH`, as `operad` appends one. */
+  async function withFolder(folder: string, body: () => Promise<void>): Promise<void> {
+    const before = process.env.PATH;
+    process.env.PATH = [before, folder].join(delimiter);
+    try {
+      await body();
+    } finally {
+      if (before === undefined) delete process.env.PATH;
+      else process.env.PATH = before;
+    }
+  }
+
+  test("answers its sign-in", async () => {
+    const { command, folder } = await launcher();
+    await withFolder(folder, async () => {
+      expect(await createClaudeHarnessPlugin().signedIn?.({ command })).toBe(true);
+    });
+  });
+
+  test("passes the check", async () => {
+    const { command, folder } = await launcher();
+    await withFolder(folder, async () => {
+      expect(inspectClaude(command).version).toBe("2.1.319");
+    });
   });
 });
 

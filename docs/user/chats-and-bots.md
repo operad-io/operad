@@ -48,8 +48,12 @@ read-only chat needs. A repository chat starts at `plan`; a bot chat starts at t
 which starts at `full`. The
 access level is changed in the chat with `/access <level>` (see [Access
 level](#access-level)). `bot:chat` offers every loaded agent; its default is
-the bot's `harness`,
-or the first loaded.
+the bot's `harness`. A bot that names none uses `claude` while it is installed
+and signed in, else the first loaded agent that can take the chat's access
+level. When that first agent is `claude` and it says it is signed out, another
+agent that is signed in and can take the chat is used instead, `pi` before the
+others. A bot that names a model `claude` does not list stays off `claude` and
+uses `pi`, unless only another agent lists the model. A chat keeps its agent.
 
 A chat has these actions:
 
@@ -150,8 +154,22 @@ credential or the network was at fault, the line carries the agent's text.
 
 While a bot's agent can be logged in to through operad and is signed out,
 `operad pending` also holds one item for that bot, `bot "default" is not logged
-in to a model`, whose one action is `bot:login`. The bot's other actions stay on
-`operad show bot:default`.
+in to a model`, whose one action is `bot:login`. For a bot that names no agent,
+the agent is the one its new chats would use, or one a chat of the bot still
+waits for: a `pi` chat with an unanswered message keeps the item after new chats
+have moved to `claude`. The bot's other actions stay on `operad show
+bot:default`.
+
+`claude` has no login operad can run. While it says it is signed out, a bot
+whose new chats would use it, or that has a `claude` chat with an unanswered
+message, has this item, whose one action is `bot:done`:
+
+```text
+bot "default": Claude Code is installed but not signed in. Sign in in the Claude Code app, or run `claude auth login` in a terminal, then choose Done.
+```
+
+`operad bot:done default` asks `claude` again and says whether it is signed in;
+once it is, the item is gone. Answer a message that failed with `chat:retry`.
 
 Tool output is cut in the
 transcript; the full output is in a file in the chat's directory. A reply that is
@@ -223,6 +241,10 @@ it.
 The agent reaches operad through its tools (`list`, `show`, `section`, `pending`,
 `answer`, `running`, `history`, `command`, `act`, under the same allow lists as
 `operad mcp`), never by running `operad` in a shell.
+
+The same tools let the agent read this manual as it ships with operad
+(`operad-docs:<page>`, see [Tools](mcp.md#tools)). A bot chat starts by telling
+its agent which page answers what and to read it before guessing a command.
 
 ### Access level
 
@@ -308,7 +330,7 @@ MCP servers.
 | `bot.bots` | object | `{ "default": {} }` | One entry per bot name | Read when a bot is resolved, every reply. A bot removed from the map is marked removed and its chats stop answering. |
 | `bot.bots.<name>` | object | `{}` | The keys below | One bot. A name is lowercase letters, digits, `-` and `_`, and starts with a letter or digit; any other name is `bot "<name>": a name is lowercase letters, digits, "-" and "_", and starts with a letter or digit`. |
 | `bot.bots.<name>.cwd` | string | `$OPERAD_HOME/bot/<name>`, so `$OPERAD_HOME/bot/default` for `default` | A path | The working directory of the bot's chats. It must be inside `$OPERAD_HOME/bot` or outside the operad home; another path is refused when the bot is resolved. No bot's directory may hold another bot's or be the same, links followed: both bots of such a pair are refused, with a message that names them, until a `cwd` is changed; the other bots work. A bot directory has a `memory/` directory, made when missing. |
-| `bot.bots.<name>.harness` | string | the first loaded agent | A loaded agent name | The agent a new chat uses when it names none. An unloaded name is refused when a chat opens: `agent "<name>" is not loaded; the loaded ones are: …`. |
+| `bot.bots.<name>.harness` | string | `claude` while it is signed in, else the first loaded agent | A loaded agent name | The agent a new chat uses when it names none. An unloaded name is refused when a chat opens: `agent "<name>" is not loaded; the loaded ones are: …`. |
 | `bot.bots.<name>.useOwnSettings` | boolean | `false` | `true`, `false` | Every reply: when `true`, the bot's agent reads your own configuration of that agent (see [Using your own agent settings](#using-your-own-agent-settings)). The bot's access profile still refuses what it refuses. |
 | `bot.bots.<name>.skills` | array of strings | `[]` | A directory with a `SKILL.md`, a directory whose direct subdirectories each hold one (such as `~/.agents/skills`), or a `.agents` directory (such as `~/.agents`) whose `skills` directory is read that way; a relative path is under the working directory | Every reply; every skill directly inside a listed directory is given to the agent, including one added later, and the agent may read but not change it. A missing or unreadable skill is reported at the reply. |
 | `bot.bots.<name>.model` | string | the agent's default | A model the chat's agent lists | When a new chat starts; an unlisted model is refused by name. The chat can change it later with `chat:model`. |
@@ -391,7 +413,9 @@ bound to it gets them as buttons; the same item is in Pending. Once you confirm,
 sets `autoDefault`), and the merge still waits for you (see
 [dev](dev.md#how-a-task-goes-from-request-to-merge)). A task added to a plan you
 already confirmed waits in the chat on its own. The agent can confirm only when
-you list `dev:confirm` in [`mcp.actions`](mcp.md#lead-permissions).
+you list `dev:confirm` in [`mcp.actions`](mcp.md#lead-permissions). It cannot
+add or remove a repository, change a task or start one; it asks you to run the
+command (see [`command`](mcp.md#command)).
 
 ### Set up git here
 
@@ -460,8 +484,10 @@ prints `proposed settings for bot <bot>; review it in pending`.
 `operad bot schedule <bot> add|edit|remove <name>` proposes a change to the
 bot's routines. `add` needs `--schedule <cron>`, `--words <schedule in
 words>` and `--prompt <text>`; `edit` needs at least one of `--schedule`,
-`--prompt`, `--model` and `--effort`, with `--words`; `remove` takes the name and
-`--words`. Optional `--model` and `--effort` set or clear those fields. It prints
+`--prompt`, `--agent`, `--model` and `--effort`, with `--words`; `remove` takes
+the name and `--words`. Optional `--agent`, `--model` and `--effort` set those
+fields, and an empty value clears one. The agent and the model are checked as
+[below](#a-routines-agent-and-model). It prints
 `proposed routine "<name>" for bot <bot>; review it in pending`. A
 chat's agent calls this command through operad's `command` tool; a schedule it
 writes is a proposal, never an immediate routine.
@@ -470,10 +496,10 @@ writes is a proposal, never an immediate routine.
 
 A bot can hold routines. The user word is **Routine** (Chinese 定时任务). A
 routine has a name, a five-field cron schedule in the machine's local time zone,
-the prompt, an optional model and effort, and whether it is paused. Routines are
+the prompt, an optional agent, model and effort, and whether it is paused. Routines are
 their own list, **Routines**: each row shows the routine's name, its bot's name,
 the next run and the last result (done, nothing to report or failed). A
-routine's page shows the prompt, the schedule and its runs as history; each run
+routine's page shows the prompt, the schedule, the agent and its runs as history; each run
 is a section with its process and result. The bot page lists its routines too.
 
 Each bot also has **Dreaming** (Chinese 梦境整理), a built-in routine for its
@@ -484,14 +510,14 @@ it first shows a pending card and waits for Run or Skip.
 
 To schedule something from a chat, say it in words ("every morning at 8, collect
 the day's news"). The bot writes a proposal with the name, the schedule in words
-and as a five-field cron expression, the prompt, and the model and effort. It
+and as a five-field cron expression, the prompt, and the agent, model and effort. It
 waits in Pending: `bot:approve` adds it, `bot:reject` drops it, and until then no
 routine exists. Editing or removing an existing routine from a chat is a
 proposal too; a change made through the actions below is your own edit and
 applies at once.
 
 On a routine's own page the actions are `bot:edit` (optional `schedule`,
-`prompt`, `model`, `effort`), `bot:pause`, `bot:resume`, `bot:run-now` and
+`prompt`, `agent`, `model`, `effort`), `bot:pause`, `bot:resume`, `bot:run-now` and
 `bot:remove`; they take no name. Add is on the bot. The command line, HTTP and
 MCP also keep the older bot actions, which take the routine's `name` and mean
 the same:
@@ -507,12 +533,36 @@ operad bot:schedule-remove default --name Morning
 
 | Action on the bot | Arguments | What it does |
 |---|---|---|
-| `bot:schedule-add` | `name`, `schedule`, `prompt`, optional `model`, `effort`, `paused` | Adds a routine. The name is unique on that bot; the schedule is a five-field cron expression in local time. |
-| `bot:schedule-edit` | `name`, optional `schedule`, `prompt`, `model`, `effort` | Changes a routine. A changed schedule starts fresh, so no time missed under the old schedule is caught up. |
+| `bot:schedule-add` | `name`, `schedule`, `prompt`, optional `agent`, `model`, `effort`, `paused` | Adds a routine. The name is unique on that bot; the schedule is a five-field cron expression in local time. |
+| `bot:schedule-edit` | `name`, optional `schedule`, `prompt`, `agent`, `model`, `effort` | Changes a routine. A changed schedule starts fresh, so no time missed under the old schedule is caught up. |
 | `bot:schedule-pause` | `name` | Stops it running; a paused routine collects no missed times. |
 | `bot:schedule-resume` | `name` | Lets it run again at its next planned time. |
 | `bot:schedule-run-now` | `name` | Runs it once now, as a timed run would (clients label it "Run now", 立即运行): the prompt with the recent results and the quiet-ending line, a notification unless it ends quietly. The next timed run is unchanged. An unknown name is refused, and so is a routine whose previous run is still replying. |
 | `bot:schedule-remove` | `name` | Removes it. |
+
+#### A routine's agent and model
+
+A routine may name its agent, such as `claude` or `pi`; one that names none uses
+the agent a new chat of the bot would use. So a routine can run `claude` with
+`sonnet` on a bot whose agent is `pi`:
+
+```sh
+operad bot:schedule-edit default --name Morning --agent claude --model sonnet
+```
+
+A run on an agent other than the bot's takes the bot's model and effort only when
+that agent lists them, else the agent's defaults.
+
+Adding or editing a routine, by an action or as a proposal, refuses an agent that
+is not loaded, not on this machine or cannot run at `full`, and a model the
+routine's agent does not list; the refusal says which models it offers. An edit
+that gives no agent and no model is not checked. When the agent's models cannot
+be read at that moment the change is accepted, and the answer says the model was
+not checked.
+
+A run that could not start, for example because the model is no longer offered,
+is a failed run: it is in the history with the reason and the routine's last
+result is failed. A run whose agent is signed out fails the same way.
 
 When a routine runs, the bot starts a run under itself and sends the prompt as
 its first message. A run is not a chat: it has no chat id, is not in the chat

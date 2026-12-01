@@ -21,7 +21,7 @@ import {
   type StandingItem,
   type StepContext,
 } from "@operad-io/engine";
-import { BOT_TYPE, BotError, readBots } from "./bot.ts";
+import { BOT_TYPE, BotError, newChatAgent, readBots } from "./bot.ts";
 import { noAgent } from "./no-agent.ts";
 import { updateBotsFile, validateBots } from "./proposals.ts";
 
@@ -192,6 +192,8 @@ export const loginAction: ActionTypeDefinition = {
   // A bot with no model has nothing to do before logging in; after a login,
   // chatting is what a person most likely wants.
   rank: (state) => (state.model === null || state.model === undefined ? -1 : 0),
+  // The login's own questions are the bot's waiting runs: a second login has no place under them.
+  offeredOnWaits: false,
   when: (state, env) =>
     state.removed !== true &&
     loginHarness(
@@ -237,15 +239,14 @@ export const loginAction: ActionTypeDefinition = {
 };
 
 /**
- * The open bot chats with a message no reply answered, by the bot whose login
- * would sign their agent in (as a failed reply names it, ADR 0027 D7). They are
- * read from the stored chats alone: no client or agent argument names one.
+ * The open bot chats with a message no reply answered, by the bot `botOf` names
+ * for the chat's agent and the chat's own bot; a chat it names none for is left
+ * out. They are read from the stored chats alone: no client or agent argument
+ * names one.
  */
-async function chatsWaiting(
+export async function chatsWaiting(
   store: ObjectStore,
-  bots: Readonly<Record<string, unknown>>,
-  loaded: readonly string[],
-  canLogin: ((harness: string) => boolean) | undefined,
+  botOf: (agent: string, own: string) => string | undefined,
 ): Promise<ReadonlyMap<string, readonly ObjectRef[]>> {
   const found = new Map<string, ObjectRef[]>();
   let cursor: string | undefined;
@@ -255,7 +256,7 @@ async function chatsWaiting(
       const chat = chatData(object.data);
       const parent = chat.parent ?? "";
       if (chat.closed || chat.run === true || !parent.startsWith(`${BOT_TYPE}:`)) continue;
-      const bot = loginBotFor(chat.harness, bots, loaded, canLogin, parent.slice(BOT_TYPE.length + 1));
+      const bot = botOf(chat.harness, parent.slice(BOT_TYPE.length + 1));
       if (bot === undefined) continue;
       const read = readChat(store, object.id);
       if (unanswered(read.messages, read.facts).length === 0) continue;
@@ -266,35 +267,64 @@ async function chatsWaiting(
   return found;
 }
 
+/** The waiting chats by the bot whose login signs their agent in (ADR 0027 D7). */
+function chatsWaitingForLogin(
+  ctx: StandingContext,
+  bots: Readonly<Record<string, unknown>>,
+): Promise<ReadonlyMap<string, readonly ObjectRef[]>> {
+  const loaded = ctx.harnesses ?? ctx.loaded;
+  const canLogin = stepCanLogin(ctx.stepLoaded);
+  return chatsWaiting(ctx.store, (agent, own) => loginBotFor(agent, bots, loaded, canLogin, own));
+}
+
 /**
- * The bots whose agent can log in and is not signed in. An item covers the
- * chats whose message waits for that login.
+ * The bots whose agent can log in and is not signed in; for a bot that names no
+ * agent, the agent its new chats would use, or the agent a chat of it waits for.
+ * An item covers the chats whose message waits for that login.
  */
 export async function loginItems(ctx: StandingContext): Promise<readonly StandingItem[]> {
   const loaded = ctx.harnesses ?? ctx.loaded;
   const canLogin = stepCanLogin(ctx.stepLoaded);
   const items: StandingItem[] = [];
   const bots = readBots(ctx.home, ctx.settings);
+  // The chats are read only when some bot's agent is signed out.
+  let waiting: ReadonlyMap<string, readonly ObjectRef[]> | undefined;
   for (const [name, settings] of Object.entries(bots)) {
     const harness = loginHarness(settings.harness, loaded, canLogin);
     if (harness === undefined) continue;
     const active = await ctx.runLookup?.active(`${BOT_TYPE}:${name}`);
     if (active?.some((run) => run.flow === LOGIN_FLOW) === true) continue;
     if ((await ctx.signedIn?.(harness)) !== false) continue;
+    waiting ??= await chatsWaitingForLogin(ctx, bots);
+    const covers = waiting.get(name);
+    // A bot that names no agent and has no chat waiting asks for a login only
+    // when its new chats would use that agent.
+    if (
+      covers === undefined &&
+      (settings.harness ?? "") === "" &&
+      (await newChatAgent({
+        harnesses: loaded,
+        level: settings.accessLevel ?? "edits",
+        model: settings.model,
+        effort: settings.effort,
+        capabilities: ctx.harnessCapabilities,
+        models: ctx.harnessModels,
+        efforts: ctx.harnessEfforts,
+        signedIn: ctx.signedIn,
+      })) !== harness
+    ) {
+      continue;
+    }
     items.push({
       id: `login:${name}`,
       prompt: `bot "${name}" is not logged in to a model`,
       object: { type: BOT_TYPE, id: name },
       // The person logs in first; the bot's other actions stay on its page.
       actions: ["bot:login"],
+      ...(covers === undefined ? {} : { covers }),
     });
   }
-  if (items.length === 0) return items;
-  const waiting = await chatsWaiting(ctx.store, bots, loaded, canLogin);
-  return items.map((item) => {
-    const covers = waiting.get(item.object?.id ?? "");
-    return covers === undefined ? item : { ...item, covers };
-  });
+  return items;
 }
 
 /**
@@ -303,8 +333,6 @@ export async function loginItems(ctx: StandingContext): Promise<readonly Standin
  */
 export async function loginWaitCovers(ctx: StandingContext, wait: CoveredWait): Promise<readonly ObjectRef[]> {
   if (wait.flow !== LOGIN_FLOW || wait.object.type !== BOT_TYPE) return [];
-  const loaded = ctx.harnesses ?? ctx.loaded;
-  const bots = readBots(ctx.home, ctx.settings);
-  const waiting = await chatsWaiting(ctx.store, bots, loaded, stepCanLogin(ctx.stepLoaded));
+  const waiting = await chatsWaitingForLogin(ctx, readBots(ctx.home, ctx.settings));
   return waiting.get(wait.object.id) ?? [];
 }

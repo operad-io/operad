@@ -564,6 +564,25 @@ export async function setPluginEnabled(
   );
 }
 
+/**
+ * Writes an offered plugin the file does not name, on or off, under the lock of
+ * `setPluginEnabled`. An entry that is there is left as it is and the answer is
+ * false, so what a person wrote meanwhile stands.
+ */
+export async function addOfferedPlugin(
+  home: string,
+  name: string,
+  enabled: boolean,
+  offer: PluginOffer,
+): Promise<boolean> {
+  const file = configPath(home);
+  return withLockFile(`${file}.lock`, async () => {
+    if ((await readConfig(home)).plugins.some((entry) => entry.name === name)) return false;
+    await writePluginSwitch(home, name, enabled, offer, {}, true);
+    return true;
+  });
+}
+
 /** The read and write of `setPluginEnabled`, which holds the config lock. */
 async function writePluginSwitch(
   home: string,
@@ -571,6 +590,8 @@ async function writePluginSwitch(
   enabled: boolean,
   offer: PluginOffer,
   hooks: AsyncAtomicWriteOptions,
+  /** An entry the file lacks may be added turned off. */
+  addOff = false,
 ): Promise<void> {
   const file = configPath(home);
   let raw: Record<string, unknown> = {};
@@ -598,10 +619,10 @@ async function writePluginSwitch(
   const entry = Object.hasOwn(plugins, name) ? plugins[name] : undefined;
   if (entry === undefined) {
     const module = Object.hasOwn(offer.optional, name) ? offer.optional[name] : undefined;
-    if (!enabled || module === undefined) {
+    if ((!enabled && !addOff) || module === undefined) {
       throw new ConfigError(`${file}: plugins.${name}: no such plugin`);
     }
-    plugins[name] = { module, enabled: true };
+    plugins[name] = { module, enabled };
   } else if (typeof entry === "string") {
     plugins[name] = { module: entry, enabled };
   } else if (isRecord(entry)) {

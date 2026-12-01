@@ -36,6 +36,7 @@ async function worktrees(repository: string): Promise<readonly string[]> {
   if (git === undefined) return [];
   try {
     const child = Bun.spawn([git, "-C", repository, "worktree", "list", "--porcelain", "-z"], {
+      env: process.env,
       stdin: "ignore",
       stdout: "pipe",
       stderr: "ignore",

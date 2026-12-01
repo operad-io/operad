@@ -46,6 +46,7 @@ import {
   type Answer,
   type CommandContext,
   type CommandDefinition,
+  type CommandUsage,
   type CommandRun,
   type CommandRunOptions,
   type FactInput,
@@ -86,6 +87,7 @@ import {
   type WaitingRun,
   type CoveredWait,
   type StandingContext,
+  type SignInAsk,
 } from "./types.ts";
 import type {
   SourceEvent,
@@ -1500,7 +1502,7 @@ export class PluginRegistry {
    * `signedIn`, or the check fails. This is the one answer a client receives;
    * a credential is never read out.
    */
-  async signedInFor(plugin: string): Promise<boolean | undefined> {
+  async signedInFor(plugin: string, ask?: SignInAsk): Promise<boolean | undefined> {
     const found = this.byName.get(plugin);
     if (found === undefined || found.kind !== "harness" || found.signedIn === undefined) {
       return undefined;
@@ -1508,7 +1510,7 @@ export class PluginRegistry {
     // An agent that is not there is not set up, which is not "signed out".
     if (this.agentMissing(found) !== undefined) return undefined;
     try {
-      return await found.signedIn(this.settingsFor(plugin));
+      return await found.signedIn(this.settingsFor(plugin), ask);
     } catch {
       return undefined;
     }
@@ -1539,6 +1541,7 @@ export class PluginRegistry {
       models: this.loadedModels(),
       efforts: this.loadedEfforts(),
       capabilities: this.loadedCapabilities(),
+      signedIn: (harness) => this.signedInFor(harness),
       stepLoaded: (use) => this.stepIndex.has(use),
       ...(this.onCancelRun === undefined ? {} : { runs: this.runControl() }),
     };
@@ -1574,7 +1577,7 @@ export class PluginRegistry {
     }
     if (holds !== true) throw new PluginError(await this.refusalLine(found, ref, env));
     const schema =
-      found.action.argsFor?.(object, env) ?? found.action.args;
+      (await found.action.argsFor?.(object, env)) ?? found.action.args;
     const personArgs = validateActionArgs(
       schema,
       args,
@@ -1624,7 +1627,7 @@ export class PluginRegistry {
     const label = `action "${found.plugin.name}:${found.action.name}"`;
     const env = this.actionEnv(object === undefined ? undefined : { type: object.type, id: object.id });
     const personArgs = validateActionArgs(
-      (object === undefined ? undefined : found.action.argsFor?.(object, env)) ?? found.action.args,
+      (object === undefined ? undefined : await found.action.argsFor?.(object, env)) ?? found.action.args,
       args,
       label,
     );
@@ -1677,8 +1680,10 @@ export class PluginRegistry {
       ...(this.runLookup === undefined ? {} : { runLookup: this.runLookup }),
       stepLoaded: (use) => this.stepIndex.has(use),
       models: this.loadedModels(),
+      harnessModelsReady: (name) => this.loadedModelsReadyFor(name),
       efforts: this.loadedEfforts(),
       capabilities: this.loadedCapabilities(),
+      signedIn: (harness, ask) => this.signedInFor(harness, ask),
       actions: object === undefined ? [] : await this.actionInfosFor(object),
       ...(object === undefined
         ? {}
@@ -1912,15 +1917,32 @@ export class PluginRegistry {
     };
   }
 
+  /** The verbs the loaded plugins declare, in load order. */
+  commandUsages(): readonly CommandUsage[] {
+    return this.plugins.flatMap((plugin) =>
+      plugin.commands.map((command) => ({ plugin: plugin.name, name: command.name, args: command.args })),
+    );
+  }
+
   /** True when the command a CLI verb resolves to takes stdin with these arguments. */
   commandTakesStdin(argv: readonly string[]): boolean {
+    return this.commandDeclares(argv, "stdin");
+  }
+
+  /** True when the command a CLI verb resolves to is open to agents with these arguments. */
+  commandOpenToAgents(argv: readonly string[]): boolean {
+    return this.commandDeclares(argv, "agentMayRun");
+  }
+
+  /** Whether a command's yes-or-no declaration holds for these arguments; false when none resolves. */
+  private commandDeclares(argv: readonly string[], key: "stdin" | "agentMayRun"): boolean {
     const resolved = this.resolveCommand(argv);
     if (resolved === undefined) return false;
     const command = this.byName
       .get(resolved.plugin)
       ?.commands.find((item) => item.name === resolved.command);
-    const stdin = command?.stdin;
-    return (typeof stdin === "function" ? stdin(resolved.argv) : stdin) === true;
+    const declared = command?.[key];
+    return (typeof declared === "function" ? declared(resolved.argv) : declared) === true;
   }
 
   /** Resolves and runs a CLI verb. Returns undefined when none matches. */
@@ -1964,6 +1986,13 @@ export class PluginRegistry {
       ...(options.input === undefined ? {} : { input: options.input }),
       ...(options.caller === undefined ? {} : { caller: options.caller }),
       ...(this.onCancelRun === undefined ? {} : { runs: this.runControl() }),
+      harnesses: this.loadedHarnesses(),
+      missingAgents: this.missingAgentSentences(),
+      harnessCapabilities: (name) => this.loadedCapabilities()[name],
+      harnessModels: (name) => this.loadedModelFor(name),
+      harnessModelsReady: (name) => this.loadedModelsReadyFor(name),
+      harnessEfforts: (name) => this.loadedEfforts()[name],
+      signedIn: (harness) => this.signedInFor(harness),
     };
     const value = await command.run(ctx, resolved.argv);
     return { ...resolved, value };
@@ -2017,6 +2046,9 @@ export class PluginRegistry {
       secrets: this.secretsFor(plugin),
       loaded: this.plugins.map((item) => item.name),
       harnesses: this.loadedHarnesses(),
+      harnessCapabilities: (name) => this.loadedCapabilities()[name],
+      harnessModels: (name) => this.loadedModelFor(name),
+      harnessEfforts: (name) => this.loadedEfforts()[name],
       ...(lookup === undefined ? {} : { runLookup: lookup }),
       signedIn: (harness) => this.signedInFor(harness),
       stepLoaded: (use) => this.stepIndex.has(use),
@@ -2073,16 +2105,19 @@ export class PluginRegistry {
 
   /**
    * The actions whose `when` holds for the object, of those `only` names when
-   * it is given; a throwing `when` is logged and hidden.
+   * it is given, and without those a waiting run's item leaves off when
+   * `onWait`; a throwing `when` is logged and hidden.
    */
   private async actionsHolding(
     object: StoredObject,
     only?: readonly string[] | undefined,
+    onWait = false,
   ): Promise<readonly PendingActionView[]> {
     const held: { plugin: string; action: string; rank: number }[] = [];
     const env = this.actionEnv({ type: object.type, id: object.id });
     for (const { plugin, action } of this.actionsFor(object.type)) {
       if (only !== undefined && !only.includes(`${plugin.name}:${action.name}`)) continue;
+      if (onWait && action.offeredOnWaits === false) continue;
       let holds: unknown;
       try {
         holds = await action.when(object.data, env);
@@ -2133,7 +2168,7 @@ export class PluginRegistry {
         continue;
       }
 
-      const actions = await this.actionsHolding(object);
+      const actions = await this.actionsHolding(object, undefined, true);
       entries.push({
         runId: run.runId,
         prompt: run.prompt,
@@ -2334,6 +2369,8 @@ export class PluginRegistry {
           return harnesses();
         },
         harnessCapabilities: (name) => this.loadedCapabilities()[name],
+        harnessModels: (name) => this.loadedModelFor(name),
+        harnessEfforts: (name) => this.loadedEfforts()[name],
         settings: this.settingsFor(plugin.name),
         secrets: this.secretsFor(plugin.name),
         emit,

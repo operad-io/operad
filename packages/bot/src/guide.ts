@@ -20,7 +20,7 @@ import {
   type SourceHandle,
 } from "@operad-io/engine";
 import { INSTRUCTIONS_TEMPLATE } from "@operad-io/memory";
-import { BOT_TYPE, DEFAULT_BOT, defaultAgent, memoryDir, readBots, workingDirectory } from "./bot.ts";
+import { BOT_TYPE, DEFAULT_BOT, memoryDir, newChatAgent, readBots, workingDirectory } from "./bot.ts";
 import { withBotLock } from "./follow-up.ts";
 import { SCHEDULE_SOURCE } from "./schedule.ts";
 import { setupPromptOf, SETUP_BOT_TITLE } from "./setup.ts";
@@ -204,15 +204,19 @@ export class BotGuideSource {
   private async signedIn(chat: string | undefined): Promise<boolean> {
     const stored = chat === undefined ? undefined : await this.ctx.store.get(CHAT_TYPE, chat);
     const written = readBots(this.ctx.home, this.ctx.settings)[DEFAULT_BOT];
-    const capabilities = Object.fromEntries(
-      (this.ctx.harnesses ?? []).flatMap((name) => {
-        const found = this.ctx.harnessCapabilities?.(name);
-        return found === undefined ? [] : [[name, found] as const];
-      }),
-    );
     const harness =
       stored === undefined
-        ? (written?.harness ?? defaultAgent(this.ctx.harnesses ?? [], capabilities, written?.accessLevel ?? "edits"))
+        ? (written?.harness ??
+          (await newChatAgent({
+            harnesses: this.ctx.harnesses ?? [],
+            level: written?.accessLevel ?? "edits",
+            model: written?.model,
+            effort: written?.effort,
+            capabilities: this.ctx.harnessCapabilities,
+            models: this.ctx.harnessModels,
+            efforts: this.ctx.harnessEfforts,
+            signedIn: this.ctx.signedIn,
+          })))
         : chatData(stored.data).harness;
     if (harness === undefined || !(this.ctx.harnesses ?? []).includes(harness)) return false;
     return (await this.ctx.signedIn?.(harness)) === true;

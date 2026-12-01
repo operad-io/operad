@@ -60,10 +60,11 @@ and https://operad.io/llms.txt.
    - Workers and reviewer: use agents that are actually installed. If two or more are
      installed, use a different one for the reviewer than for the worker. `use` is
      `<plugin>/<step>`, such as `claude/agent`, `pi/agent`, `codex/agent`.
-   - `workIn`: when {target} is a git repository whose `.operad/dev.json` already sets it,
-     keep that value and the file's `concurrency`. Otherwise it is `"branch"`: the agent
-     makes a new branch in my folder and works there, one thing at a time. Do not ask me
-     which way to work. With `"branch"`, leave out `concurrency`.
+   - `workIn`: when {target} is a git repository that has a `.operad/dev.json`, keep how it
+     works now: the file's value, or `"worktree"` when the file sets none, and the file's
+     `concurrency`. Only when there is no such file, it is `"branch"`: the agent makes a new
+     branch in my folder and works there, one thing at a time. Do not ask me which way to
+     work. With `"branch"`, leave out `concurrency`.
    - Leave `autoDefault` out: a task starts once I confirm it, and nothing merges without me.
    - Do not invent model names or flags. Leave `args` empty unless I give you some.
 
@@ -71,6 +72,11 @@ and https://operad.io/llms.txt.
    arguments `{bot}` and `{target}`, and the `.operad/dev.json` text as its input. It makes
    a pending item that shows in this chat and in Pending; nothing is turned on or written
    until I approve it. If it refuses, fix what it names and call it again.
+   Only when I asked in this chat to work the other way, add the arguments `--work-in` and
+   `branch` or `worktree` after `{target}`, on this and every later proposal; without them a
+   folder that has a `.operad/dev.json` keeps how it works now. With `branch`, the workers of
+   each pool must add up to 1: when they add up to more, ask me which one to keep, and leave
+   it with no `count` above 1.
 
 6. Report. Show me the `.operad/dev.json` you proposed, say in one line why you chose each
    check command, worker and reviewer, and list anything you were unsure about. Say in one

@@ -794,3 +794,28 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 |---|---|---|---|
 | T-0873-M12 | packages/cli/test/shipped-guides.test.ts | a word after `operad` at the start of a code span was no longer a command | `the guides operad ships > a command is told from the word operad in a sentence` |
 | T-0873-M13 | packages/cli/test/shipped-guides.test.ts | the kernel's verbs were left out of the commands looked for | `the guides operad ships > every verb of the command line is a command outside a code span too` |
+| T-0891-M1 | packages/cli/src/main.ts | `serve` never started the look for a claude installed later | `claude and a home's default bot > serve turns on a claude installed later; signed in, new chats use claude` (`packages/cli/test/heavy/serve-claude-install.test.ts`) |
+| T-0891-M2 | packages/cli/src/agent-watch.ts | the look went on after it first found the agent | `the look for an agent installed later > adopts it at the look that first finds it, once` (`packages/cli/test/agent-watch.test.ts`) |
+| T-0891-M3 | packages/cli/src/main.ts | `operad` added no install folder to `PATH` | `claude and a home's default bot > a home made with a signed-in claude in an install folder has it on and no login item` (`packages/cli/test/heavy/serve-claude-install.test.ts`) |
+| T-0891-M4 | packages/cli/src/agent-path.ts | the install folders went before what `PATH` names | `the folders agents are usually installed in > follow what PATH names, once each` (`packages/cli/test/agent-path.test.ts`) |
+| T-0891-M6 | packages/cli/src/main.ts | claude turned off during its install was not written off when it was on the machine | `plugins over HTTP > claude turned off during its install, when it is on the machine, leaves the right entry` (`packages/cli/test/plugins-http.test.ts`) |
+
+## T-0873 — guides ask in the chat and name no operad command
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0873-M12 | packages/cli/test/shipped-guides.test.ts | a word after `operad` at the start of a code span was no longer a command | `the guides operad ships > a command is told from the word operad in a sentence` |
+| T-0873-M13 | packages/cli/test/shipped-guides.test.ts | the kernel's verbs were left out of the commands looked for | `the guides operad ships > every verb of the command line is a command outside a code span too` |
+| T-0902-M1 | packages/cli/src/code-reload.ts | the load check reported a problem, so the serve kept its old code | `operad settings > a running serve answers GET and POST /v1/settings and sees what the CLI wrote` (`serve did not reload`, with the serve's reason, in 0.8 s; the earlier test timed out after 30 s with no output) |
+| T-0902-M2 | packages/cli/src/code-reload.ts | the supervisor waited 45 s before it started the new serve | `operad settings > a running serve answers GET and POST /v1/settings and sees what the CLI wrote` (timed out, and printed `stopped at the reload` with the serve's output) |
+
+## T-0910 — follow-ups of the settings serve test
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0910-M1 | packages/cli/test/watch-serve.ts | the reload matched only when `settings` was the first changed label | `the address after a settings reload > is found wherever settings stands among the changed labels` |
+| T-0910-M2 | packages/cli/test/watch-serve.ts | a kept change failed the wait although code had changed outside the test | `watching a serve > waits for the next try when code changed outside the test` |
+| T-0910-M3 | packages/cli/test/watch-serve.ts | the test's own settings write counted as a change from outside | `code changed since a snapshot > counts code files, not settings files` |
+
+| T-0913-M1 | packages/cli/test/heavy/reload.test.ts | the engine change wrote its marker into the checkout's engine package again | `no test writes into the checkout > no source of a test does it` |
+| T-0913-M2 | packages/cli/test/heavy/reload.test.ts | the serve of the engine change ran from the checkout, not from the copy the marker is written into | `a reload with two listen addresses > a bind that keeps failing after a engine change leaves the old code serving both addresses; the next real change reloads` |

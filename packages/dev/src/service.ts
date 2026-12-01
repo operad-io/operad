@@ -729,8 +729,7 @@ export async function getTask(
   return object;
 }
 
-// The mark is left out, not set to undefined: only a key that is gone is
-// recorded in history as removed.
+// The mark is left out, so no store holds an empty key for it.
 function markWaiting<T extends PlanData | TaskData>(data: T, waits: boolean): T {
   const next: Record<string, unknown> = { ...data };
   if (waits) next.state = "pending";

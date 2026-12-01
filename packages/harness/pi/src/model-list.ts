@@ -511,7 +511,7 @@ async function answerOf(
   let child: ReturnType<typeof Bun.spawn>;
   try {
     child = Bun.spawn([...argv], {
-      ...(env === undefined ? {} : { env }),
+      env: env ?? process.env,
       stdin: "ignore",
       stdout: "pipe",
       stderr: "pipe",

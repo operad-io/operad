@@ -9,7 +9,7 @@ import { prepareBranch, prepareWorktree } from "../../src/steps.ts";
 import { DEFAULT_DEV_SETTINGS } from "../../src/settings.ts";
 import { repositoryData } from "../../src/model.ts";
 import { realGitFinderHost } from "@operad-io/engine/platform";
-import { gitStateTestHooks } from "../../src/git-state.ts";
+import { gitStateTestHooks, taskGitRefusal } from "../../src/git-state.ts";
 import { git } from "../git-support.ts";
 import { cleanupTempRoots, guardLockHandles, makeGitRepository, runInProcess, storeAt, tempRoot } from "../support.ts";
 
@@ -95,6 +95,21 @@ describe("a task needs git", () => {
       gitStateTestHooks.finder = undefined;
     }
     expect(await plans(r)).toBe(0);
+  });
+
+  test("the test hook answers ready for its one folder only", async () => {
+    const root = await tempRoot();
+    const known = join(root, "known");
+    const other = join(root, "other");
+    mkdirSync(known);
+    mkdirSync(other);
+    gitStateTestHooks.readyFolder = known;
+    try {
+      expect(taskGitRefusal(known)).toBeUndefined();
+      expect(taskGitRefusal(other)).toContain(NOT_UNDER_GIT);
+    } finally {
+      gitStateTestHooks.readyFolder = undefined;
+    }
   });
 
   test("dev:task and task add refuse when git went away after the plan was made", async () => {
