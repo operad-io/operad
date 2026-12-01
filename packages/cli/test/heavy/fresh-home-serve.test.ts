@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { killProcessGroup } from "@operad-io/engine/platform";
 import { cleanupTempRoots, tempRoot } from "../../../engine/test/plugin/support.ts";
 import { testEnv } from "../env.ts";
 import { waitForServeFile } from "../serve-file.ts";
@@ -64,6 +65,8 @@ async function freshHome(agents: Readonly<Record<string, string>>, prepare: (hom
     // A registry that cannot answer: a home with no pi downloads nothing, as offline.
     ...testEnv({ PATH: `${bin}:/usr/bin:/bin`, HOME: root, BUN_CONFIG_REGISTRY: "http://127.0.0.1:9/" }),
     OPERAD_HOME: home,
+    // A worker's temporary files are under the test's root, removed with it.
+    TMPDIR: join(root, "tmp"),
     BUN_INSTALL_CACHE_DIR: cache,
     OPERAD_SERVE_INTERVAL_MS: "200",
   };
@@ -80,7 +83,18 @@ async function freshHome(agents: Readonly<Record<string, string>>, prepare: (hom
   config.http.port = 0;
   writeFileSync(file, JSON.stringify(config));
 
-  const serve = Bun.spawn({ cmd: [process.execPath, CLI_ENTRY, "serve"], env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  const serve = Bun.spawn(
+    Object.assign(
+      {
+        cmd: [process.execPath, CLI_ENTRY, "serve"],
+        env,
+        stdin: "ignore" as const,
+        stdout: "pipe" as const,
+        stderr: "pipe" as const,
+      },
+      { detached: true },
+    ),
+  );
   const errors = new Response(serve.stderr).text();
   try {
     const reader = serve.stdout.getReader();
@@ -106,7 +120,7 @@ async function freshHome(agents: Readonly<Record<string, string>>, prepare: (hom
     await serve.exited;
     return { pending, doctor, serveErrors: await errors, plugins: Object.keys(config.plugins) };
   } finally {
-    serve.kill("SIGKILL");
+    killProcessGroup(serve.pid, "SIGKILL");
     await serve.exited;
   }
 }
