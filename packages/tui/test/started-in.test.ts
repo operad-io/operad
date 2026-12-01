@@ -21,7 +21,7 @@ const chat = {
   args: { type: "object", properties: { message: { type: "string", role: "note" } } },
 };
 
-function answer(path: string): unknown {
+function fakeReply(path: string): unknown {
   if (path === "/v1/types") {
     return {
       types: [
@@ -50,7 +50,7 @@ async function sent(startedIn: string | undefined): Promise<unknown> {
     hostname: "127.0.0.1",
     async fetch(request) {
       const path = new URL(request.url).pathname;
-      if (path !== "/v1/act") return Response.json(answer(path));
+      if (path !== "/v1/act") return Response.json(fakeReply(path));
       body = await request.json();
       stop.abort();
       return Response.json({ plugin: "bot", action: "chat", name: "bot:chat", value: "sent" });
