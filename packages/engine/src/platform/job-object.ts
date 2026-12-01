@@ -347,6 +347,13 @@ function waitForJobEnd(kernel: JobKernel, job: JobHandle, options: EndTreeOption
   }
 }
 
+/** Ends one opened job and closes the handle: `TerminateJobObject`, a bounded wait, close. */
+export function endJob(kernel: JobKernel, job: JobHandle, options: EndTreeOptions = {}): void {
+  kernel.terminate(job);
+  waitForJobEnd(kernel, job, options);
+  kernel.close(job);
+}
+
 /**
  * `killProcessGroup` on Windows. Only `SIGKILL` ends the tree, through its job
  * or `taskkill /T /F` when it has none. Every other signal, `0` included,
@@ -366,9 +373,7 @@ export function killWindowsTree(
   if (tree.job === undefined) {
     kernel.taskkillTree(pid);
   } else {
-    kernel.terminate(tree.job);
-    waitForJobEnd(kernel, tree.job, options);
-    kernel.close(tree.job);
+    endJob(kernel, tree.job, options);
     // A launcher that could not join the job is not in it; taskkill follows
     // the parent links from the launcher while it lives (ADR 0041 D12).
     if (kernel.isProcessLive(pid)) kernel.taskkillTree(pid);

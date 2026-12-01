@@ -443,3 +443,10 @@ setup it depends on, in the order they were recorded. The root
 | T-0873-M2 | packages/harness/claude/skills/setup/SKILL.md | the guide no longer named pi's question form | `the guides operad ships > each setup guide names the form of every agent that has one` |
 | T-0873-M5 | packages/harness/claude/skills/setup/SKILL.md | the guide no longer said at the start how many steps are missing | `how a setup guide talks to the person > harness/claude/skills/setup/SKILL.md counts the steps at the start` |
 | T-0903-M11 | packages/harness/claude/src/index.ts | a fresh answer was served from the cache | `claude's signedIn answer > asks claude again inside the cache period when a fresh answer is asked for` |
+
+## T-0916 — the Windows process layer, part 2
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0916-M9 | packages/harness/claude/src/worker.ts | claude on Windows started through the `sh` sentinel instead of a job the launcher joins | `claude on Windows starts through the launcher in a job and the job closes when claude exits` (`packages/harness/claude/test/windows-watch.test.ts`) |
+| T-0916-M10 | packages/harness/claude/src/worker.ts | a kill asked of the process claude was handed signalled the launcher instead of ending its job | `a kill asked of the process claude was handed ends its job` (`packages/harness/claude/test/windows-watch.test.ts`) |

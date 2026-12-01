@@ -55,6 +55,7 @@ On Windows a process group cannot be ended as one, so the platform gives each co
 | Export | Type | What it does |
 |---|---|---|
 | `killWindowsTree(kernel, pid, signal, options?)` | function | The Windows `killProcessGroup`: `SIGKILL` terminates the tree's job or runs `taskkill`, every other signal only reports liveness |
+| `endJob(kernel, job, options?)` | function | Ends one opened job with `TerminateJobObject`, waits a bounded time until it has no live process, then closes its handle |
 | `realJobKernel()` | function | The kernel32 binding, loaded on first use; a test passes a fake `JobKernel` instead |
 | `startWindowsLine(options)` | function | Starts one shell line through the launcher in a job of its own |
 | `startWindowsHarness(options)` | function | Starts one harness program through the launcher in a job of its own, with its stderr in a file |
@@ -169,12 +170,15 @@ A harness may keep its child after a reply, so the next reply does not start it 
 | `keptWorkerDirectory(home, name)` | The directory one harness keeps its workers in: `<home>/harness/<name>/kept` |
 | `newKeptWorkerSlot(home, name)` | A new `{ dir, token, socket, meta }`; the directory is made with mode `0700` |
 | `keptWorkerArgument(token)` | The command-line argument a kept worker carries: `--operad-kept=<token>` |
+| `keptWorkerJobName(token)` | The Windows job a kept worker holds: `Global\operad-kept-<token>` |
+| `joinKeptWorkerJob(token, options?)` | Makes that job and puts the worker in it; `undefined` when Windows refuses, and then the worker is not kept |
+| `KeptWorkerJob` | The job's name and a `close()` that closes the handle |
 | `writeKeptWorker(record)` | Writes one record whole, with mode `0600`, so a reader sees the old record or the new one |
 | `removeKeptWorker(record)` | Removes a record and its socket; safe when they are already gone |
 | `readKeptWorker(meta)` | That one record, or `undefined` when the file is missing, still empty or otherwise not a record |
 | `readKeptWorkers(home, name)` | Every valid record of one harness in a home; a record that cannot be read is skipped |
 | `readKeptWorkersInHome(home)` | Every valid record of every harness in one home, which the shared limit of three counts |
-| `stopKeptWorker(record, options?)` | Asks a worker to stop over its socket, then signals only the process whose command line carries its token; removes the record |
+| `stopKeptWorker(record, options?)` | Asks a worker to stop over its socket, then ends it: on Windows it opens the job named from its token and ends that tree, with no pid or command line read; elsewhere it signals only the process whose command line carries its token. Removes the record |
 | `stopKeptWorkers({ home, name, filter?, clock? })` | Ends the workers of one harness that match `filter` (`scope`, `key`, `except`), oldest first |
 | `stopAllKeptWorkers({ home, clock? })` | Ends every kept worker of every harness in one home; `serve` start and stop use it so none runs older code |
 
@@ -259,6 +263,22 @@ A plugin that runs git asks the platform for the program and spawns the path it 
 | `GIT_NOT_INSTALLED` | `"git is not installed"` | The error text a caller returns when `findGit` finds nothing |
 | `realGitFinderHost()` | function | The machine the process runs on, as a `GitFinderHost` |
 | `GitFinderHost` | type | The platform, environment, PATH lookup, file check and program run the finder uses; a test passes its own |
+
+## Finding a program
+
+A bare command is looked up on PATH. On Windows the lookup tries `PATHEXT`, a path may use `\`, and an npm `.cmd` or `.bat` wrapper is never started as the program: it is read and the real executable or script entry it names is used. A script entry is run by Bun on Windows. The lookup returns the words to start, because a script has an interpreter before it.
+
+| Export | Type | What it does |
+|---|---|---|
+| `findProgram(command, options?)` | function | The first `CommandProgram` named `command`, or `undefined`. `options` takes `platform`, `path`, `cwd`, `env`, `scriptRunner` and a test `host` |
+| `findProgramPath(command, options?)` | function | The `path` of that program, or `undefined` |
+| `isCommandPath(command, platform?)` | function | `true` when the command names a path rather than a name to look up on PATH |
+| `programBehindShim(shim, host)` | function | The native program or script entry an npm `.cmd` or `.bat` shim names, or `undefined` |
+| `CommandProgram` | type | The real `path` and the `argv` that starts it, with the interpreter before a script and no words of the caller's |
+| `CommandHost` | type | The platform, PATH, cwd, environment, script runner, file tests and text reader a lookup uses; a test passes its own |
+| `FindProgramOptions` | type | What can replace the real host, PATH, cwd, environment and script runner |
+| `realCommandHost(options?)` | function | The machine this process runs on, as a `CommandHost` |
+| `WINDOWS_PATHEXT_DEFAULT` | `".COM;.EXE;.BAT;.CMD"` | What Windows tries when `PATHEXT` is unset |
 
 ## Programs on PATH
 

@@ -359,3 +359,12 @@ Fails in `packages/harness/codex/test/plugin.test.ts`.
 | T-0915-M1 | packages/harness/process/src/process.ts | `runAgent` did not take the Windows launcher path | `runAgent's Windows branch starts the harness through the launcher and reads its control lines` (`packages/harness/process/test/windows-harness.test.ts`) |
 | T-0915-M2 | packages/harness/process/src/process.ts | a Windows harness program's status above 128 was read as a signal, as a shell line's is | `a Windows harness program keeps its own exit number and names no signal` (`packages/harness/process/test/windows-harness.test.ts`) |
 | T-0915-M3 | packages/harness/process/src/process.ts | a harness launcher that could not join its job said nothing to the run | `a Windows harness run says once when the launcher cannot join its job` (`packages/harness/process/test/windows-harness.test.ts`) |
+
+## T-0916 — the Windows process layer, part 2
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0916-M5 | packages/harness/process/src/process.ts | a Windows run ended its job at once instead of asking with a `stop` line on stdin first | `a Windows stop asks over stdin before the job is ended` (`packages/harness/process/test/windows-harness.test.ts`) |
+| T-0916-M6 | packages/harness/process/src/process.ts | a Windows run ended stdin after the prompt, so the host had no channel for a stop | `a Windows stop asks over stdin before the job is ended` (`packages/harness/process/test/windows-harness.test.ts`) |
+| T-0916-M7 | packages/harness/process/src/process.ts | `runAgent` started the found script entry directly instead of using the interpreter before it | `a Windows agent that is a script entry starts on Bun instead of a .cmd shim` (`packages/harness/process/test/windows-harness.test.ts`) |
+| T-0916-M8 | packages/harness/process/src/keep.ts | a worker did not read a `stop` line on stdin as a cancel | `a worker reads a stop line on stdin as a cancel and writes its cancelled Result` (`packages/harness/process/test/stdin-stop.test.ts`) |

@@ -7,6 +7,7 @@
 
 import { realpathSync } from "node:fs";
 import { realpath } from "node:fs/promises";
+import { findProgram, type CommandProgram } from "@operad-io/engine/platform";
 import { compareVersions } from "@operad-io/harness-process";
 
 export { compareVersions };
@@ -57,19 +58,24 @@ export class ClaudeNotFoundError extends ClaudeInstallError {
 }
 
 /** The command on `path`, before its real path is resolved. */
-function whichClaude(command: string | undefined, path: string | undefined): string {
+function whichClaude(command: string | undefined, path: string | undefined): CommandProgram {
   const wanted = command ?? DEFAULT_CLAUDE_COMMAND;
-  const found = wanted.includes("/") ? Bun.which(wanted) : Bun.which(wanted, { PATH: path ?? "" });
-  if (found === null) throw new ClaudeNotFoundError(wanted);
+  const found = findProgram(wanted, {
+    platform: process.platform,
+    path: path ?? "",
+    cwd: process.cwd(),
+  });
+  if (found === undefined) throw new ClaudeNotFoundError(wanted);
   return found;
 }
 
 /**
  * The real path of the claude command: a name looked up on `path`, or a path.
+ * An npm `.cmd` wrapper is followed to the program it starts (ADR 0041).
  * Throws `ClaudeNotFoundError` when there is none.
  */
 export function findClaude(command: string | undefined, path: string | undefined = process.env.PATH): string {
-  return realpathSync(whichClaude(command, path));
+  return realpathSync(whichClaude(command, path).path);
 }
 
 /** As `findClaude`, but resolving the real path without blocking the event loop. */
@@ -77,7 +83,15 @@ export async function findClaudeAsync(
   command: string | undefined,
   path: string | undefined = process.env.PATH,
 ): Promise<string> {
-  return await realpath(whichClaude(command, path));
+  return await realpath(whichClaude(command, path).path);
+}
+
+/** The words that run claude: a script entry goes through Bun on Windows. */
+export function claudeWords(path: string, args: readonly string[]): string[] {
+  if (process.platform === "win32" && /\.(js|mjs|cjs)$/i.test(path)) {
+    return [process.execPath, path, ...args];
+  }
+  return [path, ...args];
 }
 
 /** What `operad plugin check` learns about the install. */
@@ -101,7 +115,7 @@ interface Ran {
 }
 
 function runClaudeOnce(path: string, args: readonly string[]): Ran {
-  const ran = Bun.spawnSync([path, ...args], {
+  const ran = Bun.spawnSync(claudeWords(path, args), {
     // Without `env` Bun gives a child the `PATH` this process started with, and
     // a claude that is a script may find its interpreter only in a folder added since.
     env: process.env,
@@ -176,7 +190,7 @@ async function runClaudeAsync(path: string, args: readonly string[]): Promise<As
   const signal = AbortSignal.timeout(SIGNED_IN_PROBE_TIMEOUT_MS);
   let child: ReturnType<typeof Bun.spawn>;
   try {
-    child = Bun.spawn([path, ...args], {
+    child = Bun.spawn(claudeWords(path, args), {
       env: process.env,
       stdin: "ignore",
       stdout: "pipe",

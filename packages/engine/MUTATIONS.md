@@ -1893,3 +1893,12 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | T-0915-M13 | packages/engine/src/platform/step-reap.ts | `reapStale` read the process table on Windows | `a Windows step > serve start looks for nothing on Windows` |
 | T-0915-M14 | packages/engine/src/platform/windows-run.ts | a plain launcher's join failure was not turned into the owner's notice | `a Windows launcher > says once when a plain launcher cannot join a job, without writing to the server's stderr` |
 | T-0915-M15 | packages/engine/src/platform/windows-launcher.ts | a plain launcher wrote its join failure to the control pipe (the server's stderr) instead of its notice file | `a Windows launcher > writes a plain join failure to its notice file, not the control pipe` |
+
+## T-0916 — the Windows process layer, part 2
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0916-M1 | packages/engine/src/platform/command-program.ts | a Windows name with no extension was not tried with `PATHEXT`, so a path written with `\` did not find its `.EXE` | `finding a command > a Windows path may use a backslash and gets PATHEXT when it has no extension` (`packages/engine/test/platform/command-program.test.ts`) |
+| T-0916-M2 | packages/engine/src/platform/command-program.ts | a `.cmd` shim was returned as the program instead of the script entry it names | `finding a command > an npm .cmd shim is followed to the script entry it starts, never run itself` (`packages/engine/test/platform/command-program.test.ts`) |
+| T-0916-M3 | packages/engine/src/platform/kept-workers.ts | a kept worker's job name kept only the first character of its token | `a kept worker's job > is named from its token and joined before the first reply starts` (`packages/engine/test/platform/windows-job.test.ts`) |
+| T-0916-M4 | packages/engine/src/platform/kept-workers.ts | a Windows stop removed the record instead of opening the job named from its token and ending it | `a kept worker's job > a stop finds the job by its token and ends the tree without a pid or a command line` (`packages/engine/test/platform/windows-job.test.ts`) |

@@ -53,6 +53,14 @@ import {
   type WorkerIo as SharedWorkerIo,
   type WorkerPorts,
 } from "@operad-io/harness-process";
+import {
+  findProgram,
+  forgetJobTree,
+  killWindowsTree,
+  realJobKernel,
+  startWindowsProgram,
+  type JobKernel,
+} from "@operad-io/engine/platform";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { spawn as spawnProcess } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -493,13 +501,77 @@ async function userMessageWithImages(input: WorkerInput): Promise<SDKUserMessage
   };
 }
 
+/** What a test injects to run the Windows path on another system. */
+export interface SpawnWatchedEnvironment {
+  readonly platform?: NodeJS.Platform | undefined;
+  readonly jobKernel?: JobKernel | undefined;
+  readonly launcherPath?: string | undefined;
+  readonly warn?: ((message: string) => void) | undefined;
+}
+
+/**
+ * Starts claude in a job of its own through the launcher, and closes the job
+ * when claude exits. A kill asked of the process ends the job, so claude and
+ * everything it started goes; a worker that dies closes the handle with it.
+ */
+function spawnWatchedWindows(options: SpawnOptions, environment: SpawnWatchedEnvironment): SpawnedProcess {
+  const kernel = environment.jobKernel ?? realJobKernel();
+  const found = findProgram(options.command, {
+    platform: "win32",
+    path: process.env.PATH ?? "",
+    cwd: options.cwd ?? process.cwd(),
+  });
+  const program = found?.argv[0] ?? options.command;
+  const args = found === undefined ? options.args : [...found.argv.slice(1), ...options.args];
+  const tree = startWindowsProgram({
+    program,
+    args,
+    cwd: options.cwd ?? process.cwd(),
+    env: options.env as NodeJS.ProcessEnv,
+    kernel,
+    launcherPath: environment.launcherPath,
+    warn: environment.warn,
+  });
+  const child = tree.child;
+  const pid = child.pid;
+  let jobOpen = tree.job !== undefined;
+  const closeJob = (): void => {
+    if (jobOpen && tree.job !== undefined) {
+      jobOpen = false;
+      kernel.close(tree.job);
+    }
+    if (pid !== undefined) forgetJobTree(pid);
+  };
+  child.once("exit", closeJob);
+  child.once("close", closeJob);
+  const kill = child.kill.bind(child);
+  child.kill = (signal?: NodeJS.Signals | number): boolean => {
+    if (pid === undefined || tree.job === undefined) {
+      const ended = kill(signal);
+      closeJob();
+      return ended;
+    }
+    jobOpen = false;
+    return killWindowsTree(kernel, pid, "SIGKILL");
+  };
+  // The launcher is started with all three stdin, stdout and stderr pipes.
+  return child as SpawnedProcess;
+}
+
 /**
  * Starts claude in a process group of its own with a helper that watches this
  * worker. A worker killed with no chance to clean up (SIGKILL) still leaves no
  * `claude` behind: the helper sees its parent gone and kills the group. Without
- * this, only a graceful close would end claude.
+ * this, only a graceful close would end claude. On Windows the group is a job
+ * the launcher joins first (ADR 0041 D6).
  */
-function spawnWatched(options: SpawnOptions): SpawnedProcess {
+export function spawnWatched(
+  options: SpawnOptions,
+  environment: SpawnWatchedEnvironment = {},
+): SpawnedProcess {
+  if ((environment.platform ?? process.platform) === "win32") {
+    return spawnWatchedWindows(options, environment);
+  }
   const script = [
     "parent=$1",
     "shift",
