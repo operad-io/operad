@@ -643,6 +643,32 @@ test("resume passes the session id to claude; an unknown one is failed session_m
   expect(last(run)).toMatchObject({ result: "failed", reason: "session_missing", message: unknown });
 });
 
+test("a resumed session reports this turn's cost, not the session's saved total", async () => {
+  const s = setup();
+  const config = join(tempDir(), "claude");
+  const project = join(config, "projects", "-work");
+  mkdirSync(project, { recursive: true });
+  writeFileSync(
+    join(project, `${SESSION}.jsonl`),
+    `${JSON.stringify({ type: "cost-state", sessionId: SESSION, totalCostUSD: 0.1 })}\n`,
+  );
+  s.input["resumeSession"] = SESSION;
+  const run = await runFake(
+    s,
+    {
+      steps: [
+        { say: systemInit() },
+        { say: assistant("m1", "the answer") },
+        { say: result({ total_cost_usd: 0.25 }) },
+      ],
+    },
+    { CLAUDE_CONFIG_DIR: config },
+  );
+
+  expect(run.exitCode).toBe(0);
+  expect(last(run)["cost"]).toEqual({ micros: 150_000, quality: "exact" });
+});
+
 test("a claude that exits with no result is failed, not done", async () => {
   const run = await runFake(setup(), { steps: [{ say: systemInit() }, { exit: 1 }] });
 
