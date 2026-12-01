@@ -12,6 +12,7 @@ import {
   resolveSubscriptionWatch,
   type SubscriptionWatchOptions,
 } from "../platform/index.ts";
+import { isPutFact } from "../plugin/object-facts.ts";
 import { runTimes } from "./running.ts";
 import type { PluginRegistry, ActionInfo } from "../plugin/registry.ts";
 import { DRAIN_TIMEOUT_MS, InFlight } from "../plugin/in-flight.ts";
@@ -2855,7 +2856,10 @@ export class Views {
    */
   async objectHistory(id: string): Promise<readonly string[]> {
     const resolved = await this.resolve(id);
-    return this.objectFacts(resolved.type, resolved.id).map(describeFact);
+    // A fact a put wrote with its change is part of that change's line.
+    return this.objectFacts(resolved.type, resolved.id)
+      .filter((fact) => !isPutFact(fact))
+      .map(describeFact);
   }
 
   /** The objects that changed most recently, newest first. */

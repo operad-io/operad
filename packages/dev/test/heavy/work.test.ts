@@ -39,6 +39,8 @@ import {
   taskViews,
 } from "../../src/index.ts";
 import { readDevSettings } from "../../src/settings.ts";
+import { ANSWER_FACT } from "../../src/content-facts.ts";
+import { expectContentFacts } from "../content-facts-check.ts";
 import {
   advanceMain,
   commitIn,
@@ -603,6 +605,13 @@ describe("dev/work", () => {
     const state = await fixture("commit-standard");
     await runWork(state);
     expect((await taskDataOf(state)).attempt?.finalMessage).toBe(FAKE_FINAL_MESSAGE);
+    // The answer is also recorded once, as a fact written with the task (ADR 0005 D3),
+    // after the worktree step cleared the new attempt's answer.
+    const answers = expectContentFacts(state.store, state.taskKey).filter((fact) => fact.type === ANSWER_FACT);
+    expect(answers.map((fact) => [fact.cause, fact.data])).toEqual([
+      ["dev:worktree", { attempt: 1, finalMessage: null }],
+      ["dev:work", { attempt: 1, finalMessage: FAKE_FINAL_MESSAGE }],
+    ]);
   });
 
   test("an unknown cost (a subscription login) does not stop or block the work, and is not recorded as 0", async () => {

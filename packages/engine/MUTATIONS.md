@@ -1975,3 +1975,13 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | T-0938-M1 | packages/engine/src/plugin/sqlite-store.ts | `objects_meta` indexed only `(type, id)`, so the list query had to read the table row for `version`, `cause` and `at` instead of a covering index | `object metadata > the list query is planned from the covering index` (`packages/engine/test/plugin/sqlite-list-reads.test.ts`) |
 | T-0938-M2 | packages/engine/src/plugin/sqlite-store.ts | the plugin store opened without `setPageCache`, leaving SQLite's default 2 MiB page cache | `the store's own connection has the platform busy timeout, page cache and WAL` (`packages/engine/test/heavy/sqlite-store-open.test.ts`) |
 | T-0938-M3 | packages/engine/src/plugin/sqlite-store.ts | `list` cleared its metadata cache on every call, so an idle pass scanned every object again | `object metadata > an idle list does not scan the object table again` (`packages/engine/test/plugin/sqlite-list-reads.test.ts`), `an idle tick of the dev plugin issues no object list scan` (`packages/dev/test/heavy/idle-tick.test.ts`) |
+
+## FACTS — step 1: a put writes facts with its change
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| FACTS-M1 | packages/engine/src/plugin/sqlite-store.ts | a put's own facts were inserted in a second transaction after the object and its change committed | `facts written with a put > a fact that fails to store rolls back the object and its change (sqlite)` (`packages/engine/test/plugin/put-facts.test.ts`) |
+| FACTS-M2 | packages/engine/src/plugin/store.ts | the in-process store dropped the facts a put returned | `facts written with a put > follow the change in order, with the put's object and cause (memory)` (`packages/engine/test/plugin/put-facts.test.ts`) |
+| FACTS-M3 | packages/engine/src/plugin/sqlite-store.ts | `append` accepted a type with the store's `object.` prefix | `facts written with a put > append refuses a type the store keeps for put facts (sqlite)` (`packages/engine/test/plugin/put-facts.test.ts`) |
+| FACTS-M4 | packages/engine/src/views/presentation.ts | an object's history listed the facts written with a put as changes of their own | `facts written with a put > an object's history leaves out the facts written with a put` (`packages/engine/test/plugin/put-facts.test.ts`) |
+| FACTS-M5 | packages/engine/src/plugin/object-facts.ts | a put fact's type was not checked against the `object.` prefix and the change fact's type | `facts written with a put > a fact type outside the store's prefix is refused and writes nothing` (memory and sqlite, `packages/engine/test/plugin/put-facts.test.ts`) |

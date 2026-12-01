@@ -17,10 +17,11 @@ import type {
   ObjectRef,
   PluginFact,
   PluginStore,
+  PutOptions,
   StoredObject,
 } from "./types.ts";
 import { requireName } from "../util.ts";
-import { diffObject, OBJECT_CHANGE_FACT, type ObjectChange } from "./object-facts.ts";
+import { assertAppendableType, diffObject, OBJECT_CHANGE_FACT, putFactsOf, type ObjectChange } from "./object-facts.ts";
 
 /** Options for the in-process plugin store: nothing it keeps survives the process. */
 export interface MemoryPluginStoreOptions {
@@ -68,12 +69,15 @@ export class MemoryPluginStore implements PluginStore {
     id: string,
     data: ObjectData,
     cause: string,
+    options: PutOptions = {},
   ): StoredObject {
     requireName(type, "object type");
     requireName(id, "object id");
     requireName(cause, "cause");
 
     const previous = this.get(type, id);
+    // Made and checked before anything is stored, so a throw writes nothing.
+    const extra = putFactsOf(options, previous?.data, data);
     let change: ObjectChange;
     if (previous === undefined) {
       change = { changed: { ...data }, removed: [] };
@@ -96,7 +100,8 @@ export class MemoryPluginStore implements PluginStore {
       this.objects.set(type, byId);
     }
     byId.set(id, object);
-    this.append({ type: OBJECT_CHANGE_FACT, object: { type, id }, data: change, cause });
+    this.record({ type: OBJECT_CHANGE_FACT, object: { type, id }, data: change, cause });
+    for (const fact of extra) this.record({ ...fact, object: { type, id }, cause });
     return object;
   }
 
@@ -253,6 +258,11 @@ export class MemoryPluginStore implements PluginStore {
   }
 
   append(input: StoreFactInput): PluginFact {
+    assertAppendableType(input.type);
+    return this.record(input);
+  }
+
+  private record(input: StoreFactInput): PluginFact {
     requireName(input.type, "fact type");
     const cause = input.cause;
     requireName(cause, "cause");

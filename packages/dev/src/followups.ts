@@ -21,6 +21,7 @@ import {
   type ReviewNote,
   type TaskData,
 } from "./model.ts";
+import { TASK_PUT_OPTIONS } from "./content-facts.ts";
 import { addTaskLocked, getPlan, withRepoLock } from "./service.ts";
 import type { DevSettings } from "./settings.ts";
 
@@ -135,6 +136,7 @@ async function markCollected(
       object.id,
       { ...task, followups: { ...task.followups, state: "collected" } },
       "dev:followups",
+      TASK_PUT_OPTIONS,
     );
   }
 }

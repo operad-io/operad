@@ -71,6 +71,8 @@ import {
   type RemoteSetup,
 } from "../git-support.ts";
 import { stageTrail } from "../stage-trail.ts";
+import { REVIEW_FACT } from "../../src/content-facts.ts";
+import { expectContentFacts } from "../content-facts-check.ts";
 import {
   cleanupTempRoots,
   guardLockHandles,
@@ -1807,6 +1809,10 @@ describe("dev/review fallback and retry", () => {
     ]);
     expect(task.attempt?.review?.runs?.[0]?.outcome).toBe("unavailable");
     expect(task.attempt?.review?.runs?.[1]?.outcome).toBe("report");
+    // The round's record is also a fact written with the task, the last one its final record (ADR 0005 D3).
+    const reviews = expectContentFacts(state.store, state.taskKey).filter((fact) => fact.type === REVIEW_FACT);
+    expect(reviews.at(-1)?.data).toEqual({ attempt: task.attempt?.number, round: 1, record: task.attempt?.review });
+    expect(reviews.at(-1)?.cause).toBe("dev:review");
     expect(task.reworkStreak).toBe(0);
     expect(task.phase).toBe("waiting");
     // The report came from the fallback, so the record names its harness and
