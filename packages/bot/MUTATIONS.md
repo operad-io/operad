@@ -719,3 +719,9 @@ changes for bots, in the order they were recorded. The root
 | T-0909-M20 | packages/bot/src/index.ts | `bot schedule` needed a grant | `the command tool > asks a lead no grant for exactly the shipped calls that are open to agents` (`packages/mcp/test/command-grant.test.ts`) |
 | T-0909-M21 | packages/bot/src/index.ts | `follow-up` was closed to a chat's own agent | `the command tool > lets a lead set or cancel no follow-up the owner did not list, and passes the chat's own agent through` (`packages/mcp/test/command-grant.test.ts`) |
 | T-0909-M22 | packages/bot/src/index.ts | listing follow-ups needed a grant from a lead | `the command tool > asks a lead no grant for exactly the shipped calls that are open to agents` (`packages/mcp/test/command-grant.test.ts`) |
+
+## T-0915 — the Windows process layer, part 1
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0915-M1 | packages/bot/src/mcp-client.ts | a Windows MCP server was signalled instead of stopped by closing its standard input | `an MCP server on Windows is asked to stop by closing its standard input, not by a signal` |

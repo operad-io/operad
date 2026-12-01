@@ -33,6 +33,8 @@ export interface StdioOptions {
   readonly env: Readonly<Record<string, string>>;
   /** How long one request may take. */
   readonly timeoutMs?: number | undefined;
+  /** The system this server is stopped on; a test may ask for Windows. */
+  readonly platform?: NodeJS.Platform | undefined;
 }
 
 /** The environment a server gets before secrets: a path to find programs and a home. */
@@ -51,6 +53,7 @@ export class StdioServer {
   readonly #pending = new Map<string, (reply: RpcReply) => void>();
   readonly #stderr: string[] = [];
   readonly #timeoutMs: number;
+  readonly #platform: NodeJS.Platform;
   #next = 0;
   #ended = false;
   #onMessage: (message: RpcMessage) => void = () => undefined;
@@ -58,6 +61,7 @@ export class StdioServer {
 
   constructor(options: StdioOptions) {
     this.#timeoutMs = options.timeoutMs ?? 30_000;
+    this.#platform = options.platform ?? process.platform;
     // A new process group, so the server and what it starts can be stopped together.
     this.#child = spawn(options.command, [...options.args], {
       cwd: options.cwd,
@@ -171,8 +175,20 @@ export class StdioServer {
   /** Ends the server and what it started. */
   async close(): Promise<void> {
     if (!this.#ended) {
+      // A server is asked to stop by closing its standard input, then given a
+      // short grace. On Windows no signal asks it; the grace is all it gets.
       this.#child.stdin?.end();
       const pid = this.#child.pid;
+      if (this.#platform === "win32") {
+        const timer = setTimeout(() => {
+          if (pid !== undefined && !killProcessGroup(pid, "SIGKILL")) {
+            this.#child.kill("SIGKILL");
+          }
+        }, KILL_GRACE_MS);
+        await this.exited;
+        clearTimeout(timer);
+        return;
+      }
       if (pid !== undefined && !killProcessGroup(pid, "SIGTERM")) this.#child.kill("SIGTERM");
       // A server that ignores the first signal is killed after a short grace.
       const timer = setTimeout(() => {
