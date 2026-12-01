@@ -27,7 +27,8 @@
   },
   "pools": {
     "default": [
-      "pi"
+      "pi",
+      "claude"
     ],
     "claude": [
       "claude"
