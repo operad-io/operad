@@ -234,6 +234,7 @@ function kernel32(): JobKernel {
       try {
         const result = Bun.spawnSync({
           cmd: ["taskkill", "/T", "/F", "/PID", String(pid)],
+          env: process.env,
           stdin: "ignore",
           stdout: "ignore",
           stderr: "ignore",
