@@ -127,8 +127,13 @@ export interface LogBackendOptions extends FollowOptions {
    * check is the one that cannot miss a write the watch does not report.
    */
   readonly pollMs?: number;
-  /** Called each time a subscription reads every run's last sequence. A test counts it. */
+  /** Called each time a subscription takes its snapshot of the active runs. A test counts it. */
   readonly onSnapshot?: () => void;
+  /**
+   * Internal, for tests only; not part of the backend contract. Gets the SQL a
+   * run list or change snapshot runs, so a test can check its query plan.
+   */
+  readonly onQuery?: ((sql: string) => void) | undefined;
   /**
    * Starts a repeating timer that calls `callback` every `ms` and returns a
    * stop function. Defaults to `setInterval`. A test passes a stub it fires by
