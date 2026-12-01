@@ -179,6 +179,7 @@ A harness may keep its child after a reply, so the next reply does not start it 
 | `readKeptWorkers(home, name)` | Every valid record of one harness in a home; a record that cannot be read is skipped |
 | `readKeptWorkersInHome(home)` | Every valid record of every harness in one home, which the shared limit of three counts |
 | `stopKeptWorker(record, options?)` | Asks a worker to stop over its socket, then ends it: on Windows it opens the job named from its token and ends that tree, with no pid or command line read; elsewhere it signals only the process whose command line carries its token. Removes the record |
+| `StopKeptWorkerOptions` | The `clock`, `platform`, `jobKernel` and `treeWaitMs` a stop reads; a test supplies its own |
 | `stopKeptWorkers({ home, name, filter?, clock? })` | Ends the workers of one harness that match `filter` (`scope`, `key`, `except`), oldest first |
 | `stopAllKeptWorkers({ home, clock? })` | Ends every kept worker of every harness in one home; `serve` start and stop use it so none runs older code |
 
