@@ -272,3 +272,9 @@ The four rows above reused the ids T-0775-M1 to M4, which the chat package alrea
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0929-M23 | packages/memory/src/memory.ts | memory's git call was not windowless on Windows | `a git process opens no console window on Windows` (`packages/memory/test/git-commands.test.ts`) |
+
+## T-0941 — follow-ups of the idle serve startup review
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0941-M1 | packages/memory/src/search/backend.ts | the search database opened without `setPageCache`, leaving its connection at SQLite's default 2 MiB | `the search database opens with the platform page cache` (`packages/memory/test/search-open.test.ts`) |
