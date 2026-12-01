@@ -7,6 +7,8 @@ import { openPluginStore, readHttpToken } from "@operad-io/engine";
 import { main, type CliIo } from "../../src/main.ts";
 import { cleanupTempRoots, tempRoot } from "../../../engine/test/plugin/support.ts";
 import { makeHome } from "@operad-io/engine/testing";
+import { takeCodeSnapshot } from "../../src/code-reload.ts";
+import { ADDRESS_AFTER_SETTINGS_RELOAD, codeChangedSince, watchServe } from "../watch-serve.ts";
 
 afterAll(cleanupTempRoots);
 /** What the running test still has to end, also when it timed out. */
@@ -57,52 +59,6 @@ async function makeSettingsHome(plugin = settingsPlugin, extra: Record<string, u
     home: made.home,
     repo,
     config: join(made.home, "config.json"),
-  };
-}
-
-/**
- * Reads everything a started serve writes. A wait ends with the line it waits
- * for, or fails as soon as serve says that line will not come.
- */
-function watchServe(child: Bun.Subprocess<"ignore", "pipe", "pipe">) {
-  let out = "";
-  let err = "";
-  let ended = false;
-  let wrote = Promise.withResolvers<void>();
-  const signal = (): void => {
-    wrote.resolve();
-    wrote = Promise.withResolvers<void>();
-  };
-  const collect = async (stream: ReadableStream<Uint8Array>, add: (text: string) => void) => {
-    const decoder = new TextDecoder();
-    for await (const chunk of stream) {
-      add(decoder.decode(chunk, { stream: true }));
-      signal();
-    }
-  };
-  void Promise.all([
-    collect(child.stdout, (text) => (out += text)),
-    collect(child.stderr, (text) => (err += text)),
-  ]).then(() => {
-    ended = true;
-    signal();
-  });
-  const output = (): string => `serve stdout:\n${out}serve stderr:\n${err}`;
-  return {
-    output,
-    /** Waits until stdout matches `pattern`, and returns the address it captured. */
-    async until(pattern: RegExp): Promise<string> {
-      for (;;) {
-        const url = pattern.exec(out)?.[1];
-        if (url !== undefined) return url;
-        // Nothing in this test changes a file again, so a kept change stays kept.
-        if (err.includes("the old code keeps running")) {
-          throw new Error(`serve did not reload\n${output()}`);
-        }
-        if (ended) throw new Error(`serve ended\n${output()}`);
-        await wrote.promise;
-      }
-    },
   };
 }
 
@@ -233,6 +189,8 @@ describe("operad settings", () => {
     );
     const store = openPluginStore({ root: join(root, "store") });
     await store.put("item", "one", { title: "One", state: "new" }, "seed");
+    // The code the serve is about to load, to tell a change from outside the test.
+    const code = takeCodeSnapshot(home, [{ name: "webtest", module: httpPlugin, enabled: true }]);
     const child = Bun.spawn({
       cmd: [process.execPath, CLI_ENTRY, "serve"],
       cwd: home,
@@ -241,7 +199,7 @@ describe("operad settings", () => {
       stdout: "pipe",
       stderr: "pipe",
     });
-    const serve = watchServe(child);
+    const serve = watchServe(child, () => codeChangedSince(code));
     let step = "the first address";
     let passed = false;
     // A timeout skips the rest of the test: afterEach then says where it stood
@@ -267,7 +225,7 @@ describe("operad settings", () => {
     // then sees 6, not the default 2.
     // The new serve takes a port of its own; the first address may be gone
     // from here on.
-    const second = await serve.until(/reloading: settings[\s\S]*?\nhttp (\S+)\n/);
+    const second = await serve.until(ADDRESS_AFTER_SETTINGS_RELOAD);
     step = "the GET from the new serve";
     const listed = (await (await fetch(`${second}/v1/settings?scope=global`, { headers })).json()) as {
       settings: { name: string; value: number }[];
