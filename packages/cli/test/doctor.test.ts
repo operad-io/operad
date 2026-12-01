@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { acquireLock, serveLockPath } from "@operad-io/engine";
 import { formatDoctor, runDoctor, type DoctorEnv } from "../src/doctor.ts";
-import { main, type CliIo } from "../src/main.ts";
+import { main, sshProbeOptions, type CliIo } from "../src/main.ts";
 import { cleanupTempRoots, tempRoot } from "../../engine/test/plugin/support.ts";
 
 afterAll(cleanupTempRoots);
@@ -34,6 +34,17 @@ function capture(): { io: CliIo; text(): string } {
 }
 
 describe("operad doctor", () => {
+  test("its ssh probe opens no console window on Windows", () => {
+    expect(sshProbeOptions("win32")).toEqual({
+      env: process.env,
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "ignore",
+      windowsHide: true,
+    });
+    expect(sshProbeOptions("darwin").windowsHide).toBe(false);
+  });
+
   test("all good: one ok line per fact and no problem", async () => {
     const report = await runDoctor(healthy());
     expect(report.ok).toBe(true);

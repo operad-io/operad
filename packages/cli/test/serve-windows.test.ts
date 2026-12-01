@@ -6,6 +6,7 @@ import { cleanupTempRoots, makeHome, waitUntil } from "@operad-io/engine/testing
 import { pidAlive, serveLockPath } from "@operad-io/engine";
 import {
   main,
+  reloadAfterStop,
   spawnChild,
   startServeReplacement,
   type CliIo,
@@ -35,6 +36,12 @@ function collector(): CliIo & { readonly out: string[]; readonly err: string[] }
 }
 
 describe("serve on Windows", () => {
+  test("a stop during the reload teardown keeps the reload from starting again", () => {
+    expect(reloadAfterStop(false, "reload")).toBe("reload");
+    expect(reloadAfterStop(true, "reload")).toBe("stopped");
+    expect(reloadAfterStop(true, "stopped")).toBe("stopped");
+  });
+
   test("listens before the lock, watches the request, removes a foreign one and closes the pipe", async () => {
     const { home } = await makeHome({ extra: { http: { enabled: false } } });
     const io = collector();

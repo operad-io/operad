@@ -869,3 +869,11 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 | T-0917-M7 | packages/cli/src/main.ts | a replacement serve was started with a plain attached `Bun.spawn` instead of the runtime's detached start | `a process serve starts that must outlive it > a run and a replacement both go through the runtime's detached start` (`packages/cli/test/serve-windows.test.ts`) |
 | T-0917-M8 | packages/cli/src/main.ts | the serve loop was not given the `beforeRelease` hook that records a reload supervisor before the lock is released | `a serve about to become the supervisor records itself before the lock is released` (`packages/cli/test/heavy/reload.test.ts`) |
 | T-0917-M9 | packages/cli/src/main.ts | the `{ home }` option was not passed to the supervisor, so it would not watch `serve-stop.json` | `the supervisor main starts after a reload > is given the home whose stop request it watches` (`packages/cli/test/serve-windows.test.ts`) |
+
+## T-0929 — follow-ups of the Windows server review
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0929-M27 | packages/cli/src/code-reload.ts | a signal already present when a child serve was spawned killed it on Windows too | `a signal already present when a serve is spawned does not kill it on Windows` (`packages/cli/test/supervise-request.test.ts`) |
+| T-0929-M29 | packages/cli/src/main.ts | a stop during the reload teardown no longer cancelled the reload | `a stop during the reload teardown keeps the reload from starting again` (`packages/cli/test/serve-windows.test.ts`) |
+| T-0929-M30 | packages/cli/src/main.ts | doctor's ssh probe lost the windowless start on Windows | `its ssh probe opens no console window on Windows` (`packages/cli/test/doctor.test.ts`) |
