@@ -1,7 +1,8 @@
 /**
  * Notices an agent that was installed after the home was made (ADR 0012 D8):
  * `serve` looks again and again until the command is there, then turns the
- * agent's plugin on, once.
+ * agent's plugin on, once. It looks the same way for the package of a plugin a
+ * stand-in loaded for (ADR 0012 D4).
  */
 
 /** How often `serve` looks, in milliseconds; `0` turns the looking off. */

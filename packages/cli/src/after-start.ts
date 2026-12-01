@@ -45,6 +45,21 @@ export function awaitedPlugins(
 }
 
 /**
+ * The plugins of `standingIn`, those a stand-in loaded for, whose package is
+ * there now. Nothing in `config.json` need change when it arrives, as when a
+ * plugin is turned on again, so `serve` looks for it and reloads (ADR 0012 D4).
+ */
+export function arrivedPlugins(
+  home: string,
+  entries: readonly Entry[],
+  standIns: Readonly<Record<string, string>>,
+  standingIn: ReadonlySet<string>,
+): readonly string[] {
+  const missing = awaitedPlugins(home, entries, standIns);
+  return [...standingIn].filter((name) => !missing.has(name));
+}
+
+/**
  * Installs one after another, as they share one project; answers the names a
  * reload is to load: those newly installed, and awaited ones that arrived.
  */

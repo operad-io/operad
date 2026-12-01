@@ -6,6 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { KERNEL_VERBS } from "@operad-io/engine";
+import terminalStandIn from "../src/stand-in/terminal/plugin.ts";
 
 const PACKAGES = join(import.meta.dir, "../..");
 
@@ -143,6 +144,20 @@ describe("the guides operad ships", () => {
         expect({ path, tool, named: guide.includes(tool) }).toEqual({ path, tool, named: true });
       }
     }
+  });
+});
+
+describe("the check of terminals whose package is not installed", () => {
+  test("says to turn the plugin on again and names no operad command", async () => {
+    expect(await terminalStandIn.check?.()).toMatchObject({
+      missing: [
+        {
+          name: "install",
+          description:
+            "the terminal package is not installed; operad installs it when it starts, or turn the `terminal` plugin on again",
+        },
+      ],
+    });
   });
 });
 

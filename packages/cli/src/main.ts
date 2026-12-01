@@ -14,7 +14,7 @@ import {
   pluginOffer,
   standInPlugins,
 } from "./defaults.ts";
-import { awaitedPlugins, installAfterStart } from "./after-start.ts";
+import { arrivedPlugins, awaitedPlugins, installAfterStart } from "./after-start.ts";
 import { handOnEnded, PluginInstalls, takeEnded, type InstallReport } from "./plugin-installs.ts";
 import { pluginDescription } from "./plugin-description.ts";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeSync } from "node:fs";
@@ -2440,6 +2440,7 @@ async function commandServe(
   let unreleased: HttpStopError | undefined;
   let watch: CodeWatch | undefined;
   let stopAgentWatch: (() => void) | undefined;
+  let stopArrivalWatch: (() => void) | undefined;
   const installStop = new AbortController();
   let installing: Promise<void> | undefined;
   // What clients asked to install. A reload would end it, so a reload waits.
@@ -2458,6 +2459,24 @@ async function commandServe(
   const awaited = new Set(
     afterStart.flatMap(({ name }) => (name !== undefined && context.standingIn.has(name) ? [name] : [])),
   );
+  /** A package that arrived is loaded by a fresh process, as changed code is. */
+  const reloadFor = (installed: readonly string[]): void => {
+    io.write(`reloading: installed ${installed.join(", ")}\n`);
+    outcome = "reload";
+    controller.abort();
+  };
+  const watchArrivals = (): void => {
+    const every = watchTimer();
+    if (every === undefined || context.standingIn.size === 0 || controller.signal.aborted) return;
+    const arrived = (): readonly string[] =>
+      arrivedPlugins(context.home, context.config.plugins, standInPlugins(), context.standingIn);
+    stopArrivalWatch = watchForAgent({
+      every,
+      // A reload would end an install under way, so it waits for them.
+      present: () => !clientInstalls.busy() && arrived().length > 0,
+      adopt: () => reloadFor(arrived()),
+    });
+  };
   try {
     await clientInstalls.takeOver(takeEnded(endedFile));
     serveStage("starting the http server");
@@ -2568,13 +2587,11 @@ async function commandServe(
         await createPluginLogger(context.storeRoot, name, "install").write(`${state}: ${reason}`);
       },
     }).then(async (installed) => {
-      if (installed.length === 0) return;
+      // Only then, so a package this install brings is reloaded for once.
+      if (installed.length === 0) return watchArrivals();
       await clientInstalls.settled();
-      // The new package is loaded by a fresh process, as changed code is.
       if (controller.signal.aborted) return;
-      io.write(`reloading: installed ${installed.join(", ")}\n`);
-      outcome = "reload";
-      controller.abort();
+      reloadFor(installed);
     });
     const every = watchTimer();
     const namesAgent = context.config.plugins.some(
@@ -2618,6 +2635,7 @@ async function commandServe(
     await installing?.catch((error: unknown) => {
       io.error(`operad: ${messageOf(error)}\n`);
     });
+    stopArrivalWatch?.();
     await clientInstalls.settled();
     watch?.stop();
     olderNotice.clear();
