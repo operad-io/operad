@@ -313,6 +313,35 @@ export function shellCandidates(git: string): readonly string[] {
   return [beside, win32.join(directory, "..", "..", "bin", "sh.exe")];
 }
 
+/** The job a shell ran in, as the check of what it left behind sees it. */
+export interface ShellJob {
+  readonly launcher: number;
+  /** Settles when the shell has exited. */
+  readonly shellExited: Promise<unknown>;
+  readonly members: () => readonly number[];
+  readonly image: (pid: number) => string | undefined;
+  readonly until: (condition: () => boolean) => Promise<boolean>;
+  readonly check: (fact: string, held: boolean, detail: string) => void;
+}
+
+/**
+ * Checks that the `sleep` an exited shell left in the background is in the job,
+ * and answers every member besides the launcher.
+ */
+export async function checkSleepStays(job: ShellJob): Promise<readonly number[]> {
+  await job.shellExited;
+  const isSleep = (pid: number): boolean => job.image(pid)?.toLowerCase().endsWith("\\sleep.exe") === true;
+  // The background `sleep` may still be starting.
+  const held = await job.until(() => job.members().some(isSleep));
+  const left = job.members().filter((pid) => pid !== job.launcher);
+  job.check(
+    "the sleep that Git's sh leaves in the background stays in the job",
+    held,
+    left.map((pid) => `${pid} ${job.image(pid) ?? "unknown"}`).join(", "),
+  );
+  return left;
+}
+
 async function gitShell(kernel: Kernel): Promise<void> {
   const git = Bun.which("git");
   const candidates = git === null ? [] : shellCandidates(git);
@@ -327,17 +356,15 @@ async function gitShell(kernel: Kernel): Promise<void> {
   const child = role(["launcher", name, process.execPath, SELF, "reporter", sh, "-c", script]);
   const first = child.pid ?? 0;
   started.add(first);
-  // The line comes when the shell has exited; its background `sleep` may still be starting.
-  await report(child);
-  const isSleep = (pid: number): boolean => image(kernel, pid)?.toLowerCase().endsWith("\\sleep.exe") === true;
-  const held = await until(() => members(kernel, job).some(isSleep));
-  const left = members(kernel, job).filter((pid) => pid !== first);
+  const left = await checkSleepStays({
+    launcher: first,
+    shellExited: report(child),
+    members: () => members(kernel, job),
+    image: (pid) => image(kernel, pid),
+    until,
+    check,
+  });
   for (const pid of left) started.add(pid);
-  check(
-    "the sleep that Git's sh leaves in the background stays in the job",
-    held,
-    left.map((pid) => `${pid} ${image(kernel, pid) ?? "unknown"}`).join(", "),
-  );
   kernel.TerminateJobObject(job, 1);
   check("and is ended with it", await gone([first, ...left]));
   kernel.CloseHandle(job);
