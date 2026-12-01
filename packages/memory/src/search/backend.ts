@@ -13,7 +13,7 @@
 import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { enableWal, setBusyTimeout, writeImmediate } from "@operad-io/engine/platform";
+import { enableWal, setBusyTimeout, setPageCache, writeImmediate } from "@operad-io/engine/platform";
 import { chunksOf, characterLength, queryTerms } from "./chunks.ts";
 import {
   type BackendHit,
@@ -161,6 +161,7 @@ export class SqliteSearchBackend implements SearchBackend {
     if (options.file !== ":memory:") mkdirSync(dirname(options.file), { recursive: true });
     this.db = new Database(options.file);
     setBusyTimeout(this.db);
+    setPageCache(this.db);
     if (options.file !== ":memory:") enableWal(this.db);
     this.ensureSchema();
   }

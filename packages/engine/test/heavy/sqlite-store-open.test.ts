@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BUSY_TIMEOUT_MS } from "../../src/platform/index.ts";
+import { BUSY_TIMEOUT_MS, PAGE_CACHE_KIB } from "../../src/platform/index.ts";
 import { SqlitePluginStore } from "../../src/plugin/sqlite-store.ts";
 
 const LSOF = Bun.which("lsof");
@@ -121,7 +121,7 @@ test("a store created in delete mode is WAL after it is opened", () => {
   expect(journalMode(file)).toBe("wal");
 });
 
-test("the store's own connection has the platform busy timeout and WAL", () => {
+test("the store's own connection has the platform busy timeout, page cache and WAL", () => {
   // bun:sqlite gives no event for "the busy handler is waiting", so the wait
   // cannot be proved from outside; the settings on the connection that does
   // the work are what make it wait, and the test below is the end-to-end check.
@@ -132,6 +132,9 @@ test("the store's own connection has the platform busy timeout and WAL", () => {
     expect(connection.query<{ timeout: number }, []>("PRAGMA busy_timeout").get()?.timeout).toBe(
       BUSY_TIMEOUT_MS,
     );
+    expect(
+      connection.query<{ cache_size: number }, []>("PRAGMA cache_size").get()?.cache_size,
+    ).toBe(-PAGE_CACHE_KIB);
     expect(
       connection.query<{ journal_mode: string }, []>("PRAGMA journal_mode").get()?.journal_mode,
     ).toBe("wal");

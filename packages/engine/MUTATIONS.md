@@ -1967,3 +1967,11 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | T-0917-M10 | packages/engine/src/platform/detached.ts | the `error` listener that keeps an asynchronous start failure from ending the starter was removed | `a process that outlives its starter > an asynchronous start failure is handled instead of ending the starter` (`packages/engine/test/platform/detached.test.ts`) |
 | T-0917-M11 | packages/engine/src/platform/pty.ts | a Windows terminal ran a POSIX shell name as given instead of through the found Git `sh` | `a terminal on Windows > a POSIX shell name runs through the resolved Git shell` (`packages/engine/test/platform/pty-windows.test.ts`) |
 | T-0917-M12 | packages/engine/src/platform/windows-run.ts | a POSIX shell name with no resolved Git sh dropped the program instead of leaving argv unchanged | `Git for Windows' sh > a terminal's POSIX shell name is run through that sh` (`packages/engine/test/platform/windows-job.test.ts`) |
+
+## T-0938 — an idle serve does not scan every object
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0938-M1 | packages/engine/src/plugin/sqlite-store.ts | `objects_meta` indexed only `(type, id)`, so the list query had to read the table row for `version`, `cause` and `at` instead of a covering index | `object metadata > the list query is planned from the covering index` (`packages/engine/test/plugin/sqlite-list-reads.test.ts`) |
+| T-0938-M2 | packages/engine/src/plugin/sqlite-store.ts | the plugin store opened without `setPageCache`, leaving SQLite's default 2 MiB page cache | `the store's own connection has the platform busy timeout, page cache and WAL` (`packages/engine/test/heavy/sqlite-store-open.test.ts`) |
+| T-0938-M3 | packages/engine/src/plugin/sqlite-store.ts | `list` cleared its metadata cache on every call, so an idle pass scanned every object again | `object metadata > an idle list does not scan the object table again` (`packages/engine/test/plugin/sqlite-list-reads.test.ts`), `an idle tick of the dev plugin issues no object list scan` (`packages/dev/test/heavy/idle-tick.test.ts`) |
