@@ -20,11 +20,12 @@ function file(): Record<string, unknown> {
 }
 
 /**
- * The committed file without its `workers` and `pools`, so a test can switch to
- * the old single `worker` form (a file may not hold both).
+ * The committed file without its `workers`, `pools` and `flows`, so a test can
+ * switch to the old single `worker` form (a file may not hold both, and a named
+ * pool belongs to the workers form).
  */
 function committed(): Record<string, unknown> {
-  const { workers: _workers, pools: _pools, ...rest } = file();
+  const { workers: _workers, pools: _pools, flows: _flows, ...rest } = file();
   return rest;
 }
 
