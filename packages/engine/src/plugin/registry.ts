@@ -1927,23 +1927,31 @@ export class PluginRegistry {
 
   /** True when the command a CLI verb resolves to takes stdin with these arguments. */
   commandTakesStdin(argv: readonly string[]): boolean {
-    return this.commandDeclares(argv, "stdin");
+    const found = this.declaringCommand(argv);
+    const stdin = found?.command.stdin;
+    return (typeof stdin === "function" ? stdin(found?.argv ?? []) : stdin) === true;
   }
 
-  /** True when the command a CLI verb resolves to is open to agents with these arguments. */
-  commandOpenToAgents(argv: readonly string[]): boolean {
-    return this.commandDeclares(argv, "agentMayRun");
+  /**
+   * True when the command a CLI verb resolves to is open to agents with these
+   * arguments. `caller` is the object whose agent calls, absent for a lead.
+   */
+  commandOpenToAgents(argv: readonly string[], caller?: string): boolean {
+    const found = this.declaringCommand(argv);
+    const open = found?.command.agentMayRun;
+    return (typeof open === "function" ? open(found?.argv ?? [], caller) : open) === true;
   }
 
-  /** Whether a command's yes-or-no declaration holds for these arguments; false when none resolves. */
-  private commandDeclares(argv: readonly string[], key: "stdin" | "agentMayRun"): boolean {
+  /** The command a CLI verb resolves to and the arguments after the verb. */
+  private declaringCommand(
+    argv: readonly string[],
+  ): { readonly command: CommandDefinition; readonly argv: readonly string[] } | undefined {
     const resolved = this.resolveCommand(argv);
-    if (resolved === undefined) return false;
+    if (resolved === undefined) return undefined;
     const command = this.byName
       .get(resolved.plugin)
       ?.commands.find((item) => item.name === resolved.command);
-    const declared = command?.[key];
-    return (typeof declared === "function" ? declared(resolved.argv) : declared) === true;
+    return command === undefined ? undefined : { command, argv: resolved.argv };
   }
 
   /** Resolves and runs a CLI verb. Returns undefined when none matches. */

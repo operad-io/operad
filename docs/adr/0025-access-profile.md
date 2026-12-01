@@ -204,3 +204,12 @@ What the tool will reach is limited, because the address may come from untrusted
 
 What comes back is material from a stranger, not an instruction (ADR 0031 D5 says the same of an MCP server's result): the result says so above the text.
 
+### D15: An `operad` command that removes something is asked about like other destructive commands
+
+The built-in default's `askCommands` holds `operad *remove`, `operad delete`, `operad cancel`, `operad *:cancel` and `operad plugin disable`: `dev repo remove`, `routines remove`, a `…:remove` or `…-remove` action, `secret delete`, `dev:cancel` and turning a plugin off. They are judged like every other ask rule, so the earlier decisions say where they hold:
+
+- A bot chat and a repository chat refuse the `operad` command itself, at every level, `full` included (`operad` in `denyCommands`); the agent uses operad's tools, which keep the owner's allow list (ADR 0013 D7 and D8).
+- A generated step with no level, and any profile below `full` that keeps the default's asks and does not deny `operad`, asks before one.
+- At `full` (D8) and for every agent of a dev task (D9) nothing asks, and these commands run. The default refuses none of them: `full` and a task's worktree are the owner's choice to run without questions.
+
+The match is lexical, like the rest of the profile (D6). A call that does not name `operad` as the command (`bunx operad`, the CLI's source file run by `bun`, a command after `timeout`, `$(which operad)` at `full`) is not recognised, by the deny of a chat either. Only a sandbox shell closes that.

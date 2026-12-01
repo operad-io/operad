@@ -1831,3 +1831,4 @@ resume window`. Rows are append-only, so the old lines stay as history.
 
 | T-0906-M1 | packages/engine/src/http/server.ts | `/v1/act` did not pass `startedIn` to the action | `the folder the person started operad in > rides on a new chat's first message and on a later message of the same session` (`packages/bot/test/started-in.test.ts`) |
 | T-0906-M2 | packages/engine/src/http/server.ts | a relative `startedIn` was accepted | `the folder the person started operad in > must be an absolute path` (`packages/bot/test/started-in.test.ts`) |
+| T-0909-M5 | packages/engine/src/plugin/registry.ts | a `noGrant` function counted as true whatever the arguments | `the command tool > keeps a repository the owner did not let it remove` |

@@ -894,7 +894,7 @@ export function createBotPlugin() {
     check: checkBot,
     guide: BOT_SETUP_GUIDE,
     actions: [chatAction, setupDevAction, setupAction, chatSetupAction, createAction, loginAction, claudeSignedInAction, ...proposalActions, ...scheduleActions, ...routineActions, ...followUpActions, ...tidyActions],
-    // Each is open to agents: it proposes, reads, or handles the agent's own follow-ups (ADR 0013 D7).
+    // Open to agents: each proposes, reads, or handles the agent's own follow-ups (ADR 0013 D7).
     commands: [
       {
         name: "skill",
@@ -947,13 +947,15 @@ export function createBotPlugin() {
       {
         name: "follow-up",
         args: "<chat> --at <time> --do <one sentence>",
-        agentMayRun: true,
+        // The agent's own: a lead has no chat of its own.
+        agentMayRun: (_argv, caller) => caller !== undefined,
         run: runFollowUpCommand,
       },
       {
         name: "follow-ups",
         args: "<chat> [--cancel <id>]",
-        agentMayRun: true,
+        // Listing reads; canceling is for the chat's own agent.
+        agentMayRun: (argv, caller) => caller !== undefined || !argv.includes("--cancel"),
         run: runFollowUpsCommand,
       },
     ],
