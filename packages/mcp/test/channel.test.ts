@@ -351,6 +351,57 @@ describe("the channel's sources", () => {
     }
   });
 
+  test("a later change reads only the run facts newer than the step it last saw", async () => {
+    const s = await setup();
+    put(s, "task", "t-1", { title: "One", phase: "ready" });
+    let facts = 0;
+    const counted = new Proxy(s.log, {
+      get(target, key, receiver) {
+        if (key === "read") {
+          return (runId: string, options?: Parameters<LogBackend["read"]>[1]) => {
+            const inner = target.read(runId, options);
+            return (async function* () {
+              for await (const fact of inner) {
+                facts += 1;
+                yield fact;
+              }
+            })();
+          };
+        }
+        const value: unknown = Reflect.get(target, key, receiver);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    }) as LogBackend;
+    const sent = new Sent();
+    const channel = await startClaudeChannel({
+      notify: ["changes"],
+      views: s.views,
+      registry: s.registry,
+      log: counted,
+      send: sent.push,
+    });
+    try {
+      const run = await s.log.startRun("demo-flow", "task:t-1");
+      await s.log.append(run.runId, 0, [
+        { kind: "step_entered", payload: { kind: "call", step: "verify" }, cause: "test" },
+      ]);
+      await s.log.append(run.runId, 1, [waitFact("wait:1")]);
+      const waiting = await sent.next();
+      expect(waiting.meta.step).toBe("verify");
+      const afterFirst = facts;
+
+      // The same active run, no new run facts: the kept step read answers.
+      put(s, "task", "t-1", { title: "One", phase: "review" });
+      const changed = await sent.next();
+      expect(changed.meta.step).toBe("verify");
+      expect(facts).toBe(afterFirst);
+    } finally {
+      await channel.close();
+      s.views.close();
+      await s.log.close();
+    }
+  });
+
   test("a wait turning on again with the state and flags of the last block sent sends nothing", async () => {
     const s = await setup();
     put(s, "task", "t-1", { title: "One", phase: "ready" });

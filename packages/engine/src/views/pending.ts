@@ -8,7 +8,7 @@ import type { PluginRegistry } from "../plugin/registry.ts";
 import type { Views, ViewRow } from "./presentation.ts";
 import type { ChoiceInfo, PendingActionView } from "../plugin/types.ts";
 import type { AskQuestion } from "../plugin/types.ts";
-import { answerableAsks, scanAsks } from "../runner/ask.ts";
+import { answerableAsks, forgetInactiveAskScans, scanAsks } from "../runner/ask.ts";
 import { parseObjectKey, readState } from "../runner/service.ts";
 import type { RefusedStart, TriggerCandidate } from "../trigger/types.ts";
 
@@ -76,13 +76,17 @@ export async function listPending(
   const runs = (await log.runs({ active: true })).sort(
     (left, right) => left.startedAt - right.startedAt,
   );
+  // A run that is no longer active needs no kept questions.
+  forgetInactiveAskScans(log, new Set(runs.map((run) => run.runId)));
   const items: PendingItem[] = [];
 
   for (const run of runs) {
     const state = await readState(log, run.runId);
     if (state.status === "running") {
       // A step waiting on its own question is one item, like a flow wait.
-      const { asks } = await scanAsks(log, run.runId, run.lastSeq);
+      // The state just read may be newer than the run list; its questions
+      // must be at least as new as that state.
+      const { asks } = await scanAsks(log, run.runId, state.lastSeq);
       const open = answerableAsks(asks, state).at(-1);
       if (open !== undefined) {
         items.push({
