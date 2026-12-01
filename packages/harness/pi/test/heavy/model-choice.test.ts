@@ -240,6 +240,58 @@ test("the worker waits for pi's pending credential write", async () => {
   expect(asked.length).toBeGreaterThan(0);
 });
 
+test("runWorker waits for an async provider hook before it goes on", async () => {
+  const input = { ...(await setup({ "openai-codex": OAUTH })), model: "openai-codex/gpt-6-sol" };
+  const base = await providerHooks([]);
+  let release = (): void => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let begin = (): void => {};
+  const started = new Promise<void>((resolve) => {
+    begin = resolve;
+  });
+  const hooks: WorkerHooks = {
+    ...base,
+    async registerProviders(runtime) {
+      await base.registerProviders?.(runtime);
+      begin();
+      await gate;
+    },
+  };
+  const real = await loadPi(findPi(DEV_PI));
+  const realRuntime = Reflect.get(real, "ModelRuntime") as {
+    create(options: object): Promise<object>;
+  };
+  let wentOn = false;
+  const fake = {
+    ...real,
+    ModelRuntime: {
+      async create(options: object): Promise<object> {
+        const runtime = await realRuntime.create(options);
+        return new Proxy(runtime, {
+          get(target, property) {
+            if (property === "getModel") wentOn = true;
+            const value = Reflect.get(target, property, target);
+            return typeof value === "function" ? value.bind(target) : value;
+          },
+        });
+      },
+    },
+  } as PiLibrary;
+  const running = runWorker(
+    input as unknown as WorkerInput,
+    { line: () => undefined, log: () => undefined },
+    new AbortController().signal,
+    { ...hooks, pi: fake },
+  );
+  await started;
+  expect(wentOn).toBe(false);
+  release();
+  expect(await running).toBe(0);
+  expect(wentOn).toBe(true);
+});
+
 test("the credential fallback waits for settled()", async () => {
   let release = (): void => {};
   const write = new Promise<void>((resolve) => {
