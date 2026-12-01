@@ -52,6 +52,10 @@ export class FakeApi implements BotApi {
 
   /** Every message sent, in order. */
   readonly sent: SendMessageRequest[] = [];
+
+  async getMe(): Promise<{ readonly username: string }> {
+    return { username: "test_bot" };
+  }
   /** Called before each send; throw to fail it. */
   beforeSend: ((request: SendMessageRequest, count: number) => void) | undefined;
   private attempts = 0;

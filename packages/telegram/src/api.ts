@@ -9,6 +9,10 @@ import { isRecord, messageOf, type Secret } from "@operad-io/engine";
 /** Who sent a Telegram message. */
 export interface TelegramUser {
   readonly id: number;
+  /** The names the account shows, as its owner wrote them. */
+  readonly first_name?: string | undefined;
+  readonly last_name?: string | undefined;
+  readonly username?: string | undefined;
 }
 
 /** The chat a Telegram message is in. */
@@ -153,6 +157,8 @@ export class BotApiError extends Error {
 
 /** What the plugin needs of Telegram. */
 export interface BotApi {
+  /** The bot the token belongs to; a refused token is a `BotApiError` that is not retryable. */
+  getMe(request?: { readonly signal?: AbortSignal | undefined }): Promise<{ readonly username: string }>;
   getUpdates(request: GetUpdatesRequest): Promise<readonly TelegramUpdate[]>;
   /** Sends one text message; returns its Telegram `message_id`. */
   sendMessage(request: SendMessageRequest): Promise<number>;
@@ -223,6 +229,15 @@ function callbackOf(value: unknown): TelegramCallback | undefined {
   };
 }
 
+function userOf(value: Record<string, unknown>, id: number): TelegramUser {
+  return {
+    id,
+    ...(typeof value.first_name === "string" ? { first_name: value.first_name } : {}),
+    ...(typeof value.last_name === "string" ? { last_name: value.last_name } : {}),
+    ...(typeof value.username === "string" ? { username: value.username } : {}),
+  };
+}
+
 function updateOf(value: unknown): TelegramUpdate | undefined {
   if (!isRecord(value) || typeof value.update_id !== "number" || !Number.isInteger(value.update_id)) {
     return undefined;
@@ -248,7 +263,7 @@ function updateOf(value: unknown): TelegramUpdate | undefined {
       message_id: message.message_id,
       date: message.date,
       chat: { id: chat.id, type: chat.type },
-      ...(isRecord(from) && typeof from.id === "number" ? { from: { id: from.id } } : {}),
+      ...(isRecord(from) && typeof from.id === "number" ? { from: userOf(from, from.id) } : {}),
       ...(typeof message.text === "string" ? { text: message.text } : {}),
       ...(typeof message.caption === "string" ? { caption: message.caption } : {}),
       ...(isRecord(message.reply_to_message) && typeof message.reply_to_message.message_id === "number"
@@ -303,6 +318,26 @@ export function createBotApi(options: BotApiOptions): BotApi {
     throw sendFailure(description, token, { retryable: response.status === 429 || response.status >= 500 });
   };
   return {
+    async getMe(input) {
+      let response: Response;
+      let body: unknown;
+      try {
+        response = await request(`${origin}/bot${token}/getMe`, { method: "GET", signal: limited(input?.signal) });
+        body = await response.json();
+      } catch (error) {
+        throw new BotApiError(`Telegram could not be reached: ${redactToken(messageOf(error), token)}`, {
+          retryable: true,
+        });
+      }
+      if (isRecord(body) && body.ok === true && isRecord(body.result) && typeof body.result.username === "string") {
+        return { username: body.result.username };
+      }
+      const description =
+        isRecord(body) && typeof body.description === "string" ? body.description : `HTTP ${response.status}`;
+      throw new BotApiError(`Telegram refused the token: ${redactToken(description, token)}`, {
+        retryable: response.status === 429 || response.status >= 500,
+      });
+    },
     async editMessage(input) {
       await post(
         "editMessageText",

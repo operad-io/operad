@@ -53,6 +53,7 @@ import {
   runSetupDev,
   runSetupGit,
   runSkillCommand,
+  runTelegramUser,
 } from "./proposals.ts";
 import {
   ROUTINE_TYPE,
@@ -932,6 +933,11 @@ export function createBotPlugin() {
         args: "<bot> <folder> [< {gitignore, identity}]",
         stdin: true,
         run: runSetupGit,
+      },
+      {
+        name: "telegram-user",
+        args: "<bot> <user id>",
+        run: runTelegramUser,
       },
       {
         name: "setup",
