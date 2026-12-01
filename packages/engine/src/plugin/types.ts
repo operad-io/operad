@@ -1501,6 +1501,12 @@ export interface ActionContext extends PluginBaseContext {
   readonly object: RunObject;
   /** Who asked for the action: a person through a client. */
   readonly actor: Actor;
+  /**
+   * The folder the person started their client in, an absolute path, when the
+   * client says so (ADR 0029 D5). Information only: it is not `cwd` and gives
+   * no access.
+   */
+  readonly startedIn?: string | undefined;
   /** Answers the run's current person wait; set when the action runs for a run. */
   readonly answer?: Answer | undefined;
 }
@@ -1514,6 +1520,8 @@ export interface ActionRunOptions {
   readonly signal?: AbortSignal | undefined;
   readonly args?: unknown;
   readonly actor: Actor;
+  /** As `ActionContext.startedIn`. */
+  readonly startedIn?: string | undefined;
 }
 
 /** A CLI verb a plugin declares. */
