@@ -20,8 +20,11 @@ export function telegramStatePath(home: string): string {
   return join(telegramStateDirectory(home), "state.json");
 }
 
-/** The recorded offset; 0 when the file is missing or unusable. */
-export function readOffset(home: string): number {
+/**
+ * The recorded offset; 0 when the file is missing or unusable, and when it was
+ * recorded for another bot: the update ids of one bot say nothing of another's.
+ */
+export function readOffset(home: string, bot?: string): number {
   let parsed: unknown;
   try {
     parsed = JSON.parse(readFileSync(telegramStatePath(home), "utf8"));
@@ -29,13 +32,34 @@ export function readOffset(home: string): number {
     return 0;
   }
   if (!isRecord(parsed)) return 0;
+  if (bot !== undefined && typeof parsed.bot === "string" && parsed.bot !== bot) return 0;
   const offset = parsed.offset;
   return typeof offset === "number" && Number.isInteger(offset) && offset >= 0 ? offset : 0;
 }
 
-/** Records the next offset and the time it was written. */
-export function writeOffset(home: string, offset: number, at: number): void {
-  writeJsonAtomicSync(telegramStatePath(home), { offset, at });
+/** Records the next offset, the time it was written and the bot it counts for. */
+export function writeOffset(home: string, offset: number, at: number, bot?: string): void {
+  writeJsonAtomicSync(telegramStatePath(home), { offset, at, ...(bot === undefined ? {} : { bot }) });
+}
+
+/** The file the connected bot's username is in. */
+export function telegramBotPath(home: string): string {
+  return join(telegramStateDirectory(home), "bot.json");
+}
+
+/** The username of the bot the token was last checked for. */
+export function readBotName(home: string): string | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(telegramBotPath(home), "utf8"));
+  } catch {
+    return undefined;
+  }
+  return isRecord(parsed) && typeof parsed.username === "string" ? parsed.username : undefined;
+}
+
+export function writeBotName(home: string, username: string): void {
+  writeJsonAtomicSync(telegramBotPath(home), { username });
 }
 
 /** What was sent of one assistant message. */

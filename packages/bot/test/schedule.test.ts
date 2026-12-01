@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { personStarted } from "@operad-io/access-match";
-import { CHAT_TYPE, createChat, ENTRY_FACT, allMessages, promptFor, chatRef, RUN_FACT } from "@operad-io/chat";
+import { CHAT_TYPE, ATTEMPT_END_FACT, STOP_FACT, createChat, ENTRY_FACT, allMessages, promptFor, chatRef, RUN_FACT } from "@operad-io/chat";
 import { createViews, type ClientApi, type RunControl, type TriggerEvent } from "@operad-io/engine";
 import {
   BotScheduleSource,
@@ -169,7 +169,7 @@ describe("scheduled prompts", () => {
       expect(chat?.data.title).toBe("Morning (2026-01-01)");
       expect(chat?.data.accessLevel).toBe("full");
       expect(chat?.data.accessDefault).toBe("full");
-      expect(chat?.data.scheduled).toEqual({ bot: "default", entry: "Morning" });
+      expect(chat?.data.scheduled).toEqual({ bot: "default", entry: "Morning", routineId: "bot-routine:RT-0001" });
       // A run is not a chat: its id is not a chat's, and no chat list shows it.
       expect(id.startsWith("R-")).toBe(true);
       expect(chat?.data.run).toBe(true);
@@ -361,6 +361,10 @@ describe("scheduled prompts", () => {
       await source.begin();
       clock.value = Date.parse("2026-01-01T00:01:10Z");
       await source.poll();
+      const [first] = await chats(r);
+      if (first === undefined) throw new Error("no first chat");
+      await r.reply(first);
+      await source.settled();
       clock.value = Date.parse("2026-01-01T00:02:10Z");
       await source.poll();
       expect(await chats(r)).toHaveLength(2);
@@ -648,7 +652,7 @@ describe("scheduled prompts", () => {
       const first = await fireAndAnswer(r, source, clock, "2026-01-01T07:30:10Z", "Three items.", 1);
       const chat = await r.store.get(CHAT_TYPE, first.id);
       expect(chat?.data.title).toBe("Morning (2026-01-01)");
-      expect(chat?.data.scheduled).toEqual({ bot: "default", entry: "Morning" });
+      expect(chat?.data.scheduled).toEqual({ bot: "default", entry: "Morning", routineId: "bot-routine:RT-0001" });
       expect(first.prompt).toContain("Collect the news.");
       expect(first.prompt).toContain(SCHEDULE_PREAMBLE);
       expect(notices.map((notice) => notice.summary)).toEqual(["Three items."]);
@@ -675,6 +679,466 @@ describe("scheduled prompts", () => {
       expect(again.prompt).toContain("Four items.");
       expect(again.prompt).not.toContain("late");
       expect(await chats(r)).toHaveLength(3);
+    } finally {
+      views.close();
+    }
+  });
+
+  test("run now marks the routine running until its run ends, with that run first on its page", async () => {
+    const r = await rig();
+    const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });
+    const notices: ScheduleNotice[] = [];
+    const clock = { value: Date.parse("2026-01-01T07:00:10Z") };
+    const source = sourceFor(r, views as unknown as ClientApi, clock, notices);
+    try {
+      await add(r, {
+        name: "Morning",
+        schedule: "0 8 * * *",
+        prompt: "Digest.",
+        agent: "claude",
+        model: "claude-a",
+        effort: "claude-high",
+      });
+      await source.begin();
+      const answer = await r.act("bot-routine", "RT-0001", "bot/run-now", {});
+      expect(String(answer)).toContain("follow it on the routine's page");
+      clock.value = Date.parse("2026-01-01T07:10:10Z");
+      await source.poll();
+      const [runId] = await chats(r);
+      if (runId === undefined) throw new Error("no run");
+
+      const row = (await views.list("bot-routine")).rows.find((item) => item.id === "RT-0001");
+      expect(row).toMatchObject({
+        state: "open",
+        running: true,
+        mark: "running",
+        data: { running: true, agent: "claude", model: "claude-a", effort: "claude-high" },
+      });
+      const detail = await views.get("bot-routine:RT-0001");
+      expect(detail.sections.map((section) => section.id)).toEqual([`run-${runId}`, "routine", "history"]);
+      expect(detail.sections[0]?.live).toBe(true);
+      const page = await views.section("bot-routine:RT-0001", "routine", undefined, { full: true });
+      expect(page.markdown).toContain("Agent: claude");
+      expect(page.markdown).toContain("Model: claude-a");
+      expect(page.markdown).toContain("Effort: claude-high");
+
+      await r.reply(runId);
+      await source.settled();
+      const after = (await views.list("bot-routine")).rows.find((item) => item.id === "RT-0001");
+      expect(after).toMatchObject({ state: "open", running: false, data: { running: false } });
+      expect(after?.mark).toBeUndefined();
+      expect((await views.get("bot-routine:RT-0001")).sections.map((section) => section.id)).toEqual([
+        "routine",
+        `run-${runId}`,
+        "history",
+      ]);
+    } finally {
+      views.close();
+    }
+  });
+
+  test("a routine's page hears its run while the run is still writing", async () => {
+    const r = await rig();
+    const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });
+    const notices: ScheduleNotice[] = [];
+    const clock = { value: Date.parse("2026-01-01T07:00:10Z") };
+    const source = sourceFor(r, views as unknown as ClientApi, clock, notices);
+    try {
+      await add(r, { name: "Morning", schedule: "0 8 * * *", prompt: "Digest." });
+      await source.begin();
+      await r.act("bot-routine", "RT-0001", "bot/run-now", {});
+      clock.value = Date.parse("2026-01-01T07:10:10Z");
+      await source.poll();
+      const [runId] = await chats(r);
+      if (runId === undefined) throw new Error("no run");
+      const stream = views.events()[Symbol.asyncIterator]();
+      try {
+        await r.store.append({ type: "test.growth", object: chatRef(runId), cause: "test", data: {} });
+        const first = await stream.next();
+        const second = await stream.next();
+        const seen = [first.value?.id, second.value?.id];
+        expect(seen).toContain(runId);
+        expect(seen).toContain("RT-0001");
+      } finally {
+        await stream.return?.();
+      }
+      await r.reply(runId);
+      await source.settled();
+    } finally {
+      views.close();
+    }
+  });
+
+  test("a timed firing waits while the previous run is still replying, then catches up once", async () => {
+    const r = await rig();
+    const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });
+    const clock = { value: Date.parse("2026-01-01T07:59:10Z") };
+    const source = sourceFor(r, views as unknown as ClientApi, clock, []);
+    try {
+      await add(r, { name: "Morning", schedule: "* * * * *", prompt: "Digest." });
+      await source.begin();
+      clock.value = Date.parse("2026-01-01T08:00:10Z");
+      await source.poll();
+      const [first] = await chats(r);
+      if (first === undefined) throw new Error("no first run");
+      clock.value = Date.parse("2026-01-01T08:01:10Z");
+      await source.poll();
+      expect(await chats(r)).toHaveLength(1);
+      await r.reply(first);
+      await source.settled();
+      expect((await routinesOf(r.store, "default"))[0]?.runs?.some((run) => run.status === "running")).toBe(false);
+      // The missed minute is caught up after the reply, with no second run before it.
+      await source.poll();
+      expect(await chats(r)).toHaveLength(2);
+    } finally {
+      views.close();
+    }
+  });
+
+  test("a run superseded by a later firing still closes when its own reply ends", async () => {
+    const r = await rig();
+    const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });
+    const notices: ScheduleNotice[] = [];
+    const clock = { value: Date.parse("2026-01-01T07:00:10Z") };
+    const source = sourceFor(r, views as unknown as ClientApi, clock, notices);
+    try {
+      await add(r, { name: "Morning", schedule: "0 8 * * *", prompt: "Digest." });
+      await source.begin();
+      await r.act("bot-routine", "RT-0001", "bot/run-now", {});
+      clock.value = Date.parse("2026-01-01T07:10:10Z");
+      await source.poll();
+      const [first] = await chats(r);
+      if (first === undefined) throw new Error("no run");
+      const object = await findRoutine(r.store, "default", "Morning");
+      if (object === undefined) throw new Error("no routine");
+      const runs = Array.isArray(object.data.runs) ? object.data.runs : [];
+      await r.store.put(
+        ROUTINE_TYPE,
+        object.id,
+        {
+          ...object.data,
+          last: { ...(object.data.last as Record<string, unknown>), runId: "R-LATER" },
+          runs: [...runs, { id: "R-LATER", at: clock.value, status: "running" }],
+        },
+        "test",
+      );
+      await r.reply(first);
+      await source.settled();
+      const entry = (await routinesOf(r.store, "default"))[0];
+      expect(entry?.runs?.find((run) => run.id === first)).toMatchObject({ status: "done" });
+      expect(entry?.runs?.find((run) => run.id === "R-LATER")).toMatchObject({ status: "running" });
+    } finally {
+      views.close();
+    }
+  });
+
+  test("a restart watches the runs a later firing superseded, so they close too", async () => {
+    const r = await rig();
+    const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });
+    const clock = { value: Date.parse("2026-01-01T07:10:10Z") };
+    const source = sourceFor(r, views as unknown as ClientApi, clock, []);
+    try {
+      await add(r, { name: "Morning", schedule: "0 8 * * *", prompt: "Digest." });
+      const runId = await createChat(
+        r.store,
+        {
+          harness: "claude",
+          cwd: r.root,
+          title: "Morning",
+          run: true,
+          scheduled: { bot: "default", entry: "Morning", routineId: "bot-routine:RT-0001" },
+        },
+        "test",
+      );
+      const object = await findRoutine(r.store, "default", "Morning");
+      if (object === undefined) throw new Error("no routine");
+      await r.store.put(
+        ROUTINE_TYPE,
+        object.id,
+        {
+          ...object.data,
+          last: {
+            plannedAt: Date.parse("2026-01-01T08:00:00Z"),
+            firedAt: clock.value,
+            schedule: "0 8 * * *",
+            runId: "R-LATER",
+          },
+          runs: [
+            { id: runId, at: clock.value, status: "running" },
+            { id: "R-LATER", at: clock.value + 1, status: "running" },
+          ],
+        },
+        "test",
+      );
+      await source.begin();
+      await r.store.append({ type: RUN_FACT, object: chatRef(runId), cause: "test", data: { runId: "run-old" } });
+      await r.store.append({
+        type: "chat.message",
+        object: chatRef(runId),
+        cause: "test",
+        data: {
+          id: "a-old",
+          role: "assistant",
+          from: { via: "claude", id: "claude" },
+          text: "closed",
+          attachments: [],
+          source: { kind: "claude", ref: null },
+          replyTo: [],
+          runId: "run-old",
+        },
+      });
+      await source.settled();
+      const entry = (await routinesOf(r.store, "default"))[0];
+      expect(entry?.runs?.find((run) => run.id === runId)).toMatchObject({ status: "done", result: "closed" });
+    } finally {
+      views.close();
+    }
+  });
+
+  test("a run that ends with only a stopped entry closes, so the next minute fires and run now is accepted", async () => {
+    const r = await rig();
+    const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });
+    const clock = { value: Date.parse("2026-01-01T07:59:10Z") };
+    const source = sourceFor(r, views as unknown as ClientApi, clock, []);
+    try {
+      await add(r, { name: "Morning", schedule: "* * * * *", prompt: "Digest." });
+      await source.begin();
+      clock.value = Date.parse("2026-01-01T08:00:10Z");
+      await source.poll();
+      const [first] = await chats(r);
+      if (first === undefined) throw new Error("no first run");
+      await r.store.append({ type: RUN_FACT, object: chatRef(first), cause: "test", data: { runId: "run-stop-1" } });
+      await r.store.append({
+        type: ENTRY_FACT,
+        object: chatRef(first),
+        cause: "test",
+        data: { runId: "run-stop-1", kind: "stopped", text: "Half a thought" },
+      });
+      await source.settled();
+      await source.poll();
+      let entry = (await routinesOf(r.store, "default"))[0];
+      expect(entry?.runs?.find((run) => run.id === first)).toMatchObject({ status: "stopped", result: "Half a thought" });
+      expect((await views.list("bot-routine")).rows[0]).toMatchObject({ running: false, data: { running: false } });
+
+      // The next minute fires, after the stopped run let the routine go.
+      clock.value = Date.parse("2026-01-01T08:01:10Z");
+      await source.poll();
+      const second = (await chats(r)).find((id) => id !== first);
+      if (second === undefined) throw new Error("no second run");
+      await r.store.append({ type: RUN_FACT, object: chatRef(second), cause: "test", data: { runId: "run-stop-2" } });
+      await r.store.append({
+        type: ENTRY_FACT,
+        object: chatRef(second),
+        cause: "test",
+        data: { runId: "run-stop-2", kind: "stopped", text: "Stopped again" },
+      });
+      await source.settled();
+      await source.poll();
+      entry = (await routinesOf(r.store, "default"))[0];
+      expect(entry?.runs?.filter((run) => run.status === "stopped")).toHaveLength(2);
+
+      const answer = await r.act("bot-routine", "RT-0001", "bot/run-now", {});
+      expect(String(answer)).toContain("running routine");
+    } finally {
+      views.close();
+    }
+  });
+
+  test("a run stopped or interrupted with no stopped entry ends, so the next minute fires and run now is accepted", async () => {
+    const r = await rig();
+    const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });
+    const clock = { value: Date.parse("2026-01-01T07:59:10Z") };
+    const source = sourceFor(r, views as unknown as ClientApi, clock, [], {
+      active: (runId) => (runId === "run-stop-2" ? false : undefined),
+      cancel: () => false,
+    });
+    try {
+      await add(r, { name: "Morning", schedule: "* * * * *", prompt: "Digest." });
+      await source.begin();
+      clock.value = Date.parse("2026-01-01T08:00:10Z");
+      await source.poll();
+      const [first] = await chats(r);
+      if (first === undefined) throw new Error("no first run");
+      // A /stop during a tool call leaves the stop fact and no stopped entry.
+      await r.store.append({ type: RUN_FACT, object: chatRef(first), cause: "test", data: { runId: "run-stop-1" } });
+      await r.store.append({
+        type: STOP_FACT,
+        object: chatRef(first),
+        cause: "test",
+        data: { runId: "run-stop-1", by: { via: "cli", id: "me" } },
+      });
+      await source.settled();
+      await source.poll();
+      let entry = (await routinesOf(r.store, "default"))[0];
+      expect(entry?.runs?.find((run) => run.id === first)).toMatchObject({ status: "stopped", result: "Stopped." });
+      expect((await views.list("bot-routine")).rows[0]).toMatchObject({ running: false, data: { running: false } });
+
+      // The next minute fires; an interrupted attempt with no text leaves only its attempt-end fact.
+      clock.value = Date.parse("2026-01-01T08:01:10Z");
+      await source.poll();
+      const second = (await chats(r)).find((id) => id !== first);
+      if (second === undefined) throw new Error("no second run");
+      await r.store.append({ type: RUN_FACT, object: chatRef(second), cause: "test", data: { runId: "run-stop-2" } });
+      await r.store.append({
+        type: ATTEMPT_END_FACT,
+        object: chatRef(second),
+        cause: "test",
+        data: { runId: "run-stop-2" },
+      });
+      await source.settled();
+      await source.poll();
+      entry = (await routinesOf(r.store, "default"))[0];
+      expect(entry?.runs?.find((run) => run.id === second)).toMatchObject({ status: "stopped", result: "Stopped." });
+
+      const answer = await r.act("bot-routine", "RT-0001", "bot/run-now", {});
+      expect(String(answer)).toContain("running routine");
+    } finally {
+      views.close();
+    }
+  });
+
+  test("an interrupted run still active at its attempt-end fact closes on the next poll", async () => {
+    const r = await rig();
+    const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });
+    const clock = { value: Date.parse("2026-01-01T07:59:10Z") };
+    let active = true;
+    const source = sourceFor(r, views as unknown as ClientApi, clock, [], {
+      active: (runId) => (runId === "run-interrupted" ? active : false),
+      cancel: () => false,
+    });
+    try {
+      await add(r, { name: "Morning", schedule: "* * * * *", prompt: "Digest." });
+      await source.begin();
+      clock.value = Date.parse("2026-01-01T08:00:10Z");
+      await source.poll();
+      const [first] = await chats(r);
+      if (first === undefined) throw new Error("no first run");
+      await r.store.append({ type: RUN_FACT, object: chatRef(first), cause: "test", data: { runId: "run-interrupted" } });
+      await r.store.append({
+        type: ATTEMPT_END_FACT,
+        object: chatRef(first),
+        cause: "test",
+        data: { runId: "run-interrupted" },
+      });
+      await source.settled();
+      // Still active at the fact: no close and no new fact will follow.
+      let entry = (await routinesOf(r.store, "default"))[0];
+      expect(entry?.runs?.find((run) => run.id === first)).toMatchObject({ status: "running" });
+      expect((await views.list("bot-routine")).rows[0]).toMatchObject({ running: true });
+
+      active = false;
+      await source.poll();
+      entry = (await routinesOf(r.store, "default"))[0];
+      expect(entry?.runs?.find((run) => run.id === first)).toMatchObject({ status: "stopped", result: "Stopped." });
+      expect((await views.list("bot-routine")).rows[0]).toMatchObject({ running: false, data: { running: false } });
+
+      // The next minute fires, and run now works once that run has stopped too.
+      clock.value = Date.parse("2026-01-01T08:01:10Z");
+      await source.poll();
+      const second = (await chats(r)).find((id) => id !== first);
+      if (second === undefined) throw new Error("no second run");
+      await r.store.append({ type: RUN_FACT, object: chatRef(second), cause: "test", data: { runId: "run-second" } });
+      await r.store.append({
+        type: STOP_FACT,
+        object: chatRef(second),
+        cause: "test",
+        data: { runId: "run-second", by: { via: "cli", id: "me" } },
+      });
+      await source.settled();
+      await source.poll();
+      const answer = await r.act("bot-routine", "RT-0001", "bot/run-now", {});
+      expect(String(answer)).toContain("running routine");
+    } finally {
+      views.close();
+    }
+  });
+
+  test("an interrupted run with no chat.run fact closes on the next poll", async () => {
+    const r = await rig();
+    const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });
+    const clock = { value: Date.parse("2026-01-01T07:59:10Z") };
+    let active = true;
+    const source = sourceFor(r, views as unknown as ClientApi, clock, [], {
+      active: (runId) => (runId === "run-early" ? active : false),
+      cancel: () => false,
+    });
+    try {
+      await add(r, { name: "Morning", schedule: "* * * * *", prompt: "Digest." });
+      await source.begin();
+      clock.value = Date.parse("2026-01-01T08:00:10Z");
+      await source.poll();
+      const [first] = await chats(r);
+      if (first === undefined) throw new Error("no first run");
+      // Interrupted during setup: the stopped entry is there, chat.run is not.
+      await r.store.append({
+        type: ENTRY_FACT,
+        object: chatRef(first),
+        cause: "test",
+        data: { runId: "run-early", kind: "stopped", text: "The reply was stopped before it finished.", interrupted: true },
+      });
+      await source.settled();
+      let entry = (await routinesOf(r.store, "default"))[0];
+      expect(entry?.runs?.find((run) => run.id === first)).toMatchObject({ status: "running" });
+
+      active = false;
+      await source.poll();
+      entry = (await routinesOf(r.store, "default"))[0];
+      expect(entry?.runs?.find((run) => run.id === first)).toMatchObject({
+        status: "stopped",
+        result: "The reply was stopped before it finished.",
+      });
+      expect((await views.list("bot-routine")).rows[0]).toMatchObject({ running: false, data: { running: false } });
+
+      clock.value = Date.parse("2026-01-01T08:01:10Z");
+      await source.poll();
+      const second = (await chats(r)).find((id) => id !== first);
+      if (second === undefined) throw new Error("no second run");
+      await r.store.append({ type: RUN_FACT, object: chatRef(second), cause: "test", data: { runId: "run-second" } });
+      await r.store.append({
+        type: STOP_FACT,
+        object: chatRef(second),
+        cause: "test",
+        data: { runId: "run-second", by: { via: "cli", id: "me" } },
+      });
+      await source.settled();
+      await source.poll();
+      const answer = await r.act("bot-routine", "RT-0001", "bot/run-now", {});
+      expect(String(answer)).toContain("running routine");
+    } finally {
+      views.close();
+    }
+  });
+
+  test("a failed run that first wrote a stopped entry is recorded as failed and delivered", async () => {
+    const r = await rig();
+    const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });
+    const notices: ScheduleNotice[] = [];
+    const clock = { value: Date.parse("2026-01-01T07:59:10Z") };
+    const source = sourceFor(r, views as unknown as ClientApi, clock, notices);
+    try {
+      await add(r, { name: "Morning", schedule: "* * * * *", prompt: "Digest." });
+      await source.begin();
+      clock.value = Date.parse("2026-01-01T08:00:10Z");
+      await source.poll();
+      const [runId] = await chats(r);
+      if (runId === undefined) throw new Error("no run");
+      await r.store.append({ type: RUN_FACT, object: chatRef(runId), cause: "test", data: { runId: "run-failed" } });
+      await r.store.append({
+        type: ENTRY_FACT,
+        object: chatRef(runId),
+        cause: "test",
+        data: { runId: "run-failed", kind: "stopped", text: "Half an answer" },
+      });
+      await r.store.append({
+        type: ENTRY_FACT,
+        object: chatRef(runId),
+        cause: "test",
+        data: { runId: "run-failed", kind: "failure", text: "agent crashed" },
+      });
+      await source.settled();
+      const entry = (await routinesOf(r.store, "default"))[0];
+      expect(entry?.runs?.find((run) => run.id === runId)).toMatchObject({ status: "failed", result: "agent crashed" });
+      expect(notices.map((notice) => notice.summary)).toEqual(["agent crashed"]);
     } finally {
       views.close();
     }
@@ -825,11 +1289,12 @@ describe("scheduled prompts", () => {
         prompt: "Digest.",
         model: "claude-a",
         effort: "claude-high",
+        agent: null,
         paused: false,
         lastResult: null,
       });
       expect(typeof (rows[0]?.data as { nextRun?: unknown }).nextRun).toBe("string");
-      expect(rows[1]).toMatchObject({ state: "paused", data: { paused: true, nextRun: null, model: null, effort: null } });
+      expect(rows[1]).toMatchObject({ state: "paused", data: { paused: true, nextRun: null, agent: null, model: null, effort: null } });
       // The bot row no longer carries them.
       const botRow = (await views.list("bot")).rows.find((entry) => entry.id === "default");
       expect(botRow?.data).not.toHaveProperty("scheduled");

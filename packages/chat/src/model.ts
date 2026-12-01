@@ -235,9 +235,10 @@ export function deliveryOf(value: unknown): DeliveryData | undefined {
 
 /** The scheduled prompt that opened a chat: its bot and the entry's name. */
 export interface ScheduledChat {
-  readonly [key: string]: string;
   readonly bot: string;
   readonly entry: string;
+  /** The routine object whose run this is (`bot-routine:<id>`), when its plugin knows it. */
+  readonly routineId?: string | undefined;
 }
 
 /** The scheduled origin a stored chat names, if it has one. */
@@ -245,7 +246,13 @@ export function scheduledChatOf(value: unknown): ScheduledChat | undefined {
   if (!isRecord(value)) return undefined;
   if (typeof value.bot !== "string" || value.bot.length === 0) return undefined;
   if (typeof value.entry !== "string" || value.entry.length === 0) return undefined;
-  return { bot: value.bot, entry: value.entry };
+  return {
+    bot: value.bot,
+    entry: value.entry,
+    ...(typeof value.routineId === "string" && value.routineId.length > 0
+      ? { routineId: value.routineId }
+      : {}),
+  };
 }
 
 /** The hashes of the notes a chat's session last saw, keyed by the note's name. */

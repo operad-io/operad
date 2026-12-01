@@ -410,17 +410,24 @@ describe("the telegram source", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain("not set up");
     expect(lines[0]).toContain("operad secret set telegram token");
+    expect(lines[0]).not.toContain("restart");
     expect(w.logs).toEqual([]);
     await w.close();
   });
 
-  test("the check reports a missing token as not set up, and passes with one", async () => {
-    const w = await world({ users: [42] });
+  test("the check reports the token and the users as missing, and nothing once both are set", async () => {
+    const w = await world({ users: [] });
     const check = createTelegramPlugin().check;
     if (check === undefined) throw new Error("the plugin has no check");
-    expect(await check(w.ctx)).toBe("the token is set");
+    expect(await check(w.ctx)).toMatchObject({ missing: [{ name: "users" }] });
     await w.ctx.secrets.delete(TOKEN_SECRET);
-    expect(await check(w.ctx)).toMatchObject({ missing: [{ name: "token" }] });
+    const both = await check(w.ctx);
+    expect(both).toMatchObject({ missing: [{ name: "token" }, { name: "users" }] });
+    // The descriptions reach a bot and a client's page, which name no command.
+    if (typeof both !== "object") throw new Error("the check returned no list");
+    expect(both.missing.map((item) => item.description).join(" ")).not.toContain("operad ");
+    await w.ctx.secrets.set(TOKEN_SECRET, "1:token");
+    expect(await check({ ...w.ctx, settings: { users: [42] } })).toEqual({ note: "the token is set", missing: [] });
     await w.close();
   });
 
@@ -473,6 +480,9 @@ describe("the telegram source", () => {
       announce = resolve;
     });
     const api = {
+      async getMe(): Promise<{ readonly username: string }> {
+        return { username: "test_bot" };
+      },
       async getUpdates(): Promise<readonly []> {
         polls += 1;
         announce?.();

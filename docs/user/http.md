@@ -563,6 +563,7 @@ Markdown:
   "effort": "high",
   "paused": false,
   "builtin": false,
+  "running": false,
   "nextRun": "2026-01-02T08:00:00.000Z",
   "lastResult": "done",
   "lastSummary": "Collected 12 items.",
@@ -575,14 +576,16 @@ zone, so a client in another zone uses that zone, not its own, to preview a next
 run while the user edits; `nextRun` is already an absolute time. `agent`, `model` and
 `effort` are `null` when the routine leaves them to the bot. `nextRun` is an ISO
 time, or `null` when the routine is paused or has no next run within two years.
-`lastResult` is `done`, `nothing to report` or `failed`, and `null` before the
+`running` is `true` while one of its runs is active; the row's `running` flag is
+then also `true` and its `mark` is `running`. `lastResult` is `done`, `nothing to report`, `failed` or `stopped`, and `null` before the
 first run or while one is running; `lastSummary` is the reply's short summary.
 For the built-in Dreaming, `builtin` is `true` and `prompt`, `agent`, `model` and
 `effort` are left out.
 
 The page's sections are `routine` (the prompt, schedule and last result) and one
 `run-<id>` per run of the last 30 days, newest first, each with that run's
-process and result. The actions are `bot:edit` (optional `schedule`, `prompt`,
+process and result. While a run is in progress it is the first section, and it
+is `live` until its result is recorded. The actions are `bot:edit` (optional `schedule`, `prompt`,
 `agent`, `model`, `effort`), `bot:pause`, `bot:resume`, `bot:run-now` and `bot:remove` on
 the routine, and `bot:schedule-add` on the bot, which takes `name`, `schedule`,
 `prompt` and the optional fields (`agent`, `model`, `effort`, `paused`); the older `bot:schedule-edit`,
@@ -613,8 +616,8 @@ has none.
 A run of a routine is not a chat. Its record has an `R-` id and `state`
 `run`, so it is in neither the open nor the closed chat list, and a client shows
 it only as a section of the routine's page. The record carries `data.scheduled`,
-which names its bot and the routine, and `data.run`. Every chat a person has has
-neither.
+which names its bot, the routine's name and the routine object's id
+(`routineId`), and `data.run`. Every chat a person has has neither.
 
 A chat bound to channels carries `data.channels`, the list of channel names as strings (for example `telegram:<id>`); a client shows a Telegram badge when one starts with `telegram:`. An unbound chat has no `data.channels`.
 

@@ -1850,6 +1850,15 @@ resume window`. Rows are append-only, so the old lines stay as history.
 |---|---|---|---|
 | T-0890-M19 | packages/engine/src/plugin/registry.ts | a process without a plugin switch, such as an agent's tools server, answered an approval as switched instead of refusing it | `a plugin change a bot's chat proposes > an agent the owner lets approve switches no plugin from its tools process` |
 
+## T-0918
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0918-M1 | packages/engine/src/views/presentation.ts | a plugin's own running flag was dropped from a list row | `the running view names the object and times the step > a plugin's own running flag marks a row running although no run is on the object` (`packages/engine/test/views/running.test.ts`) |
+| T-0918-M2 | packages/engine/src/views/presentation.ts | a plugin's own running flag was dropped from a page row | `the running view names the object and times the step > a plugin's own running flag marks a row running although no run is on the object` (`packages/engine/test/views/running.test.ts`) |
+| T-0918-M3 | packages/engine/src/views/presentation.ts | a change did not announce the other objects its view names | `the running view names the object and times the step > a change of one object announces the other object its view names` (`packages/engine/test/views/running.test.ts`) |
+| T-0918-M4 | packages/engine/src/plugin/validate.ts | a view's `growthObjects` of any type was accepted | `plugin registry validation > rejects a views growthObjects that is not a function` (`packages/engine/test/plugin/validate.test.ts`) |
+
 ## T-0915 — the Windows process layer, part 1
 
 | id | file | mutation | failing test |
