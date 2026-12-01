@@ -41,6 +41,7 @@ import {
   type RoutineRun,
   type ScheduledPrompt,
 } from "./schedule.ts";
+import { agentHostOf } from "./routine-agent.ts";
 
 /** What the built-in memory tidy is called. */
 export const DREAMING_NAME = "Dreaming";
@@ -64,6 +65,8 @@ export type RoutineResult = "done" | "nothing to report" | "failed";
 
 /** How the last run of a routine ended; null before the first run and while one is running. */
 export function lastResultOf(entry: ScheduledPrompt): RoutineResult | null {
+  // A firing that started no run, also one recorded before it joined the history.
+  if (entry.last?.failed === true && entry.last.runId === undefined) return "failed";
   const latest = (entry.runs ?? []).at(-1);
   if (latest !== undefined) {
     if (latest.status === "running") return null;
@@ -100,7 +103,9 @@ function routineRow(object: StoredObject): ObjectRow {
     paused: entry.paused,
     builtin,
     timeZone: zone(),
-    ...(builtin ? {} : { prompt: entry.prompt, model: entry.model ?? null, effort: entry.effort ?? null }),
+    ...(builtin
+      ? {}
+      : { prompt: entry.prompt, agent: entry.agent ?? null, model: entry.model ?? null, effort: entry.effort ?? null }),
   };
   return {
     id: object.id,
@@ -162,6 +167,8 @@ function pageMarkdown(object: StoredObject): string {
     );
   } else {
     lines.push(`Prompt: ${markdownText(entry.prompt)}`);
+    lines.push(`Agent: ${entry.agent === undefined ? "the bot's agent" : markdownText(entry.agent)}`);
+    if (entry.model !== undefined) lines.push(`Model: ${markdownText(entry.model)}`);
   }
   lines.push(
     `Schedule: ${markdownCode(entry.schedule)} (${zone()})${entry.paused ? ", paused" : next === null ? "" : `, next run ${localStamp(next)}`}`,
@@ -232,7 +239,8 @@ const editArgs: ActionArgsSchema = {
       minLength: 1,
       description: "What the routine asks the agent each time it runs.",
     },
-    model: { type: "string", description: "The model a run uses; an empty value clears it." },
+    agent: { type: "string", description: "The agent a run uses; an empty value clears it, and the bot's agent is used." },
+    model: { type: "string", description: "The model a run uses, one the routine's agent lists; an empty value clears it." },
     effort: { type: "string", description: "The effort a run uses; an empty value clears it." },
   },
   additionalProperties: false,
@@ -246,7 +254,8 @@ export const routineActions: readonly ActionTypeDefinition[] = [
     args: editArgs,
     when: editable,
     why: editableWhy,
-    run: async (ctx, args) => editRoutine(ctx.store, botOf(ctx.object), nameOf(ctx.object), args as unknown as EditInput),
+    run: async (ctx, args) =>
+      editRoutine(ctx.store, botOf(ctx.object), nameOf(ctx.object), args as unknown as EditInput, agentHostOf(ctx)),
   },
   {
     name: "pause",

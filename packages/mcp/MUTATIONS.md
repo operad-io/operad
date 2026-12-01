@@ -245,3 +245,6 @@ All fail in `packages/mcp/test/web-proxy.test.ts`.
 | T-0893-M21 | packages/mcp/src/web-socks.ts | a host name too long to send was accepted | `a web read through a SOCKS5 proxy > refuses a host name too long to send, also from a redirect` |
 | T-0893-M22 | packages/mcp/src/web-socks.ts | an answer with an unknown kind of address was taken for an IPv4 one | `a web read through a SOCKS5 proxy > refuses a success answer with an unknown kind of address or with more after it` |
 | T-0893-M23 | packages/mcp/src/web-socks.ts | bytes after the proxy's answer were accepted | `a web read through a SOCKS5 proxy > refuses a success answer with an unknown kind of address or with more after it` |
+| T-0898-M16 | packages/mcp/src/tools.ts | an unknown verb's refusal did not list the plugin's verbs | `the command tool and a verb it does not know > is refused with the plugin's verbs, each with its usage` |
+| T-0898-M17 | packages/mcp/src/tools.ts | `help` was refused like any unknown verb | `the command tool and a verb it does not know > help, --help and -h answer the verbs without an error` |
+| T-0898-M18 | packages/mcp/src/tools.ts | `--help` as a declared verb's argument ran the command | `the command tool and a verb it does not know > --help as a declared verb's only argument answers its usage and runs nothing` |
