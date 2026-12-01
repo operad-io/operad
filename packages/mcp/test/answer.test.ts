@@ -95,7 +95,7 @@ async function asking(): Promise<{
   return { home, log, runId: info.runId, done, grace, item, list };
 }
 
-async function answer(tools: McpTools, item: PendingItem, choice: string) {
+async function callAnswer(tools: McpTools, item: PendingItem, choice: string) {
   const result = await tools.call("answer", { runId: item.runId, waitId: item.waitId, choice });
   return { isError: result.isError, text: result.content[0]?.text ?? "" };
 }
@@ -108,7 +108,7 @@ describe("a question meant for the person", () => {
       try {
         expect(run.item.choices).toEqual(PERMISSION);
         for (const choice of PERMISSION) {
-          const refused = await answer(tools, run.item, choice);
+          const refused = await callAnswer(tools, run.item, choice);
           expect(refused.isError).toBe(true);
           expect(refused.text).toContain("the owner answers it");
         }
@@ -132,7 +132,7 @@ describe("a question meant for the person", () => {
     try {
       const item = (await run.list())[0];
       if (item === undefined) throw new Error("no wait is pending");
-      const refused = await answer(tools, item, item.choices[0] ?? "");
+      const refused = await callAnswer(tools, item, item.choices[0] ?? "");
       expect(refused.isError).toBe(true);
       expect(refused.text).toContain("the owner answers it");
       expect(await personInputs(run.log)).toBe(0);
