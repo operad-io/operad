@@ -9,7 +9,9 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cleanupTempRoots, tempRoot } from "../../../process/test/support.ts";
-import { serveWorker, settleRuntimeCredentials, type WorkerHooks } from "../../src/worker.ts";
+import { loadPi, findPi, type PiLibrary } from "../../src/pi-install.ts";
+import type { WorkerInput } from "../../src/protocol.ts";
+import { runWorker, serveWorker, settleRuntimeCredentials, type WorkerHooks } from "../../src/worker.ts";
 import { FakeProvider } from "../fake-provider.ts";
 
 const madeRoots: string[] = [];
@@ -56,8 +58,7 @@ interface Run {
   readonly asked: readonly string[];
 }
 
-async function run(input: Record<string, unknown>): Promise<Run> {
-  const asked: string[] = [];
+async function providerHooks(asked: string[]): Promise<WorkerHooks> {
   const fake = new FakeProvider();
   fake.enqueue({ text: "hi" });
   // The fake's stream, taken from its registration and put in place of each real
@@ -68,8 +69,16 @@ async function run(input: Record<string, unknown>): Promise<Run> {
       taken.config = config;
     },
   } as unknown as Parameters<FakeProvider["register"]>[0]);
-  const hooks: WorkerHooks = {
+  return {
     async registerProviders(runtime) {
+      // registerProvider starts an untracked refresh that reads auth.json.
+      const refreshes: Promise<unknown>[] = [];
+      const refresh = Reflect.get(runtime, "refresh") as (options: unknown) => Promise<unknown>;
+      Reflect.set(runtime, "refresh", (options: unknown) => {
+        const started = refresh.call(runtime, options);
+        refreshes.push(started.catch(() => undefined));
+        return started;
+      });
       for (const [provider, api] of [
         ["openai-codex", "openai-codex-responses"],
         ["anthropic", "anthropic-messages"],
@@ -84,11 +93,14 @@ async function run(input: Record<string, unknown>): Promise<Run> {
           },
         });
       }
-      // registerProvider starts an untracked refresh that reads auth.json; a
-      // later refresh waits for that read's lock to be released.
-      await runtime.refresh({ allowNetwork: false });
+      await Promise.all(refreshes);
     },
   };
+}
+
+async function run(input: Record<string, unknown>): Promise<Run> {
+  const asked: string[] = [];
+  const hooks = await providerHooks(asked);
   let written = "";
   await serveWorker(
     new Blob([JSON.stringify(input)]).stream(),
@@ -173,15 +185,73 @@ describe("a run that names no model", () => {
 });
 
 test("the worker waits for pi's pending credential write", async () => {
+  const input = await setup({ "openai-codex": OAUTH });
+  const asked: string[] = [];
+  const hooks = await providerHooks(asked);
+  let release = (): void => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let begin = (): void => {};
+  const settling = new Promise<void>((resolve) => {
+    begin = resolve;
+  });
+  const real = await loadPi(findPi(DEV_PI));
+  const realRuntime = Reflect.get(real, "ModelRuntime") as {
+    create(options: object): Promise<object>;
+  };
+  const fake = {
+    ...real,
+    ModelRuntime: {
+      async create(options: object): Promise<object> {
+        const runtime = await realRuntime.create(options);
+        return new Proxy(runtime, {
+          get(target, property) {
+            if (property === "settleCredentialWrites") {
+              return async (): Promise<void> => {
+                begin();
+                await gate;
+              };
+            }
+            const value = Reflect.get(target, property, target);
+            return typeof value === "function" ? value.bind(target) : value;
+          },
+        });
+      },
+    },
+  } as PiLibrary;
+  let returned = false;
+  const running = runWorker(
+    input as unknown as WorkerInput,
+    { line: () => undefined, log: () => undefined },
+    new AbortController().signal,
+    { ...hooks, pi: fake },
+  ).then((code) => {
+    returned = true;
+    return code;
+  });
+  await settling;
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(returned).toBe(false);
+  release();
+  expect(await running).toBe(0);
+  expect(returned).toBe(true);
+  expect(asked.length).toBeGreaterThan(0);
+});
+
+test("the credential fallback waits for settled()", async () => {
   let release = (): void => {};
   const write = new Promise<void>((resolve) => {
     release = resolve;
   });
   let written = false;
   const runtime = {
-    async settleCredentialWrites(): Promise<void> {
-      await write;
-      written = true;
+    credentials: {
+      async settled(): Promise<void> {
+        await write;
+        written = true;
+      },
     },
   };
   let finished = false;

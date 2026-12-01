@@ -51,7 +51,7 @@ import {
   type WorkerPorts,
 } from "@operad-io/harness-process";
 import { authFileProviders } from "./auth-file.ts";
-import { findPi, loadPi, loadPiDefaultModels, signInCommandFor } from "./pi-install.ts";
+import { findPi, loadPi, loadPiDefaultModels, signInCommandFor, type PiLibrary } from "./pi-install.ts";
 import {
   DEFAULT_CACHE_TTL_MS,
   DEFAULT_KEEP_TURNS,
@@ -109,6 +109,8 @@ export interface SeenResources {
 }
 
 export interface WorkerHooks {
+  /** Replaces the loaded pi library; the tests use it for a fake runtime. */
+  pi?: PiLibrary | undefined;
   /** Registers extra model providers; the tests use it for the fake model. */
   registerProviders?(runtime: ModelRuntime): void | Promise<void>;
   /** The clock for tool call times, in epoch milliseconds; the tests inject one. */
@@ -328,7 +330,7 @@ export async function runWorker(
       ...(input.piHome === undefined ? {} : { home: input.piHome }),
     });
     io.log(`pi ${install.version} loaded from ${install.dir}`);
-    pi = await loadPi(install);
+    pi = hooks.pi ?? (await loadPi(install));
   } catch (error) {
     const message = messageOf(error);
     io.line(failure("model_error", message));
