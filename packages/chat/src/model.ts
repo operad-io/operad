@@ -261,6 +261,12 @@ export function scheduledChatOf(value: unknown): ScheduledChat | undefined {
 /** The harness session references a chat keeps, one per agent it has used. */
 export type ChatSessions = Readonly<Record<string, string>>;
 
+/**
+ * The id of the last message each agent's session has seen, by agent name; it
+ * is kept beside that agent's session reference and never shown.
+ */
+export type ChatCursors = Readonly<Record<string, string>>;
+
 /** The hashes of the notes a chat's session last saw, keyed by the note's name. */
 export interface ChatNoteHashes {
   /** The harness session the hashes belong to; absent for a session with no reference yet. */
@@ -298,6 +304,8 @@ export interface ChatData {
    * belongs to its current agent.
    */
   readonly session?: ChatSessions | undefined;
+  /** The last message each agent's session has seen, by agent name; never shown. */
+  readonly cursor?: ChatCursors | undefined;
   /** The working directory the session's starting text was built for; never shown. */
   readonly contextCwd?: string | undefined;
   /** The hashes of the notes this session last saw; never shown. */
@@ -978,6 +986,23 @@ export function sessionOf(chat: ChatData, agent: string = chat.harness): string 
   return chat.session?.[agent];
 }
 
+/** A chat's cursors without the one of `agent`. */
+export function withoutCursor(cursors: ChatCursors | undefined, agent: string): ChatCursors | undefined {
+  if (cursors === undefined) return undefined;
+  const kept = Object.fromEntries(Object.entries(cursors).filter(([name]) => name !== agent));
+  return Object.keys(kept).length === 0 ? undefined : kept;
+}
+
+/** The cursors a chat stores, keeping only an id for a named agent. */
+function cursorsOf(value: unknown): ChatCursors | undefined {
+  if (!isRecord(value)) return undefined;
+  const cursors: Record<string, string> = {};
+  for (const [agent, id] of Object.entries(value)) {
+    if (agent.length > 0 && typeof id === "string" && id.length > 0) cursors[agent] = id;
+  }
+  return Object.keys(cursors).length === 0 ? undefined : cursors;
+}
+
 function noteHashesOf(value: unknown): ChatNoteHashes | undefined {
   if (!isRecord(value) || !isRecord(value.files)) return undefined;
   const files: Record<string, string> = {};
@@ -992,12 +1017,13 @@ function noteHashesOf(value: unknown): ChatNoteHashes | undefined {
 
 /** The chat fields of a stored object, with the lists and the access level defaulted. */
 export function chatData(data: Readonly<Record<string, unknown>>): ChatData {
-  const { session: storedSession, ...rest } = data;
+  const { session: storedSession, cursor: storedCursor, ...rest } = data;
   const tokens = usageTokensOf(data.tokens);
   const scheduled = scheduledChatOf(data.scheduled);
   const noteHashes = noteHashesOf(data.noteHashes);
   const harness = typeof data.harness === "string" ? data.harness : "";
   const sessions = sessionsOf(storedSession, harness);
+  const cursors = cursorsOf(storedCursor);
   const accessDefault = isAccessLevel(data.accessDefault)
     ? data.accessDefault
     : fallbackAccessLevel(data);
@@ -1008,6 +1034,7 @@ export function chatData(data: Readonly<Record<string, unknown>>): ChatData {
     ...rest,
     harness,
     ...(sessions === undefined ? {} : { session: sessions }),
+    ...(cursors === undefined ? {} : { cursor: cursors }),
     cwd: typeof data.cwd === "string" ? data.cwd : "",
     access: isRecord(data.access) ? (data.access as Record<string, JsonValue>) : {},
     accessLevel,
@@ -1681,6 +1708,30 @@ export interface AgentHandover {
 }
 
 /**
+ * The labelled transcript of the chat's messages after `since`, verbatim, with
+ * the messages still unanswered left to the prompt that follows it.
+ */
+function handoverTranscript(
+  messages: readonly Message[],
+  since: number,
+  pending: ReadonlySet<string>,
+): string {
+  const said = messages.filter(
+    (message) =>
+      message.sequence > since &&
+      (message.role === "user" || message.role === "assistant") &&
+      !(message.role === "user" && pending.has(message.id)),
+  );
+  return said.length === 0
+    ? ""
+    : [
+        "[Earlier conversation in this chat]",
+        ...said.map((message) => `${message.role === "assistant" ? "Assistant" : "Person"}:\n${message.text}`),
+        "[End of earlier conversation]",
+      ].join("\n\n");
+}
+
+/**
  * The handover of a change of agent, while its new session still needs one: the
  * transcript of the session in force, until a reply or a brief follows the
  * change. Undefined after another `/new`, after a reply, or once a brief exists.
@@ -1728,21 +1779,43 @@ export function agentHandover(
   const fromAgent = lastReply?.from.via || firstFrom || changeFrom;
   const fromSession = (fromAgent === undefined ? undefined : chat?.session?.[fromAgent]) ?? lastReply?.session;
   const pending = new Set(unanswered(messages, facts).map((message) => message.id));
-  const said = messages.filter(
-    (message) =>
-      message.sequence > sinceNew &&
-      (message.role === "user" || message.role === "assistant") &&
-      !(message.role === "user" && pending.has(message.id)),
-  );
-  const text =
-    said.length === 0
-      ? ""
-      : [
-          "[Earlier conversation in this chat]",
-          ...said.map((message) => `${message.role === "assistant" ? "Assistant" : "Person"}:\n${message.text}`),
-          "[End of earlier conversation]",
-        ].join("\n\n");
+  const text = handoverTranscript(messages, sinceNew, pending);
   return { sequence: start.sequence, fromAgent, fromSession, to, text };
+}
+
+/** A switch back to an agent whose session the chat still holds, with the messages it has not seen. */
+export interface CursorHandover {
+  readonly agent: string;
+  readonly session: string;
+  /** The id of the last message that session has seen. */
+  readonly cursor: string;
+  /** The chat's messages and replies after the cursor, verbatim. */
+  readonly text: string;
+}
+
+/**
+ * What a switch back to an earlier agent resumes: its own session and the
+ * chat's messages and replies after its cursor. Undefined unless a change of
+ * agent waits for its first reply and the chat holds both that agent's session
+ * reference and a cursor that names a message of this chat.
+ */
+export function cursorHandover(
+  messages: readonly Message[],
+  facts: readonly PluginFact[],
+  chat: Pick<ChatData, "session" | "cursor">,
+): CursorHandover | undefined {
+  const start = sessionStart(facts);
+  if (start.kind !== "agent") return undefined;
+  const change = [...facts].reverse().find((fact) => fact.type === AGENT_FACT && fact.sequence === start.sequence);
+  if (change === undefined) return undefined;
+  const agent = typeof change.data.to === "string" ? change.data.to : "";
+  const session = chat.session?.[agent];
+  const cursor = chat.cursor?.[agent];
+  if (session === undefined || cursor === undefined) return undefined;
+  const seen = messages.find((message) => message.id === cursor);
+  if (seen === undefined) return undefined;
+  const pending = new Set(unanswered(messages, facts).map((message) => message.id));
+  return { agent, session, cursor, text: handoverTranscript(messages, seen.sequence, pending) };
 }
 
 /** Whether a change of agent has not had its first reply by the chat's current agent yet. */

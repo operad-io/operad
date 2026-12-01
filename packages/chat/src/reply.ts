@@ -58,9 +58,11 @@ import {
   type ChatData,
   type ChatNoteHashes,
   type ChatRead,
+  type CursorHandover,
   type Entry,
   chatRef,
   currentSession,
+  cursorHandover,
   startsAfterNew,
   ENTRY_FACT,
   latestRunOf,
@@ -75,6 +77,8 @@ import {
   takenIds,
   unanswered,
   usageOf,
+  withoutCursor,
+  withoutSession,
   worseQuality,
   timingsOf,
   memoryShownOf,
@@ -106,7 +110,15 @@ async function syncChat(
   const stored = chatData(fresh.data);
   const activeAgent = agent ?? stored.harness;
   const next: Record<string, unknown> = { ...fresh.data };
-  if (session !== undefined) next.session = { ...(stored.session ?? {}), [activeAgent]: session };
+  const recorded = readChat(ctx.store, id);
+  if (session !== undefined) {
+    next.session = { ...(stored.session ?? {}), [activeAgent]: session };
+    // The last message this agent's session has seen is the reply it just wrote.
+    const reply = recorded.messages.findLast(
+      (message) => message.role === "assistant" && message.from.via === activeAgent,
+    );
+    if (reply !== undefined) next.cursor = { ...(stored.cursor ?? {}), [activeAgent]: reply.id };
+  }
   if (contextCwd !== undefined) next.contextCwd = contextCwd;
   if (noteHashes !== undefined) next.noteHashes = noteHashes;
   let micros: number | undefined;
@@ -114,7 +126,6 @@ async function syncChat(
   let costMissing = false;
   let tokens: UsageTokens | undefined;
   let tokensMissing = false;
-  const recorded = readChat(ctx.store, id);
   for (const message of recorded.messages) {
     if (message.role !== "assistant") continue;
     // A reply of an agent the chat has left does not name the model in force now.
@@ -160,6 +171,26 @@ async function syncChat(
   if (tokens !== undefined) next.tokens = tokens;
   if (tokens !== undefined && tokensMissing) next.tokensIncomplete = true;
   else if (tokens !== undefined) delete next.tokensIncomplete;
+  if (JSON.stringify(next) !== JSON.stringify(fresh.data)) {
+    await ctx.store.put(CHAT_TYPE, id, next, "step:chat/reply");
+  }
+}
+
+/**
+ * Drops an agent's session reference and cursor, for a session the harness says
+ * it cannot resume: the next reply starts a new session instead.
+ */
+async function forgetSession(ctx: StepContext, id: string, agent: string): Promise<void> {
+  const fresh = await ctx.store.get(CHAT_TYPE, id);
+  if (fresh === undefined) return;
+  const stored = chatData(fresh.data);
+  const sessions = withoutSession(stored.session, agent);
+  const cursors = withoutCursor(stored.cursor, agent);
+  const next: Record<string, unknown> = { ...fresh.data };
+  if (sessions === undefined) delete next.session;
+  else next.session = sessions;
+  if (cursors === undefined) delete next.cursor;
+  else next.cursor = cursors;
   if (JSON.stringify(next) !== JSON.stringify(fresh.data)) {
     await ctx.store.put(CHAT_TYPE, id, next, "step:chat/reply");
   }
@@ -1769,11 +1800,22 @@ async function replyOnce(
     read = readChat(ctx.store, object.id);
   }
   const dueHandover = agentHandover(read.messages, read.facts, chat);
-  if (dueHandover !== undefined && dueHandover.fromSession !== undefined) {
+  // A switch back to an agent whose session and cursor the chat still holds
+  // resumes that session with only the messages it has not seen. When that gap
+  // is too long, or its window is unknown, the change starts a new session as
+  // any other change does.
+  let resumeBack: CursorHandover | undefined;
+  if (dueHandover !== undefined) {
     const window = await contextWindowOf(ctx, chat);
-    // A transcript longer than half the new agent's window, or one whose window
-    // is unknown, is handed over as the brief `/new <goal>` makes instead.
-    if (window === undefined || transcriptTokens(dueHandover.text) > window / 2) {
+    const back = cursorHandover(read.messages, read.facts, chat);
+    if (back !== undefined && window !== undefined && transcriptTokens(back.text) <= window / 2) {
+      resumeBack = back;
+    } else if (
+      dueHandover.fromSession !== undefined &&
+      (window === undefined || transcriptTokens(dueHandover.text) > window / 2)
+    ) {
+      // A transcript longer than half the new agent's window, or one whose window
+      // is unknown, is handed over as the brief `/new <goal>` makes instead.
       if (ctx.runStep === undefined) return failedReply(ctx, object.id, "host", "the agent could not be started", undefined);
       await makeBrief(ctx, object, chat, ctx.runStep, read.facts, {
         goal: "",
@@ -1915,12 +1957,19 @@ async function replyOnce(
   };
 
   const resumed = isRecord(params) ? params : {};
+  const explicit = typeof resumed.resumeSession === "string" ? resumed.resumeSession : undefined;
   const pendingAgentChange = agentChangePending(chat, messages, read.facts);
-  const session = pendingAgentChange
-    ? currentSession(chat, messages, read.facts)
-    : typeof resumed.resumeSession === "string"
-      ? resumed.resumeSession
-      : currentSession(chat, messages, read.facts);
+  // An answer that came back resumes the session the waiting round named, even
+  // after a switch back; any other explicit session loses to the change.
+  const continuing = explicit !== undefined && explicit === resumeBack?.session;
+  const session =
+    resumeBack !== undefined
+      ? explicit === resumeBack.session
+        ? explicit
+        : resumeBack.session
+      : pendingAgentChange
+        ? currentSession(chat, messages, read.facts)
+        : explicit ?? currentSession(chat, messages, read.facts);
   // The context the last reply in this session ended with; a smaller one after
   // this reply means the agent compacted the session.
   const previousUsed = lastContextUsed(messages, session);
@@ -2090,11 +2139,16 @@ async function replyOnce(
   }
 
   const sessionFacts = (locked as ChatRead | undefined)?.facts ?? read.facts;
-  const handover = session === undefined ? agentHandover(messages, sessionFacts, chat) : undefined;
+  const handoverText =
+    resumeBack !== undefined && !continuing
+      ? resumeBack.text
+      : session === undefined
+        ? agentHandover(messages, sessionFacts, chat)?.text
+        : undefined;
   const sessionContext = contextFor(chat, live, session);
   const context =
-    handover !== undefined && handover.text.length > 0
-      ? [sessionContext, handover.text]
+    handoverText !== undefined && handoverText.length > 0
+      ? [sessionContext, handoverText]
           .filter((part): part is string => part !== undefined && part.length > 0)
           .join("\n\n")
       : sessionContext;
@@ -2210,6 +2264,14 @@ async function replyOnce(
   // From here on the harness can no longer take a message: one that arrives
   // now stays unanswered and is answered by the next round.
   await closeMidRun();
+
+  // A switch back resumed a session the harness no longer has. The chat drops
+  // that reference and cursor, and the next round starts a new session as any
+  // other change does, with the transcript or the brief.
+  if (resumeBack !== undefined && outcome.result !== "done" && failureOf(outcome).reason === "session_missing") {
+    await forgetSession(ctx, object.id, chat.harness);
+    return { result: "more", data: { sessionLost: true } };
+  }
 
   if (outcome.result === "waiting") {
     await recordEntries(ctx, object.id, folded, { stopped: true });
