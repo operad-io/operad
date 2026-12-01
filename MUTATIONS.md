@@ -246,3 +246,10 @@ passing after it.
 | T-0857-M15 | scripts/test-registry.ts | a `serve` behind flags of its program was not looked at | `a test and the package registry > a serve behind flags of its program is refused` (scripts/test/test-registry.test.ts) |
 | T-0857-M16 | scripts/test-registry.ts | the preload did not keep the machine's registry for a child that opts in | `a test and the package registry > the preload keeps the registry the machine configures for a child that opts in` (scripts/test/test-registry.test.ts) |
 | T-0907-M1 | .gitattributes | `eol=lf` removed from the `*` rule | `the repository's .gitattributes > a checkout with core.autocrlf=true writes LF and keeps a fixture's CRLF` (`scripts/test/gitattributes.test.ts`) |
+
+## T-0914 — follow-ups from the Windows process layer design
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0914-M1 | scripts/windows-job-spike.ts | a `git` one level deeper was looked beside only, as before | `where the Windows spike looks for Git's sh > two levels above a git in mingw64` (scripts/test/windows-job-spike.test.ts) |
+| T-0914-M2 | scripts/windows-job-spike.ts | the folder two levels up was a candidate for every `git` | `where the Windows spike looks for Git's sh > never outside the folder of an installation that has git in cmd` (scripts/test/windows-job-spike.test.ts) |

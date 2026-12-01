@@ -18,7 +18,7 @@ import { dlopen, FFIType, ptr, type Pointer } from "bun:ffi";
 import { existsSync } from "node:fs";
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { dirname, join } from "node:path";
+import { win32 } from "node:path";
 import { createInterface } from "node:readline";
 
 const KILL_ON_JOB_CLOSE = 0x2000;
@@ -32,6 +32,8 @@ const QUERY = 0x4;
 const TERMINATE = 0x8;
 const PROCESS_TERMINATE = 0x1;
 const PROCESS_SET_QUOTA = 0x100;
+const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+const MOST_PATH = 32_768;
 const MOST_PIDS = 256;
 const WAIT_MS = 5000;
 const SELF = import.meta.path;
@@ -49,6 +51,7 @@ function loadKernel() {
     AssignProcessToJobObject: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
     TerminateJobObject: { args: [FFIType.ptr, FFIType.u32], returns: FFIType.i32 },
     CloseHandle: { args: [FFIType.ptr], returns: FFIType.i32 },
+    QueryFullProcessImageNameW: { args: [FFIType.ptr, FFIType.u32, FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
     GetLastError: { args: [], returns: FFIType.u32 },
   }).symbols;
 }
@@ -101,6 +104,21 @@ function members(kernel: Kernel, job: Pointer): readonly number[] {
   const view = new DataView(list.buffer);
   const count = view.getUint32(4, true);
   return Array.from({ length: count }, (_, index) => Number(view.getBigUint64(8 + 8 * index, true)));
+}
+
+/** The program file of a process, or undefined when Windows does not say. */
+function image(kernel: Kernel, pid: number): string | undefined {
+  const handle = kernel.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+  if (handle === null) return undefined;
+  try {
+    const path = Buffer.alloc(2 * MOST_PATH);
+    // In: the room in characters. Out: the length of the path.
+    const length = new Uint32Array([MOST_PATH]);
+    if (kernel.QueryFullProcessImageNameW(handle, 0, ptr(path), ptr(length)) === 0) return undefined;
+    return path.toString("utf16le", 0, 2 * (length[0] ?? 0));
+  } finally {
+    kernel.CloseHandle(handle);
+  }
 }
 
 function isLive(pid: number): boolean {
@@ -176,6 +194,14 @@ function parent(then: "stay" | "exit"): void {
     if (then === "exit") process.exit(0);
   });
   stayAlive();
+}
+
+/** Runs a program and writes one line when it has exited. */
+function reporter(command: readonly string[]): void {
+  const [program, ...args] = command;
+  if (program === undefined) throw new Error("no command");
+  const child = spawn(program, args, { env: process.env, windowsHide: true, stdio: ["ignore", "inherit", "inherit"] });
+  child.once("exit", () => process.stdout.write("{}\n"));
 }
 
 /** Owns a job and a tree in it, so the host can kill the owner alone. */
@@ -274,26 +300,44 @@ async function ownerDies(): Promise<void> {
   check("killing the owner alone ends its tree, the detached one too", await gone(pids));
 }
 
+/**
+ * Where `sh.exe` may be for a `git.exe`: in the installation's `bin`.
+ * `git.exe` sits in the installation's `cmd` or `bin`, or one level deeper, as
+ * in `mingw64\bin`.
+ */
+export function shellCandidates(git: string): readonly string[] {
+  const directory = win32.dirname(git);
+  const beside = win32.join(directory, "..", "bin", "sh.exe");
+  const system = win32.basename(win32.dirname(directory));
+  if (!/^(mingw32|mingw64|clangarm64)$/i.test(system)) return [beside];
+  return [beside, win32.join(directory, "..", "..", "bin", "sh.exe")];
+}
+
 async function gitShell(kernel: Kernel): Promise<void> {
-  // `git.exe` sits in the installation's `cmd` or `bin`; `sh.exe` in its `bin`.
   const git = Bun.which("git");
-  const sh = git === null ? undefined : join(dirname(git), "..", "bin", "sh.exe");
-  if (sh === undefined || !existsSync(sh)) {
-    check("Git's sh was found", false, sh ?? "no git on PATH");
+  const candidates = git === null ? [] : shellCandidates(git);
+  const sh = candidates.find((candidate) => existsSync(candidate));
+  if (sh === undefined) {
+    check("Git's sh was found", false, git === null ? "no git on PATH" : candidates.join(", "));
     return;
   }
   const name = `Global\\operad-spike-${randomUUID()}`;
   const job = createJob(kernel, name);
-  const script = "(sleep 60 >/dev/null 2>&1 &); echo '{}'";
-  const child = role(["launcher", name, sh, "-c", script]);
+  const script = "(sleep 60 >/dev/null 2>&1 &)";
+  const child = role(["launcher", name, process.execPath, SELF, "reporter", sh, "-c", script]);
   const first = child.pid ?? 0;
   started.add(first);
+  // The line comes when the shell has exited; its background `sleep` may still be starting.
   await report(child);
-  // The shell ends; what it left must remain in the job, beside the launcher.
-  await Bun.sleep(1000);
+  const isSleep = (pid: number): boolean => image(kernel, pid)?.toLowerCase().endsWith("\\sleep.exe") === true;
+  const held = await until(() => members(kernel, job).some(isSleep));
   const left = members(kernel, job).filter((pid) => pid !== first);
   for (const pid of left) started.add(pid);
-  check("what Git's sh leaves in the background stays in the job", left.length > 0, left.join(","));
+  check(
+    "the sleep that Git's sh leaves in the background stays in the job",
+    held,
+    left.map((pid) => `${pid} ${image(kernel, pid) ?? "unknown"}`).join(", "),
+  );
   kernel.TerminateJobObject(job, 1);
   check("and is ended with it", await gone([first, ...left]));
   kernel.CloseHandle(job);
@@ -333,16 +377,21 @@ async function host(): Promise<void> {
   process.exit(failures === 0 ? 0 : 1);
 }
 
-const [name, first = "", ...rest] = process.argv.slice(2);
-if (name === undefined) await host();
-else if (name === "launcher") launcher(first, rest);
-else if (name === "parent") parent(first === "exit" ? "exit" : "stay");
-else if (name === "leaf") stayAlive();
-else if (name === "owner") await owner(first);
-else if (name === "terminator") {
-  const kernel = loadKernel();
-  const job = must(openJob(kernel, first), "OpenJobObjectW", kernel);
-  kernel.TerminateJobObject(job, 1);
-  kernel.CloseHandle(job);
-  process.exit(0);
-} else throw new Error(`unknown role ${name}`);
+async function main(): Promise<void> {
+  const [name, first = "", ...rest] = process.argv.slice(2);
+  if (name === undefined) await host();
+  else if (name === "launcher") launcher(first, rest);
+  else if (name === "reporter") reporter([first, ...rest]);
+  else if (name === "parent") parent(first === "exit" ? "exit" : "stay");
+  else if (name === "leaf") stayAlive();
+  else if (name === "owner") await owner(first);
+  else if (name === "terminator") {
+    const kernel = loadKernel();
+    const job = must(openJob(kernel, first), "OpenJobObjectW", kernel);
+    kernel.TerminateJobObject(job, 1);
+    kernel.CloseHandle(job);
+    process.exit(0);
+  } else throw new Error(`unknown role ${name}`);
+}
+
+if (import.meta.main) await main();
