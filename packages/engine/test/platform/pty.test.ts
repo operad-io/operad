@@ -108,6 +108,21 @@ describe("spawnPty", () => {
     expect(run.output()).toBe("hello from the terminal");
   });
 
+  test("a command starts only after its terminal has been returned", async () => {
+    const spawn = spyOn(Bun, "spawn");
+    try {
+      const run = start(["printf", "after the gate"]);
+      const argv = spawn.mock.calls[0]?.[0] as unknown as readonly string[] | undefined;
+      expect(argv?.slice(0, 2)).toEqual(["sh", "-c"]);
+      expect(argv?.[2]).toContain('while [ ! -e "$1" ]');
+      expect(argv?.slice(-2)).toEqual(["printf", "after the gate"]);
+      await run.pty.exited;
+      expect(run.output()).toBe("after the gate");
+    } finally {
+      spawn.mockRestore();
+    }
+  });
+
   test("input written is echoed by cat", async () => {
     // The terminal's own echo is off, so what comes back was written by cat.
     const run = start(sh("stty -echo; echo ready; exec cat"));
