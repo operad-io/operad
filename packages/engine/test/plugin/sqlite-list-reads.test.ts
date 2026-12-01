@@ -291,6 +291,44 @@ describe("listing through an index", () => {
     }
   });
 
+  test("a store without a declaration keeps a computed index row on put", async () => {
+    const root = await tempRoot();
+    const directory = join(root, "plugins");
+    const values = {
+      finished: (data: Record<string, unknown>) => data.phase === "merged" || data.phase === "cancelled",
+    };
+    const first = new SqlitePluginStore({ root: directory, follow: false });
+    first.declare("task", ["finished", "phase"], undefined, values);
+    first.put("task", "a", { phase: "ready", title: "One" }, "seed");
+    first.put("task", "b", { phase: "merged", title: "Two" }, "seed");
+    first.close();
+
+    // A step worker opens the store without the plugin declaration.
+    const bare = new SqlitePluginStore({ root: directory, follow: false });
+    try {
+      bare.put("task", "a", { phase: "waiting", title: "Changed" }, "step");
+      expect(
+        bare.list("task", { where: { finished: false } }).objects.map((object) => object.id),
+      ).toEqual(["a"]);
+    } finally {
+      bare.close();
+    }
+
+    // The next process that declares the type builds the rows it could not compute.
+    const declared = new SqlitePluginStore({ root: directory, follow: false });
+    try {
+      declared.declare("task", ["finished", "phase"], undefined, values);
+      expect(
+        declared.list("task", { where: { finished: false } }).objects.map((object) => object.id),
+      ).toEqual(["a"]);
+      expect(
+        declared.list("task", { where: { finished: true } }).objects.map((object) => object.id),
+      ).toEqual(["b"]);
+    } finally {
+      declared.close();
+    }
+  });
+
   test("a store opened without its object index builds it from the objects once", async () => {
     const root = await tempRoot();
     const directory = join(root, "plugins");

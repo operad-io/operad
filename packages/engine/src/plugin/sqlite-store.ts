@@ -436,19 +436,40 @@ export class SqlitePluginStore implements PluginStore {
 
   /** Replaces one object's index rows in this write's transaction. */
   private replaceObjectIndex(type: string, id: string, data: ObjectData): void {
-    this.db
-      .query("DELETE FROM object_index WHERE object_type = ? AND object_id = ?")
-      .run(type, id);
     const declared = this.indexByType.get(type);
-    if (declared === undefined) return;
+    if (declared === undefined) {
+      this.db
+        .query("DELETE FROM object_index WHERE object_type = ? AND object_id = ?")
+        .run(type, id);
+      return;
+    }
+    let stale = false;
+    const remove = this.db.query(
+      "DELETE FROM object_index WHERE object_type = ? AND object_id = ? AND field = ?",
+    );
     const insert = this.db.query(
       "INSERT OR IGNORE INTO object_index (object_type, field, value, object_id) VALUES (?, ?, ?, ?)",
     );
     try {
-      this.insertIndexValues(insert, type, id, data, declared);
+      for (const field of declared.fields) {
+        const value = declared.values[field];
+        // A store that did not call declare cannot compute this field. Keep the
+        // rows the last declaring process wrote, and make the next declaration
+        // build them again from the objects.
+        if (value === undefined && declared.computed.has(field)) {
+          stale = true;
+          continue;
+        }
+        remove.run(type, id, field);
+        const indexed = value === undefined ? data[field] : value(data);
+        if (indexed === undefined) continue;
+        insert.run(type, field, canonical(indexed), id);
+      }
     } finally {
+      remove.finalize();
       insert.finalize();
     }
+    if (stale) this.db.query("DELETE FROM indexed_types WHERE type = ?").run(type);
   }
 
   private insertIndexValues(
@@ -968,6 +989,15 @@ export class SqlitePluginStore implements PluginStore {
     fingerprint: string,
   ): readonly ObjectMetaRow[] {
     this.forgetStaleCaches();
+    const declared = this.indexByType.get(type);
+    if (
+      declared !== undefined &&
+      declared.computed.size > 0 &&
+      [...declared.computed].every((field) => declared.values[field] !== undefined) &&
+      this.indexMarker(type) !== JSON.stringify([...declared.fields].sort())
+    ) {
+      this.ensureIndexBuilt(type);
+    }
     let byFilter = this.listedIndex.get(type);
     if (byFilter === undefined) {
       byFilter = new Map();
