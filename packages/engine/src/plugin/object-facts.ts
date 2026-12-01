@@ -53,12 +53,14 @@ export function diffObject(
 ): ObjectChange | undefined {
   const changed: Record<string, unknown> = {};
   for (const [name, value] of Object.entries(data)) {
+    if (value === undefined) continue;
     if (!Object.hasOwn(previous, name) || !sameValue(previous[name], value)) {
       changed[name] = value;
     }
   }
+  // A field set to undefined is gone: a stored fact cannot hold it as a change.
   const removed = Object.keys(previous)
-    .filter((name) => !Object.hasOwn(data, name))
+    .filter((name) => previous[name] !== undefined && (!Object.hasOwn(data, name) || data[name] === undefined))
     .sort();
   if (Object.keys(changed).length === 0 && removed.length === 0) return undefined;
   return { changed, removed };

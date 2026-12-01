@@ -106,6 +106,7 @@ describe("segments of a long chat", () => {
       expect(calls).toHaveLength(2);
       expect(String(calls[0]?.params.prompt)).toContain("bravo question");
       expect(String(calls[0]?.params.prompt)).toContain("an answer");
+      expect(calls[0]?.params.operadTools).toMatchObject({ caller: `chat:${chat}` });
       // A segment is named once: another exchange makes no call.
       await r.say(chat, "delta question");
       await r.round(chat);

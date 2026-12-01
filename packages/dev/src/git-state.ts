@@ -88,8 +88,10 @@ function identityOf(folder: string, options: GitOptions): GitIdentity {
 
 /**
  * Test-only. `finder` is the machine every state check looks for git on, when
- * the caller gives none. `readyFolder` is one folder a test knows is ready: a
- * check of it starts no git, for a test that creates hundreds of tasks there.
+ * the caller gives none. `readyFolder` is one folder a test knows is ready: its
+ * readiness is answered without git, so the task refusal check starts none, for a
+ * test that creates hundreds of tasks there. `gitStateOf` of it still runs git
+ * for the identity and the branch.
  */
 export const gitStateTestHooks: {
   finder?: GitFinderHost | undefined;

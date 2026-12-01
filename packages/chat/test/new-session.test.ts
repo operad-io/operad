@@ -134,6 +134,8 @@ describe("/new", () => {
       await r.round(chat);
       const call = r.calls[1];
       expect(call?.params.resumeSession).toBe("s-1");
+      // The brief runs the chat's own session, so its tools are the chat's agent's too.
+      expect(call?.params.operadTools).toMatchObject({ caller: `chat:${chat}` });
       expect(String(call?.params.prompt)).toContain("add the export command");
       expect(r.calls).toHaveLength(2);
       expect(allMessages(r.store, chat)).toHaveLength(2);

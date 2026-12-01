@@ -248,3 +248,19 @@ All fail in `packages/mcp/test/web-proxy.test.ts`.
 | T-0898-M16 | packages/mcp/src/tools.ts | an unknown verb's refusal did not list the plugin's verbs | `the command tool and a verb it does not know > is refused with the plugin's verbs, each with its usage` |
 | T-0898-M17 | packages/mcp/src/tools.ts | `help` was refused like any unknown verb | `the command tool and a verb it does not know > help, --help and -h answer the verbs without an error` |
 | T-0898-M18 | packages/mcp/src/tools.ts | `--help` as a declared verb's argument ran the command | `the command tool and a verb it does not know > --help as a declared verb's only argument answers its usage and runs nothing` |
+
+| T-0895-M1 | packages/mcp/src/tools.ts | the `command` tool did not ask whether a command is open to agents | `the command tool of a chat's agent > refuses to remove a repository, and the person's command line still removes it` (`packages/cli/test/heavy/agent-command.test.ts`) |
+## T-0899
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0899-M1 | packages/mcp/src/tools.ts | the read tool did not take a docs address | `the read tool and operad's docs > reads a user page and a plugin page, with no memory plugin loaded` |
+| T-0899-M2 | packages/mcp/src/docs.ts | a docs address was not checked against the list of pages | `the read tool and operad's docs > the rest of the install is not readable` |
+| T-0899-M3 | packages/mcp/src/docs.ts | a heading's section ran to the end of the page | `the read tool and operad's docs > a heading gives its section alone, however the heading is capitalised` |
+| T-0899-M4 | packages/mcp/src/docs.ts | a long page was not cut | `the read tool and operad's docs > a long page is cut at the limit and read on from the line it names` |
+| T-0899-M5 | packages/mcp/src/docs.ts | an install read the checkout's docs directory | `the read tool and operad's docs > an install reads the pages inside the package, a checkout its own docs` |
+| T-0899-M6 | packages/mcp/src/tools.ts | an unknown verb's error did not list the verbs and the page | `a verb the command tool does not know > is refused with the plugin's verbs and its page` |
+| T-0899-M7 | packages/mcp/src/tools.ts | the verb `help` was refused like any unknown verb | `a verb the command tool does not know > help answers with the same and is no error` |
+| T-0899-M9 | packages/mcp/package.json | packing did not copy the docs into the package | `publishing and installing the packages > an installed operad has the docs, and a chat's tools read them and no other file of the install` |
+| T-0899-M10 | packages/mcp/src/docs-pack.ts | packing kept a copied page the repository no longer has | `the read tool and operad's docs > packing again removes a page the repository no longer has` |
+| T-0899-M11 | packages/mcp/src/tools.ts | the verb list did not end with the plugin's docs page | `a verb the command tool does not know > is refused with the plugin's verbs and its page` |
