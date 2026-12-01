@@ -46,6 +46,17 @@ function hasObject(directory: string, type: "table" | "index", name: string): bo
   );
 }
 
+/** The plan SQLite uses for one query, as one line per step. */
+function queryPlan(directory: string, sql: string): string {
+  return withDatabase(directory, (database) =>
+    database
+      .query<{ readonly detail: string }, []>(`EXPLAIN QUERY PLAN ${sql}`)
+      .all()
+      .map((row) => row.detail)
+      .join("\n"),
+  );
+}
+
 function open(directory: string, options?: LogBackendOptions) {
   return openSqliteLogBackend(dbPath(directory), options);
 }
@@ -240,6 +251,12 @@ test("a current store missing a base table or index is repaired on open", async 
       statement: "DROP INDEX runs_one_active",
       type: "index",
       name: "runs_one_active",
+    },
+    {
+      label: "runs-active-started",
+      statement: "DROP INDEX runs_active_started",
+      type: "index",
+      name: "runs_active_started",
     },
   ] as const;
 
@@ -469,6 +486,73 @@ test("a store without the start input index gains it on open", async () => {
   expect(hasObject(directory, "index", "runs_start_input")).toBe(false);
   await (await openSqliteLogBackend(dbPath(directory))).close();
   expect(hasObject(directory, "index", "runs_start_input")).toBe(true);
+});
+
+test("the active run list and change snapshot read indexes, not every run", async () => {
+  const directory = tracked("active-run-plan");
+  let fire: (() => void) | undefined;
+  const queries: string[] = [];
+  const reader = await openSqliteLogBackend(dbPath(directory), {
+    watch: (_directory, onChange) => {
+      fire = () => onChange(null);
+      return () => undefined;
+    },
+    repeat: () => () => undefined,
+    onQuery: (sql) => queries.push(sql),
+  });
+  const writer = await open(directory);
+  try {
+    // Ended history makes a full scan visible in the plan and in the cost.
+    for (let at = 0; at < 100; at += 1) {
+      const old = await writer.startRun("flow", `old:${at}`);
+      await writer.endRun(old.runId);
+    }
+    const active = await writer.startRun("flow", "active");
+
+    const changes: LogChange[] = [];
+    const subscribe = reader.subscribe;
+    if (subscribe === undefined) throw new Error("the sqlite log does not subscribe");
+    subscribe.call(reader, (change) => changes.push(change));
+    if (fire === undefined) throw new Error("the watch did not start");
+
+    queries.length = 0;
+    await writer.append(active.runId, 0, [{ kind: "seed", payload: {}, cause: 1 }]);
+    fire();
+    const afterFact = [...queries];
+    queries.length = 0;
+    const started = await writer.startRun("flow", "new");
+    fire();
+    const afterStart = [...queries];
+
+    const activeSql = afterFact.find((sql) => sql.includes("ended_at IS NULL"));
+    const newSql = afterStart.find((sql) => sql.includes("rowid > ?"));
+    if (activeSql === undefined || newSql === undefined) {
+      throw new Error("a snapshot query was not recorded");
+    }
+    const activePlan = queryPlan(directory, activeSql);
+    expect(activePlan).toContain("runs_active_started");
+    expect(activePlan).not.toMatch(/^SCAN r$/m);
+    expect(queryPlan(directory, newSql)).toContain("SEARCH runs USING INTEGER PRIMARY KEY");
+    // A snapshot reads active runs or rows newer than the last one it saw;
+    // it never walks the ended history.
+    for (const sql of [...afterFact, ...afterStart]) {
+      expect(sql.includes("ended_at IS NULL") || sql.includes("rowid > ?")).toBe(true);
+    }
+
+    expect(changes).toContainEqual({ runId: active.runId, object: "active" });
+    expect(changes).toContainEqual({ runId: started.runId, object: "new" });
+
+    queries.length = 0;
+    await reader.runs({ active: true });
+    const listSql = queries.find((sql) => sql.includes("FROM runs r"));
+    if (listSql === undefined) throw new Error("the run list query was not recorded");
+    const listPlan = queryPlan(directory, listSql);
+    expect(listPlan).toContain("runs_active_started");
+    expect(listPlan).not.toMatch(/^SCAN r$/m);
+  } finally {
+    await reader.close();
+    await writer.close();
+  }
 });
 
 test("a watch event with an unchanged data version takes no snapshot", async () => {
