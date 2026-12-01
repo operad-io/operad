@@ -1,12 +1,14 @@
 /**
- * One task's history of three attempts, written either with its content facts
- * (as dev writes a task) or without them (as a task written before they
- * existed), and the sections that read that history; a test helper.
+ * One task's history of three attempts, written either as dev writes a task
+ * now or into a schema version 2 store as dev wrote it before (each changed
+ * field whole, with content facts from steps 1 and 2 for some writes or none),
+ * and the sections that read that history; a test helper.
  */
 
+import { Database } from "bun:sqlite";
 import { join } from "node:path";
-import { SqlitePluginStore, type ViewContext } from "@operad-io/engine";
-import { TASK_PUT_OPTIONS } from "../src/content-facts.ts";
+import { OBJECT_CHANGE_FACT, SqlitePluginStore, type ObjectData, type ViewContext } from "@operad-io/engine";
+import { taskContentFacts } from "../src/content-facts.ts";
 import { appendRework, taskData, type TaskData } from "../src/model.ts";
 import { addPlan, addRepository, addTask, findRepository, getTask } from "../src/service.ts";
 import { repositoryMetrics } from "../src/throughput.ts";
@@ -58,27 +60,91 @@ export interface Written {
   readonly ctx: ViewContext;
   readonly key: string;
   readonly repository: string;
+  /** The store's directory. */
+  readonly root: string;
 }
 
-/**
- * Writes the fixture task. `withFacts` says, for each write by its index,
- * whether it records its content facts as dev does now.
- */
-export async function writeFixture(withFacts: (index: number) => boolean): Promise<Written> {
+/** How the fixture is written. */
+export interface FixtureOptions {
+  /**
+   * Write it into a schema version 2 store as dev wrote it then; `oldFacts`
+   * says, for each write by its index, whether it also recorded the content
+   * facts of steps 1 and 2 (without `change`). The store is closed after.
+   */
+  readonly version2?: { readonly oldFacts: (index: number) => boolean } | undefined;
+}
+
+function storeFile(root: string): string {
+  return join(root, "plugins.sqlite");
+}
+
+/** Writes the fixture task, as dev writes it now unless `options.version2` says otherwise. */
+export async function writeFixture(options: FixtureOptions = {}): Promise<Written> {
   const root = await tempRoot();
   const path = await makeGitRepository(root);
+  const storeRoot = join(root, "store");
   let clock = START;
-  const store = new SqlitePluginStore({ root: join(root, "store"), clock: () => clock, follow: false });
+  if (options.version2 !== undefined) {
+    // A type whose history waits for its migration is written as version 2 wrote it.
+    new SqlitePluginStore({ root: storeRoot, follow: false }).close();
+    const database = new Database(storeFile(storeRoot));
+    try {
+      database.run("INSERT INTO waiting_types (type) VALUES ('task')");
+    } finally {
+      database.close();
+    }
+  }
+  const store = new SqlitePluginStore({ root: storeRoot, clock: () => clock, follow: false });
+  if (options.version2 === undefined) store.declare("task", ["repository"], taskContentFacts);
   const repository = await addRepository(store, { path });
   const plan = await addPlan(store, { repository, slug: "p", title: "P", request: "r" });
   const task = await addTask(store, { plan: plan.id, slug: "one", title: "One", brief: "Do it." });
-  for (const [index, [cause, change]] of WRITES.entries()) {
+  const versions: { readonly previous: ObjectData; readonly data: ObjectData; readonly at: number; readonly cause: string }[] = [];
+  for (const [, [cause, change]] of WRITES.entries()) {
     clock += MIN;
     const current = taskData((await getTask(store, task.id)).data);
     const data = { ...current, ...change(current) };
-    if (withFacts(index)) store.put("task", task.id, data, cause, TASK_PUT_OPTIONS);
-    else store.put("task", task.id, data, cause);
+    versions.push({ previous: { ...current }, data, at: clock, cause });
+    store.put("task", task.id, data, cause);
   }
+  if (options.version2 !== undefined) {
+    store.close();
+    const database = new Database(storeFile(storeRoot));
+    try {
+      const insert = database.query(
+        "INSERT INTO facts (type, object_type, object_id, cause, at, data) VALUES (?, ?, ?, ?, ?, ?)",
+      );
+      for (const [index, version] of versions.entries()) {
+        if (!options.version2.oldFacts(index)) continue;
+        for (const fact of taskContentFacts(version.previous, version.data)) {
+          insert.run(fact.type, "task", task.id, version.cause, version.at, JSON.stringify(fact.data));
+        }
+      }
+      database.run("UPDATE schema_version SET version = 2 WHERE id = 1");
+      database.run("DROP TABLE waiting_types");
+    } finally {
+      database.close();
+    }
+  }
+  return withContext(store, storeRoot, task.id, repository.name);
+}
+
+/** Opens a fixture written as version 2 the way dev opens it: the store, then the task type declared. */
+export function openFixture(written: Written, onLog: (message: string) => void): Written {
+  const store = new SqlitePluginStore({ root: written.root, follow: false, onLog });
+  store.declare("task", ["repository"], taskContentFacts);
+  return withContext(store, written.root, written.key, written.repository);
+}
+
+/** Every change fact's data, in bytes of JSON. */
+export function changeBytes(written: Written): number {
+  return written.store
+    .facts({ type: "task", id: written.key }, { limit: 1000 })
+    .facts.filter((fact) => fact.type === OBJECT_CHANGE_FACT)
+    .reduce((sum, fact) => sum + JSON.stringify(fact.data).length, 0);
+}
+
+function withContext(store: SqlitePluginStore, root: string, key: string, repository: string): Written {
   const segments = [
     { step: "worktree", person: false, from: START + MIN, to: START + 2 * MIN },
     { step: "work", person: false, from: START + 2 * MIN, to: START + 3 * MIN },
@@ -99,7 +165,7 @@ export async function writeFixture(withFacts: (index: number) => boolean): Promi
     runTimes: async (id: string) =>
       id === "run-1" ? { startedAt: START + MIN, endedAt: START + 19 * MIN, segments } : undefined,
   } as unknown as ViewContext;
-  return { store, ctx, key: task.id, repository: repository.name };
+  return { store, ctx, key, repository, root };
 }
 
 interface Paged {

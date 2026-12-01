@@ -608,8 +608,8 @@ describe("dev/work", () => {
     // after the worktree step cleared the new attempt's answer.
     const answers = expectContentFacts(state.store, state.taskKey).filter((fact) => fact.type === ANSWER_FACT);
     expect(answers.map((fact) => [fact.cause, fact.data])).toEqual([
-      ["dev:worktree", { attempt: 1, finalMessage: null }],
-      ["dev:work", { attempt: 1, finalMessage: FAKE_FINAL_MESSAGE }],
+      ["dev:worktree", { attempt: 1, finalMessage: null, change: expect.any(Number) }],
+      ["dev:work", { attempt: 1, finalMessage: FAKE_FINAL_MESSAGE, change: expect.any(Number) }],
     ]);
   });
 

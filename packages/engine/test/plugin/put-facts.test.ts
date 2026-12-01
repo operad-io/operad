@@ -1,6 +1,7 @@
 /**
- * A put can write facts of its own with the object: in the same transaction,
- * after the change fact, with the put's object and cause (ADR 0005 D3).
+ * A put writes the facts its object type declares with the object: in the
+ * same transaction, after the change fact, with the put's object and cause,
+ * each placed at its change by `change` (ADR 0005 D3).
  */
 
 import { afterAll, describe, expect, test } from "bun:test";
@@ -14,6 +15,7 @@ import {
   PluginRegistry,
   SqlitePluginStore,
   type ObjectData,
+  type ObjectFactsFunction,
   type PluginStore,
 } from "../../src/index.ts";
 import { cleanupTempRoots, tempRoot } from "./support.ts";
@@ -29,6 +31,17 @@ async function open(kind: (typeof STORES)[number]): Promise<PluginStore> {
     : new SqlitePluginStore({ root, follow: false });
 }
 
+/** Declares the type with these facts, then puts. */
+function putWith(
+  store: PluginStore,
+  data: ObjectData,
+  cause: string,
+  facts: ObjectFactsFunction,
+): unknown {
+  store.declare?.("note", [], facts);
+  return store.put("note", "n1", data, cause);
+}
+
 function close(store: PluginStore): void {
   if (store instanceof SqlitePluginStore) store.close();
 }
@@ -40,22 +53,20 @@ describe("facts written with a put", () => {
       try {
         await store.put("note", "n1", { text: "a" }, "seed");
         const seen: (ObjectData | undefined)[] = [];
-        await store.put("note", "n1", { text: "ab" }, "grow", {
-          facts: (previous, data) => {
+        await putWith(store, { text: "ab" }, "grow", (previous, data) => {
             seen.push(previous, data);
             return [
               { type: "object.test.first", data: { n: 1 } },
               { type: "object.test.second", data: { n: 2 } },
             ];
-          },
         });
         expect(seen).toEqual([{ text: "a" }, { text: "ab" }]);
         const facts = store.facts({ type: "note", id: "n1" }).facts;
         expect(facts.map((fact) => [fact.type, fact.cause, fact.data])).toEqual([
           [OBJECT_CHANGE_FACT, "seed", { changed: { text: "a" }, removed: [] }],
           [OBJECT_CHANGE_FACT, "grow", { changed: { text: "ab" }, removed: [] }],
-          ["object.test.first", "grow", { n: 1 }],
-          ["object.test.second", "grow", { n: 2 }],
+          ["object.test.first", "grow", { n: 1, change: facts[1]?.sequence }],
+          ["object.test.second", "grow", { n: 2, change: facts[1]?.sequence }],
         ]);
         const sequences = facts.slice(1).map((fact) => fact.sequence);
         expect(sequences).toEqual([sequences[0] ?? 0, (sequences[0] ?? 0) + 1, (sequences[0] ?? 0) + 2]);
@@ -70,11 +81,9 @@ describe("facts written with a put", () => {
       const store = await open(kind);
       try {
         let previous: ObjectData | undefined = { marker: true };
-        await store.put("note", "n1", { text: "a" }, "seed", {
-          facts: (before) => {
+        await putWith(store, { text: "a" }, "seed", (before) => {
             previous = before;
             return [];
-          },
         });
         expect(previous).toBeUndefined();
         expect(store.facts({ type: "note", id: "n1" }).facts).toHaveLength(1);
@@ -88,10 +97,8 @@ describe("facts written with a put", () => {
       try {
         await store.put("note", "n1", { text: "a" }, "seed");
         expect(() =>
-          store.put("note", "n1", { text: "b" }, "grow", {
-            facts: () => {
+          putWith(store, { text: "b" }, "grow", () => {
               throw new Error("no facts");
-            },
           }),
         ).toThrow("no facts");
         expect((await store.get("note", "n1"))?.data).toEqual({ text: "a" });
@@ -107,13 +114,39 @@ describe("facts written with a put", () => {
         await store.put("note", "n1", { text: "a" }, "seed");
         for (const type of ["test.answer", OBJECT_CHANGE_FACT]) {
           expect(() =>
-            store.put("note", "n1", { text: "b" }, "grow", {
-              facts: () => [{ type, data: {} }],
-            }),
+            putWith(store, { text: "b" }, "grow", () => [{ type, data: {} }]),
           ).toThrow("must begin with");
         }
         expect((await store.get("note", "n1"))?.data).toEqual({ text: "a" });
         expect(store.facts({ type: "note", id: "n1" }).facts).toHaveLength(1);
+      } finally {
+        close(store);
+      }
+    });
+
+    test(`a fact that sets "change" itself is refused (${kind})`, async () => {
+      const store = await open(kind);
+      try {
+        expect(() => putWith(store, { text: "a" }, "seed", () => [{ type: "object.test.x", data: { change: 1 } }])).toThrow(
+          '"change" is the store\'s field',
+        );
+        expect(store.facts({ type: "note", id: "n1" }).facts).toHaveLength(0);
+      } finally {
+        close(store);
+      }
+    });
+
+    test(`a type declared without facts writes none (${kind})`, async () => {
+      const store = await open(kind);
+      try {
+        putWith(store, { text: "a" }, "seed", () => [{ type: "object.test.x", data: {} }]);
+        store.declare?.("note", []);
+        await store.put("note", "n1", { text: "b" }, "grow");
+        expect(store.facts({ type: "note", id: "n1" }).facts.map((fact) => fact.type)).toEqual([
+          OBJECT_CHANGE_FACT,
+          "object.test.x",
+          OBJECT_CHANGE_FACT,
+        ]);
       } finally {
         close(store);
       }
@@ -143,9 +176,7 @@ describe("facts written with a put", () => {
       // JSON cannot hold a bigint: the fact's insert throws after the object row
       // and the change fact were written inside the transaction.
       expect(() =>
-        store.put("note", "n1", { text: "b" }, "grow", {
-          facts: () => [{ type: "object.test.big", data: { n: 1n } }],
-        }),
+        putWith(store, { text: "b" }, "grow", () => [{ type: "object.test.big", data: { n: 1n } }]),
       ).toThrow();
       const reopened = new SqlitePluginStore({ root, follow: false });
       try {
@@ -158,6 +189,30 @@ describe("facts written with a put", () => {
     } finally {
       store.close();
     }
+  });
+
+  test("the registry gives the store each object type's declared facts", async () => {
+    const plugin = definePlugin({
+      name: "notes",
+      kind: "domain",
+      version: "0.0.1",
+      objects: [{ name: "note", index: [], facts: () => [{ type: "object.notes.seen", data: {} }] }],
+    });
+    const store = new MemoryPluginStore({ root: await tempRoot() });
+    new PluginRegistry([plugin], { store });
+    store.put("note", "n1", { text: "a" }, "seed");
+    expect(store.facts({ type: "note", id: "n1" }).facts.map((fact) => fact.type)).toEqual([
+      OBJECT_CHANGE_FACT,
+      "object.notes.seen",
+    ]);
+  });
+
+  test("an object type's facts must be a function", () => {
+    expect(() =>
+      new PluginRegistry([
+        definePlugin({ name: "notes", kind: "domain", version: "0.0.1", objects: [{ name: "note", facts: "no" as unknown as undefined }] }),
+      ]),
+    ).toThrow("facts: must be a function");
   });
 
   test("an object's history leaves out the facts written with a put", async () => {
@@ -179,9 +234,7 @@ describe("facts written with a put", () => {
     const store = new MemoryPluginStore({ root, clock: () => now });
     const views = createViews({ registry: new PluginRegistry([plugin], { store }), store });
     try {
-      store.put("note", "n1", { text: "a" }, "seed", {
-        facts: () => [{ type: "object.notes.text", data: { text: "a" } }],
-      });
+      putWith(store, { text: "a" }, "seed", () => [{ type: "object.notes.text", data: { text: "a" } }]);
       now += 60_000;
       store.append({ type: "notes.other", object: { type: "note", id: "n1" }, data: {}, cause: "seed" });
       expect(await views.objectHistory("note:n1")).toEqual([

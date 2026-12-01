@@ -1,7 +1,7 @@
 /** How a plan and a task appear in a list and a detail page. */
 
 import { isRecord, messageOf } from "@operad-io/engine";
-import { foldTaskFacts } from "./content-facts.ts";
+import { foldTaskFacts, taskAnswers, taskReviewRounds } from "./content-facts.ts";
 import {
   type ObjectRow,
   type ObjectViews,
@@ -773,17 +773,7 @@ async function answerSection(
   readonly next?: string;
   readonly pages?: readonly { readonly label: string; readonly cursor?: string }[];
 }> {
-  const byAttempt = new Map<number, string>();
-  const facts = await allFactsOf(ctx.store, object);
-  for (const version of foldTaskFacts(facts)) {
-    const attempt = taskData(version.data).attempt;
-    if (attempt === undefined) continue;
-    if (typeof attempt.finalMessage === "string" && attempt.finalMessage.length > 0) {
-      byAttempt.set(attempt.number, attempt.finalMessage);
-    } else if (attempt.finalMessage === null) {
-      byAttempt.delete(attempt.number);
-    }
-  }
+  const byAttempt = taskAnswers(await allFactsOf(ctx.store, object));
   const numbers = [...byAttempt.keys()].sort((a, b) => b - a);
   if (numbers.length === 0) return { markdown: "_No answer yet._" };
   const index = cursor === undefined ? 0 : Number(cursor);
@@ -899,7 +889,7 @@ async function reviewSection(
     const round = typeof record.round === "number" ? record.round : 1;
     rounds.set(`${attempt.number}.${round}`, { attempt: attempt.number, round, record });
   };
-  for (const version of foldTaskFacts(await allFactsOf(ctx.store, object))) keep(taskData(version.data));
+  for (const [key, round] of taskReviewRounds(await allFactsOf(ctx.store, object))) rounds.set(key, round);
   keep(taskData(object.data));
   const ordered = [...rounds.values()].sort((a, b) => b.attempt - a.attempt || b.round - a.round);
   if (ordered.length === 0) return { markdown: "_No review yet._" };

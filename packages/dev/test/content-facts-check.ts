@@ -30,7 +30,8 @@ function allFacts(store: ObjectStore, key: string): readonly PluginFact[] {
 /**
  * Walks a task's facts and checks that every change fact is followed, at the
  * next sequences, by exactly the content facts its write should have recorded
- * (with the same cause), and that no content fact stands anywhere else. A
+ * (with the same cause, placed at that change), and that no content fact
+ * stands anywhere else. A
  * change a test wrote itself (cause `test:`) records none. Returns the
  * content facts in order.
  */
@@ -55,9 +56,15 @@ export function expectContentFacts(store: ObjectStore, key: string): readonly Pl
       written.push(following);
       index += 1;
     }
-    expect(written.map((item) => ({ type: item.type, data: item.data }))).toEqual(
-      expected.map((item) => ({ type: item.type, data: item.data })),
-    );
+    // A change that holds a large value by name only cannot rebuild the
+    // version its facts were made from; those facts are still placed at it.
+    if (Array.isArray(fact.data.omitted)) {
+      for (const item of written) expect(item.data.change).toBe(fact.sequence);
+    } else {
+      expect(written.map((item) => ({ type: item.type, data: item.data }))).toEqual(
+        expected.map((item) => ({ type: item.type, data: { ...item.data, change: fact.sequence } })),
+      );
+    }
     written.forEach((item, at) => {
       expect(item.cause).toBe(fact.cause);
       expect(item.sequence).toBe(fact.sequence + at + 1);

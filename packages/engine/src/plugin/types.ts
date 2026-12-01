@@ -467,8 +467,12 @@ export interface ObjectStore {
   /** The directory that holds this store's files, such as logs. */
   readonly root: string;
 
-  /** Tells the store which fields a type allows `where` to filter on. */
-  declare?(type: string, index: readonly string[]): void;
+  /**
+   * Tells the store which fields a type allows `where` to filter on, and the
+   * facts every put of the type writes with it. A store that still has to
+   * migrate the type's history (ADR 0005 D5) does it here.
+   */
+  declare?(type: string, index: readonly string[], facts?: ObjectFactsFunction): void;
 
   /**
    * Tells a listener whenever an object gains a fact. Optional: a store that
@@ -509,15 +513,15 @@ export interface ObjectStore {
 
   /**
    * Stores a new version of an object and appends the change as a fact. The
-   * facts `options.facts` returns are appended after the change in the same
-   * transaction: either all of them and the object are stored, or none.
+   * facts its type's declared `facts` function returns are appended after the
+   * change in the same transaction: either all of them and the object are
+   * stored, or none.
    */
   put(
     type: string,
     id: string,
     data: ObjectData,
     cause: string,
-    options?: PutOptions,
   ): MaybePromise<StoredObject>;
 
   get(type: string, id: string): MaybePromise<StoredObject | undefined>;
@@ -543,16 +547,14 @@ export interface PutFact {
   readonly data: ObjectData;
 }
 
-/** What a `put` writes besides the object and its change. */
-export interface PutOptions {
-  /**
-   * The facts to write with the object, made from its value before the put
-   * (undefined for a new object) and the value the put stores. The store calls
-   * it under the write lock, so `previous` is the version this put replaces.
-   * When it throws, nothing is written.
-   */
-  readonly facts?: ((previous: ObjectData | undefined, data: ObjectData) => readonly PutFact[]) | undefined;
-}
+/**
+ * The facts a put of an object type writes with the object, made from its
+ * value before the put (undefined for a new object) and the value the put
+ * stores. The store calls it under the write lock, so `previous` is the version
+ * this put replaces; when it throws, nothing is written. The store adds
+ * `change`, the sequence of the change fact, to each fact's data.
+ */
+export type ObjectFactsFunction = (previous: ObjectData | undefined, data: ObjectData) => readonly PutFact[];
 
 /** A fact as a store takes it: the cause is always known by then. */
 export interface StoreFactInput extends FactInput {
@@ -1174,6 +1176,12 @@ export interface ObjectFilterDefinition {
 export interface ObjectTypeDefinition {
   readonly name: string;
   readonly schema?: unknown;
+  /**
+   * The facts every put of this type writes with the object (ADR 0005 D3):
+   * content a reader needs at an earlier version, written once, when it
+   * changes. Their types begin with `object.`.
+   */
+  readonly facts?: ObjectFactsFunction | undefined;
   /**
    * Turns a bare id into the object's store key, or undefined when this type
    * does not claim it. The kernel asks this before its own suffix lookup, so a
