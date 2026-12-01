@@ -8,6 +8,8 @@
  */
 
 import { spawn, type ChildProcess, type StdioOptions } from "node:child_process";
+import { accessSync, constants, statSync } from "node:fs";
+import { isAbsolute } from "node:path";
 
 /** The spawn options that make a process outlive its starter. */
 export interface DetachedOptions {
@@ -52,16 +54,34 @@ export interface DetachedProcessOptions {
 }
 
 /**
- * Starts a process that must outlive this one and unrefs it. The caller owns
+ * A path that no longer exists fails a start synchronously, where node's
+ * `spawn` would otherwise report it later as an unhandled error event.
+ */
+function assertStartable(options: DetachedProcessOptions): void {
+  const command = options.command;
+  if (isAbsolute(command) || command.includes("/") || command.includes("\\")) {
+    accessSync(command, constants.X_OK);
+  }
+  if (!statSync(options.cwd).isDirectory()) {
+    throw new Error(`the start directory "${options.cwd}" is not a directory`);
+  }
+}
+
+/**
+ * Starts a process that must outlive its starter and unrefs it. The caller owns
  * the stdio entries it names, so they must stay open until the child has them.
+ * A start that fails after the preflight is not an unhandled error event: the
+ * child is detached, and a failure to start one must not end its starter.
  */
 export function startDetachedProcess(options: DetachedProcessOptions): ChildProcess {
+  assertStartable(options);
   const child = spawn(options.command, [...options.args], {
     cwd: options.cwd,
     env: options.env,
     stdio: options.stdio,
     ...detachedStartOptions(options.platform),
   });
+  child.once("error", () => undefined);
   child.unref();
   return child;
 }

@@ -11,6 +11,7 @@ import {
   definePlugin,
   historyEntries,
   listPending,
+  lockHeld,
   parseObjectKey,
   loadPluginRegistry,
   openConfigLog,
@@ -19,6 +20,7 @@ import {
   readStoredStart,
   readStoredTrigger,
   serve,
+  serveLockPath,
   serveOnce,
   sleepUntilAborted,
   storeRootOf,
@@ -173,6 +175,35 @@ describe("serve loop", () => {
     } finally {
       stale.kill("SIGKILL");
       kept.kill("SIGKILL");
+      await log.close();
+    }
+  });
+
+  test("beforeRelease runs before the home lock is released", async () => {
+    const home = await makeServeHome();
+    const log = openConfigLog(home.config);
+    const registry = await loadPluginRegistry({
+      home: home.home,
+      store: new MemoryPluginStore({ root: home.storeRoot }),
+    });
+    const controller = new AbortController();
+    controller.abort();
+    let heldAtRelease: boolean | undefined;
+    try {
+      await serve({
+        home: home.home,
+        log,
+        registry,
+        lockRoot: home.storeRoot,
+        signal: controller.signal,
+        spawnRun: () => undefined,
+        beforeRelease: () => {
+          heldAtRelease = lockHeld(serveLockPath(home.home));
+        },
+      });
+      expect(heldAtRelease).toBe(true);
+      expect(lockHeld(serveLockPath(home.home))).toBe(false);
+    } finally {
       await log.close();
     }
   });

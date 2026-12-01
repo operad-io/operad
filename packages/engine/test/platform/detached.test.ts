@@ -34,6 +34,28 @@ describe("a process that outlives its starter", () => {
     expect(hiddenWindowOptions("linux")).toEqual({ windowsHide: false });
   });
 
+  test("a command or directory that is gone fails the start synchronously", () => {
+    const root = directory();
+    expect(() =>
+      startDetachedProcess({
+        command: join(root, "missing-command"),
+        args: [],
+        cwd: root,
+        env: process.env,
+        stdio: "ignore",
+      }),
+    ).toThrow();
+    expect(() =>
+      startDetachedProcess({
+        command: process.execPath,
+        args: ["-e", ""],
+        cwd: join(root, "missing-directory"),
+        env: process.env,
+        stdio: "ignore",
+      }),
+    ).toThrow();
+  });
+
   test("a kept worker is detached everywhere and hidden on Windows", () => {
     expect(keptWorkerStartOptions("win32")).toEqual({ detached: true, windowsHide: true });
     expect(keptWorkerStartOptions("darwin")).toEqual({ detached: true });

@@ -2667,6 +2667,9 @@ async function commandServe(
       intervalMs: Number.isFinite(parsed) && parsed > 0 ? parsed : 1_000,
       signal: controller.signal,
       clock: () => Date.now(),
+      // Before the lock is released: a serve about to become the supervisor
+      // of its reload is named all through the reload (ADR 0041 D11).
+      beforeRelease: () => recordReloadSupervisor(context.home, supervised, outcome),
       // The command can take 30 seconds; the loop must not wait for it.
       onPass: () => {
         notifier.pass().catch((error: unknown) => {
@@ -4271,10 +4274,6 @@ export async function main(
           } finally {
             await closeServeContext(context, closePluginStore);
           }
-          // About to become the supervisor: record it before the lock is
-          // released, so the lock or the record names this serve through the
-          // reload (ADR 0041 D11).
-          recordReloadSupervisor(home, isSupervised, outcome);
           return outcome;
         } finally {
           unguard();
