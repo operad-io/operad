@@ -73,7 +73,9 @@ On Windows a process group cannot be ended as one, so the platform gives each co
 | `forgetJobTree(pid)` | function | Forgets a tree that was ended or that died with its owner |
 | `rememberWindowsStepTree(marker, pid)` | function | Remembers one job tree of a step |
 | `endJobByName(name, options?)` | function | Opens a job by name, terminates it, waits until it holds no live process and closes it; `false` when the name does not open. A folder hold uses it |
+| `endJob(kernel, job, options?)` | function | Terminates one opened job, waits bounded and closes its handle |
 | `waitForJobEnd(kernel, job, options?)` | function | Waits, bounded, until the job holds no live process |
+| `EndJobOptions` | type | The kernel, wait and clock a named job end uses |
 | `TREE_END_WAIT_MS` | `2000` | How long ending a tree may take to leave no live process |
 | `JobKernel` | type | The small kernel32 interface: create, open, assign, terminate, list, close, liveness and the `taskkill` fallback |
 | `JobHandle` | type | An opaque handle to one job |
@@ -104,6 +106,11 @@ Windows has no signal that asks a process to stop, so a `serve` and its supervis
 | `watchServeStopRequest(home, onRequest, options?)` | Calls `onRequest` for the request present now and each later one; returns what stops the watch |
 | `PIPE_PROBE_MS` | `500`: how long opening a pipe may take before the target is taken to be gone |
 | `PipeHost`, `PipeServer` | The small listen/open interface; a test supplies its own |
+| `realPipeHost(platform?)` | function | The real named-pipe host; rejects listening off Windows |
+| `ServePresence` | type | A listening serve pipe and its `close()` |
+| `StartServePresenceOptions` | type | The home, pid, platform, pipe host and connection callback of a listener |
+| `ServeRequestAction` | type | `"stop"` or `"remove"`: what a serve does with a request |
+| `RequestWatchOptions` | type | The directory watch a request watcher uses in a test |
 
 ### Detached starts
 
@@ -114,6 +121,8 @@ A process that must outlive its starter, such as a run's process, a replacement 
 | `detachedStartOptions(platform?)` | `{ detached, windowsHide }` on Windows, `{}` elsewhere |
 | `keptWorkerStartOptions(platform?)` | Detached everywhere, and hidden on Windows |
 | `startDetachedProcess(options)` | Starts `command` with those options and unrefs it; the caller owns the stdio entries |
+| `DetachedOptions` | type | The `detached` and `windowsHide` flags |
+| `DetachedProcessOptions` | type | The command, arguments, directory, environment, stdio and platform of a detached start |
 
 ## Pseudo terminals
 
@@ -146,6 +155,7 @@ A plugin that keeps a process working in a folder says so in the home, and whate
 |---|---|
 | `holdFolder({ home, folder, pid, marker?, job? })` | Records that the process tree under `pid`, a child of this process, works in `folder`; `marker` is a `Pty`'s, so a release also finds what is left after `pid` ended, and `job` is a Windows terminal's job name. Returns a `FolderHold`: `released()` says whether a release stopped the tree, and `drop()` takes the hold off the list once the tree ended |
 | `releaseFolder(home, folder, options?)` | Stops with SIGKILL, without waiting, every held tree in `folder` or below it, and returns how many holds it stopped. It never throws. A hold that names a job opens it by name, ends it and waits, bounded, until it holds no live process; a Windows hold with no job is marked released and waits for its owner to drop it. A process that is no longer its holder's child is not signaled; a hold that names nothing left to stop is dropped. `options.table` replaces the process table and `options.jobKernel` the kernel32 calls in a test |
+| `ReleaseFolderOptions` | type | The table, platform, clock, job kernel and bounded wait of a release |
 | `FOLDER_HOLDS_DIRECTORY` | `folder-holds`, the directory in the home |
 | `processTree(rows, pid)` | The rows of `pid`, of everything below it, and of every member of a group one of those leads |
 | `signalRows(rows, signal)` | Sends one signal to each process of the rows; one that ended is passed over |
