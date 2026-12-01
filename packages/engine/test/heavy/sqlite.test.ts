@@ -532,7 +532,7 @@ test("the active run list and change snapshot read indexes, not every run", asyn
     const activePlan = queryPlan(directory, activeSql);
     expect(activePlan).toContain("runs_active_started");
     expect(activePlan).not.toMatch(/^SCAN r$/m);
-    expect(queryPlan(directory, newSql)).toContain("SEARCH runs USING INTEGER PRIMARY KEY");
+    expect(queryPlan(directory, newSql)).toContain("SEARCH r USING INTEGER PRIMARY KEY");
     // A snapshot reads active runs or rows newer than the last one it saw;
     // it never walks the ended history.
     for (const sql of [...afterFact, ...afterStart]) {
@@ -549,6 +549,120 @@ test("the active run list and change snapshot read indexes, not every run", asyn
     const listPlan = queryPlan(directory, listSql);
     expect(listPlan).toContain("runs_active_started");
     expect(listPlan).not.toMatch(/^SCAN r$/m);
+  } finally {
+    await reader.close();
+    await writer.close();
+  }
+});
+
+test("a run ended between two snapshots is reported ended", async () => {
+  const directory = tracked("external-end");
+  let fire: (() => void) | undefined;
+  const reader = await openSqliteLogBackend(dbPath(directory), {
+    watch: (_directory, onChange) => {
+      fire = () => onChange(null);
+      return () => undefined;
+    },
+    repeat: () => () => undefined,
+  });
+  const writer = await open(directory);
+  try {
+    const run = await writer.startRun("flow", "object");
+    const changes: LogChange[] = [];
+    const subscribe = reader.subscribe;
+    if (subscribe === undefined) throw new Error("the sqlite log does not subscribe");
+    subscribe.call(reader, (change) => changes.push(change));
+    if (fire === undefined) throw new Error("the watch did not start");
+
+    await writer.endRun(run.runId);
+    fire();
+    expect(changes).toContainEqual({ runId: run.runId, object: "object" });
+  } finally {
+    await reader.close();
+    await writer.close();
+  }
+});
+
+test("a run started and ended between two snapshots is reported", async () => {
+  const directory = tracked("started-and-ended");
+  let fire: (() => void) | undefined;
+  const reader = await openSqliteLogBackend(dbPath(directory), {
+    watch: (_directory, onChange) => {
+      fire = () => onChange(null);
+      return () => undefined;
+    },
+    repeat: () => () => undefined,
+  });
+  const writer = await open(directory);
+  try {
+    const changes: LogChange[] = [];
+    const subscribe = reader.subscribe;
+    if (subscribe === undefined) throw new Error("the sqlite log does not subscribe");
+    subscribe.call(reader, (change) => changes.push(change));
+    if (fire === undefined) throw new Error("the watch did not start");
+
+    // The run never reaches an active snapshot: its new row is the only record.
+    const run = await writer.startRun("flow", "object");
+    await writer.endRun(run.runId);
+    fire();
+    expect(changes).toContainEqual({ runId: run.runId, object: "object" });
+  } finally {
+    await reader.close();
+    await writer.close();
+  }
+});
+
+test("a run inserted while a snapshot is taken is in both halves", async () => {
+  const directory = tracked("snapshot-insert");
+  const runId = "inserted-run";
+  let fire: (() => void) | undefined;
+  let armed = false;
+  let inserted = false;
+  let snapshots = 0;
+  const reader = await openSqliteLogBackend(dbPath(directory), {
+    watch: (_directory, onChange) => {
+      fire = () => onChange(null);
+      return () => undefined;
+    },
+    repeat: () => () => undefined,
+    onSnapshot: () => {
+      snapshots += 1;
+    },
+    onQuery: (sql) => {
+      if (!armed || inserted || !sql.includes("rowid > ?")) return;
+      inserted = true;
+      // Another connection inserts an active run after the snapshot's active
+      // half was read and before its new-row half.
+      withDatabase(directory, (database) =>
+        database.run(
+          "INSERT INTO runs (run_id, flow, object, started_at, ended_at, start_input_id, access) " +
+            "VALUES (?, ?, ?, ?, NULL, NULL, NULL)",
+          [runId, "flow", "object", 1_000],
+        ),
+      );
+    },
+  });
+  const writer = await open(directory);
+  try {
+    const trigger = await writer.startRun("flow", "trigger");
+    const changes: LogChange[] = [];
+    const subscribe = reader.subscribe;
+    if (subscribe === undefined) throw new Error("the sqlite log does not subscribe");
+    subscribe.call(reader, (change) => changes.push(change));
+    if (fire === undefined) throw new Error("the watch did not start");
+    expect(snapshots).toBe(1);
+    armed = true;
+
+    // Any commit makes the watch take a snapshot; the insert lands in it.
+    await writer.append(trigger.runId, 0, [{ kind: "seed", payload: {}, cause: "test" }]);
+    fire();
+    expect(inserted).toBe(true);
+    expect(changes).toContainEqual({ runId, object: "object" });
+
+    changes.length = 0;
+    await writer.endRun(runId);
+    fire();
+    expect(changes).toContainEqual({ runId, object: "object" });
   } finally {
     await reader.close();
     await writer.close();

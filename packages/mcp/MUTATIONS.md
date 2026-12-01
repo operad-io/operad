@@ -279,3 +279,9 @@ All fail in `packages/mcp/test/web-proxy.test.ts`.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0909-M13 | packages/mcp/src/tools.ts | the `command` tool did not tell the declaration who calls | `the command tool > lets a lead set or cancel no follow-up the owner did not list, and passes the chat's own agent through` (`packages/mcp/test/command-grant.test.ts`) |
+
+## T-0927 — review findings of the serve CPU work
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0927-M9 | packages/mcp/src/channel.ts | the channel read an active run's whole history on every change | `the channel's sources > a later change reads only the run facts newer than the step it last saw` (`packages/mcp/test/channel.test.ts`) |

@@ -13,7 +13,7 @@
 import { evolve, initialState } from "../kernel/index.ts";
 import type { KernelState } from "../kernel/types.ts";
 import { SeqConflictError } from "../log/errors.ts";
-import type { JsonValue, LogBackend } from "../log/types.ts";
+import type { JsonValue, LogBackend, RunInfo } from "../log/types.ts";
 import type { StepLimiter, StepLimitRequest } from "../plugin/types.ts";
 import { withLockFile } from "../platform/index.ts";
 import { join } from "node:path";
@@ -31,6 +31,7 @@ export interface LimitEntry {
   readonly concurrent: number;
   /** When and where `step_queued` was written; this orders each queue. */
   readonly time: number;
+  /** The sequence of `step_queued`; a run list snapshot cuts entries by it. */
   readonly seq: number;
   readonly granted: boolean;
   /** True for a wait a step reports for a place it manages itself; grants skip it. */
@@ -102,6 +103,8 @@ async function advanceScan(
   log: LogBackend,
   runId: string,
   scan: RunScan,
+  /** The snapshot the caller reads: facts after it belong to a later run list. */
+  upTo?: number,
 ): Promise<void> {
   const after = scan.lastSeq;
   let state = scan.state;
@@ -110,6 +113,7 @@ async function advanceScan(
   for await (const fact of log.read(runId, { after })) {
     // A backend that ignores `after` must not evolve the same fact twice.
     if (fact.seq <= after) continue;
+    if (upTo !== undefined && fact.seq > upTo) break;
     state = evolve(state, fact);
     lastSeq = fact.seq;
     if (
@@ -162,9 +166,11 @@ async function advanceOnce(
   log: LogBackend,
   runId: string,
   scan: RunScan,
+  /** The snapshot the caller reads; absent reads whatever is there now. */
+  upTo?: number,
 ): Promise<void> {
   while (scan.updating !== undefined) await scan.updating;
-  const work = advanceScan(log, runId, scan);
+  const work = advanceScan(log, runId, scan, upTo);
   scan.updating = work;
   try {
     await work;
@@ -186,15 +192,24 @@ async function scanRun(
     // read that was in flight when this call began.
     await advanceOnce(log, runId, scan);
   } else {
-    while (scan.lastSeq < lastSeq) await advanceOnce(log, runId, scan);
+    while (scan.lastSeq < lastSeq) {
+      const before = scan.lastSeq;
+      await advanceOnce(log, runId, scan, lastSeq);
+      // The run holds no fact between the kept scan and the target.
+      if (scan.lastSeq === before) break;
+    }
   }
   return { entries: entriesOf(scan), lastSeq: scan.lastSeq };
 }
 
 /** Every live entry of every active run. */
-export async function scanLimits(log: LogBackend): Promise<LimitEntry[]> {
+export async function scanLimits(
+  log: LogBackend,
+  /** The log's active runs, when the caller already read them. */
+  known?: readonly RunInfo[],
+): Promise<LimitEntry[]> {
   const all: LimitEntry[] = [];
-  const runs = await log.runs({ active: true });
+  const runs = known ?? (await log.runs({ active: true }));
   // A run that is no longer active needs no kept scan.
   const keptScans = runScans.get(log);
   if (keptScans !== undefined) {
@@ -203,9 +218,18 @@ export async function scanLimits(log: LogBackend): Promise<LimitEntry[]> {
       if (!activeIds.has(runId)) keptScans.delete(runId);
     }
   }
+  // A kept scan may already be past a caller's run list. A queue entry
+  // records the sequence of its `step_queued`, so the view sees only the
+  // places that existed at the snapshot its run list names.
+  const cut = known !== undefined;
   for (const run of runs) {
     try {
-      all.push(...(await scanRun(log, run.runId, run.lastSeq)).entries);
+      const scanned = await scanRun(log, run.runId, run.lastSeq);
+      all.push(
+        ...(cut
+          ? scanned.entries.filter((entry) => entry.seq <= run.lastSeq)
+          : scanned.entries),
+      );
     } catch {
       // A run that cannot be read holds nothing; its own runner reports it.
     }
@@ -232,8 +256,10 @@ export function queueOf(
 /** For each run with a queued step: its key and how many are ahead of it. */
 export async function queuedSteps(
   log: LogBackend,
+  /** The log's active runs, when the caller already read them. */
+  known?: readonly RunInfo[],
 ): Promise<Map<string, { readonly key: string; readonly ahead: number }>> {
-  const entries = await scanLimits(log);
+  const entries = await scanLimits(log, known);
   const result = new Map<string, { readonly key: string; readonly ahead: number }>();
   for (const key of new Set(entries.map((entry) => entry.key))) {
     queueOf(entries, key).forEach((entry, ahead) => {
