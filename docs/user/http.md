@@ -577,7 +577,7 @@ run while the user edits; `nextRun` is already an absolute time. `agent`, `model
 `effort` are `null` when the routine leaves them to the bot. `nextRun` is an ISO
 time, or `null` when the routine is paused or has no next run within two years.
 `running` is `true` while one of its runs is active; the row's `running` flag is
-then also `true` and its `mark` is `running`. `lastResult` is `done`, `nothing to report` or `failed`, and `null` before the
+then also `true` and its `mark` is `running`. `lastResult` is `done`, `nothing to report`, `failed` or `stopped`, and `null` before the
 first run or while one is running; `lastSummary` is the reply's short summary.
 For the built-in Dreaming, `builtin` is `true` and `prompt`, `agent`, `model` and
 `effort` are left out.

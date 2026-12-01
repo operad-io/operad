@@ -16,7 +16,7 @@
  */
 
 import { messageOf } from "@operad-io/engine";
-import { CHAT_TYPE, chatData, sendMessage } from "@operad-io/chat";
+import { CHAT_TYPE, chatData, latestRunOf, sendMessage } from "@operad-io/chat";
 import { deliverToMainChat } from "./delivery.ts";
 import { ChatWatches } from "./chat-watch.ts";
 import {
@@ -103,7 +103,7 @@ export const SCHEDULE_QUIET_RESULT = "Nothing to report.";
 export const SCHEDULE_PREAMBLE = `If there is nothing new to report, reply with exactly ${SCHEDULE_QUIET_MARKER} and nothing else; the person is then not notified. Otherwise reply as usual.`;
 
 /** How one run of a routine ended. */
-export type RoutineRunStatus = "running" | "done" | "quiet" | "failed";
+export type RoutineRunStatus = "running" | "done" | "quiet" | "failed" | "stopped";
 
 /** One run in a routine's history. */
 export interface RoutineRun {
@@ -176,7 +176,7 @@ function runsOf(value: unknown): readonly RoutineRun[] {
     if (!isRecord(item) || text(item.id) === undefined) continue;
     if (typeof item.at !== "number" || !Number.isFinite(item.at)) continue;
     const status = item.status;
-    if (status !== "running" && status !== "done" && status !== "quiet" && status !== "failed") continue;
+    if (status !== "running" && status !== "done" && status !== "quiet" && status !== "failed" && status !== "stopped") continue;
     found.push({
       id: item.id as string,
       at: item.at,
@@ -1272,13 +1272,25 @@ export class BotScheduleSource {
             : failedAfter
               ? replySummary(failure.text ?? "The reply failed.")
               : replySummary(reply.text);
-        if (result === undefined) return undefined;
+        if (result === undefined) {
+          // A run that was stopped or interrupted leaves only a stopped entry: it
+          // has finished, but no reply answered it and no failure names it.
+          const replyRun = latestRunOf(read.facts);
+          const stopped = [...read.entries]
+            .reverse()
+            .find((item) => item.kind === "stopped" && (replyRun === undefined || item.runId === replyRun));
+          if (stopped === undefined) return undefined;
+          const stoppedText = stopped.text?.trim();
+          const stoppedResult =
+            stoppedText === undefined || stoppedText.length === 0 ? "Stopped." : replySummary(stoppedText);
+          return { result: stoppedResult, quiet: false, failed: false, stopped: true, text: stoppedResult };
+        }
         const text = reply !== undefined && !failedAfter ? reply.text : result;
-        return { result, quiet, failed, text };
+        return { result, quiet, failed, stopped: false, text };
       },
-      async ({ result, quiet, failed, text }) => {
+      async ({ result, quiet, failed, stopped, text }) => {
         const now = this.ctx.clock();
-        const status: RoutineRunStatus = quiet ? "quiet" : failed ? "failed" : "done";
+        const status: RoutineRunStatus = stopped ? "stopped" : quiet ? "quiet" : failed ? "failed" : "done";
         const dropped: string[] = [];
         await replaceEntry(
           this.ctx.store,
@@ -1303,7 +1315,7 @@ export class BotScheduleSource {
             return {
               ...entry,
               ...(current && entry.last !== undefined
-                ? { last: { ...entry.last, result, notified: quiet, ...(failed ? { failed: true } : {}) } }
+                ? { last: { ...entry.last, result, notified: quiet || stopped, ...(failed ? { failed: true } : {}) } }
                 : {}),
               ...(current
                 ? {
@@ -1319,8 +1331,9 @@ export class BotScheduleSource {
           "step:bot/scheduled",
         );
         await forgetRuns(this.ctx.store, dropped);
-        // A quiet ending records its result and delivers nothing; a failure is always delivered.
-        if (quiet) return;
+        // A quiet ending records its result and delivers nothing; so does a run
+        // that stopped, since it has no reply to deliver. A failure is always delivered.
+        if (quiet || stopped) return;
         try {
           const routine = await findRoutine(this.ctx.store, bot, name);
           await this.notify({ routineId: routine?.id ?? "", runId, title: name, summary: result, text, failed, bot });

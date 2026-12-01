@@ -507,7 +507,7 @@ A bot can hold routines. The user word is **Routine** (Chinese 定时任务). A
 routine has a name, a five-field cron schedule in the machine's local time zone,
 the prompt, an optional agent, model and effort, and whether it is paused. Routines are
 their own list, **Routines**: each row shows the routine's name, its bot's name,
-the next run and the last result (done, nothing to report or failed), and while
+the next run and the last result (done, nothing to report, failed or stopped), and while
 one of its runs is active the row is also running. A routine's page shows the
 prompt, the schedule, the agent, model and effort, and its runs as history; the
 run in progress is the first section, live, and each run is a section with its

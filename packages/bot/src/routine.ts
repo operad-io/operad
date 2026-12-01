@@ -61,7 +61,7 @@ export const ROUTINE_FILTERS = [
 ] as const;
 
 /** The last result a row shows. */
-export type RoutineResult = "done" | "nothing to report" | "failed";
+export type RoutineResult = "done" | "nothing to report" | "failed" | "stopped";
 
 /** How the last run of a routine ended; null before the first run and while one is running. */
 export function lastResultOf(entry: ScheduledPrompt): RoutineResult | null {

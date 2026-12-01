@@ -242,7 +242,7 @@ and the actions read and write the same place without a `serve` reload. It is
 optional `agent`, `model` and `effort`, `paused`, the last firing (`plannedAt`, `firedAt`,
 `schedule`, `runId`, `result`, `failed`, `notified`), the last three results
 (`recent`) and `runs`: the runs of the last 30 days (`id`, `at`, `status` of
-`running`, `done`, `quiet` or `failed`, `result`, `manual`). A removed routine
+`running`, `done`, `quiet`, `failed` or `stopped`, `result`, `manual`). A removed routine
 keeps its object with `removed: true`. A bot object that still has a `scheduled`
 field has its entries moved to routine objects by `syncBots`.
 
@@ -259,11 +259,13 @@ Its first message has the event source `bot`, which the bot's own rule sends to
 follow-up instruction. At `full` the background flag adds no outward question. A
 catch-up firing appends `latenessLine` to the prompt.
 
-The source watches the run's facts. On the first assistant message, or on a
-failure entry, it records `replySummary` as the routine's `result`, updates the
+The source watches the run's facts. On the first assistant message, on a
+failure entry, or on a stopped entry when the reply stopped or a restart
+interrupted it, it records `replySummary` as the routine's `result`, updates the
 run in `runs` (pruning those older than `ROUTINE_HISTORY_DAYS`), delivers the
 result with `deliverToMainChat` (a `delivery` message in the chat `mainChatOf`
-names, ADR 0026 D19; a quiet ending delivers nothing, a failure always does) and
+names, ADR 0026 D19; a quiet ending or a stopped run delivers nothing, a failure
+always does) and
 marks `notified`. A firing whose reply ended before `serve` stopped is found the
 same way at the next start; a bot with no open chat logs it and leaves the
 result in the history. When the plugin starts,

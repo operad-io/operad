@@ -895,6 +895,53 @@ describe("scheduled prompts", () => {
     }
   });
 
+  test("a run that ends with only a stopped entry closes, so the next minute fires and run now is accepted", async () => {
+    const r = await rig();
+    const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });
+    const clock = { value: Date.parse("2026-01-01T07:59:10Z") };
+    const source = sourceFor(r, views as unknown as ClientApi, clock, []);
+    try {
+      await add(r, { name: "Morning", schedule: "* * * * *", prompt: "Digest." });
+      await source.begin();
+      clock.value = Date.parse("2026-01-01T08:00:10Z");
+      await source.poll();
+      const [first] = await chats(r);
+      if (first === undefined) throw new Error("no first run");
+      await r.store.append({ type: RUN_FACT, object: chatRef(first), cause: "test", data: { runId: "run-stop-1" } });
+      await r.store.append({
+        type: ENTRY_FACT,
+        object: chatRef(first),
+        cause: "test",
+        data: { runId: "run-stop-1", kind: "stopped", text: "Half a thought" },
+      });
+      await source.settled();
+      let entry = (await routinesOf(r.store, "default"))[0];
+      expect(entry?.runs?.find((run) => run.id === first)).toMatchObject({ status: "stopped", result: "Half a thought" });
+      expect((await views.list("bot-routine")).rows[0]).toMatchObject({ running: false, data: { running: false } });
+
+      // The next minute fires, after the stopped run let the routine go.
+      clock.value = Date.parse("2026-01-01T08:01:10Z");
+      await source.poll();
+      const second = (await chats(r)).find((id) => id !== first);
+      if (second === undefined) throw new Error("no second run");
+      await r.store.append({ type: RUN_FACT, object: chatRef(second), cause: "test", data: { runId: "run-stop-2" } });
+      await r.store.append({
+        type: ENTRY_FACT,
+        object: chatRef(second),
+        cause: "test",
+        data: { runId: "run-stop-2", kind: "stopped", text: "Stopped again" },
+      });
+      await source.settled();
+      entry = (await routinesOf(r.store, "default"))[0];
+      expect(entry?.runs?.filter((run) => run.status === "stopped")).toHaveLength(2);
+
+      const answer = await r.act("bot-routine", "RT-0001", "bot/run-now", {});
+      expect(String(answer)).toContain("running routine");
+    } finally {
+      views.close();
+    }
+  });
+
   test("run now of an unknown entry is refused with a reason and opens no chat", async () => {
     const r = await rig();
     const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });
