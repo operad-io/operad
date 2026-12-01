@@ -104,7 +104,9 @@ function packAll(directory: string): ReadonlyMap<string, string> {
       ["bun", "pm", "pack", "--destination", directory, "--quiet"],
       join(root, "packages", packageDirectory),
     );
-    expect({ package: packageDirectory, code: ran.code, err: ran.err }).toEqual({
+    // Packing a package with a `prepack` script names the script on stderr.
+    const err = ran.err.replace("$ bun src/docs-pack.ts\n", "");
+    expect({ package: packageDirectory, code: ran.code, err }).toEqual({
       package: packageDirectory,
       code: 0,
       err: "",
@@ -388,6 +390,54 @@ describe("publishing and installing the packages", () => {
     const manifest = join(home, "plugins", "package.json");
     const text = existsSync(manifest) ? readFileSync(manifest, "utf8") : "";
     expect(text).not.toContain("@operad-io/harness-claude");
+  }, 120_000);
+
+  test("an installed operad has the docs, and a chat's tools read them and no other file of the install", () => {
+    const scratchRoot = scratch("operad-publish-docs-");
+    const tarballs = packAll(join(scratchRoot, "tarballs"));
+    cliPrefix(scratchRoot, tarballs);
+    const prefix = join(scratchRoot, "prefix");
+    const installed = join(prefix, "node_modules", "@operad-io", "mcp");
+    for (const folder of ["user", "plugins"]) {
+      const source = join(root, "docs", folder);
+      const pages = readdirSync(source).filter((name) => name.endsWith(".md")).sort();
+      expect(readdirSync(join(installed, "docs", folder)).sort()).toEqual(pages);
+      for (const name of pages) {
+        expect(readFileSync(join(installed, "docs", folder, name), "utf8")).toBe(readFileSync(join(source, name), "utf8"));
+      }
+    }
+
+    const home = join(scratchRoot, "home");
+    mkdirSync(home, { recursive: true });
+    writeFileSync(
+      join(home, "config.json"),
+      JSON.stringify({
+        plugins: { chat: {}, bot: {}, memory: {} },
+        store: { backend: "sqlite", path: join(scratchRoot, "store", "log.sqlite") },
+      }),
+    );
+    // The tools of the installed package, opened as a bot chat's harness opens them.
+    const script = join(prefix, "read-docs.ts");
+    writeFileSync(
+      script,
+      `import { openMcpTools } from "@operad-io/mcp";
+const tools = await openMcpTools({ home: ${JSON.stringify(home)}, caller: "chat:C-0001" });
+const answers = [];
+for (const id of ["operad-docs:chats-and-bots.md#routines", "operad-docs:../src/tools.ts", ${JSON.stringify(join(installed, "package.json"))}]) {
+  const result = await tools.call("read", { id });
+  answers.push({ error: result.isError === true, text: result.content[0]?.text ?? "" });
+}
+await tools.close();
+console.log(JSON.stringify(answers));
+`,
+    );
+    const ran = run(["bun", script], prefix, { OPERAD_HOME: home });
+    expect({ code: ran.code, err: ran.err }).toEqual({ code: 0, err: "" });
+    const answers = JSON.parse(ran.out) as { error: boolean; text: string }[];
+    expect(answers.map((answer) => answer.error)).toEqual([false, true, true]);
+    expect(answers[0]?.text).toContain("### Routines");
+    expect(answers[1]?.text).not.toContain("runTool");
+    expect(answers[2]?.text).not.toContain("dependencies");
   }, 120_000);
 
   test("enabling terminal from the packed tarballs installs its package, which then loads", () => {

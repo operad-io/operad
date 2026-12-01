@@ -1,5 +1,6 @@
 node_modules/
 .tsbuild/
+/packages/mcp/docs/
 *.tsbuildinfo
 .DS_Store
 .radian/
