@@ -151,6 +151,19 @@ An action's context has every field of [the base context](define-plugin.md#the-c
 | `models`, `efforts` | records | The models and efforts each loaded harness plugin declares, by plugin name. |
 | `emit(event)` | function \| undefined | Sends an [event](events.md#an-action-sends-an-event) through the rules; set when the host routes events. |
 
+## What a command is told about agents
+
+A command verb's context also carries the loaded agents, as an action's does:
+`harnesses`, `missingAgents`, `signedIn(harness)`, and the readers
+`harnessModels(harness)`, `harnessEfforts(harness)` and
+`harnessCapabilities(harness)`. A command and an action also get
+`harnessModelsReady(harness)`, which waits for a first read when a harness keeps
+no list yet; use it before refusing a model, since the other readers answer at
+once and may be empty in a new process. A command that proposes something an agent will
+run can refuse at once what could not run. `PluginRegistry.commandUsages()`
+lists every declared verb with its `args`; the MCP `command` tool answers a verb
+it does not know with them.
+
 ## Answering a wait from an action
 
 An action that answers the person wait of a run calls `ctx.answer(choice, note?)`; the answer is recorded once and the runner applies it, the same as an answer given by a person through a client. A choice the wait does not offer is refused: `run <id>: "<choice>" is not one of "<a>", "<b>"`.

@@ -23,6 +23,7 @@ The types a plugin imports, by the page that explains them. The values these ent
 | `CommandDefinition` | A CLI verb a plugin declares. | [actions](actions.md) |
 | `CommandRun` | A command that ran, with the value its plugin returned. | [actions](actions.md) |
 | `CommandRunOptions` | Options for running a command through the registry. | [actions](actions.md) |
+| `CommandUsage` | A verb a loaded plugin declares, with its usage. | [actions](actions.md) |
 | `PendingActionView` | One action the pending view offers for a waiting run. | [actions](actions.md) |
 | `ResolvedCommand` | Where a command resolved: always `<plugin> <verb>`, optionally `<verb>`. | [actions](actions.md) |
 | `AskAnswer` | The answer `ctx.ask` returns. | [asking](asking.md) |
