@@ -1,13 +1,32 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { killProcessGroup } from "@operad-io/engine/platform";
+import { killProcessGroup, waitForChange } from "@operad-io/engine/platform";
 import { cleanupTempRoots, tempRoot } from "../../../engine/test/plugin/support.ts";
 import { testEnv } from "../env.ts";
 import { waitForServeFile } from "../serve-file.ts";
 
-afterAll(cleanupTempRoots);
+const madeRoots: string[] = [];
+
+/** A child may still write its Bun cache after its command returns; remove until the root stays away. */
+async function cleanupRoots(): Promise<void> {
+  await cleanupTempRoots();
+  let quiet = 0;
+  while (quiet < 100) {
+    let present = false;
+    for (const root of madeRoots) {
+      if (!existsSync(root)) continue;
+      rmSync(root, { recursive: true, force: true });
+      present = true;
+    }
+    await waitForChange(tmpdir(), "", 100);
+    quiet = present ? 0 : quiet + 1;
+  }
+}
+
+afterAll(cleanupRoots);
 
 const CLI_ENTRY = fileURLToPath(new URL("../../bin/operad.ts", import.meta.url));
 
@@ -51,6 +70,7 @@ interface Started {
 /** Runs `init`, then `serve` as a real process on the new home, and asks what waits. */
 async function freshHome(agents: Readonly<Record<string, string>>, prepare: (home: string) => void): Promise<Started> {
   const root = await tempRoot();
+  madeRoots.push(root);
   const home = join(root, "home");
   const bin = join(root, "bin");
   mkdirSync(bin, { recursive: true });
