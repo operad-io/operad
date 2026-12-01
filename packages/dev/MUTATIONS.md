@@ -1872,3 +1872,11 @@ the row fields.
 | T-0895-M3 | packages/dev/src/commands.ts | `plan add` was closed to agents | `the command tool of a chat's agent > still adds a plan and its task, and may not change or start the task` (`packages/cli/test/heavy/agent-command.test.ts`) |
 
 | T-0909-M6 | packages/dev/src/commands.ts | `repo` read its first argument as the subcommand, not the one the parser reads | `the command tool > keeps a repository the owner did not let it remove` |
+
+## T-0909 — which calls need no grant
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0909-M23 | packages/dev/src/commands.ts | `dev plan add` needed a grant | `the command tool > asks a lead no grant for exactly the shipped calls that are open to agents` (`packages/mcp/test/command-grant.test.ts`) |
+| T-0909-M24 | packages/dev/src/commands.ts | `dev task add` needed a grant | `the command tool > asks a lead no grant for exactly the shipped calls that are open to agents` (`packages/mcp/test/command-grant.test.ts`) |
+| T-0909-M25 | packages/dev/src/commands.ts | `dev reruns` needed a grant | `the command tool > asks a lead no grant for exactly the shipped calls that are open to agents` (`packages/mcp/test/command-grant.test.ts`) |

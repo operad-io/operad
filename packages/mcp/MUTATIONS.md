@@ -259,3 +259,9 @@ All fail in `packages/mcp/test/web-proxy.test.ts`.
 | T-0909-M2 | packages/mcp/src/tools.ts | `answer` ran a question's action without `actionMayRun` | `a question whose choices are the object's actions > runs only an action the owner keeps` |
 | T-0909-M3 | packages/mcp/src/tools.ts | `command` ran a call without asking `mcp.actions` for a grant | `the command tool > keeps a repository the owner did not let it remove` |
 | T-0909-M4 | packages/mcp/src/tools.ts | `command` left `confirmActions` out for a verb named like a confirm action | `the command tool > asks the grant for a verb that says nothing, and both lists when the name is an action that confirms` |
+
+## T-0909 — which calls need no grant
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0909-M13 | packages/mcp/src/tools.ts | the `command` tool did not tell the declaration who calls | `the command tool > lets a lead set or cancel no follow-up the owner did not list, and passes the chat's own agent through` (`packages/mcp/test/command-grant.test.ts`) |
