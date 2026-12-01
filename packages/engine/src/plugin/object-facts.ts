@@ -7,8 +7,8 @@
  * same transaction; their types begin with `PUT_FACT_PREFIX`.
  */
 
-import { isRecord, requireName } from "../util.ts";
-import type { ObjectData, ObjectRef, PluginFact, PutFact, PutOptions } from "./types.ts";
+import { isRecord } from "../util.ts";
+import type { ObjectData, ObjectRef, PluginFact } from "./types.ts";
 
 /** The fact type a `put` writes; it cannot be mistaken for an old snapshot. */
 export const OBJECT_CHANGE_FACT = "object.changed";
@@ -33,34 +33,6 @@ export function isPutFact(fact: PluginFact): boolean {
     fact.type !== OBJECT_CHANGE_FACT &&
     fact.type.startsWith(PUT_FACT_PREFIX)
   );
-}
-
-/** Refuses a fact type a plugin may not append on its own. */
-export function assertAppendableType(type: string): void {
-  if (type.startsWith(PUT_FACT_PREFIX)) {
-    throw new Error(`fact type: "${type}" begins with "${PUT_FACT_PREFIX}", which the store keeps for its own facts`);
-  }
-}
-
-/**
- * The facts a put writes with its object, each type checked: it begins with
- * `PUT_FACT_PREFIX` and is not the change fact's type.
- */
-export function putFactsOf(
-  options: PutOptions,
-  previous: ObjectData | undefined,
-  data: ObjectData,
-): readonly PutFact[] {
-  const facts = options.facts?.(previous, data) ?? [];
-  for (const fact of facts) {
-    requireName(fact.type, "fact type");
-    if (fact.type === OBJECT_CHANGE_FACT || !fact.type.startsWith(PUT_FACT_PREFIX)) {
-      throw new Error(
-        `fact type: "${fact.type}" must begin with "${PUT_FACT_PREFIX}" and not be "${OBJECT_CHANGE_FACT}"`,
-      );
-    }
-  }
-  return facts;
 }
 
 /** One object fact and the object's whole value after it. */

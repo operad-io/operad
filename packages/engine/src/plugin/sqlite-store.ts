@@ -38,14 +38,13 @@ import { hasIndex, hasTable, readSchemaVersion } from "../platform/sqlite-schema
 import { deepFreeze } from "./freeze.ts";
 import {
   applyObjectChange,
-  assertAppendableType,
   diffObject,
   isObjectFact,
   OBJECT_CHANGE_FACT,
   type ObjectChange,
   objectChangeOf,
-  putFactsOf,
 } from "./object-facts.ts";
+import { assertAppendableType, putFactsOf } from "./put-facts.ts";
 
 export interface SqlitePluginStoreOptions extends FollowOptions {
   readonly root: string;

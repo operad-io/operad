@@ -21,7 +21,8 @@ import type {
   StoredObject,
 } from "./types.ts";
 import { requireName } from "../util.ts";
-import { assertAppendableType, diffObject, OBJECT_CHANGE_FACT, putFactsOf, type ObjectChange } from "./object-facts.ts";
+import { diffObject, OBJECT_CHANGE_FACT, type ObjectChange } from "./object-facts.ts";
+import { assertAppendableType, putFactsOf } from "./put-facts.ts";
 
 /** Options for the in-process plugin store: nothing it keeps survives the process. */
 export interface MemoryPluginStoreOptions {
