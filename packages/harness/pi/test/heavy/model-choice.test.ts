@@ -5,31 +5,19 @@
  */
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { waitForChange } from "@operad-io/engine/platform";
 import { cleanupTempRoots, tempRoot } from "../../../process/test/support.ts";
 import { serveWorker, type WorkerHooks } from "../../src/worker.ts";
 import { FakeProvider } from "../fake-provider.ts";
 
 const madeRoots: string[] = [];
 
-/** pi reads its model store in the background, which can remake a removed agent directory. */
+/** pi runs in this process, so its writes have settled when the tests return. */
 async function cleanupRoots(): Promise<void> {
   await cleanupTempRoots();
-  let quiet = 0;
-  while (quiet < 100) {
-    let present = false;
-    for (const root of madeRoots) {
-      if (!existsSync(root)) continue;
-      rmSync(root, { recursive: true, force: true });
-      present = true;
-    }
-    await waitForChange(tmpdir(), "", 100);
-    quiet = present ? 0 : quiet + 1;
-  }
+  for (const root of madeRoots) rmSync(root, { recursive: true, force: true });
 }
 
 afterAll(cleanupRoots);

@@ -1,29 +1,26 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { killProcessGroup, waitForChange } from "@operad-io/engine/platform";
+import { killProcessGroup } from "@operad-io/engine/platform";
 import { cleanupTempRoots, tempRoot } from "../../../engine/test/plugin/support.ts";
 import { testEnv } from "../env.ts";
 import { waitForServeFile } from "../serve-file.ts";
 
 const madeRoots: string[] = [];
+const children: { child: Bun.Subprocess; group: boolean }[] = [];
 
-/** A child may still write its Bun cache after its command returns; remove until the root stays away. */
+/** Wait for every child this file started before its roots go. */
 async function cleanupRoots(): Promise<void> {
-  await cleanupTempRoots();
-  let quiet = 0;
-  while (quiet < 100) {
-    let present = false;
-    for (const root of madeRoots) {
-      if (!existsSync(root)) continue;
-      rmSync(root, { recursive: true, force: true });
-      present = true;
+  for (const { child, group } of children) {
+    if (child.exitCode === null) {
+      if (group) killProcessGroup(child.pid, "SIGKILL");
+      else child.kill("SIGKILL");
     }
-    await waitForChange(tmpdir(), "", 100);
-    quiet = present ? 0 : quiet + 1;
+    await child.exited;
   }
+  await cleanupTempRoots();
+  for (const root of madeRoots) rmSync(root, { recursive: true, force: true });
 }
 
 afterAll(cleanupRoots);
@@ -92,6 +89,7 @@ async function freshHome(agents: Readonly<Record<string, string>>, prepare: (hom
   };
   const run = async (args: readonly string[], codes: readonly number[] = [0]): Promise<string> => {
     const child = Bun.spawn({ cmd: [process.execPath, CLI_ENTRY, ...args], env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+    children.push({ child, group: false });
     const [out, err] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()]);
     expect(codes).toContain(await child.exited);
     expect({ args, err }).toEqual({ args, err: "" });
@@ -115,6 +113,7 @@ async function freshHome(agents: Readonly<Record<string, string>>, prepare: (hom
       { detached: true },
     ),
   );
+  children.push({ child: serve, group: true });
   const errors = new Response(serve.stderr).text();
   try {
     const reader = serve.stdout.getReader();

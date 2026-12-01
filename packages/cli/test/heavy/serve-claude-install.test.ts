@@ -2,11 +2,10 @@
 // installed into a folder that is not on their PATH (ADR 0012 D8).
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { killProcessGroup, stopAllKeptWorkers, waitForChange } from "@operad-io/engine/platform";
+import { killProcessGroup, stopAllKeptWorkers } from "@operad-io/engine/platform";
 import { cleanupTempRoots, tempRoot } from "../../../engine/test/plugin/support.ts";
 import { AGENT_DIRS_ENV } from "../../src/agent-path.ts";
 import { AGENT_WATCH_ENV } from "../../src/agent-watch.ts";
@@ -15,25 +14,19 @@ import { testEnv } from "../env.ts";
 import { fakePi } from "../fake-pi.ts";
 
 const madeRoots: string[] = [];
+const children: { child: Bun.Subprocess; group: boolean }[] = [];
 
-/**
- * A child may still write its Bun cache after its command returns; remove until
- * the root stays away. On a loaded check host that took longer than two
- * seconds, so the quiet window is ten.
- */
+/** Wait for every child this file started before its roots go. */
 async function cleanupRoots(): Promise<void> {
-  await cleanupTempRoots();
-  let quiet = 0;
-  while (quiet < 100) {
-    let present = false;
-    for (const root of madeRoots) {
-      if (!existsSync(root)) continue;
-      rmSync(root, { recursive: true, force: true });
-      present = true;
+  for (const { child, group } of children) {
+    if (child.exitCode === null) {
+      if (group) killProcessGroup(child.pid, "SIGKILL");
+      else child.kill("SIGKILL");
     }
-    await waitForChange(tmpdir(), "", 100);
-    quiet = present ? 0 : quiet + 1;
+    await child.exited;
   }
+  await cleanupTempRoots();
+  for (const root of madeRoots) rmSync(root, { recursive: true, force: true });
 }
 
 afterAll(cleanupRoots);
@@ -100,6 +93,7 @@ async function machine() {
       stdout: "pipe",
       stderr: "pipe",
     });
+    children.push({ child, group: false });
     const [out, err, code] = await Promise.all([
       new Response(child.stdout).text(),
       new Response(child.stderr).text(),
@@ -133,6 +127,7 @@ async function machine() {
       ),
     );
     started.push({ child, home });
+    children.push({ child, group: true });
     const reader = child.stdout.getReader();
     const decoder = new TextDecoder();
     let out = "";
