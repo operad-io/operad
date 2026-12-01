@@ -435,3 +435,10 @@ setup it depends on, in the order they were recorded. The root
 | T-0873-M5 | packages/harness/claude/skills/setup/SKILL.md | the guide no longer said at the start how many steps are missing | `how a setup guide talks to the person > harness/claude/skills/setup/SKILL.md counts the steps at the start` |
 | T-0891-M15 | packages/harness/claude/src/claude-install.ts | the sign-in probe ran with the `PATH` the process started with | `a claude whose interpreter is in a folder added to PATH while operad runs > answers its sign-in` (`packages/harness/claude/test/signed-in.test.ts`) |
 | T-0891-M16 | packages/harness/claude/src/claude-install.ts | the check's probes ran with the `PATH` the process started with | `a claude whose interpreter is in a folder added to PATH while operad runs > passes the check` (`packages/harness/claude/test/signed-in.test.ts`) |
+
+## T-0873 — guides ask in the chat and name no operad command
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0873-M2 | packages/harness/claude/skills/setup/SKILL.md | the guide no longer named pi's question form | `the guides operad ships > each setup guide names the form of every agent that has one` |
+| T-0873-M5 | packages/harness/claude/skills/setup/SKILL.md | the guide no longer said at the start how many steps are missing | `how a setup guide talks to the person > harness/claude/skills/setup/SKILL.md counts the steps at the start` |

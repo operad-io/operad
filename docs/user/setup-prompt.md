@@ -14,7 +14,7 @@ Start it in any of these ways:
 
 The bot reads the repository and runs its checks under the chat's access level, so it asks as any chat does (see [access](access.md)); Setup Dev gives it no extra permission. It does not write `.operad/dev.json` itself. It proposes, and you see one pending item for the repository. `Review` shows the plugins that would be turned on (`dev`, `shell` and `pool`, those that are off), the `.operad/dev.json` that would be written and, when there is one, the file it replaces. `approve` turns the plugins on, writes the file and registers the repository, so `operad dev repo list` shows it a moment later, after `serve` reloads. `reject` changes nothing.
 
-The bot does not ask which way you want to work. When the folder's `.operad/dev.json` already sets `workIn`, the proposal keeps it, whatever the bot wrote. Otherwise the agent makes a new branch in your folder and works there one thing at a time (best not to edit the folder meanwhile). The bot's result says in one sentence which way is in use and how to switch: when no task is running (and, to go back to your folder, no task's folder is left), ask the bot to change `workIn` in the repository's `.operad/dev.json` (see [dev](dev.md#where-a-task-works)). A folder without git can only work in place.
+The bot does not ask which way you want to work. When a git folder already has a `.operad/dev.json`, the proposal keeps how it works now, whatever the bot wrote: the file's `workIn`, or a separate folder for each piece of work (`worktree`) when the file sets none. A folder with no `dev.json` gets `branch`: the agent makes a new branch in your folder and works there one thing at a time (best not to edit the folder meanwhile). To have the other way before you approve, choose "Change something" and say so; the bot proposes again with it, and `Review` shows the file before and after. Working in your folder runs one thing at a time, so a proposal for it whose workers of a pool add up to more than 1 is refused; the bot asks which one to keep. The bot's result says in one sentence which way is in use and how to switch: when no task is running (and, to go back to your folder, no task's folder is left), ask the bot to change `workIn` in the repository's `.operad/dev.json` (see [dev](dev.md#where-a-task-works)). A folder without git can only work in place.
 
 The folder does not need git: with no git, or on a machine without the git program, it is set up as it is, works in place and is not asked about git; git is needed only when a task is created. It may be a git repository with no remote: merges then stay in the local main branch. A folder inside another git repository is refused, and the answer names the repository's folder to use instead. Every key the bot may write is described in [dev](dev.md). Read what it proposes before you approve it: the checks in `gate.commands` judge whether a change is good enough to reach review, so they should be the ones you trust. Commit `.operad/dev.json` afterwards; operad reads it from the main clone. Every guide asks its questions as choices in the chat and never tells you to run an `operad` command.
 
@@ -78,10 +78,11 @@ and https://operad.io/llms.txt.
    - Workers and reviewer: use agents that are actually installed. If two or more are
      installed, use a different one for the reviewer than for the worker. `use` is
      `<plugin>/<step>`, such as `claude/agent`, `pi/agent`, `codex/agent`.
-   - `workIn`: when <repository directory> is a git repository whose `.operad/dev.json` already sets it,
-     keep that value and the file's `concurrency`. Otherwise it is `"branch"`: the agent
-     makes a new branch in my folder and works there, one thing at a time. Do not ask me
-     which way to work. With `"branch"`, leave out `concurrency`.
+   - `workIn`: when <repository directory> is a git repository that has a `.operad/dev.json`, keep how it
+     works now: the file's value, or `"worktree"` when the file sets none, and the file's
+     `concurrency`. Only when there is no such file, it is `"branch"`: the agent makes a new
+     branch in my folder and works there, one thing at a time. Do not ask me which way to
+     work. With `"branch"`, leave out `concurrency`.
    - Leave `autoDefault` out: a task starts once I confirm it, and nothing merges without me.
    - Do not invent model names or flags. Leave `args` empty unless I give you some.
 
@@ -89,6 +90,11 @@ and https://operad.io/llms.txt.
    arguments `default` and `<repository directory>`, and the `.operad/dev.json` text as its input. It makes
    a pending item that shows in this chat and in Pending; nothing is turned on or written
    until I approve it. If it refuses, fix what it names and call it again.
+   Only when I asked in this chat to work the other way, add the arguments `--work-in` and
+   `branch` or `worktree` after `<repository directory>`, on this and every later proposal; without them a
+   folder that has a `.operad/dev.json` keeps how it works now. With `branch`, the workers of
+   each pool must add up to 1: when they add up to more, ask me which one to keep, and leave
+   it with no `count` above 1.
 
 6. Report. Show me the `.operad/dev.json` you proposed, say in one line why you chose each
    check command, worker and reviewer, and list anything you were unsure about. Say in one

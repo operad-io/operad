@@ -138,13 +138,18 @@ describe("Setup Dev", () => {
 
 describe("Setup Dev and the way of working", () => {
   /** Proposes `workIn: "branch"` for a repository with this `dev.json`, approves it and reads the file. */
-  async function approvedOver(existing: Record<string, unknown>): Promise<Record<string, unknown>> {
+  async function approvedOver(
+    existing: Record<string, unknown> | undefined,
+    flags: readonly string[] = [],
+    text: Record<string, unknown> = { name: "repo", mainBranch: "main", workIn: "branch" },
+  ): Promise<Record<string, unknown>> {
     const r = await rig();
     const path = repository(r);
-    mkdirSync(join(path, ".operad"));
-    writeFileSync(join(path, ".operad", "dev.json"), JSON.stringify(existing));
-    const proposed = JSON.stringify({ name: "repo", mainBranch: "main", workIn: "branch" });
-    await r.command("bot", "setup-dev", ["default", path], proposed);
+    if (existing !== undefined) {
+      mkdirSync(join(path, ".operad"));
+      writeFileSync(join(path, ".operad", "dev.json"), JSON.stringify(existing));
+    }
+    await r.command("bot", "setup-dev", ["default", path, ...flags], JSON.stringify(text));
     await r.act(PROPOSAL_TYPE, await proposalId(r), "approve");
     return JSON.parse(readFileSync(join(path, ".operad", "dev.json"), "utf8")) as Record<string, unknown>;
   }
@@ -153,8 +158,55 @@ describe("Setup Dev and the way of working", () => {
     expect((await approvedOver({ name: "repo", workIn: "worktree" })).workIn).toBe("worktree");
   });
 
-  test("a dev.json that chose no way takes the proposed one", async () => {
-    expect((await approvedOver({ name: "repo" })).workIn).toBe("branch");
+  test("a dev.json that sets no workIn keeps working in separate folders", async () => {
+    expect((await approvedOver({ name: "repo" })).workIn).toBe("worktree");
+  });
+
+  test("a folder with no dev.json takes the proposed way", async () => {
+    expect((await approvedOver(undefined)).workIn).toBe("branch");
+  });
+
+  test("the way the person asked for replaces the file's and the text's", async () => {
+    const separate = { name: "repo", workIn: "worktree", concurrency: 2 };
+    const inPlace = await approvedOver({ name: "repo", workIn: "worktree" }, ["--work-in", "branch"], separate);
+    expect(inPlace.workIn).toBe("branch");
+    expect("concurrency" in inPlace).toBe(false);
+    expect((await approvedOver({ name: "repo", workIn: "branch" }, ["--work-in", "worktree"])).workIn).toBe("worktree");
+    expect((await approvedOver({ name: "repo" }, ["--work-in", "branch"])).workIn).toBe("branch");
+    expect((await approvedOver(undefined, ["--work-in", "worktree"])).workIn).toBe("worktree");
+  });
+
+  test("a requested branch with workers adding up to more than one is refused, and one worker is proposed", async () => {
+    const r = await rig();
+    const path = repository(r);
+    const worker = { use: "claude/agent", args: [] };
+    for (const workers of [{ one: { ...worker, count: 2 } }, { one: worker, two: worker }]) {
+      await expect(
+        r.command("bot", "setup-dev", ["default", path, "--work-in", "branch"], JSON.stringify({ workers })),
+      ).rejects.toThrow('the workers of pool "default" add up to 2');
+    }
+    expect(await r.registry.standing()).toEqual([]);
+    const one = await approvedOver({ workIn: "worktree" }, ["--work-in", "branch"], { workers: { one: worker } });
+    expect(one.workIn).toBe("branch");
+  });
+
+  test("a way that is neither of the two is answered with the usage", async () => {
+    const r = await rig();
+    const path = repository(r);
+    for (const flags of [["--work-in", "folder"], ["--work-in"], ["--other", "branch"]]) {
+      await expect(r.command("bot", "setup-dev", ["default", path, ...flags], DEV_JSON)).rejects.toThrow("usage:");
+    }
+    expect(await r.registry.standing()).toEqual([]);
+  });
+
+  test("separate folders without git are refused", async () => {
+    const r = await rig();
+    const plain = join(r.root, "plain");
+    mkdirSync(plain);
+    await expect(
+      r.command("bot", "setup-dev", ["default", plain, "--work-in", "worktree"], DEV_JSON),
+    ).rejects.toThrow("has no git");
+    expect(await r.registry.standing()).toEqual([]);
   });
 });
 
@@ -253,12 +305,14 @@ describe("the Setup Dev page", () => {
     expect(body).toContain("Leave `autoDefault` out");
   });
 
-  test("the guide does not ask which way to work and always works on a branch in the folder", () => {
+  test("the guide does not ask which way to work, keeps today's way and passes on a requested one", () => {
     const guide = readFileSync(join(import.meta.dir, "../../dev/skills/setup/SKILL.md"), "utf8");
     const body = renderGuide(guideBody(guide), "default", "/repo").replace(/\s+/g, " ");
     expect(body).toContain('"workIn": "branch",');
-    expect(body).toContain("already sets it, keep that value");
-    expect(body).toContain('Otherwise it is `"branch"`');
+    expect(body).toContain('keep how it works now: the file\'s value, or `"worktree"` when the file sets none');
+    expect(body).toContain('Only when there is no such file, it is `"branch"`');
+    expect(body).toContain("Only when I asked in this chat to work the other way, add the arguments `--work-in`");
+    expect(body).toContain("With `branch`, the workers of each pool must add up to 1");
     expect(body).toContain("Do not ask me which way to work.");
     expect(body.replace("Do not ask me which way to work.", "")).not.toMatch(/ask[^.]*which way/i);
     expect(body).not.toContain("Offer two ways");
