@@ -1,7 +1,7 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import type { ObjectRef } from "@operad-io/engine";
 import { gitStateOf, gitStateTestHooks } from "../../src/git-state.ts";
-import { addPlan, addRepository, addTask, cancelPlan, cancelTask, confirmPlan, confirmTask, editTaskBrief, setAuto, setPriority, updateTask } from "../../src/service.ts";
+import { addPlan, addRepository, addTask, cancelPlan, cancelTask, confirmPlan, confirmTask, editTaskBrief, getPlan, refreshPlanCounts, setAuto, setFlowNote, setPriority, updateTask } from "../../src/service.ts";
 import {
   PRIORITIES,
   allFactsOf,
@@ -37,6 +37,27 @@ const PHASES: readonly TaskPhase[] = [
 ];
 const AUTOS: readonly AutoMode[] = ["off", "run", "merge"];
 const SLUGS = ["alpha", "beta", "gamma", "delta", "epsilon"];
+
+test("a flow hold that cleared leaves no waiting note in the rebuilt history", async () => {
+  const root = await tempRoot();
+  const repositoryPath = await makeGitRepository(root);
+  const store = storeAt(root);
+  const repository = await addRepository(store, { path: repositoryPath });
+  const plan = await addPlan(store, { repository, slug: "alpha", title: "Alpha", request: "" });
+  const task = await addTask(store, { plan: plan.id, slug: "beta", title: "Beta", brief: "do it" });
+  await confirmPlan(store, plan.id);
+  const rebuilt = (key: string) => rebuildObjects(store.facts()).get(key);
+
+  await setFlowNote(store, task.id, { held: "no flow \"fast\"" });
+  await refreshPlanCounts(store, await getPlan(store, plan.id));
+  expect(rebuilt(`plan:${plan.id}`)).toHaveProperty("flowHeld", "no flow \"fast\"");
+
+  await setFlowNote(store, task.id, {});
+  await refreshPlanCounts(store, await getPlan(store, plan.id));
+  expect(rebuilt(`plan:${plan.id}`)?.flowHeld).toBeUndefined();
+  expect(rebuilt(`task:${task.id}`)?.flowHeld).toBeUndefined();
+  expect(rebuildObjects(store.facts())).toEqual(await liveObjects(store));
+});
 
 test("2 000 random operations rebuild from history every time", async () => {
   const root = await tempRoot();

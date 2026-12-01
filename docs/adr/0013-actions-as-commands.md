@@ -41,3 +41,15 @@ does a declared verb whose only argument is `--help` or `-h`: the command is not
 run. A plugin that is not loaded, or declares no verb, is answered with the names
 of the plugins that declare verbs.
 
+### D7: An agent runs only the commands a plugin opens to it
+
+The `command` tool, called for an agent that works on an object (D4), runs a command only when the command declares that an agent may run it with those arguments: `agentMayRun`, true or a function of the arguments after the verb. A command that declares nothing is closed to agents. A plugin opens a command, or one use of it, only when it reads, when what it makes waits for a person before it takes effect, or when what it changes is the agent's own (ADR 0030 D16). The kernel carries the declaration, as it carries `reachesOutside` (ADR 0025 D11); the tool applies it.
+
+Any other call is refused before the command runs. The result says that nothing was changed, gives the command line, and says to ask the person to run it. It is refused and not asked, because operad's tools run apart from the agent's step and cannot put a question to a person (ADR 0026 D6), and because an agent is already answered this way about an action the owner keeps (ADR 0034 D4). The rule holds at every access level (ADR 0025 D8), which judges the agent's own tools and not operad's. A shell command the agent runs, `operad` among them, is judged by the access level and not by this rule. A command a person runs on the command line or over HTTP, and one run through `operad mcp` with no such object, are not affected. The list of a plugin's verbs (D6) runs nothing and is answered to every caller.
+
+| Plugin | Open to an agent | Closed |
+|---|---|---|
+| `dev` | `repo list`, `plan add`, `task add`, `reruns` | `repo add`, `repo remove`, `task edit`, `task update`, `start` |
+| `bot` | `skill`, `mcp`, `setting`, `setup-dev`, `setup-git`, `schedule` (each a proposal), `setup`, `follow-up`, `follow-ups` | none |
+| `memory` | `search`, `read`, `propose` | `score` |
+| `cron` | `routines list` | every other use of `routines` |

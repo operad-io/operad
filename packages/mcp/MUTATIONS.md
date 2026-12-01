@@ -248,3 +248,5 @@ All fail in `packages/mcp/test/web-proxy.test.ts`.
 | T-0898-M16 | packages/mcp/src/tools.ts | an unknown verb's refusal did not list the plugin's verbs | `the command tool and a verb it does not know > is refused with the plugin's verbs, each with its usage` |
 | T-0898-M17 | packages/mcp/src/tools.ts | `help` was refused like any unknown verb | `the command tool and a verb it does not know > help, --help and -h answer the verbs without an error` |
 | T-0898-M18 | packages/mcp/src/tools.ts | `--help` as a declared verb's argument ran the command | `the command tool and a verb it does not know > --help as a declared verb's only argument answers its usage and runs nothing` |
+
+| T-0895-M1 | packages/mcp/src/tools.ts | the `command` tool did not ask whether a command is open to agents | `the command tool of a chat's agent > refuses to remove a repository, and the person's command line still removes it` (`packages/cli/test/heavy/agent-command.test.ts`) |

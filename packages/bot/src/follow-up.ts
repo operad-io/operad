@@ -253,6 +253,12 @@ function options(
   return { positional, given };
 }
 
+/** Refuses an agent that changes follow-ups outside its own chat (ADR 0013 D7); a person's command has no caller. */
+function requireOwnChat(ctx: CommandContext, chat: string): void {
+  if (ctx.caller === undefined || ctx.caller === `${CHAT_TYPE}:${chat}`) return;
+  throw new BotError(`an agent sets and cancels follow-ups in its own chat only, not in chat ${chat}; nothing was changed`);
+}
+
 /** `bot follow-up`: what the chat's agent calls to set a follow-up. */
 export async function runFollowUpCommand(ctx: CommandContext, argv: readonly string[]): Promise<string> {
   const { positional, given } = options(argv, ["at", "do"], FOLLOW_UP_USAGE);
@@ -262,6 +268,7 @@ export async function runFollowUpCommand(ctx: CommandContext, argv: readonly str
   if (chat === undefined || positional.length > 1 || at === undefined || what === undefined) {
     throw new BotError(FOLLOW_UP_USAGE);
   }
+  requireOwnChat(ctx, chat);
   return setFollowUp(ctx.store, chat, at, what, Date.now());
 }
 
@@ -270,6 +277,7 @@ export async function runFollowUpsCommand(ctx: CommandContext, argv: readonly st
   const { positional, given } = options(argv, ["cancel"], FOLLOW_UPS_USAGE);
   const chat = positional[0];
   if (chat === undefined || positional.length > 1) throw new BotError(FOLLOW_UPS_USAGE);
+  if (given.cancel !== undefined) requireOwnChat(ctx, chat);
   const bot = await botOfChat(ctx.store, chat, false);
   const own = followUps((await botObject(ctx.store, bot)).data).filter((entry) => entry.chat === chat);
   const cancel = given.cancel;
