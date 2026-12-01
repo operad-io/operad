@@ -76,6 +76,13 @@ const SETUP_GUIDES: Readonly<Record<string, Readonly<Record<string, string>>>> =
   "harness/codex/skills/setup/SKILL.md": HARNESS,
   "harness/pi/skills/setup/SKILL.md": HARNESS,
   "harness/radian/skills/setup/SKILL.md": HARNESS,
+  "telegram/skills/setup/SKILL.md": {
+    ...CHECKED,
+    "keeps the token out of the chat": "never ask me for the token or to paste it into a message or into your form",
+    "does not make the person look up an id": "Never ask me to look up a user id.",
+    "asks for the approval by the form":
+      'Ask me to approve it here, with the form and the choices "Done" (I approved it) and "I rejected it".',
+  },
   "dev/skills/setup/SKILL.md": {
     "offers Done and rechecks": 'form, with the choices "Done" and "I need help". On "Done", check again.',
     "counts the steps at the start": "Start by saying how many steps are left for me",

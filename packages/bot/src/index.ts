@@ -56,6 +56,7 @@ import {
   runSetupDev,
   runSetupGit,
   runSkillCommand,
+  runTelegramUser,
 } from "./proposals.ts";
 import {
   ROUTINE_TYPE,
@@ -944,6 +945,13 @@ export function createBotPlugin() {
         stdin: true,
         agentMayRun: true,
         run: runSetupGit,
+      },
+      {
+        name: "telegram-user",
+        args: "<bot> <user id>",
+        // A proposal: nothing changes until the person approves it.
+        agentMayRun: true,
+        run: runTelegramUser,
       },
       {
         name: "setup",

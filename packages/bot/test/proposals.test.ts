@@ -290,6 +290,34 @@ describe("a bot proposes settings", () => {
   });
 });
 
+describe("a bot proposes allowing a Telegram account", () => {
+  test("the item and its review use the Chinese words on a Chinese computer", async () => {
+    const locale = process.env.LC_ALL;
+    process.env.LC_ALL = "zh_CN.UTF-8";
+    try {
+      const r = await rig();
+      await r.store.put("telegram-sender", "77", { id: 77, name: "Ada", username: "ada" }, "test");
+      await r.command("bot", "telegram-user", ["default", "77"]);
+      const item = (await r.registry.standing())[0];
+      const id = item?.object?.id;
+      if (id === undefined) throw new Error("no proposal item");
+      const proposal = await r.store.get(PROPOSAL_TYPE, id);
+      expect(proposal === undefined ? undefined : proposalData(proposal).title).toBe("Telegram 账号 Ada (@ada)");
+
+      const views = createViews({ registry: r.registry, store: r.store, onLog: () => undefined });
+      try {
+        const review = await views.section(`${PROPOSAL_TYPE}:${id}`, "review", undefined, { full: true });
+        expect(review.markdown).toContain("## 允许一个 Telegram 账号");
+      } finally {
+        views.close();
+      }
+    } finally {
+      if (locale === undefined) delete process.env.LC_ALL;
+      else process.env.LC_ALL = locale;
+    }
+  });
+});
+
 describe("a direct write to what the bot changes itself is refused", () => {
   test("the skill directories and config.json are outside the bot's write access", async () => {
     const r = await rig();

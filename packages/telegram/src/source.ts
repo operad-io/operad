@@ -23,6 +23,7 @@ import { messageOf, type SourceContext, type SourceHandle } from "@operad-io/eng
 import type { BotApi, TelegramMessage, TelegramUpdate } from "./api.ts";
 import { stripBotName, PENDING_COMMAND, type CommandResponder } from "./commands.ts";
 import type { PendingResponder } from "./pending.ts";
+import { recordSender } from "./senders.ts";
 import { telegramSettings } from "./settings.ts";
 import { readOffset, writeOffset } from "./state.ts";
 
@@ -67,6 +68,8 @@ export interface TypingResponder {
 export interface TelegramSourceOptions {
   readonly api: BotApi;
   readonly clock?: (() => number) | undefined;
+  /** The id of the token's bot, which the offset counts for. */
+  readonly botId?: string | undefined;
   /** How long Telegram may hold a long poll open. */
   readonly longPollSecs?: number | undefined;
   /** The pause after a poll that failed. */
@@ -131,6 +134,7 @@ export class TelegramSource {
   private readonly ctx: SourceContext;
   private readonly api: BotApi;
   private readonly clock: () => number;
+  private readonly botId: string | undefined;
   private readonly longPollSecs: number;
   private readonly pollIntervalMs: number;
   private readonly wait: (ms: number, signal: AbortSignal) => Promise<void>;
@@ -147,6 +151,7 @@ export class TelegramSource {
     this.ctx = ctx;
     this.api = options.api;
     this.clock = options.clock ?? ctx.clock;
+    this.botId = options.botId;
     this.longPollSecs = options.longPollSecs ?? 30;
     this.pollIntervalMs = options.pollIntervalMs ?? 1_000;
     this.wait = options.wait ?? delay;
@@ -162,7 +167,7 @@ export class TelegramSource {
 
   /** Reads every update after the recorded offset once and handles it. */
   async poll(): Promise<readonly TelegramUpdate[]> {
-    const offset = readOffset(this.ctx.home);
+    const offset = readOffset(this.ctx.home, this.botId);
     const updates = await this.api.getUpdates({
       offset,
       timeoutSecs: this.longPollSecs,
@@ -182,7 +187,7 @@ export class TelegramSource {
         await this.ctx.logger.write(`update ${update.update_id}: ${messageOf(error)}`);
       }
     }
-    if (confirmed > offset) writeOffset(this.ctx.home, confirmed, this.clock());
+    if (confirmed > offset) writeOffset(this.ctx.home, confirmed, this.clock(), this.botId);
     return updates;
   }
 
@@ -253,6 +258,10 @@ export class TelegramSource {
     // recorded and stops there: no chat, no reply, nothing started. A command
     // from anyone else is dropped the same way, without a reply.
     if (message.chat.type !== "private" || !listed || raw === undefined) {
+      // While nobody is listed, who wrote is kept for the setup to confirm (ADR 0033 D9).
+      if (message.chat.type === "private" && this.users.length === 0 && message.from !== undefined) {
+        await recordSender(this.ctx.store, message.from, this.clock());
+      }
       await this.record(key, undefined, summary);
       return;
     }

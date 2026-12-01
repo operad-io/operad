@@ -14,7 +14,7 @@ Global settings are the section of each plugin in `~/.operad/config.json` (`plug
 
 ### D2: Which settings can be changed
 
-A plugin marks each changeable setting `editable: true` in its schema, and one that needs confirmation is also marked `confirm: true`. A setting without the mark can be seen by a client but not changed; a bot may propose a value for it, which the person approves (ADR 0030 D24). A setting that says who or what may be reached, and whose name does not say so, is marked `personOnly: true` (`telegram.users`, `memory.wikiDir`): no proposal changes it.
+A plugin marks each changeable setting `editable: true` in its schema, and one that needs confirmation is also marked `confirm: true`. A setting without the mark can be seen by a client but not changed; a bot may propose a value for it, which the person approves (ADR 0030 D24). A setting that says who or what may be reached, and whose name does not say so, is marked `personOnly: true` (`telegram.users`, `memory.wikiDir`): no proposal changes it. `telegram.users` is the one exception: a bot may propose adding one account that the `telegram` plugin saw write to its bot, and nothing else (ADR 0033 D9).
 
 ### D3: Two API calls
 

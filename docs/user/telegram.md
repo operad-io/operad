@@ -8,7 +8,7 @@ The `telegram` plugin lets you write to a bot from Telegram and answer there wha
 waits for a person. A message you send opens a [chat](chats-and-bots.md) on a bot;
 the bot's replies come back to Telegram; a question the agent asks arrives as a
 message with one button per choice. A new home has it on; it does nothing until
-it has a token, and works only while `operad serve` runs.
+it is [set up](#set-it-up), and works only while `operad serve` runs.
 
 ## Why it exists
 
@@ -19,25 +19,39 @@ in Telegram is answered everywhere.
 
 ## Set it up
 
-1. In Telegram, talk to BotFather and create a **new bot** for operad. Do not reuse
-   a bot some other program already uses: Telegram lets only one client pull
-   updates for a token, so two programs on one token take messages from each other
-   and one of them stops working.
-2. Find your own numeric Telegram user id. A bot that reports it (such as
-   `userinfobot`) is run by a third party, who sees what you send it; the id is
-   also in the `from` field of any update the Bot API gives your own bot.
-3. Enable the plugin and store the token as the plugin's secret:
+In a chat with a bot, press **Connect Telegram** (in a chat with no message
+yet), write that you want to connect Telegram, or type `/setup telegram`. The
+bot walks you through it, and everything you answer is answered in that chat:
 
-   ```sh
-   operad plugin enable telegram
-   operad secret set telegram token
-   ```
+1. In Telegram, talk to [BotFather](https://t.me/BotFather) and create a **new
+   bot** for operad with `/newbot`. Do not reuse a bot some other program already
+   uses: Telegram lets only one client pull updates for a token, so two programs
+   on one token take messages from each other and one of them stops working.
+2. Paste the token BotFather gives you into the hidden field that appears in the
+   chat (also in Pending). The field stays for ten minutes at most; ask the bot
+   for it again after that. operad checks the token with Telegram and asks again
+   for one Telegram does not take. The token never enters the chat, the agent's
+   context, history, a log line or an error. Do not send it as a chat message.
+3. Send your new bot any message in Telegram. Back in the chat, pick your account
+   by its name; you do not need to know your user id.
+4. Approve the proposal that adds your account to `telegram.users`.
+5. Send the bot one more message: the first one was not passed on. A chat opens
+   on the bot named by `telegram.bot` (`default` unless you change it) and the
+   reply arrives in the same Telegram chat.
 
-   The token never reaches history, a log line or an error.
-4. Write your user id in `config.json` (see [Settings](#settings)) and start
-   `operad serve`.
-5. Send the bot a message in a private chat. A chat opens on the bot named by `telegram.bot`
-   (`default` unless you change it) and the reply arrives in the same Telegram chat.
+No restart is needed. A running `operad serve` takes up a new or changed token
+within a few seconds, and the approval makes it read the settings again.
+
+The accounts offered in step 3 are those that wrote to the bot while
+`telegram.users` was empty. Anyone who finds the bot can write to it, so pick
+only your own. To allow another account later, add its id to `telegram.users` in
+`config.json`: sender names are kept only while nobody is listed, so the
+proposal path is for setting up the first account. `telegram.users` is
+person-only: the one proposal that changes it adds a sender kept during setup,
+and nothing else.
+
+To set it up by hand instead, run `operad secret set telegram token` and write
+your user id in `config.json`:
 
 ```json
 {
@@ -57,11 +71,13 @@ in Telegram is answered everywhere.
 
 | Key | Type | Default | Allowed values | When it takes effect | Wrong value |
 |---|---|---|---|---|---|
-| `telegram.users` | array of integers | `[]` | Telegram user ids | When `operad serve` starts | Refused by the schema; an unlisted user is recorded and starts nothing |
+| `telegram.users` | array of integers | `[]` | Telegram user ids | When `operad serve` reads `config.json` again, which a change of the file does | Refused by the schema; an unlisted user is recorded and starts nothing |
 | `telegram.bot` | string | `"default"` | a bot name from the `bot` section | When `operad serve` starts; used when a listed user writes first, and again after their chat is closed | Refused by the schema; a bot that is not written is refused when the message opens the chat |
 | `telegram.pending` | array of strings | `[]` | plugin names, such as `dev` | When `operad serve` starts | Refused by the schema |
 
-The secret is `token`, set with `operad secret set telegram token`.
+The secret is `token`, set from a chat (see [Set it up](#set-it-up)) or with
+`operad secret set telegram token`. A change takes effect within a few seconds
+while `serve` runs.
 
 ## What a listed user can do
 
@@ -109,7 +125,9 @@ A user whose id is in `telegram.users`, writing in a private chat with the bot:
 
 Everyone else can do nothing. A message from a user who is not listed, and every
 message in a group, is recorded and answered with nothing: no chat opens and
-nothing starts. A tap from an unlisted user counts for nothing.
+nothing starts. A tap from an unlisted user counts for nothing. While nobody is
+listed, the id and names of an account that writes in private are kept for the
+setup to show.
 
 ## Commands
 
@@ -176,7 +194,12 @@ start.
 
 ## When it does not work
 
-- `not set up: the telegram plugin has no token` (in the plugin's log): run `operad secret set telegram token`, then restart `serve`.
+- `not set up: the telegram plugin has no bot token` (in the plugin's log): ask a
+  bot to connect Telegram, or run `operad secret set telegram token`.
+- No hidden field appears: `operad serve` is not running, or an earlier field is
+  still waiting in Pending.
+- Your account is not offered: send the bot a message after the token was taken,
+  in a private chat.
 - The bot answers nobody: the id is not in `telegram.users`, or the message was in
   a group.
 - Messages from the bot stop coming and another program uses the same token: make a

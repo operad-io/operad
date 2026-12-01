@@ -4,7 +4,12 @@ The Telegram plugin: the first channel and the first outside source.
 
 A new home turns it on; a home made before needs
 `operad plugin enable telegram`. `operad serve` starts it; without a token it
-is not set up and does nothing.
+reads nothing from Telegram.
+
+A bot sets it up from a chat with the guide in `skills/setup/SKILL.md`: the
+token goes into a hidden field (`telegram connect`), and your account is picked
+from those that wrote to the new bot (`telegram senders`, then the
+`bot telegram-user` proposal).
 
 ```json
 {
@@ -32,7 +37,8 @@ The Bot API token is the plugin's secret:
 operad secret set telegram token
 ```
 
-The token never reaches a fact, a log line or an error.
+The token never reaches a fact, a log line or an error. A running `serve` takes
+up a new or changed token within a few seconds.
 
 A listed user's first private message opens a chat on the configured bot and
 binds it through the chat's `channels` (`telegram:<Telegram chat id>`); later
