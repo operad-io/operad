@@ -1828,3 +1828,10 @@ resume window`. Rows are append-only, so the old lines stay as history.
 
 | T-0895-M4 | packages/engine/src/plugin/object-facts.ts | a field set to undefined was not recorded as removed (the old code) | `a flow hold that cleared leaves no waiting note in the rebuilt history` (`packages/dev/test/heavy/replay.test.ts`), `object facts hold changes > a field set to undefined is recorded as removed (sqlite)` |
 | T-0895-M5 | packages/engine/src/plugin/validate.ts | a command's `agentMayRun` of any type was accepted | `plugin registry validation > rejects a command agentMayRun that is not a boolean or a function` |
+
+## T-0919 — tests remove the temporary folders they make
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0919-M1 | packages/engine/src/testing/fs.ts | `tempRootSync` made a directory but did not register it for `cleanupTempRoots` | `the testing helpers' temporary directories > tempRootSync registers its directory for cleanupTempRoots` (`packages/engine/test/testing-temp-roots.test.ts`) |
+| T-0919-M2 | packages/engine/src/testing/world.ts | `cleanup` closed the worlds but kept the default memory store's directory | `the testing helpers' temporary directories > cleanup removes the directory a memory store's step logs go in` (`packages/engine/test/testing-temp-roots.test.ts`) |

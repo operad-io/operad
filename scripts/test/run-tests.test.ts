@@ -280,6 +280,25 @@ test("stays open until released", async () => {
     expect(readFileSync(times, "utf8")).toContain("result=fail");
   });
 
+  test("a test that leaves an entry in the temporary directory fails the run and names it", () => {
+    const { root, times } = repository();
+    write(
+      root,
+      "packages/a/test/leak.test.ts",
+      `import { mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "bun:test";
+test("leaves a directory", () => { mkdirSync(join(tmpdir(), "operad-leftover-abc123")); });
+`,
+    );
+    const { code, out } = run(root, times, ["a"]);
+    expect(code).not.toBe(0);
+    expect(out).toContain("the tests left");
+    expect(out).toContain("entries in the temporary directory");
+    expect(out).toContain("operad-leftover");
+  });
+
   test("a failing test fails the run, which still lists the slowest and records the failure", () => {
     const { root, times } = repository(true);
     const { code, out } = run(root, times, []);

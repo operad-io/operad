@@ -1,7 +1,7 @@
 import { alive, cleanupTempRoots, tempRootSync } from "@operad-io/engine/testing";
 import { killProcessGroup } from "@operad-io/engine/platform";
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { killAll, root, runStress, spawnStress } from "./stress-group.ts";
 
@@ -56,6 +56,23 @@ describe("scripts/stress.sh", () => {
   test("a missing test file is a failure, not a pass", async () => {
     const { code } = await runStress(["--runs", "2", join(scratch(), "missing.test.ts")]);
     expect(code).toBe(1);
+  });
+
+  test("a run's temporary directory goes when the test ends", async () => {
+    const home = tempRootSync("stress-home-");
+    const previous = process.env.TMPDIR;
+    process.env.TMPDIR = home;
+    try {
+      const run = spawnStress(["--runs", "1", steady]);
+      expect(readdirSync(home)).toHaveLength(1);
+      run.kill();
+      await run.child.exited;
+    } finally {
+      if (previous === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = previous;
+    }
+    killAll();
+    expect(readdirSync(home)).toEqual([]);
   });
 
   test("--load starts busy helpers and none is left after exit", async () => {

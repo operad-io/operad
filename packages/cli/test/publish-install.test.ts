@@ -558,7 +558,8 @@ function startServe(binary: string, cwd: string, env: Record<string, string>) {
   const child = Bun.spawn({
     cmd: [binary, "serve"],
     cwd,
-    env: { ...process.env, ...env },
+    // bun leaves files of its own in the temporary directory when it installs.
+    env: { ...process.env, TMPDIR: cwd, ...env },
     stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",
@@ -576,7 +577,7 @@ function startServe(binary: string, cwd: string, env: Record<string, string>) {
       const stop = Bun.spawn({
         cmd: [binary, "serve", "stop"],
         cwd,
-        env: { ...process.env, ...env },
+        env: { ...process.env, TMPDIR: cwd, ...env },
         stdin: "ignore",
         stdout: "ignore",
         stderr: "ignore",

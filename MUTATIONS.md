@@ -246,3 +246,11 @@ passing after it.
 | T-0857-M15 | scripts/test-registry.ts | a `serve` behind flags of its program was not looked at | `a test and the package registry > a serve behind flags of its program is refused` (scripts/test/test-registry.test.ts) |
 | T-0857-M16 | scripts/test-registry.ts | the preload did not keep the machine's registry for a child that opts in | `a test and the package registry > the preload keeps the registry the machine configures for a child that opts in` (scripts/test/test-registry.test.ts) |
 | T-0907-M1 | .gitattributes | `eol=lf` removed from the `*` rule | `the repository's .gitattributes > a checkout with core.autocrlf=true writes LF and keeps a fixture's CRLF` (`scripts/test/gitattributes.test.ts`) |
+
+## T-0919 — tests remove the temporary folders they make
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0919-M3 | scripts/run-tests.sh | the check after the last bun process no longer failed on entries left in the run's temporary directory | `run-tests.sh > a test that leaves an entry in the temporary directory fails the run and names it` (`scripts/test/run-tests.test.ts`) |
+| T-0919-M4 | scripts/test/stress-group.ts | `killAll` killed the groups but kept each run's directory, with its lock and log | `scripts/stress.sh > a run's temporary directory goes when the test ends` (`scripts/test/stress.test.ts`) |
+| T-0919-M5 | scripts/remote-check.sh | the host no longer removed an old temporary entry an earlier run left, so the host kept its `operad-test-*`, `stress.*` and other T-0919 folders | `remote-check.sh > before the command it removes a temporary entry an earlier run left a day ago, not a fresh one` (`scripts/test/remote-check.test.ts`) |

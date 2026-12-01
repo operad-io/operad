@@ -36,9 +36,26 @@ export const DEV_PI = join(import.meta.dir, "..", "..", "node_modules", ".bin", 
 const base = mkdtempSync(join(tmpdir(), "operad-pi-worker-"));
 const temps: string[] = [];
 
-afterAll(() => {
+function removeBase(): void {
   rmSync(base, { recursive: true, force: true });
-});
+}
+
+/**
+ * pi reads its model store in the background after a run answered, which may
+ * make a removed `agent` directory again. Remove the base until it has stayed
+ * away for a quiet interval, and once more when the process exits.
+ */
+async function settleBase(): Promise<void> {
+  let quiet = 0;
+  while (quiet < 10) {
+    removeBase();
+    await waitForChange(dirname(base), base.split("/").at(-1) ?? "", 100);
+    quiet = existsSync(base) ? 0 : quiet + 1;
+  }
+}
+
+afterAll(settleBase);
+process.on("exit", removeBase);
 
 // pi loads an extension through jiti, whose cache would stay in the temporary directory.
 process.env["JITI_FS_CACHE"] = "false";
