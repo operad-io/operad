@@ -110,7 +110,7 @@ export interface SeenResources {
 
 export interface WorkerHooks {
   /** Registers extra model providers; the tests use it for the fake model. */
-  registerProviders?(runtime: ModelRuntime): void;
+  registerProviders?(runtime: ModelRuntime): void | Promise<void>;
   /** The clock for tool call times, in epoch milliseconds; the tests inject one. */
   now?: () => number;
   /** The clock for the prune decision, apart from `now` so a reading here does not move the tool call times. */
@@ -352,7 +352,7 @@ export async function runWorker(
     modelsPath: input.modelsPath,
     refreshOnCreate: false,
   });
-  hooks.registerProviders?.(runtime);
+  await hooks.registerProviders?.(runtime);
 
   let model: ReturnType<ModelRuntime["getModel"]>;
   if (input.model !== undefined) {

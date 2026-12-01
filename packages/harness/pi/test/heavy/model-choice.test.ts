@@ -69,7 +69,7 @@ async function run(input: Record<string, unknown>): Promise<Run> {
     },
   } as unknown as Parameters<FakeProvider["register"]>[0]);
   const hooks: WorkerHooks = {
-    registerProviders(runtime) {
+    async registerProviders(runtime) {
       for (const [provider, api] of [
         ["openai-codex", "openai-codex-responses"],
         ["anthropic", "anthropic-messages"],
@@ -84,6 +84,9 @@ async function run(input: Record<string, unknown>): Promise<Run> {
           },
         });
       }
+      // registerProvider starts an untracked refresh that reads auth.json; a
+      // later refresh waits for that read's lock to be released.
+      await runtime.refresh({ allowNetwork: false });
     },
   };
   let written = "";
