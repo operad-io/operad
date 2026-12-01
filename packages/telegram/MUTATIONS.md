@@ -276,7 +276,7 @@ T-0588 added the `bot-tidy` type, which stores one object per bot under the bot'
 | T-0892-M8 | packages/telegram/src/pending.ts | the last answer was kept before the client took it | `free-text questions in Telegram > a refused form leaves the last question open to answer again` |
 | T-0892-M9 | packages/telegram/src/pending.ts | an answer longer than the kernel takes was kept | `free-text questions in Telegram > an answer too long for a form is refused and not kept` |
 | T-0892-M10 | packages/telegram/src/pending.ts | an item with one question's message sent counted as sent | `free-text questions in Telegram > a question's message that did not go is sent by the next pass, and no other is sent again` |
-| T-0892-M11 | packages/telegram/src/pending.ts | a question that cannot be answered here turned the whole form into "answer in the app", so it could not be skipped | `free-text questions in Telegram > a question that cannot be answered here can be skipped while the others are asked` |
+| T-0892-M11 | packages/telegram/src/pending.ts | a form with several choices to pick and no free text was asked question by question | `free-text questions in Telegram > a form with several choices to pick and no free text is answered in the app` |
 | T-0892-M12 | packages/telegram/src/pending.ts | a question of several choices did not list a choice without a description | `free-text questions in Telegram > a question of several choices with free text lists them and takes a reply` |
 | T-0892-M13 | packages/telegram/src/pending.ts, packages/telegram/src/source.ts | a message that replied to nothing answered the open text question | `free-text questions in Telegram > a plain message while a text question waits goes to the chat` |
 | T-0892-M14 | packages/telegram/src/pending.ts | only a form of secret questions alone was treated as secret | `free-text questions in Telegram > a form with a secret question among others is one message whose reply is dropped` |
@@ -291,10 +291,6 @@ T-0588 added the `bot-tidy` type, which stores one object per bot under the bot'
 |---|---|---|---|
 | T-0890-M15 | packages/telegram/src/settings.ts | `users` lost its `personOnly` mark | `the telegram settings > the schema file in the package says what the plugin's settings schema says` |
 
-## T-0887 — Setup Telegram
-
-| id | file | mutation | failing test |
-|---|---|---|---|
 | T-0887-M1 | packages/telegram/src/index.ts | the source looked for a token only once, so a new one waited for a restart | `Setup Telegram > a new token stops the old bot's reading and starts the new one from its beginning` |
 | T-0887-M2 | packages/telegram/src/source.ts | a sender was kept although a user was already listed | `Setup Telegram > no sender is kept once an account is allowed` |
 | T-0887-M3 | packages/telegram/src/source.ts | an unlisted sender was not kept | `Setup Telegram > from the hidden field to an allowed account, with no restart and the token nowhere but the secret` (`packages/telegram/test/setup.test.ts`) |
@@ -328,3 +324,4 @@ T-0588 added the `bot-tidy` type, which stores one object per bot under the bot'
 | T-0925-M10 | packages/telegram/src/state.ts | a settled secret message was pruned with the other answered ones | `a settled secret message stays, so a late reply to it is still dropped` |
 | T-0925-M11 | packages/telegram/src/source.ts | stopping a source did not wait for its poll loop | `a new token stops the old bot's reading and starts the new one from its beginning` (`packages/telegram/test/setup.test.ts`) |
 | T-0925-M12 | packages/telegram/src/pending.ts | an action whose effect landed after it answered kept the buttons until a later pass | `an action whose effect lands after it answers settles the item instead of keeping its buttons` |
+| T-0925-M13 | packages/telegram/src/pending.ts | a question that cannot be answered here turned the whole form into "answer in the app", so it could not be skipped (the T-0892-M11 row names the test's old name) | `free-text questions in Telegram > a question that cannot be answered here can be skipped while the others are asked` |

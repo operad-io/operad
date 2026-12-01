@@ -1874,12 +1874,11 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | T-0921-M4 | packages/engine/src/log/sqlite.ts | the active run list kept the parameter that made SQLite unable to use the active partial index, so it scanned every run | `the active run list and change snapshot read indexes, not every run` |
 | T-0921-M5 | packages/engine/src/log/sqlite.ts | a change snapshot read every run again instead of only the active runs and the rows newer than the last snapshot | `the active run list and change snapshot read indexes, not every run` |
 
-| T-0901-M11 | packages/engine/src/plugin/validate.ts | an action's `offeredOnWaits` of any type was accepted | `plugin registry > an action declared off waits is left out of a waiting run's item and kept by a standing item that names it` |
-
 ## T-0925 — follow-ups of the guide questions in the chat
 
 | id | file | mutation | failing test |
 |---|---|---|---|
+| T-0901-M11 | packages/engine/src/plugin/validate.ts | an action's `offeredOnWaits` of any type was accepted | `plugin registry > an action declared off waits is left out of a waiting run's item and kept by a standing item that names it` |
 | T-0925-M1 | packages/engine/src/plugin/registry.ts | a nested step did not inherit the caller's `forms` flag | `passes the caller's forms flag to a nested step` |
 | T-0925-M2 | packages/engine/src/views/settings.ts | only the proposed value was checked for a person-only name, not the stored one | `a stored object that holds such a name cannot be removed or replaced either` (`packages/bot/test/plugin-proposals.test.ts`) |
 | T-0925-M3 | packages/engine/src/views/settings.ts | `tokens` was not a person-only word | `a setting that says who or what may be reached, or holds a secret, is refused` (`packages/bot/test/plugin-proposals.test.ts`) |
