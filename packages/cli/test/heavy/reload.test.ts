@@ -99,6 +99,33 @@ export default definePlugin({
 `;
 }
 
+/** A plugin whose stop blocks until the test writes `allow-stop`. */
+function stoppingPluginSource(version: string, work: string): string {
+  return `
+import { definePlugin } from ${JSON.stringify(ENGINE)};
+import { waitForChange } from ${JSON.stringify(PLATFORM)};
+import { existsSync, writeFileSync } from "node:fs";
+
+const VERSION = ${JSON.stringify(version)};
+const WORK = ${JSON.stringify(work)};
+
+export default definePlugin({
+  name: "reloadhold",
+  kind: "domain",
+  version: "0.0.1",
+  startsWithoutRules: true,
+  start() {
+    return {
+      async stop() {
+        writeFileSync(WORK + "/stopping", VERSION);
+        while (!existsSync(WORK + "/allow-stop")) await waitForChange(WORK, "allow-stop", 50);
+      },
+    };
+  },
+});
+`;
+}
+
 /**
  * A plugin whose module does not finish loading until the test writes `unhang`:
  * the fresh process that checks the change never gets to an export.
@@ -365,6 +392,40 @@ async function runFirstCase(): Promise<void> {
     expect(await serve.exited).toBe(0);
   }
 }
+
+test("a serve about to become the supervisor records itself before the lock is released", async () => {
+  const s = await setup();
+  writeFileSync(s.plugin, stoppingPluginSource("v1", s.work));
+  const serve = spawnOperad(s, ["serve"]);
+  const output = new Output(serve.stdout, serve.stderr);
+  try {
+    await output.until(/serving /);
+    const firstPid = serve.pid;
+    if (firstPid === undefined) throw new Error("serve has no pid");
+
+    writeFileSync(s.plugin, stoppingPluginSource("v2", s.work));
+    await output.until(/reloading: /);
+    // The old context is still stopping: serve() has released the lock, and no
+    // child has started yet. The record must already name this process.
+    await waitForText(join(s.work, "stopping"), /^v1$/);
+    expect(existsSync(join(s.home, "serve.lock"))).toBe(false);
+    expect(JSON.parse(readFileSync(join(s.home, "serve-supervisor.json"), "utf8"))).toEqual({
+      pid: firstPid,
+    });
+
+    writeFileSync(join(s.work, "allow-stop"), "go\n");
+    await output.until(/serving /, 2);
+    expect(serve.exitCode).toBeNull();
+  } finally {
+    writeFileSync(join(s.work, "allow-stop"), "go\n");
+    // A broken record may leave the old serve with no lock and no record for a
+    // moment: wait for the child that records the supervisor, then stop it.
+    await output.until(/serving /, 2).catch(() => undefined);
+    await stopServe(s);
+    if (serve.exitCode === null) serve.kill("SIGKILL");
+    await serve.exited;
+  }
+}, 60_000);
 
 test.skipIf(LSOF === null)("the process that becomes the supervisor closes the old plugin store on reload", async () => {
   const s = await setup();
