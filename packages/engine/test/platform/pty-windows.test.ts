@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   findGitShell,
@@ -256,40 +256,18 @@ describe("a terminal on Windows", () => {
   });
 
   test("a POSIX shell name finds Git's shell when none was given", async () => {
-    if (process.platform === "win32") {
-      const shell = findGitShell();
-      if (shell === undefined) throw new Error("this test needs Git for Windows' sh");
-      const kernel = new PtyJobKernel();
-      let output = "";
-      const pty = spawnPty({
-        argv: ["sh", "-c", 'printf %s "$0"'],
-        cwd: directory(),
-        cols: 80,
-        rows: 24,
-        platform: "win32",
-        jobKernel: kernel,
-        launcherPath: FAKE_LAUNCHER,
-        clock: instantClock(),
-        onData: (bytes) => {
-          output += new TextDecoder().decode(bytes, { stream: true });
-        },
-      });
-      started.push(pty);
-      expect(await pty.exited).toEqual({ code: 0, signal: null });
-      expect(plain(output)).toBe(shell);
-      return;
-    }
-    // Off Windows a fake Git shell under a backslash name proves the fallback
-    // is used; on Windows the real Git shell above does the same.
     const cwd = directory();
     const shell = "Git\\bin\\sh.exe";
     const path = join(cwd, shell);
-    writeFileSync(path, '#!/bin/sh\nprintf %s "$0"\n');
+    mkdirSync(dirname(path), { recursive: true });
+    // A Git shell that prints a marker whether this is Windows or POSIX: the
+    // copied Bun ignores MSYS's rewriting of `$0`.
+    copyFileSync(process.execPath, path);
     chmodSync(path, 0o755);
     const kernel = new PtyJobKernel();
     let output = "";
     const pty = spawnPty({
-      argv: ["sh", "-c", 'printf %s "$0"'],
+      argv: ["sh", "-e", 'console.log("from-git-shell")'],
       cwd,
       env: { PATH: cwd },
       cols: 80,
@@ -311,7 +289,7 @@ describe("a terminal on Windows", () => {
     });
     started.push(pty);
     expect(await pty.exited).toEqual({ code: 0, signal: null });
-    expect(plain(output)).toBe(join(cwd, shell));
+    expect(plain(output)).toContain("from-git-shell");
   });
 
   test.skipIf(process.platform !== "win32")(
