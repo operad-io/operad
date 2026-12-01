@@ -3,48 +3,15 @@
 // D4). Every process is a real one.
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { cpSync, mkdirSync, readFileSync, readdirSync, existsSync, writeFileSync } from "node:fs";
-import { basename, join, relative } from "node:path";
+import { mkdirSync, readFileSync, existsSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { ENGINE_VERSION, pluginProjectManifestPath, pluginProjectPath } from "@operad-io/engine";
 import { cleanupTempRoots, tempRoot } from "../../engine/test/plugin/support.ts";
 import type { main as cliMain } from "../src/main.ts";
 import { testEnv } from "./env.ts";
+import { installCli } from "./install-cli.ts";
 
 afterAll(cleanupTempRoots);
-
-const PACKAGES = join(import.meta.dir, "../..");
-
-interface Manifest {
-  readonly name: string;
-  readonly dependencies?: Readonly<Record<string, string>>;
-}
-
-function manifest(directory: string): Manifest {
-  return JSON.parse(readFileSync(join(PACKAGES, directory, "package.json"), "utf8")) as Manifest;
-}
-
-/** Copies the CLI and every operad package it depends on into `<app>/node_modules`; returns the command. */
-function installCli(app: string): string {
-  const directories = new Map(
-    [PACKAGES, join(PACKAGES, "harness")]
-      .flatMap((parent) => readdirSync(parent).map((name) => relative(PACKAGES, join(parent, name))))
-      .filter((directory) => existsSync(join(PACKAGES, directory, "package.json")))
-      .map((directory) => [manifest(directory).name, directory] as const),
-  );
-  const copied = new Set<string>();
-  const queue = ["@operad-io/cli"];
-  for (let name = queue.shift(); name !== undefined; name = queue.shift()) {
-    const directory = directories.get(name);
-    if (directory === undefined || copied.has(name)) continue;
-    copied.add(name);
-    cpSync(join(PACKAGES, directory), join(app, "node_modules", name), {
-      recursive: true,
-      filter: (source) => !["node_modules", "test"].includes(basename(source)),
-    });
-    queue.push(...Object.keys(manifest(directory).dependencies ?? {}));
-  }
-  return join(app, "node_modules", "@operad-io", "cli", "bin", "operad.ts");
-}
 
 // The plugins in the home's project, by package: one operad installs when it is
 // turned on, and one a person added from npm.
