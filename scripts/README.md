@@ -122,3 +122,36 @@ The queries the change keeps cheap are:
   instead of reading it from sequence 0 on every view or change.
 
 `--keep` leaves the temp home; otherwise it is removed after serve stops.
+
+## Benchmarking an idle `serve`
+
+`bench-idle-serve.ts` measures the CPU an idle `serve` uses on a large object
+store, and how long `operad pending` takes against it.
+
+```sh
+bun scripts/bench-idle-serve.ts --repo . --label after
+```
+
+It builds a temp home (never the real one) with ~1500 merged tasks whose
+briefs are 10-50 KiB, so the objects table has overflow pages, registers a
+repository and a plan, and starts the serve of `--repo` on port 0. The fixture
+is built with the engine and dev code of `--repo` too, so a base checkout's
+store does not already hold an index its serve does not create. Nothing in the
+fixture changes while it runs.
+
+`--count` (default 1500), `--duration` (default 10000 ms), `--warmup`
+(default 3000 ms) and `--keep` (leave the temp home) change the run. It prints
+one JSON object:
+
+| Field | Meaning |
+|---|---|
+| `count` | tasks in the fixture |
+| `cpuSeconds` | serve process CPU time over the measured window |
+| `cpuPercent` | that CPU time as a percentage of the window |
+| `pendingP50Ms` | median of five `operad pending` runs after the window |
+
+The script fails instead of printing a number when `ps` cannot be read or
+`operad pending` exits non-zero: a failed measurement must not look like a
+valid one. Compare two checkouts as for `bench-serve.ts`: run it against
+worktrees of the two commits with the same options, and record the machine load
+beside the numbers.

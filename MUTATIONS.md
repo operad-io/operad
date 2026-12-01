@@ -294,3 +294,11 @@ passing after it.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0937-M5 | scripts/test/run-tests.test.ts | with the nested test's marker written 3 s late, as on a loaded host, the wait for it had `waitUntil`'s 2 s limit again | `run-tests.sh > a stopped run removes its temporary directory` |
+
+## T-0941 — follow-ups of the idle serve startup review
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0941-M1 | scripts/bench-idle-serve.ts | `repoCode` loaded this checkout's engine and dev instead of the `--repo` checkout's | `the idle serve benchmark > the fixture is built with the checkout's engine and dev` (`scripts/test/bench-idle-serve.test.ts`) |
+| T-0941-M2 | scripts/bench-idle-serve.ts | a `ps` read that failed became 0 CPU seconds | `the idle serve benchmark > a ps read that failed is an error, not zero CPU` (`scripts/test/bench-idle-serve.test.ts`) |
+| T-0941-M3 | scripts/bench-idle-serve.ts | `pendingMs` ignored `operad pending`'s exit code | `the idle serve benchmark > a pending that exits non-zero is an error, not a time` (`scripts/test/bench-idle-serve.test.ts`) |
