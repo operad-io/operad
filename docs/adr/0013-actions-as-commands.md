@@ -31,3 +31,9 @@ A question that waits for a person is the person's: a permission question (ADR 0
 One kind of question stands for actions: its choices are all actions of its object, and it is no form. The `answer` tool with such a choice runs that action as `act` does, under `mcp.actions` and `mcp.confirmActions`, so what an agent may do there is what the owner allowed and nothing more. An action the owner allows that answers questions itself (`chat:access`, ADR 0025 D8) gives the agent that too. A person's clients (command line, HTTP, channels) answer as before.
 
 These are the tools only. What an agent runs in its own shell is held back by the access profile (ADR 0025 D15).
+
+### D6: A command needs the owner's grant unless it says it needs none
+
+The `command` tool keeps the same allow list as `act`. A plugin command declares which calls need no grant (`noGrant`, true or a function of the arguments after the verb): a call that only reads, or only proposes what a person then approves. The tool runs any other call only when `mcp.actions` names `<plugin>:<verb>`; when an action of that name asks to confirm, `mcp.confirmActions` must name it too. A command that declares nothing needs the grant for every call, so a plugin that has not said what its verb changes is held back. The kernel carries the field and reads no meaning into it. This holds for a lead and for a chat's agent alike; a person's command line and HTTP ask no grant.
+
+The shipped calls that need none are `dev repo list`, `dev plan add` and `dev task add` (what they make waits for a person, ADR 0030 D19), `dev reruns`, `memory search`, `memory read`, `memory propose`, `cron routines list`, the `bot` plugin's proposing and guiding commands (`skill`, `mcp`, `setting`, `setup`, `setup-dev`, `setup-git`, `schedule`), and its `follow-up` and `follow-ups`, which are the agent's own (ADR 0030).
