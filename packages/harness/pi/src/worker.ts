@@ -203,6 +203,15 @@ class Tally {
  */
 const NO_API_KEY = /^No API key found for (?:the selected model|(\S+?))\.(?:\s|$)/;
 
+/** Waits for pi's pending credential writes, such as an OAuth refresh. */
+export async function settleRuntimeCredentials(runtime: object): Promise<void> {
+  const credentials = Reflect.get(runtime, "credentials");
+  if (typeof credentials !== "object" || credentials === null) return;
+  const settled = Reflect.get(credentials, "settled");
+  if (typeof settled !== "function") return;
+  await settled.call(credentials);
+}
+
 /** The command that signs pi in, when `message` says nobody is. */
 function signInOf(message: string, input: WorkerInput): string | undefined {
   const found = NO_API_KEY.exec(message);
@@ -962,6 +971,7 @@ export async function runWorker(
     return finish(result("done"), 0);
   } finally {
     cancel.removeEventListener("abort", onCancel);
+    await settleRuntimeCredentials(runtime);
     session.dispose();
   }
 }

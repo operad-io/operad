@@ -9,7 +9,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cleanupTempRoots, tempRoot } from "../../../process/test/support.ts";
-import { serveWorker, type WorkerHooks } from "../../src/worker.ts";
+import { serveWorker, settleRuntimeCredentials, type WorkerHooks } from "../../src/worker.ts";
 import { FakeProvider } from "../fake-provider.ts";
 
 const madeRoots: string[] = [];
@@ -93,9 +93,6 @@ async function run(input: Record<string, unknown>): Promise<Run> {
     new AbortController().signal,
     hooks,
   );
-  // pi writes its model store after the reply; yield to that I/O before the
-  // next test, so its temporary root cannot be recreated after cleanup.
-  await new Promise<void>((resolve) => setImmediate(resolve));
   const lines = written
     .split("\n")
     .filter((line) => line.length > 0)
@@ -170,4 +167,30 @@ describe("a run that names no model", () => {
     expect(done.result["model"]).toBeUndefined();
     expect(done.result["chosenModel"]).toBeUndefined();
   });
+});
+
+test("the worker waits for pi's pending credential write", async () => {
+  let release = (): void => {};
+  const write = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let written = false;
+  const runtime = {
+    credentials: {
+      async settled(): Promise<void> {
+        await write;
+        written = true;
+      },
+    },
+  };
+  let finished = false;
+  const settling = settleRuntimeCredentials(runtime).then(() => {
+    finished = true;
+  });
+  await Promise.resolve();
+  await Promise.resolve();
+  expect({ finished, written }).toEqual({ finished: false, written: false });
+  release();
+  await settling;
+  expect(written).toBe(true);
 });
