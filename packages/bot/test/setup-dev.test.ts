@@ -4,6 +4,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSy
 import { basename, delimiter, join } from "node:path";
 import { createViews, guideBody } from "@operad-io/engine";
 import { PROPOSAL_TYPE, proposalData, renderGuide } from "../src/index.ts";
+import { setupGitOptions } from "../src/setup-dev.ts";
 import { cleanupRoots, rig } from "./support.ts";
 
 afterAll(cleanupRoots);
@@ -35,6 +36,10 @@ async function proposalId(r: Rig): Promise<string> {
 }
 
 describe("Setup Dev", () => {
+  test("a git process opens no console window on Windows", () => {
+    expect(setupGitOptions().windowsHide).toBe(true);
+  });
+
   test("with no dev.json the command answers the steps and proposes nothing", async () => {
     const r = await rig();
     const path = repository(r);

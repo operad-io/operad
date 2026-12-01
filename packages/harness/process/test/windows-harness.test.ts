@@ -218,7 +218,7 @@ test("a Windows program with no stop line gets EOF after its prompt instead of h
     args: ["-e", script],
     cwd: root,
     stdin: "the prompt",
-    wallMs: 1_000,
+    wallMs: 30_000,
     stallMs: 0,
     signal: new AbortController().signal,
     platform: "win32",
@@ -274,6 +274,80 @@ test("a Windows kept worker's first reply is stopped by a stop line and its job 
   expect(readFileSync(stopped, "utf8").trim()).toBe("stop");
   expect(kernel.opened.some((name) => name.startsWith("Global\\operad-kept-"))).toBe(true);
   expect([...kernel.jobs.values()].some((job) => job.terminated)).toBe(true);
+}, 20_000);
+
+test("a Windows stop-line run still answers a worker question through stdin", async () => {
+  const kernel = new FakeKernel();
+  const root = await tempRoot();
+  const marker = join(root, "answer");
+  const script = [
+    'const { writeFileSync } = require("node:fs");',
+    "const reader = Bun.stdin.stream().getReader();",
+    "let text = '';",
+    "const next = async () => { for (;;) { const i = text.indexOf('\\n'); if (i !== -1) { const l = text.slice(0, i); text = text.slice(i + 1); return l; } const c = await reader.read(); if (c.done) return null; text += new TextDecoder().decode(c.value); } };",
+    "await next();",
+    'console.log("need-answer");',
+    "const line = await next();",
+    `writeFileSync(${JSON.stringify(marker)}, line ?? "none");`,
+    "process.exit(0);",
+  ].join("\n");
+  const outcome = await runAgent({
+    command: process.execPath.replaceAll("\\", "/"),
+    args: ["-e", script],
+    cwd: root,
+    stdin: "the prompt",
+    stopLine: true,
+    wallMs: 30_000,
+    stallMs: 30_000,
+    signal: new AbortController().signal,
+    platform: "win32",
+    jobKernel: kernel,
+    launcherPath: FAKE_LAUNCHER,
+    onLine(line, reply) {
+      if (line === "need-answer") reply("the answer");
+    },
+  });
+  expect(outcome.exitCode).toBe(0);
+  expect(readFileSync(marker, "utf8").trim()).toBe("the answer");
+}, 20_000);
+
+test("a first kept worker with no job is ended through its child handle", async () => {
+  const kernel = new FakeKernel();
+  const root = await tempRoot();
+  const ready = join(root, "ready");
+  const script = join(root, "ignoring-worker.js");
+  writeFileSync(
+    script,
+    [
+      'const { writeFileSync } = require("node:fs");',
+      "const reader = Bun.stdin.stream().getReader();",
+      "let text = '';",
+      "const next = async () => { for (;;) { const i = text.indexOf('\\n'); if (i !== -1) { const l = text.slice(0, i); text = text.slice(i + 1); return l; } const c = await reader.read(); if (c.done) return null; text += new TextDecoder().decode(c.value); } };",
+      "await next();",
+      `writeFileSync(${JSON.stringify(ready)}, "1");`,
+      // The stop line is ignored: only the host's own kill can end it.
+      "for (;;) await Bun.sleep(1_000);",
+    ].join("\n"),
+  );
+  const controller = new AbortController();
+  const running = runAgent({
+    command: process.execPath.replaceAll("\\", "/"),
+    args: [script],
+    cwd: root,
+    stdin: JSON.stringify({ prompt: "hello" }),
+    keep: { home: join(root, "home"), name: "pi", scope: "chat:C", key: "k" },
+    wallMs: 30_000,
+    stallMs: 0,
+    signal: controller.signal,
+    clock: manualClock(),
+    platform: "win32",
+    jobKernel: kernel,
+    onLine() {},
+  });
+  await waitUntil(() => existsSync(ready), 10_000);
+  controller.abort();
+  const outcome = await running;
+  expect(outcome.cancelled).toBe(true);
 }, 20_000);
 
 const windowsOnly = test.skipIf(process.platform !== "win32");

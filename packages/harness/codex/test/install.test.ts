@@ -2,6 +2,7 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
+import { BUN_SCRIPT_FLAGS } from "@operad-io/engine/platform";
 import { cleanupTempRoots, tempRoot, waitForFile, waitForGone, waitForPid } from "../../process/test/support.ts";
 import { CODEX_EFFORTS, createCodexHarnessPlugin } from "../src/index.ts";
 import {
@@ -147,11 +148,13 @@ describe("the command that starts codex app-server", () => {
     };
     expect(defaultCommand("C:\\npm", options)).toEqual([
       process.execPath,
+      ...BUN_SCRIPT_FLAGS,
       realpathSync(script),
       "app-server",
     ]);
     expect(codexCommand(process.execPath, "C:\\npm", options)).toEqual([
       process.execPath,
+      ...BUN_SCRIPT_FLAGS,
       realpathSync(script),
     ]);
   });
@@ -170,11 +173,13 @@ describe("the command that starts codex app-server", () => {
       );
       expect(defaultCommand(root)).toEqual([
         process.execPath,
+        ...BUN_SCRIPT_FLAGS,
         realpathSync(script),
         "app-server",
       ]);
       expect(codexCommand(process.execPath, root)).toEqual([
         process.execPath,
+        ...BUN_SCRIPT_FLAGS,
         realpathSync(script),
       ]);
     },

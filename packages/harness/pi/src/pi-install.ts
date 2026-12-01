@@ -10,6 +10,7 @@
 
 import { messageOf, readVersionText } from "@operad-io/engine";
 import {
+  BUN_SCRIPT_FLAGS,
   findOnPath,
   findProgram,
   isCommandPath,
@@ -20,7 +21,6 @@ import {
 } from "@operad-io/engine/platform";
 import { shellWord, strictVersionCompare } from "@operad-io/harness-process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { devNull } from "node:os";
 import { dirname, join, posix, resolve, sep, win32 } from "node:path";
 import { pathToFileURL } from "node:url";
 import { isRecord } from "@operad-io/engine";
@@ -200,7 +200,7 @@ export function piPresent(home: string, path: string = process.env.PATH ?? ""): 
  * Keeps Bun from reading the `.env` and `bunfig.toml` of the folder pi runs in,
  * which pi under node never reads.
  */
-const BUN_FLAGS: readonly string[] = ["--no-env-file", `--config=${devNull}`];
+const BUN_FLAGS: readonly string[] = BUN_SCRIPT_FLAGS;
 
 /** The program an installed package's `bin` names for `pi`. */
 function programOf(packageDir: string): string {
@@ -333,9 +333,51 @@ export function findHomePi(home: string, floor: string = PI_FLOOR): PiInstall | 
   return { command: process.execPath, args: [...BUN_FLAGS, programOf(dir)], realPath: dir, ...install };
 }
 
-/** A command and what goes before its arguments, as a person types them in a shell. */
+/** One word as a person's shell reads it: POSIX quoting, or Windows' own. */
+function typedWord(text: string, platform: NodeJS.Platform): string {
+  if (platform !== "win32") return shellWord(text);
+  if (!/[\s"&|<>^()%!]/.test(text)) return text;
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
+/**
+ * A command and what goes before its arguments, as a terminal runs it: the
+ * preset hands it to Git's `sh` on Windows too, so its words are POSIX-quoted
+ * there and a backslash path keeps its backslashes.
+ */
 export function commandLine(pi: Pick<PiInstall, "command" | "args">): string {
   return [pi.command, ...pi.args].map(shellWord).join(" ");
+}
+
+/** A command line as a person types it into this system's shell. */
+function typedLine(
+  pi: Pick<PiInstall, "command" | "args">,
+  platform: NodeJS.Platform,
+): string {
+  return [pi.command, ...pi.args].map((word) => typedWord(word, platform)).join(" ");
+}
+
+/** What a person types for a pi found on PATH, without the npm shim in the way. */
+function typedLocated(
+  command: string,
+  located: PathProgram,
+  platform: NodeJS.Platform,
+  options: FindPiOptions,
+): string {
+  if (located.pastWrapper) return typedWord(located.path, platform);
+  if (!isCommandPath(command, platform)) return typedWord(command, platform);
+  if (platform === "win32") {
+    const extension = win32.extname(command).toLowerCase();
+    // An npm shim is typed by its name, as `pi`, not as a file path; the
+    // console finds the shim itself.
+    if (extension === ".cmd" || extension === ".bat") {
+      return typedWord(win32.basename(command, win32.extname(command)), platform);
+    }
+  }
+  const words = wordsOfLocated(command, located, options);
+  return [words.command, ...words.args]
+    .map((word) => typedWord(word, platform))
+    .join(" ");
 }
 
 /**
@@ -344,20 +386,18 @@ export function commandLine(pi: Pick<PiInstall, "command" | "args">): string {
  * the home on operad's Bun.
  */
 function typedCommand(command: string, options: FindPiOptions): string {
+  const platform = options.platform ?? process.platform;
   const located = locate(command, options);
-  if (located !== undefined) {
-    const words = wordsOfLocated(command, located, options);
-    return [words.command, ...words.args].map(shellWord).join(" ");
-  }
+  if (located !== undefined) return typedLocated(command, located, platform, options);
   if (command === DEFAULT_PI_COMMAND && options.home !== undefined) {
     try {
       const own = findHomePi(options.home);
-      if (own !== undefined) return commandLine(own);
+      if (own !== undefined) return typedLine(own, platform);
     } catch {
       // A home pi that cannot be used is named only in a wrapper's place.
     }
   }
-  return commandLine(unfoundCommand(command, options));
+  return typedLine(unfoundCommand(command, options), platform);
 }
 
 /**
@@ -371,7 +411,9 @@ export function signInCommandFor(
   options: FindPiOptions = {},
 ): string {
   const typed = typedCommand(command, options);
-  return provider === undefined ? typed : `${typed} auth login ${shellWord(provider)}`;
+  return provider === undefined
+    ? typed
+    : `${typed} auth login ${typedWord(provider, options.platform ?? process.platform)}`;
 }
 
 /**

@@ -141,17 +141,18 @@ export async function releaseFolder(
     let stopped = 0;
     for (const { file, record } of held) {
       if (record.job !== undefined) {
+        // Written first: the holder may see its tree end and drop the hold
+        // before the job's end returns, and a later write would recreate it.
+        writeJsonAtomicSync(file, { ...record, released: true });
         const opened = endJobByName(record.job, {
           kernel: options.jobKernel,
           ...(options.waitMs === undefined ? {} : { waitMs: options.waitMs }),
           ...(options.pause === undefined ? {} : { pause: options.pause }),
           ...(options.now === undefined ? {} : { now: options.now }),
         });
-        if (opened) {
-          // Written after it ended, so the holder that drops the hold sees why.
-          writeJsonAtomicSync(file, { ...record, released: true });
-        } else {
-          // A name that does not open means the tree is gone.
+        if (!opened) {
+          // A name that does not open means the tree is gone; the hold itself
+          // may already have been dropped by its owner.
           rmSync(file, { force: true });
         }
         stopped += 1;

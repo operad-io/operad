@@ -1,5 +1,7 @@
 {
  "exports": {
+  "@operad-io/engine/platform:readJobMembers": "the Windows job's member list is read inside the platform and by its own tests; a plugin uses the trees, never this kernel32 buffer reader",
+  "@operad-io/engine/platform:watchLauncherNotice": "the Windows launcher's join notice is watched inside the platform, so a terminal or MCP start can report it; a plugin never watches it directly",
   "@operad-io/engine/platform:lockTestHooks": "a seam the lock's own tests use to stop between the write and the link; a plugin never sets it",
   "@operad-io/engine/platform:lockHeldByLiveHolder": "serve's install watch asks whether another process still holds a lock; host code, a plugin never calls it",
   "@operad-io/engine:installLockHeld": "serve's install watch asks whether another process is installing into the home; host code, a plugin never calls it",

@@ -18,7 +18,13 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { PluginLogger } from "../plugin/types.ts";
 import { createProcessWatch, type ProcessWatch } from "./process-watch.ts";
 import { KILL_GRACE_MS, systemClock, type Clock } from "./process-group.ts";
-import { jobTreeOf, killWindowsTree, realJobKernel, type JobKernel } from "./job-object.ts";
+import {
+  jobTreeOf,
+  killWindowsTree,
+  realJobKernel,
+  type JobKernel,
+  type JobTree,
+} from "./job-object.ts";
 
 /** The variable that names the run and the step: `<run id>:<step>`. */
 export const MARKER_ENV = "OPERAD_RUN";
@@ -496,15 +502,15 @@ function keyOf(marker: StepMarker): string {
   return `${homeToken(marker.home)}/${markerValue(marker)}`;
 }
 
-/** The job trees a step started, by the tree's launcher pid. */
-const windowsStepTrees = new Map<string, Set<number>>();
+/** The job trees a step started, by the tree itself, not a pid that may be reused. */
+const windowsStepTrees = new Map<string, Set<JobTree>>();
 
 /** Remembers one tree of a step, so ending the step ends it (ADR 0041 D7). */
-export function rememberWindowsStepTree(marker: StepMarker, pid: number): void {
+export function rememberWindowsStepTree(marker: StepMarker, tree: JobTree): void {
   const key = keyOf(marker);
-  const pids = windowsStepTrees.get(key) ?? new Set<number>();
-  pids.add(pid);
-  windowsStepTrees.set(key, pids);
+  const trees = windowsStepTrees.get(key) ?? new Set<JobTree>();
+  trees.add(tree);
+  windowsStepTrees.set(key, trees);
 }
 
 /**
@@ -527,10 +533,12 @@ function startTracker(marker: StepMarker): void {
 export function trackRoot(pid: number | undefined): void {
   const marker = currentStepMarker();
   if (marker === undefined || pid === undefined) return;
-  if (process.platform === "win32" || jobTreeOf(pid) !== undefined) {
-    rememberWindowsStepTree(marker, pid);
+  const tree = jobTreeOf(pid);
+  if (tree !== undefined) {
+    rememberWindowsStepTree(marker, tree);
     return;
   }
+  if (process.platform === "win32") return;
   startTracker(marker);
   const tracker = trackers.get(keyOf(marker));
   if (tracker === undefined) return;
@@ -682,15 +690,15 @@ async function reapWindowsStep(
   },
 ): Promise<readonly Reaped[]> {
   const key = keyOf(marker);
-  const pids = windowsStepTrees.get(key);
-  if (pids === undefined) return [];
+  const trees = windowsStepTrees.get(key);
+  if (trees === undefined) return [];
   windowsStepTrees.delete(key);
   const kernel = options.jobKernel ?? realJobKernel();
   const found: Reaped[] = [];
   const seen = new Set<number>();
-  for (const pid of pids) {
-    const tree = jobTreeOf(pid);
-    if (tree === undefined) continue;
+  for (const tree of trees) {
+    // A pid that was reused starts another step's tree, not this one.
+    if (jobTreeOf(tree.pid) !== tree) continue;
     const members =
       tree.job === undefined
         ? [{ pid: tree.pid, image: undefined }]
@@ -700,7 +708,7 @@ async function reapWindowsStep(
       seen.add(member.pid);
       found.push({ pid: member.pid, command: member.image ?? String(member.pid) });
     }
-    killWindowsTree(kernel, pid, "SIGKILL", { waitMs: options.treeWaitMs });
+    killWindowsTree(kernel, tree.pid, "SIGKILL", { waitMs: options.treeWaitMs });
   }
   if (found.length > 0 && logger !== undefined) {
     const noun = found.length === 1 ? "process" : "processes";

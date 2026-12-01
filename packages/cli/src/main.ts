@@ -1168,16 +1168,7 @@ function systemDoctorEnv(home: string, io: CliIo): DoctorEnv & { close(): Promis
       const setting = registry.settingsFor("dev").testHost;
       const host = fromEnv ?? (typeof setting === "string" ? setting : "");
       if (host.length === 0) return undefined;
-      const probe = Bun.spawn(
-        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host, "true"],
-        {
-          env: process.env,
-          stdin: "ignore",
-          stdout: "ignore",
-          stderr: "ignore",
-          ...hiddenWindowOptions(),
-        },
-      );
+      const probe = startSshProbe(host);
       return { host, reachable: (await probe.exited) === 0 };
     },
     setup: async () => {
@@ -1192,6 +1183,35 @@ function systemDoctorEnv(home: string, io: CliIo): DoctorEnv & { close(): Promis
         .filter((item) => item.kind === "standing" && item.object === undefined)
         .map((item) => ({ id: item.runId, prompt: item.prompt }));
     },
+  };
+}
+
+/** Starts doctor's ssh probe with the process's current environment. */
+export function startSshProbe(
+  host: string,
+  start: typeof Bun.spawn = Bun.spawn,
+  platform: NodeJS.Platform = process.platform,
+): ReturnType<typeof Bun.spawn> {
+  return start(
+    ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host, "true"],
+    { env: process.env, ...sshProbeOptions(platform) },
+  );
+}
+
+/** The start options of doctor's ssh probe: quiet, and windowless on Windows. */
+export function sshProbeOptions(
+  platform: NodeJS.Platform = process.platform,
+): {
+  readonly stdin: "ignore";
+  readonly stdout: "ignore";
+  readonly stderr: "ignore";
+  readonly windowsHide: boolean;
+} {
+  return {
+    stdin: "ignore",
+    stdout: "ignore",
+    stderr: "ignore",
+    ...hiddenWindowOptions(platform),
   };
 }
 
@@ -2428,6 +2448,14 @@ export function startServeReplacement(
   });
 }
 
+/** A stop that arrived during the reload teardown wins over the reload. */
+export function reloadAfterStop(
+  stopped: boolean,
+  outcome: "stopped" | "reload",
+): "stopped" | "reload" {
+  return stopped ? "stopped" : outcome;
+}
+
 async function commandServe(
   context: Context,
   io: CliIo,
@@ -2440,7 +2468,12 @@ async function commandServe(
   const interval = process.env.OPERAD_SERVE_INTERVAL_MS;
   const parsed = interval === undefined ? Number.NaN : Number(interval);
   const controller = new AbortController();
+  // A stop that arrives while the serve is already leaving for a reload must
+  // win over the reload, or the stop times out waiting for a process that
+  // starts again.
+  let stopped = false;
   const stop = (): void => {
+    stopped = true;
     controller.abort();
   };
   const releaseStop = listenForStop(supervised, stop);
@@ -2670,8 +2703,10 @@ async function commandServe(
       signal: controller.signal,
       clock: () => Date.now(),
       // Before the lock is released: a serve about to become the supervisor
-      // of its reload is named all through the reload (ADR 0041 D11).
-      beforeRelease: () => recordReloadSupervisor(context.home, supervised, outcome),
+      // of its reload is named all through the reload (ADR 0041 D11). A stop
+      // that arrived during the teardown cancels the reload.
+      beforeRelease: () =>
+        recordReloadSupervisor(context.home, supervised, reloadAfterStop(stopped, outcome)),
       // The command can take 30 seconds; the loop must not wait for it.
       onPass: () => {
         notifier.pass().catch((error: unknown) => {
@@ -2716,8 +2751,8 @@ async function commandServe(
     releaseRequest?.();
     releaseStop();
   }
-  if (unreleased !== undefined) throw new HandOverStuck(unreleased, outcome === "reload");
-  return outcome;
+  if (unreleased !== undefined) throw new HandOverStuck(unreleased, outcome === "reload" && !stopped);
+  return reloadAfterStop(stopped, outcome);
 }
 
 function envNumber(name: string, fallback: number): number {
