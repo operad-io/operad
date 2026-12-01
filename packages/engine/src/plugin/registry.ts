@@ -1931,11 +1931,14 @@ export class PluginRegistry {
     return (typeof stdin === "function" ? stdin(found?.argv ?? []) : stdin) === true;
   }
 
-  /** True when the command a CLI verb resolves to is open to agents with these arguments. */
-  commandOpenToAgents(argv: readonly string[]): boolean {
+  /**
+   * True when the command a CLI verb resolves to is open to agents with these
+   * arguments. `caller` is the object whose agent calls, absent for a lead.
+   */
+  commandOpenToAgents(argv: readonly string[], caller?: string): boolean {
     const found = this.declaringCommand(argv);
     const open = found?.command.agentMayRun;
-    return (typeof open === "function" ? open(found?.argv ?? []) : open) === true;
+    return (typeof open === "function" ? open(found?.argv ?? [], caller) : open) === true;
   }
 
   /** The command a CLI verb resolves to and the arguments after the verb. */

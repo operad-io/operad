@@ -115,7 +115,7 @@ stdin: (argv) => !argv.includes("--from"),
 
 When the command takes stdin and stdin is not a terminal, the command line reads it and passes it as `ctx.input`. A pipe that ends empty gives no input. So does a pipe that delivers nothing for 2 seconds, and the command line then says so on stderr; once the first bytes arrive it reads to the end. The command line reads no stdin otherwise, so a command that reads `ctx.input` without declaring `stdin` gets none from it, although [HTTP](../user/http.md) and the MCP `command` tool pass their `input` to every command.
 
-An agent that works on an object, such as a chat's agent, runs a command through operad's tools only when the command declares `agentMayRun`, in the same two shapes as `stdin`; a command without it is closed to agents, and the call is refused before `run`. A lead's `operad mcp`, which serves no object, runs an open call too, and any other only when the owner lists `<plugin>:<verb>` in [`mcp.actions`](../user/mcp.md#command). A function is given the arguments after the verb:
+An agent that works on an object, such as a chat's agent, runs a command through operad's tools only when the command declares `agentMayRun`, in the same two shapes as `stdin`; a command without it is closed to agents, and the call is refused before `run`. A lead's `operad mcp`, which serves no object, runs an open call too, and any other only when the owner lists `<plugin>:<verb>` in [`mcp.actions`](../user/mcp.md#command). The function is given the arguments after the verb and, second, the calling object, absent for a lead:
 
 ```ts
 agentMayRun: (argv) => argv[0] === "list",

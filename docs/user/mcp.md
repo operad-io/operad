@@ -516,7 +516,7 @@ for your approval.
 | Plugin | Open to agents | Closed |
 |---|---|---|
 | `dev` | `repo list`, `plan add`, `task add` (a new plan or task waits for you), `reruns` | `repo add`, `repo remove`, `task edit`, `task update`, `start` |
-| `bot` | `skill`, `mcp`, `setting`, `schedule`, `setup-dev`, `setup-git` (each a proposal), `setup`, `follow-up` and `follow-ups` (a chat's agent sets and cancels in its own chat only) | none |
+| `bot` | `skill`, `mcp`, `setting`, `schedule`, `setup-dev`, `setup-git` (each a proposal), `setup`, `follow-ups` (listing), and, for a chat's agent in its own chat only, `follow-up` and `follow-ups --cancel` | for a lead, `follow-up` and `follow-ups --cancel` |
 | `memory` | `search`, `read`, `propose` | `score` |
 | `cron` | `routines list` | every other use of `routines` |
 

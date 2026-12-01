@@ -148,7 +148,7 @@ describe("the commands open to an agent", () => {
       "memory score",
       ...["add", "edit", "to-flow", "pause", "resume", "remove"].map((use) => `cron routines ${use}`),
     ];
-    const answer = (line: string) => [line, registry.commandOpenToAgents(line.split(" "))];
+    const answer = (line: string) => [line, registry.commandOpenToAgents(line.split(" "), "chat:C-0001")];
     expect(open.map(answer)).toEqual(open.map((line) => [line, true]));
     expect(closed.map(answer)).toEqual(closed.map((line) => [line, false]));
     // Every command a plugin declares is in one of the two lists.

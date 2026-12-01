@@ -704,7 +704,7 @@ export async function runTool(
         // A call the plugin does not open to agents is refused to an agent
         // working on an object (ADR 0013 D7); a lead runs it only when the
         // owner lists it like an action (D9).
-        if (!context.registry.commandOpenToAgents(argv)) {
+        if (!context.registry.commandOpenToAgents(argv, context.caller)) {
           if (context.caller !== undefined) return toolError(agentRefusal(argv));
           const name = `${plugin}:${verb}`;
           const action = actionInfoNamed(context.registry.actions(), name);

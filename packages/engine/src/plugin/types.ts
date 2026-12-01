@@ -1528,13 +1528,17 @@ export interface CommandDefinition {
    */
   readonly stdin?: boolean | ((argv: readonly string[]) => boolean) | undefined;
   /**
-   * True, or a function of the arguments after the verb that returns true,
-   * when an agent may run the command through operad's tools: it only reads,
-   * what it makes waits for a person, or what it changes is the agent's own.
-   * Absent closes the command to agents (ADR 0013 D7 and D9). The kernel only
-   * carries it.
+   * True, or a function that returns true, when an agent may run the command
+   * through operad's tools: it only reads, what it makes waits for a person, or
+   * what it changes is the agent's own. The function is given the arguments
+   * after the verb and the object whose agent calls, absent for a lead. Absent
+   * closes the command to agents (ADR 0013 D7 and D9). The kernel only carries
+   * it.
    */
-  readonly agentMayRun?: boolean | ((argv: readonly string[]) => boolean) | undefined;
+  readonly agentMayRun?:
+    | boolean
+    | ((argv: readonly string[], caller?: string) => boolean)
+    | undefined;
   readonly run: (
     ctx: CommandContext,
     argv: readonly string[],

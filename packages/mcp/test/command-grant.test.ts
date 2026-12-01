@@ -118,6 +118,36 @@ describe("the command tool", () => {
     });
   });
 
+  test("lets a lead set or cancel no follow-up the owner did not list, and passes the chat's own agent through", async () => {
+    const calls = [
+      { verb: "follow-up", args: ["C-0001", "--at", "+2h", "--do", "Check the build."] },
+      { verb: "follow-ups", args: ["C-0001", "--cancel", "f-1"] },
+    ];
+    /** What each call and a listing answer; no chat exists, so a call that runs says so. */
+    const answers = async (actions: readonly string[], caller?: string): Promise<string[]> => {
+      const { home } = await makeHome({ plugins: [CHAT, BOT], extra: { mcp: { actions: [...actions], confirmActions: [] } } });
+      const tools = await openMcpTools({ home, ...(caller === undefined ? {} : { caller }) });
+      try {
+        const said: string[] = [];
+        for (const call of [...calls, { verb: "follow-ups", args: ["C-0001"] }]) {
+          const result = await tools.call("command", { plugin: "bot", ...call });
+          said.push(result.content[0]?.text ?? "");
+        }
+        return said;
+      } finally {
+        await tools.close();
+      }
+    };
+    const ran = 'there is no chat "C-0001"';
+
+    const [set, cancel, list] = await answers([]);
+    expect(set).toContain('lists "bot:follow-up" in mcp.actions');
+    expect(cancel).toContain('lists "bot:follow-ups" in mcp.actions');
+    expect(list).toBe(ran);
+    expect(await answers(["bot:follow-up", "bot:follow-ups"])).toEqual([ran, ran, ran]);
+    expect(await answers([], "chat:C-0001")).toEqual([ran, ran, ran]);
+  });
+
   test("asks the grant for a verb that says nothing, and both lists when the name is an action that confirms", async () => {
     const dir = await tempRoot();
     const module = join(dir, "wipe.ts");
@@ -151,12 +181,13 @@ describe("the command tool", () => {
       "dev repo list", "dev plan add", "dev task add", "dev reruns",
       "memory search", "memory read", "memory propose",
       "bot skill", "bot mcp", "bot setting", "bot setup-dev", "bot setup-git", "bot setup", "bot schedule",
-      "bot follow-up", "bot follow-ups",
+      "bot follow-ups",
       "cron routines list",
     ];
     const kept = [
       "dev repo add", "dev repo remove", "dev task edit", "dev task update", "dev start",
       "memory score",
+      "bot follow-up", "bot follow-ups C-0001 --cancel f-1",
       "cron routines add", "cron routines edit", "cron routines remove", "cron routines pause", "cron routines resume", "cron routines to-flow",
     ];
     for (const line of [...free, ...kept]) expect(registry.resolveCommand(line.split(" "))?.plugin).toBe(line.split(" ")[0]);
