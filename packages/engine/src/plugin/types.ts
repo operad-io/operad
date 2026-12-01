@@ -1534,6 +1534,29 @@ export interface CommandContext extends PluginBaseContext {
    * host sets it, never the command's arguments.
    */
   readonly caller?: string | undefined;
+  /**
+   * The names of the loaded plugins of kind `harness`; the kernel always sets
+   * it and the five fields below, as an action reads them.
+   */
+  readonly harnesses?: readonly string[] | undefined;
+  /** As `ActionContext.missingAgents`. */
+  readonly missingAgents?: Readonly<Record<string, string>> | undefined;
+  /** What a loaded harness plugin declares it can do; undefined when it is not loaded. */
+  readonly harnessCapabilities?: ((harness: string) => HarnessCapabilities | undefined) | undefined;
+  /** The models one loaded harness plugin declares. */
+  readonly harnessModels?: ((harness: string) => HarnessModels | undefined) | undefined;
+  /** The efforts one loaded harness plugin declares. */
+  readonly harnessEfforts?: ((harness: string) => HarnessEfforts | undefined) | undefined;
+  /** As `StandingContext.signedIn`. */
+  readonly signedIn?: ((harness: string) => MaybePromise<boolean | undefined>) | undefined;
+}
+
+/** A verb a loaded plugin declares, with its usage. */
+export interface CommandUsage {
+  readonly plugin: string;
+  readonly name: string;
+  /** The `args` of its declaration. */
+  readonly args: string;
 }
 
 /** Options for running a command through the registry. */
