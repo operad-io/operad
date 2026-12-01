@@ -61,7 +61,7 @@ export const ROUTINE_FILTERS = [
 ] as const;
 
 /** The last result a row shows. */
-export type RoutineResult = "done" | "nothing to report" | "failed";
+export type RoutineResult = "done" | "nothing to report" | "failed" | "stopped";
 
 /** How the last run of a routine ended; null before the first run and while one is running. */
 export function lastResultOf(entry: ScheduledPrompt): RoutineResult | null {
@@ -76,6 +76,13 @@ export function lastResultOf(entry: ScheduledPrompt): RoutineResult | null {
   if (last?.result === undefined) return null;
   if (last.failed === true) return "failed";
   return last.result === SCHEDULE_QUIET_RESULT ? "nothing to report" : "done";
+}
+
+/** True while one of the routine's runs is in progress, recorded or just started. */
+export function routineRunning(entry: ScheduledPrompt): boolean {
+  if ((entry.runs ?? []).some((run) => run.status === "running")) return true;
+  // The firing is recorded before the run joins the history and after it ends.
+  return entry.last?.runId !== undefined && entry.last.result === undefined && entry.last.failed !== true;
 }
 
 /** The server's IANA time zone, the one cron expressions run in. */
@@ -94,12 +101,14 @@ function routineRow(object: StoredObject): ObjectRow {
   const next = nextRun(entry, now);
   const removed = object.data.removed === true;
   const result = lastResultOf(entry);
+  const running = routineRunning(entry);
   const data: Record<string, JsonValue> = {
     bot,
     schedule: entry.schedule,
     nextRun: next === null || removed ? null : new Date(next).toISOString(),
     lastResult: result,
     lastSummary: entry.last?.result ?? null,
+    running,
     paused: entry.paused,
     builtin,
     timeZone: zone(),
@@ -114,6 +123,7 @@ function routineRow(object: StoredObject): ObjectRow {
     ...(removed ? { final: true } : {}),
     note: bot,
     parent: `${BOT_TYPE}:${bot}`,
+    ...(running ? { running: true, mark: "running" as const } : {}),
     ...(typeof object.data.state === "string" && object.data.state === "pending" ? { waiting: true as const } : {}),
     data,
   };
@@ -130,9 +140,14 @@ function runTitle(run: RoutineRun): string {
 function routineSections(object: StoredObject): readonly ViewSection[] {
   const entry = scheduledPromptOf(object.data);
   const runs = [...(entry?.runs ?? [])].reverse().slice(0, RUN_SECTIONS);
+  const inProgress = runs.filter((run) => run.status === "running");
+  const finished = runs.filter((run) => run.status !== "running");
   return [
+    // The run in progress is the first thing a person sees, and it stays live
+    // until its result is in the history.
+    ...inProgress.map((run) => ({ id: `run-${run.id}`, title: runTitle(run), live: true })),
     { id: "routine", title: "Routine" },
-    ...runs.map((run) => ({ id: `run-${run.id}`, title: runTitle(run), ...(run.status === "running" ? { live: true } : {}) })),
+    ...finished.map((run) => ({ id: `run-${run.id}`, title: runTitle(run) })),
   ];
 }
 
@@ -168,7 +183,8 @@ function pageMarkdown(object: StoredObject): string {
   } else {
     lines.push(`Prompt: ${markdownText(entry.prompt)}`);
     lines.push(`Agent: ${entry.agent === undefined ? "the bot's agent" : markdownText(entry.agent)}`);
-    if (entry.model !== undefined) lines.push(`Model: ${markdownText(entry.model)}`);
+    lines.push(`Model: ${entry.model === undefined ? "the bot's model" : markdownText(entry.model)}`);
+    lines.push(`Effort: ${entry.effort === undefined ? "the bot's effort" : markdownText(entry.effort)}`);
   }
   lines.push(
     `Schedule: ${markdownCode(entry.schedule)} (${zone()})${entry.paused ? ", paused" : next === null ? "" : `, next run ${localStamp(next)}`}`,

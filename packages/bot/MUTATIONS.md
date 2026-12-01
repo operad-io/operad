@@ -735,3 +735,24 @@ changes for bots, in the order they were recorded. The root
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0890-M24 | packages/bot/src/index.ts | `bot plugin` did not declare `agentMayRun`, so the agent of a chat was refused it | `a plugin change a bot's chat proposes > approved in the chat, turning a plugin on takes effect with serve's reload` |
+
+## T-0918
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0918-M1 | packages/bot/src/routine.ts | the routine row never said it was running while one of its runs was active | `scheduled prompts > run now marks the routine running until its run ends, with that run first on its page` |
+| T-0918-M2 | packages/bot/src/routine.ts | the run in progress was not the first page section, and was not live | `scheduled prompts > run now marks the routine running until its run ends, with that run first on its page` |
+| T-0918-M3 | packages/bot/src/routine.ts | the routine's page left out the agent, model and effort | `scheduled prompts > run now marks the routine running until its run ends, with that run first on its page` |
+| T-0918-M4 | packages/bot/src/schedule.ts | the run-now answer did not say where to follow the run | `scheduled prompts > run now marks the routine running until its run ends, with that run first on its page` |
+| T-0918-M5 | packages/bot/src/index.ts | a routine's run did not name the routine, so the routine page heard no growth | `scheduled prompts > a routine's page hears its run while the run is still writing` |
+| T-0918-M6 | packages/bot/src/schedule.ts | a timed firing started while the previous run was still replying | `scheduled prompts > a timed firing waits while the previous run is still replying, then catches up once` |
+| T-0918-M7 | packages/bot/src/schedule.ts | a run superseded by a later firing closed only when `last` still named it | `scheduled prompts > a run superseded by a later firing still closes when its own reply ends` |
+| T-0918-M8 | packages/bot/src/schedule.ts | a restart watched only the latest run, not a running one a later firing superseded | `scheduled prompts > a restart watches the runs a later firing superseded, so they close too` |
+| T-0918-M9 | packages/bot/src/schedule.ts | a run that ended with only a stopped entry never finished, so its routine stayed running | `scheduled prompts > a run that ends with only a stopped entry closes, so the next minute fires and run now is accepted` |
+| T-0918-M10 | packages/bot/src/schedule.ts | a stop or attempt-end fact with no stopped entry did not finish the run | `scheduled prompts > a run stopped or interrupted with no stopped entry ends, so the next minute fires and run now is accepted` |
+| T-0918-M11 | packages/bot/src/schedule.ts | the poll did not close a run interrupted while it was still active at its attempt-end fact | `scheduled prompts > an interrupted run still active at its attempt-end fact closes on the next poll` |
+| T-0918-M12 | packages/bot/src/schedule.ts | an interrupted run with no chat.run fact never found its flow run, so the poll never closed it | `scheduled prompts > an interrupted run with no chat.run fact closes on the next poll` |
+| T-0887-M13 | packages/bot/src/telegram-user.ts | an id that never wrote to the bot could be proposed | `Setup Telegram > from the hidden field to an allowed account, with no restart and the token nowhere but the secret` (`packages/telegram/test/setup.test.ts`) |
+| T-0887-M14 | packages/bot/src/telegram-user.ts | approving added no account to `telegram.users` | `Setup Telegram > from the hidden field to an allowed account, with no restart and the token nowhere but the secret` (`packages/telegram/test/setup.test.ts`) |
+| T-0887-M15 | packages/bot/src/index.ts | `bot telegram-user` was not declared open to agents | `Setup Telegram > every command the guide has the agent call is declared open to agents` (`packages/telegram/test/setup.test.ts`) |
+| T-0887-M21 | packages/bot/src/telegram-user.ts | an account proposal used the English title and heading on a Chinese computer | `a bot proposes allowing a Telegram account > the item and its review use the Chinese words on a Chinese computer` (`packages/bot/test/proposals.test.ts`) |

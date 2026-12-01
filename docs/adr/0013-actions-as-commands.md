@@ -50,7 +50,8 @@ Any other call is refused before the command runs. The result says that nothing 
 | Plugin | Open to an agent | Closed |
 |---|---|---|
 | `dev` | `repo list`, `plan add`, `task add`, `reruns` | `repo add`, `repo remove`, `task edit`, `task update`, `start` |
-| `bot` | `skill`, `mcp`, `setting`, `setup-dev`, `setup-git`, `schedule`, `plugin` (each a proposal), `setup`, `follow-up`, `follow-ups` (setting and canceling in the agent's own chat only, ADR 0030 D16) | to a lead only: `follow-up`, `follow-ups --cancel` (D9) |
+| `bot` | `skill`, `mcp`, `setting`, `setup-dev`, `setup-git`, `schedule`, `plugin`, `telegram-user` (each a proposal), `setup`, `follow-up`, `follow-ups` (setting and canceling in the agent's own chat only, ADR 0030 D16) | to a lead only: `follow-up`, `follow-ups --cancel` (D9) |
+| `telegram` | `connect`, `senders` | none |
 | `memory` | `search`, `read`, `propose` | `score` |
 | `cron` | `routines list` | every other use of `routines` |
 

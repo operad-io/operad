@@ -88,6 +88,10 @@ class LongPollApi implements BotApi {
 
   readonly reactions: SetMessageReactionRequest[] = [];
 
+  async getMe(): Promise<{ readonly username: string }> {
+    return { username: "test_bot" };
+  }
+
   async setMessageReaction(request: SetMessageReactionRequest): Promise<void> {
     this.reactions.push(request);
     this.changed();

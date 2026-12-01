@@ -18,6 +18,7 @@
   "license": "MIT",
   "files": [
     "src",
+    "skills",
     "telegram.schema.json",
     "README.md",
     "LICENSE"

@@ -52,6 +52,15 @@ import {
 import { applyDev, devChangeOf, devReview, runSetupDevCommand, type DevChange } from "./setup-dev.ts";
 import { applyGit, gitChangeOf, gitPrompt, gitReview, runSetupGitCommand, SETUP_GIT_TITLE, type GitChange } from "./setup-git.ts";
 import {
+  allowUser,
+  proposalLanguage,
+  senderChange,
+  telegramUserChangeOf,
+  telegramUserReview,
+  telegramUserTitle,
+  type TelegramUserChange,
+} from "./telegram-user.ts";
+import {
   pluginChangeOf,
   pluginChangePrompt,
   pluginChangeReview,
@@ -105,7 +114,7 @@ export interface SettingsChange {
 export interface ProposalData {
   readonly [key: string]: unknown;
   readonly bot: string;
-  readonly kind: "skill" | "settings" | "mcp" | "schedule" | "dev" | "git" | "plugin";
+  readonly kind: "skill" | "settings" | "mcp" | "schedule" | "dev" | "git" | "telegram" | "plugin";
   readonly title: string;
   readonly state: ProposalState;
   readonly createdAt: number;
@@ -121,6 +130,7 @@ export interface ProposalData {
   readonly schedule?: ScheduleChange | undefined;
   readonly dev?: DevChange | undefined;
   readonly git?: GitChange | undefined;
+  readonly telegram?: TelegramUserChange | undefined;
   readonly plugin?: PluginChangeProposal | undefined;
   /** Why the install an approval started did not finish; the proposal waits again. */
   readonly failed?: string | undefined;
@@ -180,6 +190,7 @@ function dataOf(object: StoredObject): ProposalData {
       data.kind !== "schedule" &&
       data.kind !== "dev" &&
       data.kind !== "git" &&
+      data.kind !== "telegram" &&
       data.kind !== "plugin") ||
     typeof data.title !== "string" ||
     (data.state !== "pending" && data.state !== "applied" && data.state !== "rejected") ||
@@ -614,6 +625,10 @@ export function proposalReview(object: StoredObject): string {
     const change = devChangeOf(data.dev);
     return change === undefined ? "No repository is recorded for this proposal." : devReview(data.bot, change);
   }
+  if (data.kind === "telegram") {
+    const change = telegramUserChangeOf(data.telegram);
+    return change === undefined ? "No account is recorded for this proposal." : telegramUserReview(change);
+  }
   if (data.kind === "git") {
     const change = gitChangeOf(data.git);
     return change === undefined ? "No folder is recorded for this proposal." : gitReview(data.bot, change);
@@ -681,10 +696,11 @@ export function proposalReview(object: StoredObject): string {
   return out.join("\n");
 }
 
-/** Reads, changes and writes the `bots` map under one lock, keeping the rest of config.json. */
-async function changeBotsFile(
+/** Reads, changes and writes one plugin's settings under one lock, keeping the rest of config.json. */
+async function changePluginSettings(
   home: string,
-  change: (bots: Record<string, unknown>) => Record<string, unknown>,
+  plugin: string,
+  change: (settings: Readonly<Record<string, unknown>>) => Record<string, unknown>,
 ): Promise<void> {
   const file = configPath(home);
   await withLockFile(`${file}.lock`, async () => {
@@ -696,23 +712,32 @@ async function changeBotsFile(
     } catch (error) {
       if (!isMissingFile(error)) {
         if (error instanceof BotError) throw error;
-        throw new BotError(`${file}: cannot read the bot settings: ${messageOf(error)}`);
+        throw new BotError(`${file}: cannot read the ${plugin} settings: ${messageOf(error)}`);
       }
     }
     const plugins = isRecord(parsed.plugins) ? { ...parsed.plugins } : {};
-    const current = plugins.bot;
+    const current = plugins[plugin];
     const entry: Record<string, unknown> =
       typeof current === "string"
         ? { module: current, enabled: true }
         : isRecord(current)
           ? { ...current }
           : {};
-    const settings = isRecord(entry.settings) ? entry.settings : {};
-    const bots = isRecord(settings.bots) ? { ...settings.bots } : {};
-    plugins.bot = { ...entry, settings: { ...settings, bots: change(bots) } };
+    plugins[plugin] = { ...entry, settings: change(isRecord(entry.settings) ? entry.settings : {}) };
     parsed.plugins = plugins;
     await writeFileAtomic(file, `${JSON.stringify(parsed, null, 2)}\n`);
   });
+}
+
+/** Changes the `bots` map under the config lock. */
+async function changeBotsFile(
+  home: string,
+  change: (bots: Record<string, unknown>) => Record<string, unknown>,
+): Promise<void> {
+  await changePluginSettings(home, "bot", (settings) => ({
+    ...settings,
+    bots: change(isRecord(settings.bots) ? { ...settings.bots } : {}),
+  }));
 }
 
 /** Changes the `bots` map under the config lock, so two writers do not drop each other's change. */
@@ -1112,6 +1137,10 @@ export async function applyProposal(
     const change = devChangeOf(data.dev);
     if (change === undefined) throw new BotError(`proposal ${id} has no repository to set up`);
     await applyDev(home, change);
+  } else if (data.kind === "telegram") {
+    const change = telegramUserChangeOf(data.telegram);
+    if (change === undefined) throw new BotError(`proposal ${id} has no account to allow`);
+    await changePluginSettings(home, "telegram", (settings) => allowUser(settings, change.id));
   } else if (data.kind === "git") {
     const change = gitChangeOf(data.git);
     if (change === undefined) throw new BotError(`proposal ${id} has no folder to set up git in`);
@@ -1436,3 +1465,24 @@ export const proposalViews: ObjectViews = {
 };
 
 export { dataOf as proposalData, mcpChangeOf };
+
+/** The `bot telegram-user` command: proposes allowing an account that wrote to the Telegram bot (ADR 0033 D9). */
+export async function runTelegramUser(ctx: CommandContext, argv: readonly string[]): Promise<string> {
+  const [bot, id] = argv;
+  if (bot === undefined || id === undefined || argv.length > 2) {
+    throw new BotError("usage: operad bot telegram-user <bot> <user id>");
+  }
+  if (readBots(ctx.home)[bot] === undefined) throw new BotError(`there is no bot "${bot}"`);
+  const found = await senderChange(ctx.store, id);
+  const change: TelegramUserChange = { ...found, language: proposalLanguage() };
+  const data: ProposalData = {
+    bot,
+    kind: "telegram",
+    title: telegramUserTitle(change),
+    state: "pending",
+    createdAt: Date.now(),
+    telegram: change,
+  };
+  await storeProposal(ctx.store, data, "command:bot/telegram-user", await proposalOrigin(ctx));
+  return `proposed allowing Telegram account ${change.id} to write to your bots; review it in pending`;
+}

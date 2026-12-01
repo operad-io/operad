@@ -56,10 +56,12 @@ import {
   runSetupDev,
   runSetupGit,
   runSkillCommand,
+  runTelegramUser,
 } from "./proposals.ts";
 import {
   ROUTINE_TYPE,
   SCHEDULE_SOURCE,
+  findRoutine,
   migrateScheduled,
   scheduleActions,
   scheduledChatContext,
@@ -583,7 +585,11 @@ const chatAction: ActionTypeDefinition = {
     };
     const scheduled =
       ctx.actor.via === SCHEDULE_SOURCE
-        ? { bot: ctx.object.id, entry: ctx.actor.id }
+        ? await findRoutine(ctx.store, ctx.object.id, ctx.actor.id).then((routine) => ({
+            bot: ctx.object.id,
+            entry: ctx.actor.id,
+            ...(routine === undefined ? {} : { routineId: `${ROUTINE_TYPE}:${routine.id}` }),
+          }))
         : undefined;
     const id = await openChat({
       store: ctx.store,
@@ -939,6 +945,13 @@ export function createBotPlugin() {
         stdin: true,
         agentMayRun: true,
         run: runSetupGit,
+      },
+      {
+        name: "telegram-user",
+        args: "<bot> <user id>",
+        // A proposal: nothing changes until the person approves it.
+        agentMayRun: true,
+        run: runTelegramUser,
       },
       {
         name: "setup",

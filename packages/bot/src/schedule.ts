@@ -16,7 +16,7 @@
  */
 
 import { messageOf } from "@operad-io/engine";
-import { CHAT_TYPE, chatData, sendMessage } from "@operad-io/chat";
+import { CHAT_TYPE, attemptEndedOfFact, chatData, latestRunOf, readChat, sendMessage, stopOfFact, type ChatRead } from "@operad-io/chat";
 import { deliverToMainChat } from "./delivery.ts";
 import { ChatWatches } from "./chat-watch.ts";
 import {
@@ -104,7 +104,7 @@ export const SCHEDULE_QUIET_RESULT = "Nothing to report.";
 export const SCHEDULE_PREAMBLE = `If there is nothing new to report, reply with exactly ${SCHEDULE_QUIET_MARKER} and nothing else; the person is then not notified. Otherwise reply as usual.`;
 
 /** How one run of a routine ended. */
-export type RoutineRunStatus = "running" | "done" | "quiet" | "failed";
+export type RoutineRunStatus = "running" | "done" | "quiet" | "failed" | "stopped";
 
 /** One run in a routine's history. */
 export interface RoutineRun {
@@ -177,7 +177,7 @@ function runsOf(value: unknown): readonly RoutineRun[] {
     if (!isRecord(item) || text(item.id) === undefined) continue;
     if (typeof item.at !== "number" || !Number.isFinite(item.at)) continue;
     const status = item.status;
-    if (status !== "running" && status !== "done" && status !== "quiet" && status !== "failed") continue;
+    if (status !== "running" && status !== "done" && status !== "quiet" && status !== "failed" && status !== "stopped") continue;
     found.push({
       id: item.id as string,
       at: item.at,
@@ -853,7 +853,7 @@ export async function runRoutineNow(store: ObjectStore, bot: string, name: strin
     "action:bot/schedule-run-now",
   );
   if (changed === undefined) throw new BotError(`bot ${bot} has no routine "${name}"`);
-  return `running routine "${name}" of bot ${bot} now; its next timed run is unchanged`;
+  return `running routine "${name}" of bot ${bot} now; follow it on the routine's page; its next timed run is unchanged`;
 }
 
 /** Removes a routine. */
@@ -952,6 +952,15 @@ export function markdownCode(value: string): string {
 /** A user's text shown as text in Markdown: the characters that format are escaped. */
 export function markdownText(value: string): string {
   return value.replace(/([\\`*_{}\[\]<>#|~!])/g, "\\$1").replace(/\r?\n/g, " ");
+}
+
+/** How a watched run of a routine ended. */
+interface RoutineRunEnd {
+  readonly result: string;
+  readonly quiet: boolean;
+  readonly failed: boolean;
+  readonly stopped: boolean;
+  readonly text: string;
 }
 
 interface ScheduledSource {
@@ -1067,6 +1076,7 @@ export class BotScheduleSource {
   }
 
   private async one(bot: string, entry: ScheduledPrompt, now: number, catchUp: boolean): Promise<void> {
+    entry = await this.closeInactiveRun(bot, entry.name, entry);
     const latest = latestCronMinute(parseCron(entry.schedule), now, CATCH_UP_DAYS);
     const baseline = latest ?? minuteStart(now);
     if (entry.paused) {
@@ -1086,6 +1096,9 @@ export class BotScheduleSource {
       }
       return;
     }
+    // A run that is still replying owns the routine: the next firing waits, and
+    // the latest missed time is caught up once the run ends.
+    if (isReplying(entry.last)) return;
     const last =
       entry.last !== undefined && entry.last.schedule === entry.schedule ? entry.last : undefined;
     if (last === undefined) {
@@ -1131,17 +1144,18 @@ export class BotScheduleSource {
       "source:bot/run-now",
     );
     if (cleared === undefined) return;
+    const current = await this.closeInactiveRun(bot, entry.name, cleared);
     // A firing started since the request was made still owns `last`: drop the request.
-    if (isReplying(cleared.last)) {
+    if (isReplying(current.last)) {
       await this.chatWatches.log(
         `routine "${entry.name}" of bot ${bot}: run now dropped, the previous firing is still replying`,
       );
       return;
     }
-    const last = entry.last !== undefined && entry.last.schedule === entry.schedule ? entry.last : undefined;
-    const latest = latestCronMinute(parseCron(entry.schedule), now, CATCH_UP_DAYS);
+    const last = current.last !== undefined && current.last.schedule === current.schedule ? current.last : undefined;
+    const latest = latestCronMinute(parseCron(current.schedule), now, CATCH_UP_DAYS);
     const planned = last?.plannedAt ?? latest ?? minuteStart(now);
-    await this.fire(bot, entry, planned, now, [], true);
+    await this.fire(bot, current, planned, now, [], true);
   }
 
   private async fire(
@@ -1252,85 +1266,177 @@ export class BotScheduleSource {
     this.chatWatches.watchChatReply(
       key,
       runId,
-      async (read) => {
-        const record = await this.ctx.store.get(CHAT_TYPE, runId);
-        if (record === undefined) return undefined;
-        const reply = [...read.messages].reverse().find((message) => message.role === "assistant");
-        const failure = [...read.entries].reverse().find((item) => item.kind === "failure");
-        // A failure after the reply means the run did not end quietly.
-        const failedAfter = reply !== undefined && failure !== undefined && failure.sequence > reply.sequence;
-        const quiet = reply !== undefined && !failedAfter && isQuietReply(reply.text);
-        const failed = reply === undefined || failedAfter;
-        const result = quiet
-          ? SCHEDULE_QUIET_RESULT
-          : reply === undefined
-            ? failure === undefined
-              ? undefined
-              : replySummary(failure.text ?? "The reply failed.")
-            : failedAfter
-              ? replySummary(failure.text ?? "The reply failed.")
-              : replySummary(reply.text);
-        if (result === undefined) return undefined;
-        const text = reply !== undefined && !failedAfter ? reply.text : result;
-        return { result, quiet, failed, text };
-      },
-      async ({ result, quiet, failed, text }) => {
-        const now = this.ctx.clock();
-        const status: RoutineRunStatus = quiet ? "quiet" : failed ? "failed" : "done";
-        const dropped: string[] = [];
-        await replaceEntry(
-          this.ctx.store,
-          bot,
-          name,
-          (entry) => {
-            if (entry.last?.runId !== runId) return undefined;
-            const finished: RoutineRun = { id: runId, at: entry.runs?.find((item) => item.id === runId)?.at ?? now, status, result, ...(entry.last.manual === true ? { manual: true } : {}) };
-            dropped.push(...droppedRuns(entry.runs, finished, now));
-            return {
-              ...entry,
-              last: { ...entry.last, result, notified: quiet, ...(failed ? { failed: true } : {}) },
-              recent: [
-                ...(entry.recent ?? []).filter((item) => item.plannedAt !== plannedAt),
-                { plannedAt, result },
-              ].slice(-SCHEDULE_RECENT_COUNT),
-              runs: withRun(entry.runs, finished, now),
-            };
-          },
-          "step:bot/scheduled",
-        );
-        await forgetRuns(this.ctx.store, dropped);
-        // A quiet ending records its result and delivers nothing; a failure is always delivered.
-        if (quiet) return;
-        try {
-          const routine = await findRoutine(this.ctx.store, bot, name);
-          await this.notify({ routineId: routine?.id ?? "", runId, title: name, summary: result, text, failed, bot });
-        } catch (error) {
-          await this.chatWatches.log(
-            `routine "${name}" of bot ${bot}: notify: ${messageOf(error)}`,
-          );
-        }
-        await replaceEntry(
-          this.ctx.store,
-          bot,
-          name,
-          (entry) =>
-            entry.last?.runId === runId
-              ? { ...entry, last: { ...entry.last, notified: true } }
-              : undefined,
-          "step:bot/scheduled",
-        );
-      },
+      async (read) => this.runEnd(read, runId),
+      async (end) => this.finishRun(bot, name, plannedAt, runId, end),
     );
   }
 
-  /** Watches a firing that was already started, such as one from before a restart. */
+  /** How a watched run ended, when its reply or failure is in the chat. */
+  private async runEnd(read: ChatRead, runId: string): Promise<RoutineRunEnd | undefined> {
+    const record = await this.ctx.store.get(CHAT_TYPE, runId);
+    if (record === undefined) return undefined;
+    const reply = [...read.messages].reverse().find((message) => message.role === "assistant");
+    const failure = [...read.entries].reverse().find((item) => item.kind === "failure");
+    // A failure after the reply means the run did not end quietly.
+    const failedAfter = reply !== undefined && failure !== undefined && failure.sequence > reply.sequence;
+    const quiet = reply !== undefined && !failedAfter && isQuietReply(reply.text);
+    const failed = reply === undefined || failedAfter;
+    const result = quiet
+      ? SCHEDULE_QUIET_RESULT
+      : reply === undefined
+        ? failure === undefined
+          ? undefined
+          : replySummary(failure.text ?? "The reply failed.")
+        : failedAfter
+          ? replySummary(failure.text ?? "The reply failed.")
+          : replySummary(reply.text);
+    if (result === undefined) return undefined;
+    const text = reply !== undefined && !failedAfter ? reply.text : result;
+    return { result, quiet, failed, stopped: false, text };
+  }
+
+  /**
+   * Closes the last run as stopped when its flow run has ended with no reply and
+   * no failure. A stop during a tool call or an interrupted attempt with no text
+   * leaves no stopped entry, and its fact can arrive while the flow is still
+   * active, so the poll and run now check this again rather than relying on the
+   * moment a fact is appended.
+   */
+  private async closeInactiveRun(bot: string, name: string, entry: ScheduledPrompt): Promise<ScheduledPrompt> {
+    const last = entry.last;
+    const runId = last?.runId;
+    if (last === undefined || runId === undefined) return entry;
+    const recorded = entry.runs?.find((run) => run.id === runId);
+    if (recorded?.status !== "running") return entry;
+    const read = readChat(this.ctx.store, runId);
+    let replyRun = latestRunOf(read.facts);
+    // A reply interrupted during its setup can leave its stopped entry before
+    // the chat.run fact is appended; that entry still names the flow run.
+    if (replyRun === undefined) {
+      const ended = [...read.entries]
+        .reverse()
+        .find((item) => item.kind === "stopped" || item.kind === "failure");
+      replyRun = ended?.runId;
+    }
+    if (replyRun === undefined) {
+      for (const fact of [...read.facts].reverse()) {
+        replyRun = attemptEndedOfFact(fact) ?? stopOfFact(fact)?.runId;
+        if (replyRun !== undefined) break;
+      }
+    }
+    if (replyRun === undefined) return entry;
+    if (read.messages.some((message) => message.role === "assistant" && message.runId === replyRun)) return entry;
+    if (read.entries.some((item) => item.kind === "failure" && item.runId === replyRun)) return entry;
+    if (this.ctx.runs !== undefined) {
+      const active = await this.ctx.runs.active(replyRun);
+      if (active === true) return entry;
+    }
+    const stopped = [...read.entries].reverse().find((item) => item.kind === "stopped" && item.runId === replyRun);
+    const stoppedText = stopped?.text?.trim();
+    const result = stoppedText === undefined || stoppedText.length === 0 ? "Stopped." : replySummary(stoppedText);
+    const plannedAt = last.manual === true && last.firedAt !== undefined ? last.firedAt : last.plannedAt;
+    await this.finishRun(bot, name, plannedAt, runId, {
+      result,
+      quiet: false,
+      failed: false,
+      stopped: true,
+      text: result,
+    });
+    return scheduledPromptOf((await findRoutine(this.ctx.store, bot, name))?.data) ?? entry;
+  }
+
+  /** Records one watched run's end on the routine, once. */
+  private async finishRun(bot: string, name: string, plannedAt: number, runId: string, end: RoutineRunEnd): Promise<void> {
+    const { result, quiet, failed, stopped, text } = end;
+    const now = this.ctx.clock();
+    const status: RoutineRunStatus = stopped ? "stopped" : quiet ? "quiet" : failed ? "failed" : "done";
+    const dropped: string[] = [];
+    await replaceEntry(
+      this.ctx.store,
+      bot,
+      name,
+      (entry) => {
+        const recorded = entry.runs?.find((item) => item.id === runId);
+        // A firing superseded by a later one still closes when its own reply
+        // ends; only the last firing carries the result and recent summary.
+        if (recorded === undefined && entry.last?.runId !== runId) return undefined;
+        if (recorded !== undefined && recorded.status !== "running") return undefined;
+        const current = entry.last?.runId === runId;
+        const finished: RoutineRun = {
+          id: runId,
+          at: recorded?.at ?? now,
+          status,
+          result,
+          ...(recorded?.manual === true || (current && entry.last?.manual === true)
+            ? { manual: true }
+            : {}),
+        };
+        dropped.push(...droppedRuns(entry.runs, finished, now));
+        return {
+          ...entry,
+          ...(current && entry.last !== undefined
+            ? { last: { ...entry.last, result, notified: quiet || stopped, ...(failed ? { failed: true } : {}) } }
+            : {}),
+          ...(current
+            ? {
+                recent: [
+                  ...(entry.recent ?? []).filter((item) => item.plannedAt !== plannedAt),
+                  { plannedAt, result },
+                ].slice(-SCHEDULE_RECENT_COUNT),
+              }
+            : {}),
+          runs: withRun(entry.runs, finished, now),
+        };
+      },
+      "step:bot/scheduled",
+    );
+    await forgetRuns(this.ctx.store, dropped);
+    // A quiet ending records its result and delivers nothing; so does a run
+    // that stopped, since it has no reply to deliver. A failure is always delivered.
+    if (quiet || stopped) return;
+    try {
+      const routine = await findRoutine(this.ctx.store, bot, name);
+      await this.notify({ routineId: routine?.id ?? "", runId, title: name, summary: result, text, failed, bot });
+    } catch (error) {
+      await this.chatWatches.log(
+        `routine "${name}" of bot ${bot}: notify: ${messageOf(error)}`,
+      );
+    }
+    await replaceEntry(
+      this.ctx.store,
+      bot,
+      name,
+      (entry) =>
+        entry.last?.runId === runId
+          ? { ...entry, last: { ...entry.last, notified: true } }
+          : undefined,
+      "step:bot/scheduled",
+    );
+  }
+
+  /** Watches every firing that was already started, such as one from before a restart. */
   private async resumeWatches(): Promise<void> {
     for (const object of await this.bots()) {
       if (object.data.removed === true) continue;
       for (const entry of await routinesOf(this.ctx.store, object.id)) {
+        const watching = new Set<string>();
         const last = entry.last;
-        if (last?.runId === undefined || last.notified === true) continue;
-        await this.watch(object.id, entry.name, last.manual === true && last.firedAt !== undefined ? last.firedAt : last.plannedAt, last.runId);
+        if (last?.runId !== undefined && last.notified !== true) {
+          watching.add(last.runId);
+          await this.watch(
+            object.id,
+            entry.name,
+            last.manual === true && last.firedAt !== undefined ? last.firedAt : last.plannedAt,
+            last.runId,
+          );
+        }
+        // A run a later firing superseded is still in the history as running;
+        // its own reply closes it even though `last` no longer names it.
+        for (const run of entry.runs ?? []) {
+          if (run.status !== "running" || watching.has(run.id)) continue;
+          watching.add(run.id);
+          await this.watch(object.id, entry.name, run.at, run.id);
+        }
       }
     }
   }

@@ -290,3 +290,21 @@ T-0588 added the `bot-tidy` type, which stores one object per bot under the bot'
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0890-M15 | packages/telegram/src/settings.ts | `users` lost its `personOnly` mark | `the telegram settings > the schema file in the package says what the plugin's settings schema says` |
+
+| T-0887-M1 | packages/telegram/src/index.ts | the source looked for a token only once, so a new one waited for a restart | `Setup Telegram > a new token stops the old bot's reading and starts the new one from its beginning` |
+| T-0887-M2 | packages/telegram/src/source.ts | a sender was kept although a user was already listed | `Setup Telegram > no sender is kept once an account is allowed` |
+| T-0887-M3 | packages/telegram/src/source.ts | an unlisted sender was not kept | `Setup Telegram > from the hidden field to an allowed account, with no restart and the token nowhere but the secret` (`packages/telegram/test/setup.test.ts`) |
+| T-0887-M4 | packages/telegram/src/state.ts | another bot's offset was used for a new token | `Setup Telegram > an offset written before the bot was recorded stays with the token that finds it` |
+| T-0887-M5 | packages/telegram/src/index.ts | the check did not report an empty `users` | `Setup Telegram > the plugin has a guide, and its check names the token and the users` |
+| T-0887-M6 | packages/telegram/src/connect.ts | marking a request sent overwrote a newer request | `Setup Telegram > a request made while the one before is being sent is sent too` |
+| T-0887-M7 | packages/telegram/src/connect.ts | the token was asked as plain text, not as a secret | `Setup Telegram > from the hidden field to an allowed account, with no restart and the token nowhere but the secret` (`packages/telegram/test/setup.test.ts`) |
+| T-0887-M8 | packages/telegram/src/connect.ts | the token question covered no chat | `Setup Telegram > from the hidden field to an allowed account, with no restart and the token nowhere but the secret` (`packages/telegram/test/setup.test.ts`) |
+| T-0887-M9 | packages/telegram/src/connect.ts | the step wrote the token to the plugin log | `Setup Telegram > from the hidden field to an allowed account, with no restart and the token nowhere but the secret` (`packages/telegram/test/setup.test.ts`) |
+| T-0887-M10 | packages/telegram/src/api.ts | a refused `getMe` showed Telegram's description unredacted | `Setup Telegram > getMe names the bot, and its refusal hides the token` |
+| T-0887-M11 | packages/telegram/src/senders.ts | a sender's name kept its newline and direction characters | `Setup Telegram > from the hidden field to an allowed account, with no restart and the token nowhere but the secret` (`packages/telegram/test/setup.test.ts`) |
+| T-0887-M12 | packages/telegram/src/index.ts | `telegram senders` was not declared open to agents | `Setup Telegram > every command the guide has the agent call is declared open to agents` |
+| T-0887-M17 | packages/telegram/src/connect.ts | a text without the shape of a token was sent to Telegram instead of being asked again | `Setup Telegram > a token Telegram refuses is asked again and is not stored` (`packages/telegram/test/setup.test.ts`) |
+| T-0887-M18 | packages/telegram/src/connect.ts | the token was stored without asking Telegram about it | `Setup Telegram > a token Telegram refuses is asked again and is not stored` (`packages/telegram/test/setup.test.ts`) |
+| T-0887-M19 | packages/telegram/src/connect.ts | the token was asked only once | `Setup Telegram > a token Telegram refuses is asked again and is not stored` (`packages/telegram/test/setup.test.ts`) |
+| T-0887-M20 | packages/telegram/src/connect.ts | the token was stored before Telegram took it | `Setup Telegram > a token Telegram refuses is asked again and is not stored` (`packages/telegram/test/setup.test.ts`) |
+| T-0887-M22 | packages/telegram/skills/setup/SKILL.md | the guide asked the person to turn the plugin on instead of proposing it | `telegram/skills/setup/SKILL.md proposes turning the plugin on` (`packages/cli/test/shipped-guides.test.ts`) |
