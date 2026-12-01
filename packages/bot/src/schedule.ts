@@ -16,7 +16,7 @@
  */
 
 import { messageOf } from "@operad-io/engine";
-import { CHAT_TYPE, chatData, latestRunOf, readChat, sendMessage, type ChatRead } from "@operad-io/chat";
+import { CHAT_TYPE, attemptEndedOfFact, chatData, latestRunOf, readChat, sendMessage, stopOfFact, type ChatRead } from "@operad-io/chat";
 import { deliverToMainChat } from "./delivery.ts";
 import { ChatWatches } from "./chat-watch.ts";
 import {
@@ -1309,7 +1309,21 @@ export class BotScheduleSource {
     const recorded = entry.runs?.find((run) => run.id === runId);
     if (recorded?.status !== "running") return entry;
     const read = readChat(this.ctx.store, runId);
-    const replyRun = latestRunOf(read.facts);
+    let replyRun = latestRunOf(read.facts);
+    // A reply interrupted during its setup can leave its stopped entry before
+    // the chat.run fact is appended; that entry still names the flow run.
+    if (replyRun === undefined) {
+      const ended = [...read.entries]
+        .reverse()
+        .find((item) => item.kind === "stopped" || item.kind === "failure");
+      replyRun = ended?.runId;
+    }
+    if (replyRun === undefined) {
+      for (const fact of [...read.facts].reverse()) {
+        replyRun = attemptEndedOfFact(fact) ?? stopOfFact(fact)?.runId;
+        if (replyRun !== undefined) break;
+      }
+    }
     if (replyRun === undefined) return entry;
     if (read.messages.some((message) => message.role === "assistant" && message.runId === replyRun)) return entry;
     if (read.entries.some((item) => item.kind === "failure" && item.runId === replyRun)) return entry;
