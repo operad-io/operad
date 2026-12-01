@@ -20,3 +20,5 @@ export * from "./git-program.ts";
 export * from "./path-program.ts";
 export * from "./job-object.ts";
 export * from "./windows-run.ts";
+export * from "./serve-presence.ts";
+export * from "./detached.ts";

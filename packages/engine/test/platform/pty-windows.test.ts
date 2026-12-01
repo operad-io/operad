@@ -1,0 +1,206 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  spawnPty,
+  WINDOWS_NO_JOB_NOTICE,
+  type Clock,
+  type JobHandle,
+  type JobKernel,
+  type Pty,
+} from "../../src/platform/index.ts";
+
+const directories: string[] = [];
+const started: Pty[] = [];
+
+afterAll(async () => {
+  for (const pty of started.splice(0)) {
+    await pty.hangUp();
+    await pty.exited;
+  }
+  for (const path of directories.splice(0)) rmSync(path, { recursive: true, force: true });
+});
+
+const FAKE_LAUNCHER = fileURLToPath(
+  new URL("../fixtures/windows-launcher-fake.ts", import.meta.url),
+);
+
+function directory(): string {
+  const path = mkdtempSync(join(tmpdir(), "operad-pty-windows-"));
+  directories.push(path);
+  return path;
+}
+
+interface FakeJob {
+  readonly members: Set<number>;
+  terminated: boolean;
+  closed: boolean;
+}
+
+class PtyJobKernel implements JobKernel {
+  readonly jobs = new Map<string, FakeJob>();
+  readonly live = new Set<number>();
+  readonly created: string[] = [];
+  readonly taskkills: number[] = [];
+  readonly createFails: boolean;
+
+  constructor(options: { readonly createFails?: boolean } = {}) {
+    this.createFails = options.createFails === true;
+  }
+
+  create(name: string): JobHandle {
+    if (this.createFails) throw new Error("no job");
+    this.created.push(name);
+    this.jobs.set(name, { members: new Set(), terminated: false, closed: false });
+    return { name };
+  }
+  open(name: string): JobHandle | undefined {
+    return this.jobs.has(name) ? { name } : undefined;
+  }
+  assign(job: JobHandle, pid: number): void {
+    this.jobs.get(job.name)?.members.add(pid);
+    this.live.add(pid);
+  }
+  terminate(job: JobHandle): boolean {
+    const found = this.jobs.get(job.name);
+    if (found === undefined) return false;
+    found.terminated = true;
+    for (const pid of found.members) this.live.delete(pid);
+    return true;
+  }
+  members(job: JobHandle): readonly { readonly pid: number; readonly image: string | undefined }[] {
+    return [...(this.jobs.get(job.name)?.members ?? [])].map((pid) => ({
+      pid,
+      image: undefined,
+    }));
+  }
+  close(job: JobHandle): void {
+    const found = this.jobs.get(job.name);
+    if (found !== undefined) found.closed = true;
+  }
+  isProcessLive(pid: number): boolean {
+    return this.live.has(pid);
+  }
+  taskkillTree(pid: number): boolean {
+    this.taskkills.push(pid);
+    return this.live.delete(pid);
+  }
+}
+
+function instantClock(): Clock {
+  return {
+    setTimeout: (handler) => {
+      handler();
+      return 0;
+    },
+    clearTimeout: () => undefined,
+    sleep: () => Promise.resolve(),
+  };
+}
+
+function start(kernel: PtyJobKernel, line: string) {
+  let output = "";
+  const decoder = new TextDecoder();
+  const pty = spawnPty({
+    argv: ["/bin/sh", "-c", line],
+    cwd: directory(),
+    cols: 80,
+    rows: 24,
+    platform: "win32",
+    jobKernel: kernel,
+    launcherPath: FAKE_LAUNCHER,
+    clock: instantClock(),
+    onData: (bytes) => {
+      output += decoder.decode(bytes, { stream: true });
+    },
+  });
+  started.push(pty);
+  return { pty, output: () => output };
+}
+
+describe("a terminal on Windows", () => {
+  test("runs the program through the launcher on the pseudo console, in a job", async () => {
+    const kernel = new PtyJobKernel();
+    const run = start(kernel, "printf hello");
+    expect(run.pty.jobName).toBeDefined();
+    expect(kernel.created).toEqual([run.pty.jobName ?? ""]);
+    expect(await run.pty.exited).toEqual({ code: 0, signal: null });
+    expect(run.output()).toBe("hello");
+    // Nothing was left, so the empty job is closed with the terminal.
+    const job = kernel.jobs.get(run.pty.jobName ?? "");
+    expect(job?.terminated).toBe(true);
+    expect(job?.closed).toBe(true);
+  });
+
+  test("the program's exit leaves the job and what it started running", async () => {
+    const kernel = new PtyJobKernel();
+    const run = start(kernel, "printf left");
+    const jobName = run.pty.jobName ?? "";
+    // As the launcher joined: the leftover process of the program.
+    kernel.assign({ name: jobName }, 9999);
+    expect(await run.pty.exited).toEqual({ code: 0, signal: null });
+    expect(kernel.jobs.get(jobName)?.terminated).toBe(false);
+    expect(kernel.jobs.get(jobName)?.closed).toBe(false);
+    expect(await run.pty.alive()).toBe(true);
+  });
+
+  test("closing the terminal closes the console, waits the grace and ends the job", async () => {
+    const kernel = new PtyJobKernel();
+    const run = start(kernel, "sleep 10");
+    const jobName = run.pty.jobName ?? "";
+    kernel.assign({ name: jobName }, 9999);
+    await run.pty.hangUp();
+    expect(kernel.jobs.get(jobName)?.terminated).toBe(true);
+    expect(kernel.jobs.get(jobName)?.closed).toBe(true);
+    expect(await run.pty.alive()).toBe(false);
+  });
+
+  test.skipIf(process.platform !== "win32")(
+    "runs a real program through the real launcher on the real pseudo console",
+    async () => {
+      let output = "";
+      const pty = spawnPty({
+        argv: [process.execPath, "-e", "console.log(\"real terminal\")"],
+        cwd: directory(),
+        cols: 80,
+        rows: 24,
+        platform: "win32",
+        onData: (bytes) => {
+          output += new TextDecoder().decode(bytes, { stream: true });
+        },
+      });
+      started.push(pty);
+      expect(pty.jobName).toStartWith("Global\\operad-");
+      expect(await pty.exited).toEqual({ code: 0, signal: null });
+      expect(output).toContain("real terminal");
+    },
+    30_000,
+  );
+
+  test("without a job the program still runs, and the fallback ends its tree", async () => {
+    const notices: string[] = [];
+    const kernel = new PtyJobKernel({ createFails: true });
+    let output = "";
+    const pty = spawnPty({
+      argv: ["/bin/sh", "-c", "printf fallback"],
+      cwd: directory(),
+      cols: 80,
+      rows: 24,
+      platform: "win32",
+      jobKernel: kernel,
+      launcherPath: FAKE_LAUNCHER,
+      clock: instantClock(),
+      warn: (message) => notices.push(message),
+      onData: (bytes) => {
+        output += new TextDecoder().decode(bytes, { stream: true });
+      },
+    });
+    started.push(pty);
+    expect(pty.jobName).toBeUndefined();
+    expect(notices).toEqual([WINDOWS_NO_JOB_NOTICE]);
+    expect(await pty.exited).toEqual({ code: 0, signal: null });
+    expect(output).toBe("fallback");
+  });
+});

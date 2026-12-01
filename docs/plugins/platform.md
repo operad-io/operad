@@ -71,6 +71,8 @@ On Windows a process group cannot be ended as one, so the platform gives each co
 | `jobTreeOf(pid)` | function | The tree this process started, or `undefined` |
 | `forgetJobTree(pid)` | function | Forgets a tree that was ended or that died with its owner |
 | `rememberWindowsStepTree(marker, pid)` | function | Remembers one job tree of a step |
+| `endJobByName(name, options?)` | function | Opens a job by name, terminates it, waits until it holds no live process and closes it; `false` when the name does not open. A folder hold uses it |
+| `waitForJobEnd(kernel, job, options?)` | function | Waits, bounded, until the job holds no live process |
 | `TREE_END_WAIT_MS` | `2000` | How long ending a tree may take to leave no live process |
 | `JobKernel` | type | The small kernel32 interface: create, open, assign, terminate, list, close, liveness and the `taskkill` fallback |
 | `JobHandle` | type | An opaque handle to one job |
@@ -84,9 +86,37 @@ On Windows a process group cannot be ended as one, so the platform gives each co
 | `ConsoleControlSymbols` | type | The one kernel32 call that adds a console control handler |
 | `IgnoreConsoleOptions` | type | The symbols and listener registration a test injects into `ignoreConsoleEvents` |
 
+### A serve that is alive
+
+Windows has no signal that asks a process to stop, so a `serve` and its supervisor listen on a named pipe made from the home's real path and their own pid, and stop on a request file rather than on a pid, a command line or a parent (ADR 0041 D11). A test passes a fake `PipeHost` instead of the system's pipes.
+
+| Export | What it does |
+|---|---|
+| `startServePresence({ home, pid?, platform?, host?, onConnection? })` | Listens on the serve's pipe before the caller takes the home's lock; rejects when the system refuses the name |
+| `servePipeAnswers({ home, pid, platform?, host?, timeoutMs? })` | True when that pipe answers, so the process is alive; false when it does not |
+| `servePipePath(home, pid)` | The pipe name: `\\.\pipe\operad-serve-<home token>-<pid>` |
+| `serveHomeToken(home)` | The 16-hex token of the home's real path, without case |
+| `SERVE_STOP_FILE`, `serveStopRequestPath(home)` | `serve-stop.json` in the home, and its full path |
+| `writeServeStopRequest(home, pids)`, `readServeStopRequest(home)`, `clearServeStopRequest(home)` | Write a request whole, read the pids it names, remove it |
+| `requestNames(pids, pid)` | True when the request names that pid |
+| `serveRequestAction(pids, pid, supervisor)` | `"stop"` when the request names the serve or its supervisor, `"remove"` for a foreign one |
+| `watchServeStopRequest(home, onRequest, options?)` | Calls `onRequest` for the request present now and each later one; returns what stops the watch |
+| `PIPE_PROBE_MS` | `500`: how long opening a pipe may take before the target is taken to be gone |
+| `PipeHost`, `PipeServer` | The small listen/open interface; a test supplies its own |
+
+### Detached starts
+
+A process that must outlive its starter, such as a run's process, a replacement `serve`, a serve a client starts or a kept worker, is detached and has no console window on Windows (ADR 0041 D10). On macOS and Linux the options stay as they were.
+
+| Export | What it does |
+|---|---|
+| `detachedStartOptions(platform?)` | `{ detached, windowsHide }` on Windows, `{}` elsewhere |
+| `keptWorkerStartOptions(platform?)` | Detached everywhere, and hidden on Windows |
+| `startDetachedProcess(options)` | Starts `command` with those options and unrefs it; the caller owns the stdio entries |
+
 ## Pseudo terminals
 
-A program that needs a terminal runs on one from Bun, with no native module. POSIX only. The child leads a process group of its own and has three stdio entries, all on the terminal.
+A program that needs a terminal runs on one from Bun, with no native module. On macOS and Linux the child leads a process group of its own and has three stdio entries, all on the terminal. On Windows it runs through the launcher on the pseudo console, in a job `serve` owns (ADR 0041 D9): the program's exit ends the terminal but not the job, and closing the terminal closes the console, waits the grace and ends the job.
 
 | Export | Type | What it does |
 |---|---|---|
@@ -103,8 +133,9 @@ A program that needs a terminal runs on one from Bun, with no native module. POS
 | `onData` | function | required | Receives the output bytes as they come |
 | `clock` | `Clock` | `systemClock` | Timers; a test injects its own |
 | `table` | `ProcessTable` | `readProcessTable` | How the processes are listed; a test replaces it |
+| `platform`, `jobKernel`, `launcherPath`, `warn` | | | The Windows path, its fake kernel, its launcher and where a missing job is reported |
 
-A `Pty` has `pid` (also the group id), `marker`, `write(data)`, `resize(cols, rows)`, `kill()`, `hangUp()`, `alive()` and `exited`. Every process of a terminal inherits `marker` as `OPERAD_PTY`. `hangUp` closes the terminal on everything the child started, whatever group it moved to: SIGHUP to each, the group stop of `kill`, and after one more grace SIGKILL to what is left. It works after the child exited, finding what is left by the marker; a process that leads a session of its own is a daemon and is left alone, and on macOS a process of Apple's own binaries shows no marker. When the processes cannot be listed it still stops the group, rejects, and the next call tries again. `alive` resolves `true` while a process it would stop runs. `write` and `resize` do nothing once the terminal is closed. `exited` resolves with `{ code, signal }` after the child exited, its group was stopped and the output was delivered (waiting at most `DRAIN_GRACE_MS` for the end of the output); a child that a signal ended has the code 128 plus the signal number.
+A `Pty` has `pid` (also the group id), `marker`, `jobName` (Windows only), `write(data)`, `resize(cols, rows)`, `kill()`, `hangUp()`, `alive()` and `exited`. Every process of a terminal inherits `marker` as `OPERAD_PTY`. `hangUp` closes the terminal on everything the child started, whatever group it moved to: SIGHUP to each, the group stop of `kill`, and after one more grace SIGKILL to what is left. It works after the child exited, finding what is left by the marker; a process that leads a session of its own is a daemon and is left alone, and on macOS a process of Apple's own binaries shows no marker. When the processes cannot be listed it still stops the group, rejects, and the next call tries again. `alive` resolves `true` while a process it would stop runs. `write` and `resize` do nothing once the terminal is closed. `exited` resolves with `{ code, signal }` after the child exited, its group was stopped and the output was delivered (waiting at most `DRAIN_GRACE_MS` for the end of the output); a child that a signal ended has the code 128 plus the signal number.
 
 ## Folder holds
 
@@ -112,8 +143,8 @@ A plugin that keeps a process working in a folder says so in the home, and whate
 
 | Export | What it does |
 |---|---|
-| `holdFolder({ home, folder, pid, marker? })` | Records that the process tree under `pid`, a child of this process, works in `folder`; `marker` is a `Pty`'s, so a release also finds what is left after `pid` ended. Returns a `FolderHold`: `released()` says whether a release stopped the tree, and `drop()` takes the hold off the list once the tree ended |
-| `releaseFolder(home, folder, options?)` | Stops with SIGKILL, without waiting, every held tree in `folder` or below it, and returns how many holds it stopped. It never throws. A process that is no longer its holder's child is not signaled; a hold that names nothing left to stop is dropped. `options.table` replaces the process table in a test |
+| `holdFolder({ home, folder, pid, marker?, job? })` | Records that the process tree under `pid`, a child of this process, works in `folder`; `marker` is a `Pty`'s, so a release also finds what is left after `pid` ended, and `job` is a Windows terminal's job name. Returns a `FolderHold`: `released()` says whether a release stopped the tree, and `drop()` takes the hold off the list once the tree ended |
+| `releaseFolder(home, folder, options?)` | Stops with SIGKILL, without waiting, every held tree in `folder` or below it, and returns how many holds it stopped. It never throws. A hold that names a job opens it by name, ends it and waits, bounded, until it holds no live process; a Windows hold with no job is marked released and waits for its owner to drop it. A process that is no longer its holder's child is not signaled; a hold that names nothing left to stop is dropped. `options.table` replaces the process table and `options.jobKernel` the kernel32 calls in a test |
 | `FOLDER_HOLDS_DIRECTORY` | `folder-holds`, the directory in the home |
 | `processTree(rows, pid)` | The rows of `pid`, of everything below it, and of every member of a group one of those leads |
 | `signalRows(rows, signal)` | Sends one signal to each process of the rows; one that ended is passed over |

@@ -6,7 +6,14 @@
 
 import { closeSync, openSync, statSync } from "node:fs";
 import type { PluginStreamEvent } from "@operad-io/engine";
-import { holdFolder, spawnPty, type Clock, type FolderHold, type Pty } from "@operad-io/engine/platform";
+import {
+  holdFolder,
+  spawnPty,
+  type Clock,
+  type FolderHold,
+  type JobKernel,
+  type Pty,
+} from "@operad-io/engine/platform";
 import { SerializeAddon } from "@xterm/addon-serialize";
 import headless from "@xterm/headless";
 import { splitUnfinished } from "./escape.ts";
@@ -60,6 +67,10 @@ export interface SessionOptions {
   /** Called when something the list shows changed. */
   readonly onChange: () => void;
   readonly onLog: (message: string) => void;
+  /** Test seams for the Windows terminal path. */
+  readonly platform?: NodeJS.Platform | undefined;
+  readonly jobKernel?: JobKernel | undefined;
+  readonly launcherPath?: string | undefined;
 }
 
 /**
@@ -144,6 +155,9 @@ export class Session {
       rows: options.rows,
       env: { ...options.env, TERM: "xterm-256color", COLORTERM: "truecolor" },
       ...(options.clock === undefined ? {} : { clock: options.clock }),
+      ...(options.platform === undefined ? {} : { platform: options.platform }),
+      ...(options.jobKernel === undefined ? {} : { jobKernel: options.jobKernel }),
+      ...(options.launcherPath === undefined ? {} : { launcherPath: options.launcherPath }),
       onData: (bytes) => this.receive(this.decoder.decode(bytes, { stream: true })),
     });
     try {
@@ -152,6 +166,7 @@ export class Session {
         folder: options.folder,
         pid: this.pty.pid,
         marker: this.pty.marker,
+        ...(this.pty.jobName === undefined ? {} : { job: this.pty.jobName }),
       });
     } catch (error) {
       // A process nothing could stop before its folder goes is not kept.

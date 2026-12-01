@@ -1,0 +1,49 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  detachedStartOptions,
+  keptWorkerStartOptions,
+  startDetachedProcess,
+} from "../../src/platform/index.ts";
+
+const directories: string[] = [];
+
+afterAll(() => {
+  for (const path of directories.splice(0)) rmSync(path, { recursive: true, force: true });
+});
+
+function directory(): string {
+  const path = mkdtempSync(join(tmpdir(), "operad-detached-"));
+  directories.push(path);
+  return path;
+}
+
+describe("a process that outlives its starter", () => {
+  test("is detached and has no console window on Windows only", () => {
+    expect(detachedStartOptions("win32")).toEqual({ detached: true, windowsHide: true });
+    expect(detachedStartOptions("darwin")).toEqual({});
+    expect(detachedStartOptions("linux")).toEqual({});
+  });
+
+  test("a kept worker is detached everywhere and hidden on Windows", () => {
+    expect(keptWorkerStartOptions("win32")).toEqual({ detached: true, windowsHide: true });
+    expect(keptWorkerStartOptions("darwin")).toEqual({ detached: true });
+  });
+
+  test("startDetachedProcess starts the program and leaves it running on its own", async () => {
+    const root = directory();
+    const mark = join(root, "ran");
+    const child = startDetachedProcess({
+      command: process.execPath,
+      args: ["-e", `require("node:fs").writeFileSync(${JSON.stringify(mark)}, "yes")`],
+      cwd: root,
+      env: process.env,
+      stdio: "ignore",
+    });
+    expect(await new Promise<number | null>((resolve) => child.once("exit", resolve))).toBe(0);
+    expect(existsSync(mark)).toBe(true);
+    expect(readFileSync(mark, "utf8")).toBe("yes");
+  });
+});

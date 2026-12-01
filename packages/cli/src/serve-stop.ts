@@ -9,7 +9,13 @@
  */
 
 import { StateError, pidAlive, readLockPid, serveLockPath } from "@operad-io/engine";
-import { stopAllKeptWorkers, writeJsonAtomicSync } from "@operad-io/engine/platform";
+import {
+  clearServeStopRequest,
+  servePipeAnswers,
+  stopAllKeptWorkers,
+  writeJsonAtomicSync,
+  writeServeStopRequest,
+} from "@operad-io/engine/platform";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
@@ -65,6 +71,10 @@ export interface ServeStopOptions {
   readonly parentOf?: ((pid: number) => number | undefined) | undefined;
   readonly sleep?: ((ms: number) => Promise<void>) | undefined;
   readonly clock?: (() => number) | undefined;
+  /** The system this command runs on; a test can ask for the Windows path. */
+  readonly platform?: NodeJS.Platform | undefined;
+  /** Whether a serve's pipe answers; a test replaces the named pipes. */
+  readonly pipeAnswers?: ((home: string, pid: number) => Promise<boolean>) | undefined;
 }
 
 /** The command line of a process, or undefined when `ps` cannot say. */
@@ -99,6 +109,10 @@ export async function serveStop(options: ServeStopOptions): Promise<void> {
   // Kept workers are not children of serve: end them here too, even when no
   // serve is left to do it.
   await stopAllKeptWorkers({ home: options.home });
+  if ((options.platform ?? process.platform) === "win32") {
+    await serveStopWindows(options);
+    return;
+  }
   const path = serveLockPath(options.home);
   const isAlive = options.isAlive ?? pidAlive;
   const lockPid = readLockPid(path);
@@ -175,3 +189,58 @@ export async function serveStop(options: ServeStopOptions): Promise<void> {
     `operad serve (pid ${pid}) did not stop within ${options.timeoutSecs} seconds; to force it: kill -9 ${pid}`,
   );
 }
+
+/**
+ * `serve stop` on Windows (ADR 0041 D11): a pid proves nothing, so each target
+ * is asked for its pipe first. A request names only those that answered, and
+ * the command waits until neither the lock's holder nor a supervisor it named
+ * answers. No command line and no parent is read.
+ */
+async function serveStopWindows(options: ServeStopOptions): Promise<void> {
+  const home = options.home;
+  const path = serveLockPath(home);
+  const answers = options.pipeAnswers ??
+    ((forHome: string, pid: number): Promise<boolean> =>
+      servePipeAnswers({ home: forHome, pid, platform: "win32" }));
+  const lockPid = readLockPid(path);
+  const holder = lockPid !== undefined && (await answers(home, lockPid)) ? lockPid : undefined;
+  let supervisor = readSupervisor(home);
+  if (supervisor !== undefined && !(await answers(home, supervisor))) {
+    rmSync(supervisorPath(home), { force: true });
+    supervisor = undefined;
+  }
+  const targets = [...new Set([holder, supervisor].filter((pid): pid is number => pid !== undefined))];
+  if (targets.length === 0) {
+    options.write(`no operad serve runs for ${home}\n`);
+    return;
+  }
+
+  writeServeStopRequest(home, targets);
+  options.write(`stopping operad serve (pid ${targets.join(", ")})\n`);
+
+  const sleep =
+    options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const clock = options.clock ?? (() => Date.now());
+  const deadline = clock() + options.timeoutSecs * 1_000;
+  for (;;) {
+    // Whichever process holds the lock now, and the supervisor named above,
+    // have to be gone: a reload may have moved the lock in between.
+    const current = readLockPid(path);
+    const served = current !== undefined && (await answers(home, current));
+    const supervised = supervisor !== undefined && (await answers(home, supervisor));
+    if (!served && !supervised) {
+      clearServeStopRequest(home);
+      if (supervisor !== undefined) rmSync(supervisorPath(home), { force: true });
+      options.write("stopped\n");
+      return;
+    }
+    if (clock() >= deadline) break;
+    await sleep(50);
+  }
+  // A request left behind would stop the next serve this home starts.
+  clearServeStopRequest(home);
+  throw new StateError(
+    `operad serve (pid ${targets.join(", ")}) did not stop within ${options.timeoutSecs} seconds`,
+  );
+}
+

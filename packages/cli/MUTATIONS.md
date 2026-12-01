@@ -837,3 +837,11 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 |---|---|---|---|
 | T-0890-M22 | packages/cli/src/stand-in/terminal/plugin.ts | terminals that are not installed named `operad` commands again | `the check of terminals whose package is not installed > says to turn the plugin on again and names no operad command` |
 | T-0890-M23 | packages/cli/src/main.ts | `serve` did not look for a stand-in's package after its start, so one that arrived with `config.json` unchanged loaded at no reload | `serve while it installs the terminal package > reloads once an approved turn-on-again has installed the package, with config.json as it was` |
+
+## T-0917 — the Windows process layer, part 3
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0917-M1 | packages/cli/src/serve-stop.ts | the Windows stop request named the lock's holder but not a supervisor that answered | `operad serve stop on Windows > the request names the lock holder and the supervisor that answered` (`packages/cli/test/serve-stop-windows.test.ts`) |
+| T-0917-M2 | packages/cli/src/code-reload.ts | a request naming the supervisor did not stop it from starting another serve | `a supervisor and the stop request file > a request naming the supervisor starts no further serve and waits for the one it has` (`packages/cli/test/supervise-request.test.ts`) |
+

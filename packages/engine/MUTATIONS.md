@@ -1914,3 +1914,14 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | T-0927-M16 | packages/engine/src/runner/limits.ts | a limit scan passed the run list's snapshot, so a queue from a newer fact was paired with the older step | `a view of an active run reads its history once > a queue newer than the run list is not paired with an older step` (`packages/engine/test/views/running.test.ts`) |
 | T-0927-M17 | packages/engine/src/runner/limits.ts | a scan that was already past the run list returned its newer queue instead of cutting entries to the run list's last sequence | `a view of an active run reads its history once > a kept scan already past the run list does not add a queue` (`packages/engine/test/views/running.test.ts`) |
 | T-0927-M18 | packages/engine/src/runner/ask.ts | a question scan that was already past its target returned the newer question instead of cutting questions to the target's sequence | `a question newer than the scan's target is left out` (`packages/engine/test/views/pending-reads.test.ts`) |
+
+## T-0917 — the Windows process layer, part 3
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0917-M1 | packages/engine/src/platform/serve-presence.ts | a stop request named no pid, so neither a serve nor its supervisor could see it | `the stop request file > is written whole and names each pid once, in order` (`packages/engine/test/platform/serve-presence.test.ts`) |
+| T-0917-M2 | packages/engine/src/platform/pty.ts | a Windows terminal's ended program closed its job even when a process it started was still running | `a terminal on Windows > the program's exit leaves the job and what it started running` (`packages/engine/test/platform/pty-windows.test.ts`) |
+| T-0917-M3 | packages/engine/src/platform/folder-holds.ts | a hold that named a job did not open and end it | `a hold on Windows names the tree's job > a release opens the job by name, ends it and drops the hold` (`packages/engine/test/platform/folder-holds.test.ts`) |
+| T-0917-M4 | packages/engine/src/platform/detached.ts | a process that must outlive its starter was not detached and hidden on Windows | `a process that outlives its starter > is detached and has no console window on Windows only` (`packages/engine/test/platform/detached.test.ts`) |
+| T-0917-M5 | packages/engine/src/platform/job-object.ts | `endJobByName` waited for the job to end without terminating it | `a hold on Windows names the tree's job > a release opens the job by name, ends it and drops the hold` (`packages/engine/test/platform/folder-holds.test.ts`) |
+

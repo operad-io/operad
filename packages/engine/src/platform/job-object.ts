@@ -336,7 +336,7 @@ function treeHasLiveProcess(kernel: JobKernel, tree: JobTree): boolean {
   );
 }
 
-function waitForJobEnd(kernel: JobKernel, job: JobHandle, options: EndTreeOptions): void {
+export function waitForJobEnd(kernel: JobKernel, job: JobHandle, options: EndTreeOptions): void {
   const waitMs = options.waitMs ?? TREE_END_WAIT_MS;
   const pause = options.pause ?? sleepSync;
   const now = options.now ?? Date.now;
@@ -344,6 +344,28 @@ function waitForJobEnd(kernel: JobKernel, job: JobHandle, options: EndTreeOption
   while (kernel.members(job).some((member) => kernel.isProcessLive(member.pid))) {
     if (now() >= deadline) return;
     pause(2);
+  }
+}
+
+export interface EndJobOptions extends EndTreeOptions {
+  readonly kernel?: JobKernel | undefined;
+}
+
+/**
+ * Ends a job another process named, as a folder hold does (ADR 0041 D9): open
+ * it, terminate it, wait until it holds no live process, close it. False when
+ * the name does not open, which means the tree is gone.
+ */
+export function endJobByName(name: string, options: EndJobOptions = {}): boolean {
+  const kernel = options.kernel ?? realJobKernel();
+  const job = kernel.open(name);
+  if (job === undefined) return false;
+  try {
+    kernel.terminate(job);
+    waitForJobEnd(kernel, job, options);
+    return true;
+  } finally {
+    kernel.close(job);
   }
 }
 

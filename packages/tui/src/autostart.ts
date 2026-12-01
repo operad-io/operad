@@ -108,6 +108,9 @@ export function spawnServe(home: string, entry: string): ServeSpawner {
         cwd: home,
         env: { ...process.env, OPERAD_HOME: home },
         detached: true,
+        // A detached process has no console, so every program it starts,
+        // launcher or not, opens no window (ADR 0041 D10).
+        windowsHide: process.platform === "win32",
         stdio: ["ignore", fd, fd],
       });
       const exited = new Promise<number | null>((resolve) => {

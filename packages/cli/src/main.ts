@@ -131,7 +131,17 @@ import {
 } from "@operad-io/engine";
 import { flowStarterFor } from "./start-flow.ts";
 import { loginAction, loginBotFor } from "@operad-io/bot";
-import { findGit, findOnPath, LockTimeoutError, stopAllKeptWorkers } from "@operad-io/engine/platform";
+import {
+  clearServeStopRequest,
+  findGit,
+  findOnPath,
+  LockTimeoutError,
+  serveRequestAction,
+  startDetachedProcess,
+  startServePresence,
+  stopAllKeptWorkers,
+  watchServeStopRequest,
+} from "@operad-io/engine/platform";
 import { ChannelTypeError, runMcpServer } from "@operad-io/mcp";
 import {
   guardBackgroundBusy,
@@ -2373,9 +2383,11 @@ function spawnChild(
     const output = join(directory, `${runId}.out`);
     const fd = openSync(output, "a");
     try {
-      const child = Bun.spawn({
-        cmd: [
-          process.execPath,
+      // A run process outlives the serve that starts it (ADR 0041 D10):
+      // detached and with no console window on Windows.
+      startDetachedProcess({
+        command: process.execPath,
+        args: [
           CLI_ENTRY,
           "run-internal",
           runId,
@@ -2384,11 +2396,8 @@ function spawnChild(
         ],
         cwd: home,
         env: { ...process.env, OPERAD_HOME: home },
-        stdin: "ignore",
-        stdout: fd,
-        stderr: fd,
+        stdio: ["ignore", fd, fd],
       });
-      child.unref();
     } finally {
       closeSync(fd);
     }
@@ -2410,6 +2419,15 @@ async function commandServe(
     controller.abort();
   };
   const releaseStop = listenForStop(supervised, stop);
+  // A request names the serve or its supervisor; either stops this serve the
+  // way a signal does. A request that names neither is from an older start and
+  // is removed, so it cannot stop this one later (ADR 0041 D11).
+  const releaseRequest = process.platform === "win32"
+    ? watchServeStopRequest(context.home, (pids) => {
+        if (serveRequestAction(pids, process.pid, process.ppid) === "stop") stop();
+        else clearServeStopRequest(context.home);
+      })
+    : undefined;
 
   let rules: readonly TriggerRule[] = [];
   let rulesLoaded = true;
@@ -2668,6 +2686,7 @@ async function commandServe(
       }
     }
     await kernel.stopSources();
+    releaseRequest?.();
     releaseStop();
   }
   if (unreleased !== undefined) throw new HandOverStuck(unreleased, outcome === "reload");
@@ -4169,6 +4188,10 @@ export async function main(
 
     if (command === "serve") {
       if (args.length > 1) throw new UsageError("serve takes no arguments");
+      // The pipe is listened on before the lock or the supervisor's record: a
+      // pid is a live serve exactly when its pipe answers (ADR 0041 D11). A
+      // process that cannot listen does not start.
+      if (process.platform === "win32") await startServePresence({ home });
       // The home lock comes first, before the store, the plugins or the port:
       // a second serve fails here, with exit 4, and touches nothing. The lock
       // is handed to `serve`, so there is no check and then act.
@@ -4221,14 +4244,14 @@ export async function main(
         }
       };
       const startReplacement = (): void => {
-        Bun.spawn({
-          cmd: [process.execPath, ...process.argv.slice(1)],
+        // The replacement outlives this serve (ADR 0041 D10).
+        startDetachedProcess({
+          command: process.execPath,
+          args: process.argv.slice(1),
           cwd: process.cwd(),
           env: replacementEnv(),
-          stdin: "ignore",
-          stdout: "inherit",
-          stderr: "inherit",
-        }).unref();
+          stdio: ["ignore", "inherit", "inherit"],
+        });
       };
       const runOnce = async (
         isSupervised: boolean,
@@ -4281,6 +4304,7 @@ export async function main(
           : await superviseServe(
               () => runOnce(false, true, true),
               (message) => io.error(message),
+              { home },
             );
       }
       return 0;
