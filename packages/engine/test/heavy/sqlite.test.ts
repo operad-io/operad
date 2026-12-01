@@ -12,6 +12,7 @@ import {
   type LogBackendOptions,
   type LogChange,
 } from "../../src/index.ts";
+import { PAGE_CACHE_KIB } from "../../src/platform/index.ts";
 import { runLogConformance, type LogConformanceFactory } from "../log-conformance.ts";
 
 const TEST_ROOT = resolve(import.meta.dir, "..", "..", "..", "..", ".radian", "test-tmp");
@@ -277,6 +278,27 @@ test("a current store missing a base table or index is repaired on open", async 
     }
     expect(hasObject(directory, item.type, item.name)).toBe(true);
   }
+});
+
+test("the store's own connection has the platform page cache", async () => {
+  const directory = tracked("page-cache");
+  let cacheSize: number | undefined;
+  const backend = open(directory, {
+    // A write is handed the connection the backend opened; that connection is
+    // the one whose page cache the setting belongs to.
+    immediateWriter: (database: Database) => {
+      cacheSize = database
+        .query<{ cache_size: number }, []>("PRAGMA cache_size")
+        .get()?.cache_size;
+      return database;
+    },
+  });
+  try {
+    await backend.startRun("flow", "object");
+  } finally {
+    await backend.close();
+  }
+  expect(cacheSize).toBe(-PAGE_CACHE_KIB);
 });
 
 test("the store runs in WAL mode", async () => {
