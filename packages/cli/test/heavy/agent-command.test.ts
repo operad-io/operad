@@ -4,11 +4,11 @@
  */
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PluginRegistry, SqlitePluginStore } from "@operad-io/engine";
+import { cleanupTempRoots, tempRoot } from "@operad-io/engine/testing";
 import { createBotPlugin } from "@operad-io/bot";
 import { createChatPlugin } from "@operad-io/chat";
 import dev from "@operad-io/dev";
@@ -18,17 +18,7 @@ import pool from "@operad-io/pool";
 import { createShellPlugin } from "@operad-io/shell";
 import cron from "@operad-io/source-cron";
 
-const roots: string[] = [];
-
-afterAll(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
-});
-
-function tempRoot(): string {
-  const root = mkdtempSync(join(tmpdir(), "agent-command-"));
-  roots.push(root);
-  return root;
-}
+afterAll(cleanupTempRoots);
 
 const CLI_ENTRY = fileURLToPath(new URL("../../../cli/bin/operad.ts", import.meta.url));
 const pluginAt = (name: string): string => fileURLToPath(new URL(`../../../${name}/src/index.ts`, import.meta.url));
@@ -40,7 +30,7 @@ function git(cwd: string, args: readonly string[]): void {
 
 /** A home with `dev` on and one repository, `repo`, that a person registered. */
 async function devHome() {
-  const root = tempRoot();
+  const root = await tempRoot();
   const home = join(root, "home");
   const repository = join(root, "repo");
   mkdirSync(home, { recursive: true });
@@ -119,7 +109,7 @@ describe("the command tool of a chat's agent", () => {
 
 describe("the commands open to an agent", () => {
   test("are those of ADR 0013 D5", async () => {
-    const root = tempRoot();
+    const root = await tempRoot();
     const store = new SqlitePluginStore({ root: join(root, "store") });
     const plugins = [createChatPlugin(), dev, pool, createShellPlugin(), createMemoryPlugin(), createBotPlugin(), cron];
     const registry = new PluginRegistry(
