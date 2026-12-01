@@ -9,8 +9,11 @@ import { cleanupTempRoots, tempRoot } from "../../../engine/test/plugin/support.
 import { makeHome } from "@operad-io/engine/testing";
 
 afterAll(cleanupTempRoots);
-afterEach(() => {
+/** What the running test still has to end, also when it timed out. */
+const unfinished: (() => Promise<void>)[] = [];
+afterEach(async () => {
   delete process.env.OPERAD_TEST_REPOS;
+  for (const finish of unfinished.splice(0)) await finish();
 });
 
 const CLI_ENTRY = fileURLToPath(new URL("../../bin/operad.ts", import.meta.url));
@@ -54,6 +57,52 @@ async function makeSettingsHome(plugin = settingsPlugin, extra: Record<string, u
     home: made.home,
     repo,
     config: join(made.home, "config.json"),
+  };
+}
+
+/**
+ * Reads everything a started serve writes. A wait ends with the line it waits
+ * for, or fails as soon as serve says that line will not come.
+ */
+function watchServe(child: Bun.Subprocess<"ignore", "pipe", "pipe">) {
+  let out = "";
+  let err = "";
+  let ended = false;
+  let wrote = Promise.withResolvers<void>();
+  const signal = (): void => {
+    wrote.resolve();
+    wrote = Promise.withResolvers<void>();
+  };
+  const collect = async (stream: ReadableStream<Uint8Array>, add: (text: string) => void) => {
+    const decoder = new TextDecoder();
+    for await (const chunk of stream) {
+      add(decoder.decode(chunk, { stream: true }));
+      signal();
+    }
+  };
+  void Promise.all([
+    collect(child.stdout, (text) => (out += text)),
+    collect(child.stderr, (text) => (err += text)),
+  ]).then(() => {
+    ended = true;
+    signal();
+  });
+  const output = (): string => `serve stdout:\n${out}serve stderr:\n${err}`;
+  return {
+    output,
+    /** Waits until stdout matches `pattern`, and returns the address it captured. */
+    async until(pattern: RegExp): Promise<string> {
+      for (;;) {
+        const url = pattern.exec(out)?.[1];
+        if (url !== undefined) return url;
+        // Nothing in this test changes a file again, so a kept change stays kept.
+        if (err.includes("the old code keeps running")) {
+          throw new Error(`serve did not reload\n${output()}`);
+        }
+        if (ended) throw new Error(`serve ended\n${output()}`);
+        await wrote.promise;
+      }
+    },
   };
 }
 
@@ -192,62 +241,49 @@ describe("operad settings", () => {
       stdout: "pipe",
       stderr: "pipe",
     });
-    let seen = "";
-    let errors = "";
-    let stage = "start";
-    void (async () => {
-      for await (const chunk of child.stderr) errors += new TextDecoder().decode(chunk);
-    })();
-    const dump = setTimeout(() => process.stderr.write(`DIAG ${JSON.stringify({ stage, seen, errors })}\n`), 20_000);
-    try {
-      const reader = child.stdout.getReader();
-      /** Reads until `pattern` matches, and returns the address it captured. */
-      const until = async (pattern: RegExp): Promise<string> => {
-        for (;;) {
-          const url = pattern.exec(seen)?.[1];
-          if (url !== undefined) return url;
-          const read = await reader.read();
-          if (read.done) throw new Error(`serve ended: ${seen}`);
-          seen += new TextDecoder().decode(read.value);
-        }
-      };
-      const first = await until(/^http (\S+)\n/m);
-      const token = await readHttpToken(home);
-      if (token === undefined) throw new Error("no token");
-      const headers = { authorization: `Bearer ${token.token}`, "content-type": "application/json" };
-      stage = "post";
-      const post = await fetch(`${first}/v1/settings`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ name: "webtest.limit", value: 6 }),
-      });
-      expect(post.status).toBe(200);
-      // The serve takes the new value up: it reloads, and the plugin's action
-      // then sees 6, not the default 2.
-      // The new serve takes a port of its own; the first address may be gone
-      // from here on.
-      stage = "reload";
-      const second = await until(/reloading: settings[\s\S]*?\nhttp (\S+)\n/);
-      stage = "get";
-      const listed = (await (await fetch(`${second}/v1/settings?scope=global`, { headers })).json()) as {
-        settings: { name: string; value: number }[];
-      };
-      expect(listed.settings.find((item) => item.name === "webtest.limit")?.value).toBe(6);
-      stage = "act";
-      const acted = await fetch(`${second}/v1/act`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ action: "webtest:limit", id: "one" }),
-      });
-      expect(acted.status).toBe(200);
-      expect(((await acted.json()) as { value: unknown }).value).toBe(6);
-      stage = "cli";
-      const shown = await runOperad(home, "settings");
-      expect(shown.out).toContain("global  webtest.limit  6  default 2");
-    } finally {
-      clearTimeout(dump);
+    const serve = watchServe(child);
+    let step = "the first address";
+    let passed = false;
+    // A timeout skips the rest of the test: afterEach then says where it stood
+    // and what serve had written.
+    unfinished.push(async () => {
+      if (!passed) process.stderr.write(`stopped at ${step}\n${serve.output()}`);
       child.kill("SIGTERM");
       await child.exited;
-    }
+    });
+    const first = await serve.until(/^http (\S+)\n/m);
+    const token = await readHttpToken(home);
+    if (token === undefined) throw new Error("no token");
+    const headers = { authorization: `Bearer ${token.token}`, "content-type": "application/json" };
+    step = "the POST";
+    const post = await fetch(`${first}/v1/settings`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ name: "webtest.limit", value: 6 }),
+    });
+    expect(post.status).toBe(200);
+    step = "the reload";
+    // The serve takes the new value up: it reloads, and the plugin's action
+    // then sees 6, not the default 2.
+    // The new serve takes a port of its own; the first address may be gone
+    // from here on.
+    const second = await serve.until(/reloading: settings[\s\S]*?\nhttp (\S+)\n/);
+    step = "the GET from the new serve";
+    const listed = (await (await fetch(`${second}/v1/settings?scope=global`, { headers })).json()) as {
+      settings: { name: string; value: number }[];
+    };
+    expect(listed.settings.find((item) => item.name === "webtest.limit")?.value).toBe(6);
+    step = "the action";
+    const acted = await fetch(`${second}/v1/act`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ action: "webtest:limit", id: "one" }),
+    });
+    expect(acted.status).toBe(200);
+    expect(((await acted.json()) as { value: unknown }).value).toBe(6);
+    step = "the CLI";
+    const shown = await runOperad(home, "settings");
+    expect(shown.out).toContain("global  webtest.limit  6  default 2");
+    passed = true;
   });
 });
