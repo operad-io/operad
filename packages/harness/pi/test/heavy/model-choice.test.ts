@@ -93,6 +93,9 @@ async function run(input: Record<string, unknown>): Promise<Run> {
     new AbortController().signal,
     hooks,
   );
+  // pi writes its model store after the reply; yield to that I/O before the
+  // next test, so its temporary root cannot be recreated after cleanup.
+  await new Promise<void>((resolve) => setImmediate(resolve));
   const lines = written
     .split("\n")
     .filter((line) => line.length > 0)
