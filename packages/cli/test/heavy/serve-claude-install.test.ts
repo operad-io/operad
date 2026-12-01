@@ -2,10 +2,11 @@
 // installed into a folder that is not on their PATH (ADR 0012 D8).
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { killProcessGroup, stopAllKeptWorkers } from "@operad-io/engine/platform";
+import { killProcessGroup, stopAllKeptWorkers, waitForChange } from "@operad-io/engine/platform";
 import { cleanupTempRoots, tempRoot } from "../../../engine/test/plugin/support.ts";
 import { AGENT_DIRS_ENV } from "../../src/agent-path.ts";
 import { AGENT_WATCH_ENV } from "../../src/agent-watch.ts";
@@ -13,7 +14,25 @@ import { SUPERVISED_ENV } from "../../src/code-reload.ts";
 import { testEnv } from "../env.ts";
 import { fakePi } from "../fake-pi.ts";
 
-afterAll(cleanupTempRoots);
+const madeRoots: string[] = [];
+
+/** A child may still write its Bun cache after its command returns; remove until the root stays away. */
+async function cleanupRoots(): Promise<void> {
+  await cleanupTempRoots();
+  let quiet = 0;
+  while (quiet < 20) {
+    let present = false;
+    for (const root of madeRoots) {
+      if (!existsSync(root)) continue;
+      rmSync(root, { recursive: true, force: true });
+      present = true;
+    }
+    await waitForChange(tmpdir(), "", 100);
+    quiet = present ? 0 : quiet + 1;
+  }
+}
+
+afterAll(cleanupRoots);
 
 const CLI = fileURLToPath(new URL("../../bin/operad.ts", import.meta.url));
 const LOGIN_ITEM = 'bot "default" is not logged in to a model';
@@ -52,6 +71,7 @@ function installClaude(folder: string, loggedIn: boolean): void {
 /** A machine with a signed-out `pi` on PATH and an install folder that is not on it. */
 async function machine() {
   const root = await tempRoot();
+  madeRoots.push(root);
   const home = join(root, "home");
   const bin = join(root, "bin");
   const folder = join(root, ".local", "bin");
