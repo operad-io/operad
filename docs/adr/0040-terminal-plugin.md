@@ -54,7 +54,7 @@ These two packages are runtime dependencies of the `terminal` plugin's package a
 
 ### D7: A removed folder stops its terminals first
 
-The platform module keeps a list in the home of the process trees working in a folder. A plugin that keeps a process in a folder records it there; whatever is about to remove a folder releases it, which stops those trees by force without waiting for them. `dev` releases a task's worktree and its checking worktree before a cleanup command that names a worktree. Neither plugin knows the other, and a release never fails or delays the removal.
+The platform module keeps a list in the home of the process trees working in a folder. A plugin that keeps a process in a folder records it there; whatever is about to remove a folder releases it, which stops those trees by force. `dev` releases a task's worktree and its checking worktree before a cleanup command that names a worktree. Neither plugin knows the other, and a release never fails the removal. On macOS and Linux it does not wait for the trees to end; on Windows it waits for them a bounded time (ADR 0041 D9, D12).
 
 A folder removed by anything else, such as a person's own command, is noticed by the `terminal` plugin, which then stops the terminals started in it. Either way the ended terminal says its folder was removed.
 
