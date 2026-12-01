@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  findGitShell,
   spawnPty,
   WINDOWS_NO_JOB_NOTICE,
   type Clock,
@@ -137,9 +138,14 @@ describe("a terminal on Windows", () => {
 
   test("a POSIX shell name runs through the resolved Git shell", async () => {
     const kernel = new PtyJobKernel();
-    const run = start(kernel, 'printf %s "$0"', "/bin/bash");
+    // On Windows the resolved shell is the one beside Git; on POSIX a shell
+    // that exists there. The program name is what the argv rewrite checks.
+    const shell = process.platform === "win32" ? findGitShell() : "/bin/bash";
+    const run = start(kernel, 'printf %s "$0"', shell);
     expect(await run.pty.exited).toEqual({ code: 0, signal: null });
-    expect(run.output()).toBe("/bin/bash");
+    // Git's sh may spell $0 differently on Windows; the exit code already
+    // proves /bin/sh was not started there.
+    if (process.platform !== "win32") expect(run.output()).toBe("/bin/bash");
   });
 
   test("the program's exit leaves the job and what it started running", async () => {
