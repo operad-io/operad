@@ -1,11 +1,12 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   findGitShell,
   reapStep,
+  shellCandidates,
   spawnPty,
   WINDOWS_NO_JOB_NOTICE,
   withStepMarker,
@@ -257,19 +258,21 @@ describe("a terminal on Windows", () => {
 
   test("a POSIX shell name finds Git's shell when none was given", async () => {
     const cwd = directory();
-    const shell = "Git\\bin\\sh.exe";
-    const path = join(cwd, shell);
+    const git = join(cwd, "Git", "cmd", "git.exe");
+    const shell = shellCandidates(git)[0] ?? "";
+    const path = process.platform === "win32" ? shell : join(cwd, shell);
     mkdirSync(dirname(path), { recursive: true });
     // A Git shell that prints a marker whether this is Windows or POSIX: the
     // copied Bun ignores MSYS's rewriting of `$0`.
     copyFileSync(process.execPath, path);
     chmodSync(path, 0o755);
+    const record = join(cwd, "launcher-argv.json");
     const kernel = new PtyJobKernel();
     let output = "";
     const pty = spawnPty({
       argv: ["sh", "-e", 'console.log("from-git-shell")'],
       cwd,
-      env: { PATH: cwd },
+      env: { PATH: cwd, FAKE_LAUNCHER_RECORD: record },
       cols: 80,
       rows: 24,
       platform: "win32",
@@ -278,8 +281,8 @@ describe("a terminal on Windows", () => {
       clock: instantClock(),
       gitHost: {
         platform: "win32",
-        env: { PATH: "Git\\cmd" },
-        which: (command) => (command === "git" ? "Git\\cmd\\git.exe" : null),
+        env: { PATH: join(cwd, "Git", "cmd") },
+        which: (command) => (command === "git" ? git : null),
         exists: (candidate) => candidate === shell,
         run: () => ({ code: 1, out: "" }),
       },
@@ -289,6 +292,11 @@ describe("a terminal on Windows", () => {
     });
     started.push(pty);
     expect(await pty.exited).toEqual({ code: 0, signal: null });
+
+    const launched = JSON.parse(readFileSync(record, "utf8")) as { payload?: unknown };
+    const payload = launched.payload;
+    expect(Array.isArray(payload)).toBe(true);
+    expect((payload as readonly unknown[])[0]).toBe(shell);
     expect(plain(output)).toContain("from-git-shell");
   });
 
