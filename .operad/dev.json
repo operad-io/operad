@@ -21,10 +21,12 @@
     ]
   },
   "reviewer": {
-    "use": "pi/agent",
+    "use": "claude/agent",
     "args": [
       "--model",
-      "opencode-go/deepseek-v4.1-flash"
+      "sonnet",
+      "--effort",
+      "medium"
     ],
     "fixLevel": "major",
     "timeoutSecs": 3600,
