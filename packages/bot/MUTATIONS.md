@@ -698,3 +698,9 @@ changes for bots, in the order they were recorded. The root
 | T-0890-M9 | packages/bot/src/proposals.ts | a failed install left the proposal applied | `a bot proposes turning a plugin on or off > an install that fails after the approval makes the proposal wait again, with why` |
 | T-0890-M10 | packages/bot/src/proposals.ts | a failed install did not wait for the approval to be recorded, which then overwrote it | `a bot proposes turning a plugin on or off > an install that fails before the approval is recorded still leaves the proposal waiting` |
 | T-0890-M11 | packages/bot/src/schedule.ts | a bot chat did not start with the line about plugin proposals | `a bot proposes a plugin's setting > a bot chat starts with the line that says how these are proposed` |
+
+## T-0890 — the plugin command and the agent command guard
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0890-M24 | packages/bot/src/index.ts | `bot plugin` did not declare `agentMayRun`, so the agent of a chat was refused it | `a plugin change a bot's chat proposes > approved in the chat, turning a plugin on takes effect with serve's reload` |

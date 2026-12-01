@@ -921,6 +921,7 @@ export function createBotPlugin() {
         name: "plugin",
         args: "<bot> <plugin> on|off, or <bot> <plugin> set <setting> [< value.json]",
         stdin: (argv) => argv[2] === "set",
+        agentMayRun: true,
         run: runPluginCommand,
       },
       {
