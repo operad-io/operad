@@ -869,3 +869,9 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 | T-0917-M7 | packages/cli/src/main.ts | a replacement serve was started with a plain attached `Bun.spawn` instead of the runtime's detached start | `a process serve starts that must outlive it > a run and a replacement both go through the runtime's detached start` (`packages/cli/test/serve-windows.test.ts`) |
 | T-0917-M8 | packages/cli/src/main.ts | the serve loop was not given the `beforeRelease` hook that records a reload supervisor before the lock is released | `a serve about to become the supervisor records itself before the lock is released` (`packages/cli/test/heavy/reload.test.ts`) |
 | T-0917-M9 | packages/cli/src/main.ts | the `{ home }` option was not passed to the supervisor, so it would not watch `serve-stop.json` | `the supervisor main starts after a reload > is given the home whose stop request it watches` (`packages/cli/test/serve-windows.test.ts`) |
+
+## T-0931 — the first task from a bot chat waits for its row after the merge wait
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0931-M1 | packages/cli/test/heavy/first-task-from-chat.test.ts | the test waited for the task row and then read `pending` once, in the order the announce step does not guarantee; the announce step's gap between the row and the wait was held at 1 s, as load can | `a bot chat that asks for a change > ends with a task waiting for a confirm in that chat, and confirming it there starts it` (seen as `Received: "nothing is waiting"`; a race, so only when the row leads the wait) |
