@@ -215,3 +215,16 @@ All fail in `packages/mcp/test/web-proxy.test.ts`. M6 also stands for a redirect
 | T-0888-M18 | packages/mcp/src/web-proxy.ts | an https proxy was spoken to without TLS | `a web read through the environment's proxy > reaches a proxy that speaks TLS` |
 | T-0888-M19 | packages/mcp/src/web-proxy.ts | the certificate of an https proxy was not checked | `a web read through the environment's proxy > checks the certificate of a proxy that speaks TLS` |
 | T-0888-M20 | packages/mcp/src/web-proxy.ts | the tunnelled request said `connection: close`, as Bun does by itself | `a web read through the environment's proxy > closes its connections when the page is read` |
+
+## T-0899
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0899-M1 | packages/mcp/src/tools.ts | the read tool did not take a docs address | `the read tool and operad's docs > reads a user page and a plugin page, with no memory plugin loaded` |
+| T-0899-M2 | packages/mcp/src/docs.ts | a docs address was not checked against the list of pages | `the read tool and operad's docs > the rest of the install is not readable` |
+| T-0899-M3 | packages/mcp/src/docs.ts | a heading's section ran to the end of the page | `the read tool and operad's docs > a heading gives its section alone, however the heading is capitalised` |
+| T-0899-M4 | packages/mcp/src/docs.ts | a long page was not cut | `the read tool and operad's docs > a long page is cut at the limit and read on from the line it names` |
+| T-0899-M5 | packages/mcp/src/docs.ts | an install read the checkout's docs directory | `the read tool and operad's docs > an install reads the pages inside the package, a checkout its own docs` |
+| T-0899-M6 | packages/mcp/src/tools.ts | an unknown verb's error did not list the verbs and the page | `a verb the command tool does not know > is refused with the plugin's verbs and its page` |
+| T-0899-M7 | packages/mcp/src/tools.ts | the verb `help` was refused like any unknown verb | `a verb the command tool does not know > help answers with the same and is no error` |
+| T-0899-M9 | packages/mcp/package.json | packing did not copy the docs into the package | `publishing and installing the packages > an installed operad has the docs, and a chat's tools read them and no other file of the install` |

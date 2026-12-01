@@ -105,7 +105,7 @@ for what waits, and `operad history <id>` for what a run did.
 | `list needs a type, root or parent` | The `list` tool got no name of what to list. | Pass `type`, `root` or `parent`. |
 | `"<plugin>" is a kernel verb; it is not reachable through MCP` | The `command` tool named a kernel command as a plugin. | Use a plugin verb (`dev`, `chat`, `bot`) or run the command yourself. |
 | `"<verb>" is a kernel verb; it is not reachable through MCP` | The verb belongs to the kernel. | Use a plugin verb, or run the kernel command yourself. |
-| `no loaded plugin "<plugin>" declares the verb "<verb>"` | The pair is wrong. | `operad flows` and `operad plugin list` show what is loaded. |
+| `no loaded plugin "<plugin>" declares the verb "<verb>"` | The pair is wrong. | The error goes on to list the plugin's verbs and its docs page, or the plugins that have verbs; use one of those. |
 | `action "<name>" takes a file (<names>); a file is sent by a client that uploads it, not through these tools` | A file argument cannot be an MCP path. | Send the file from the app or another client with `POST /v1/uploads`. |
 | A JSON-RPC error `-32602` | The tool call is malformed. | Check the tool's input schema on [the MCP page](mcp.md#tools). |
 

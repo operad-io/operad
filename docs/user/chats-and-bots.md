@@ -228,6 +228,10 @@ The agent reaches operad through its tools (`list`, `show`, `section`, `pending`
 `answer`, `running`, `history`, `command`, `act`, under the same allow lists as
 `operad mcp`), never by running `operad` in a shell.
 
+The same tools let the agent read this manual as it ships with operad
+(`operad-docs:<page>`, see [Tools](mcp.md#tools)). A bot chat starts by telling
+its agent which page answers what and to read it before guessing a command.
+
 ### Access level
 
 Every chat has an access level: `plan`, `ask`, `edits` or `full`. `/access

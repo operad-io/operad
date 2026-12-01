@@ -579,6 +579,16 @@ export class PluginRegistry {
     return [...names];
   }
 
+  /** The commands a loaded plugin declares, with their usage; undefined when it is not loaded. */
+  commandsOf(plugin: string): readonly { readonly name: string; readonly args: string }[] | undefined {
+    return this.byName.get(plugin)?.commands.map(({ name, args }) => ({ name, args }));
+  }
+
+  /** The names of the loaded plugins that declare at least one command. */
+  pluginsWithCommands(): readonly string[] {
+    return this.plugins.filter((plugin) => plugin.commands.length > 0).map((plugin) => plugin.name);
+  }
+
   /** The default and user key bindings in force, by key. */
   keyBindings(): readonly KeyBinding[] {
     return [...this.bindingByKey.values()];

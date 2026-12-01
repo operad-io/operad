@@ -273,6 +273,15 @@ a plugin later does not add its actions; list them by hand.
 | `history` | `id` | `{ "id", "markdown", "next" }`, the History section. |
 | `command` | `plugin`, `verb` | The plugin verb's value, the same as `operad <plugin> <verb>`; optional `args` and `input`. |
 | `act` | `action` | The action record; optional `id`, `args`, `note`. |
+| `read` | `id` | A web page, a document a search returned, or a page of this manual (below); optional `from`, `to`. |
+
+`read` takes `operad-docs:<page>` for the manual that ships with operad: a page
+by its file name (`operad-docs:config.md`), a page for plugin authors as
+`operad-docs:plugins/<file name>`, and `operad-docs:` alone for the index. A
+`#<heading>` reads that section alone, as in
+`operad-docs:chats-and-bots.md#routines`. At most 50,000 characters come back,
+with the line to read from next. No other file of the install can be read this
+way.
 
 The rest of this page gives each tool's full input schema and the result shape.
 
@@ -498,7 +507,11 @@ its name matches a kernel command. A plugin whose name is itself a kernel verb
 is refused, even when the pair resolves to one of its commands. A kernel verb
 the named plugin does not declare (`serve`, `init`, `plugin ...`, `secret ...`,
 `http ...`, and the other commands the CLI owns), and any other verb it does not
-declare, is refused with a tool error.
+declare, is refused with a tool error. For a verb a loaded plugin does not
+declare, the error also lists the verbs it does declare, one line each with
+their arguments, and names its docs page; the verb `help` answers with that list
+and is no error. A name that is no loaded plugin is answered with the plugins
+that have verbs.
 
 ### `act`
 
