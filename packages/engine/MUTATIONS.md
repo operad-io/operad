@@ -1831,3 +1831,9 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | T-0890-M4 | packages/engine/src/views/settings.ts | approving wrote over a setting that had changed since the proposal | `a bot proposes a plugin's setting > approving is refused when the setting changed after it was proposed` |
 | T-0890-M5 | packages/engine/src/plugin/registry.ts | a plugin that is on and set up could be proposed on again | `a bot proposes turning a plugin on or off > a change that changes nothing, an unknown plugin and a chat's own plugins are refused` |
 | T-0890-M6 | packages/engine/src/plugin/registry.ts | a switch did not name the plugins turned on with it | `a bot proposes turning a plugin on or off > the review names the plugins that are turned on with it` |
+
+## T-0890 — review findings
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0890-M19 | packages/engine/src/plugin/registry.ts | a process without a plugin switch, such as an agent's tools server, answered an approval as switched instead of refusing it | `a plugin change a bot's chat proposes > an agent the owner lets approve switches no plugin from its tools process` |

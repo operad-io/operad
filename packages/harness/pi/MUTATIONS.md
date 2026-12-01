@@ -578,3 +578,10 @@ _The second "## T-0766" section above repeats the rows of the first; the rows of
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0890-M17 | packages/harness/pi/skills/setup/SKILL.md | the guide did not check again after an approval | `how a setup guide talks to the person > harness/pi/skills/setup/SKILL.md proposes a switch or a setting and waits for the approval` |
+
+## T-0890 — review findings
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0890-M20 | packages/harness/pi/src/index.ts | a pi that is not installed named `operad` commands again | `whether pi's agent is on this machine > with no pi on PATH it says serve installs it, or how to install it now` |
+| T-0890-M21 | packages/harness/pi/src/pi-install.ts | a home with no pi named `operad plugin enable pi` again | `findPi > a home with no pi names both the PATH and the install command` |
