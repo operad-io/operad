@@ -259,15 +259,16 @@ Its first message has the event source `bot`, which the bot's own rule sends to
 follow-up instruction. At `full` the background flag adds no outward question. A
 catch-up firing appends `latenessLine` to the prompt.
 
-The source watches the run's facts. On the first assistant message, a failure
-entry, or a stopped end (a stopped entry, a stop fact, or an attempt-end fact
-with no reply) it records `replySummary`, or `Stopped.` when no stopped entry
-wrote one, as the routine's `result`, updates the
+The source watches the run's facts. On the first assistant message or a failure
+entry it records `replySummary` as the routine's `result`, updates the
 run in `runs` (pruning those older than `ROUTINE_HISTORY_DAYS`), delivers the
 result with `deliverToMainChat` (a `delivery` message in the chat `mainChatOf`
 names, ADR 0026 D19; a quiet ending or a stopped run delivers nothing, a failure
 always does) and
-marks `notified`. A firing whose reply ended before `serve` stopped is found the
+marks `notified`. A run whose flow has ended with no reply and no failure is
+recorded as stopped, with its stopped entry's text, or `Stopped.` when none
+wrote one; this check runs at each poll and before run now, because the stop or
+attempt-end fact can arrive while the flow is still active. A firing whose reply ended before `serve` stopped is found the
 same way at the next start; a bot with no open chat logs it and leaves the
 result in the history. When the plugin starts,
 `closeOldScheduledChats` closes once the chats that earlier scheduled prompts and

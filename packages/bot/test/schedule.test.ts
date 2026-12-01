@@ -915,6 +915,7 @@ describe("scheduled prompts", () => {
         data: { runId: "run-stop-1", kind: "stopped", text: "Half a thought" },
       });
       await source.settled();
+      await source.poll();
       let entry = (await routinesOf(r.store, "default"))[0];
       expect(entry?.runs?.find((run) => run.id === first)).toMatchObject({ status: "stopped", result: "Half a thought" });
       expect((await views.list("bot-routine")).rows[0]).toMatchObject({ running: false, data: { running: false } });
@@ -932,6 +933,7 @@ describe("scheduled prompts", () => {
         data: { runId: "run-stop-2", kind: "stopped", text: "Stopped again" },
       });
       await source.settled();
+      await source.poll();
       entry = (await routinesOf(r.store, "default"))[0];
       expect(entry?.runs?.filter((run) => run.status === "stopped")).toHaveLength(2);
 
@@ -966,6 +968,7 @@ describe("scheduled prompts", () => {
         data: { runId: "run-stop-1", by: { via: "cli", id: "me" } },
       });
       await source.settled();
+      await source.poll();
       let entry = (await routinesOf(r.store, "default"))[0];
       expect(entry?.runs?.find((run) => run.id === first)).toMatchObject({ status: "stopped", result: "Stopped." });
       expect((await views.list("bot-routine")).rows[0]).toMatchObject({ running: false, data: { running: false } });
@@ -983,11 +986,103 @@ describe("scheduled prompts", () => {
         data: { runId: "run-stop-2" },
       });
       await source.settled();
+      await source.poll();
       entry = (await routinesOf(r.store, "default"))[0];
       expect(entry?.runs?.find((run) => run.id === second)).toMatchObject({ status: "stopped", result: "Stopped." });
 
       const answer = await r.act("bot-routine", "RT-0001", "bot/run-now", {});
       expect(String(answer)).toContain("running routine");
+    } finally {
+      views.close();
+    }
+  });
+
+  test("an interrupted run still active at its attempt-end fact closes on the next poll", async () => {
+    const r = await rig();
+    const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });
+    const clock = { value: Date.parse("2026-01-01T07:59:10Z") };
+    let active = true;
+    const source = sourceFor(r, views as unknown as ClientApi, clock, [], {
+      active: (runId) => (runId === "run-interrupted" ? active : false),
+      cancel: () => false,
+    });
+    try {
+      await add(r, { name: "Morning", schedule: "* * * * *", prompt: "Digest." });
+      await source.begin();
+      clock.value = Date.parse("2026-01-01T08:00:10Z");
+      await source.poll();
+      const [first] = await chats(r);
+      if (first === undefined) throw new Error("no first run");
+      await r.store.append({ type: RUN_FACT, object: chatRef(first), cause: "test", data: { runId: "run-interrupted" } });
+      await r.store.append({
+        type: ATTEMPT_END_FACT,
+        object: chatRef(first),
+        cause: "test",
+        data: { runId: "run-interrupted" },
+      });
+      await source.settled();
+      // Still active at the fact: no close and no new fact will follow.
+      let entry = (await routinesOf(r.store, "default"))[0];
+      expect(entry?.runs?.find((run) => run.id === first)).toMatchObject({ status: "running" });
+      expect((await views.list("bot-routine")).rows[0]).toMatchObject({ running: true });
+
+      active = false;
+      await source.poll();
+      entry = (await routinesOf(r.store, "default"))[0];
+      expect(entry?.runs?.find((run) => run.id === first)).toMatchObject({ status: "stopped", result: "Stopped." });
+      expect((await views.list("bot-routine")).rows[0]).toMatchObject({ running: false, data: { running: false } });
+
+      // The next minute fires, and run now works once that run has stopped too.
+      clock.value = Date.parse("2026-01-01T08:01:10Z");
+      await source.poll();
+      const second = (await chats(r)).find((id) => id !== first);
+      if (second === undefined) throw new Error("no second run");
+      await r.store.append({ type: RUN_FACT, object: chatRef(second), cause: "test", data: { runId: "run-second" } });
+      await r.store.append({
+        type: STOP_FACT,
+        object: chatRef(second),
+        cause: "test",
+        data: { runId: "run-second", by: { via: "cli", id: "me" } },
+      });
+      await source.settled();
+      await source.poll();
+      const answer = await r.act("bot-routine", "RT-0001", "bot/run-now", {});
+      expect(String(answer)).toContain("running routine");
+    } finally {
+      views.close();
+    }
+  });
+
+  test("a failed run that first wrote a stopped entry is recorded as failed and delivered", async () => {
+    const r = await rig();
+    const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });
+    const notices: ScheduleNotice[] = [];
+    const clock = { value: Date.parse("2026-01-01T07:59:10Z") };
+    const source = sourceFor(r, views as unknown as ClientApi, clock, notices);
+    try {
+      await add(r, { name: "Morning", schedule: "* * * * *", prompt: "Digest." });
+      await source.begin();
+      clock.value = Date.parse("2026-01-01T08:00:10Z");
+      await source.poll();
+      const [runId] = await chats(r);
+      if (runId === undefined) throw new Error("no run");
+      await r.store.append({ type: RUN_FACT, object: chatRef(runId), cause: "test", data: { runId: "run-failed" } });
+      await r.store.append({
+        type: ENTRY_FACT,
+        object: chatRef(runId),
+        cause: "test",
+        data: { runId: "run-failed", kind: "stopped", text: "Half an answer" },
+      });
+      await r.store.append({
+        type: ENTRY_FACT,
+        object: chatRef(runId),
+        cause: "test",
+        data: { runId: "run-failed", kind: "failure", text: "agent crashed" },
+      });
+      await source.settled();
+      const entry = (await routinesOf(r.store, "default"))[0];
+      expect(entry?.runs?.find((run) => run.id === runId)).toMatchObject({ status: "failed", result: "agent crashed" });
+      expect(notices.map((notice) => notice.summary)).toEqual(["agent crashed"]);
     } finally {
       views.close();
     }
