@@ -55,7 +55,20 @@ const DEFAULT_DENY_COMMANDS = [
   "killall",
 ] as const;
 
-const DEFAULT_ASK_COMMANDS = ["git push", "brew install", "npm install -g", "pip install", "osascript", "open"] as const;
+const DEFAULT_ASK_COMMANDS = [
+  "git push",
+  "brew install",
+  "npm install -g",
+  "pip install",
+  "osascript",
+  "open",
+  // operad's own commands that remove something (ADR 0025 D15).
+  "operad *remove",
+  "operad delete",
+  "operad cancel",
+  "operad *:cancel",
+  "operad plugin disable",
+] as const;
 
 const DEFAULT_ASK_PATHS = ["~/.zshrc", "~/.*profile"] as const;
 

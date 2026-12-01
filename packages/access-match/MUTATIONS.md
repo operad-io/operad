@@ -210,3 +210,9 @@ and the row fields.
 | T-0874-M1 | packages/access-match/src/index.ts | the default git config and hooks denies counted only at the top of the working directory | `a nested git config or hook is refused at every level, reads included` |
 | T-0874-M2 | packages/access-match/src/index.ts | a write elsewhere in a git directory was not refused below `full` | `below full every write to a git directory or file is refused; reading stays` |
 | T-0874-M3 | packages/access-match/src/index.ts | `edits` let a write to claude's configuration pass | `claude's own configuration asks at edits and below, and not at full` |
+
+## T-0909 — operad commands that remove something are asked about
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0909-M10 | packages/access-match/src/index.ts | the default asked about no `operad` command | `an operad command that removes something > is asked about by a step with no level, and a command that removes nothing is not` |

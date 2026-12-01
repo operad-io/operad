@@ -35,7 +35,7 @@ For a command line and a harness run the launcher speaks the control lines of th
 
 A command line runs as `sh -c` with the `sh` of the installed Git for Windows, found from that installation and not by the bare name on `PATH`, so a line has one grammar on every system. The status of a line is what its shell reports, with the same reading of 128 and above as a signal. The status of any other program is the number Windows gives, and no signal is named for it.
 
-A launcher and what it starts get no window and are not detached: a detached process has no console, and each console program under it would open a window.
+A launcher is started with no window and is not detached. That gives it a console nobody sees, which the program and everything under it share; a terminal's launcher has the pseudo console instead. A detached launcher would have no console, and each console program under it would open a window.
 
 ### D4: Ending a tree
 
@@ -67,17 +67,17 @@ A kept worker makes its own job, named from its record's token, joins it before 
 
 A terminal's program runs through the launcher on the pseudo console, in a job `serve` owns. The program's exit ends the terminal but not the job: what it left running stays, and a terminal has a live process while its job does. Closing the terminal closes the pseudo console, waits the grace and ends the job. Since no process can leave a job, this also ends what made itself a daemon.
 
-A hold on a folder records the name of the tree's job. Whoever releases the folder opens the job by name and ends it, without waiting. A name that does not open means the tree is gone, and the hold is removed.
+A hold on a folder records the name of the tree's job. Whoever releases the folder opens the job by name, ends it and waits, for a bounded time, until it holds no live process: ending a job can finish after the call returns, and Windows may refuse to remove a folder that a live process works in. When the time is up the release answers all the same. A name that does not open means the tree is gone, and the hold is removed.
 
 ### D10: A process that outlives its starter
 
-The runtime ties an ordinary child's life to its parent's on Windows. So a process that must outlive the one that starts it, a run's process, a replacement `serve`, a `serve` a client starts and a kept worker, is started detached and with no window, and belongs to no tree of its starter. One started from inside a tree stays in that tree's job and ends with it.
+The runtime ties an ordinary child's life to its parent's on Windows. So a process that must outlive the one that starts it, a run's process, a replacement `serve`, a `serve` a client starts and a kept worker, is started detached and with no window, and belongs to no tree of its starter. One started from inside a tree stays in that tree's job and ends with it. A detached process has no console, so every program it starts, a launcher or not, is started with no window.
 
 ### D11: Stopping `serve` and reloading
 
-`operad serve stop` signals and ends no process. It finds who is there, writes a stop request in the home, and waits.
+`operad serve stop` signals and ends no `serve` and no supervisor. It first stops every kept worker as D8 says, whether or not a `serve` runs. Then it finds who is there, writes a stop request in the home, and waits.
 
-A pid in the lock or in the supervisor's record proves nothing: the process may be gone, with the record left behind, and the pid may be another program's. So each `serve` and each supervisor listens, for as long as it lives, on a named pipe whose name is made from the home's real path and its own pid, and it listens before it takes the lock or is recorded as a supervisor. A process that cannot listen does not start. A pid is a live `serve` or supervisor of this home exactly when the pipe for it exists. No command line and no parent is read.
+A pid in the lock or in the supervisor's record proves nothing: the process may be gone, with the record left behind, and the pid may be another program's. So each `serve` and each supervisor listens, for as long as it lives, on a named pipe whose name is made from the home's real path and its own pid, and it listens before it takes the lock or is recorded as a supervisor. A process that cannot listen does not start. A `serve` that is about to become the supervisor of a reload records itself before it releases the lock, so the lock or the record names it all through the reload. A pid is a live `serve` or supervisor of this home exactly when the pipe for it exists. No command line and no parent is read.
 
 `serve stop` tries the pipe of the lock's holder and of the recorded supervisor, each on its own: neither has to be the other's parent. The request, `serve-stop.json`, names every one of the two that answers. A record whose pid does not answer is left out, and the supervisor's record is removed. When neither answers, no `serve` runs and no request is written. The command is done when neither a supervisor it named nor the lock's holder, whichever process that is by then, answers.
 
@@ -87,7 +87,7 @@ A supervisor passes nothing to the serve it started: Ctrl+C and the closing of t
 
 ### D12: Without a job
 
-When a job cannot be made or joined, the program still runs. Its tree is ended with `taskkill /T /F` on the launcher's pid while the launcher lives, and the launcher, which then watches its owner's pid, does the same to itself when the owner is gone. This follows parent links, so a process whose parent has already exited is not found; the log says once that processes may be left running. A release of a held folder ends nothing for a tree with no job, and the owner of the tree stops it when it sees the folder gone.
+When a job cannot be made or joined, the program still runs. Its tree is ended with `taskkill /T /F` on the launcher's pid while the launcher lives, and the launcher, which then watches its owner's pid, does the same to itself when the owner is gone. This follows parent links, so a process whose parent has already exited is not found; the log says once that processes may be left running. A hold for a tree with no job records no job name. A release ends nothing of it itself: it marks the hold released and waits, for the bounded time of D9, until the hold is dropped. The owner watches its holds, ends a released tree and then drops the hold. It cannot wait for the folder to be gone, since the tree may be what keeps it there.
 
 ## Not decided here
 

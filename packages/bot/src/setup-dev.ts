@@ -57,7 +57,7 @@ function isWorkIn(value: unknown): value is WorkIn {
 
 /** The line a bot chat starts with, so a sentence is enough to start Setup Dev. */
 export const SETUP_DEV_INSTRUCTION =
-  "To set up dev for a repository (Setup Dev), call the operad `command` tool with plugin `bot`, verb `setup-dev`, my bot and the repository's directory and no input: it answers with the steps. Nothing is turned on until I approve the proposal in Pending.";
+  "To set up dev for a repository (Setup Dev), call the operad `command` tool with plugin `bot`, verb `setup-dev`, my bot and the repository's directory and no input: it answers with the steps. Nothing is turned on until I approve the proposal in Pending. When I say \"this folder\" (这个文件夹) and a line beside my message says where I started operad, that path is the directory.";
 
 function git(directory: string, args: readonly string[]): string | undefined {
   const program = findGit();

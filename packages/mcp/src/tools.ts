@@ -41,8 +41,10 @@ import {
 import {
   actionInfoNamed,
   actionMayRun,
+  commandRefusal,
   mcpPolicy,
   ownerRefusal,
+  PERSON_ANSWERS,
   splitActions,
   splitPendingActions,
 } from "./policy.ts";
@@ -173,7 +175,8 @@ export const TOOLS = [
   },
   {
     name: "answer",
-    description: "Answer one open question of a pending item by its wait id.",
+    description:
+      "Run the action a pending item's question stands for, when the owner allows it. Every other question is answered by the person only.",
     inputSchema: {
       type: "object",
       required: ["runId", "waitId", "choice"],
@@ -296,7 +299,8 @@ export const TOOLS = [
   },
   {
     name: "command",
-    description: "Run a plugin verb the way the CLI does.",
+    description:
+      "Run a plugin verb the way the CLI does. A call that changes something no person approves runs only when the owner allows it.",
     inputSchema: {
       type: "object",
       required: ["plugin", "verb"],
@@ -547,62 +551,47 @@ export async function runTool(
       const item = pending.find(
         (candidate) => candidate.runId === runId && candidate.waitId === waitId,
       );
-      // A wait whose choices are the object's actions answers through that
-      // action, so its confirmation and the owner's allow list still apply.
+      if (item === undefined) {
+        return toolError(`there is no open question "${waitId}" in run "${runId}"`);
+      }
+      // An agent answers no question of its own accord: every question waits for
+      // the person (ADR 0013 D8). One whose choices are the object's actions
+      // stands for those actions, so the owner's allow list and the action's own
+      // confirmation decide; no other answer is recorded.
       const throughAction =
-        item !== undefined &&
+        item.questions === undefined &&
+        item.choices.includes(choice) &&
         item.choices.every((name) =>
           item.actions.some((action) => action.action === name),
         )
           ? item.actions.find((action) => action.action === choice)
           : undefined;
-      if (item !== undefined && throughAction !== undefined) {
-        const info = actionInfoNamed(
-          context.registry.actions(),
-          `${throughAction.plugin}:${throughAction.action}`,
-        );
-        if (info === undefined) {
-          return toolError(`there is no action "${throughAction.action}"`);
-        }
-        if (!actionMayRun(mcpPolicy(context.mcp), info)) {
-          return toolError(ownerRefusal(info.name));
-        }
-        if (item.object === undefined) {
-          return toolError(`the pending item "${waitId}" names no object`);
-        }
-        try {
-          const run = await context.views.act(info.name, item.object, {
-            args: {},
-            ...(note === undefined ? {} : { note }),
-            yes: args.confirmed === true,
-            actor,
-          });
-          return {
-            content: [text(valueText(run.value) || `ran "${run.name}"\n`)],
-            structuredContent: run,
-          };
-        } catch (error) {
-          return toolError(messageOf(error));
-        }
+      if (throughAction === undefined) {
+        return toolError(PERSON_ANSWERS);
       }
-      const result = {
-        runId,
-        waitId,
-        choice,
-        ...(note === undefined ? {} : { note }),
-      };
+      const info = actionInfoNamed(
+        context.registry.actions(),
+        `${throughAction.plugin}:${throughAction.action}`,
+      );
+      if (info === undefined) {
+        return toolError(`there is no action "${throughAction.action}"`);
+      }
+      if (!actionMayRun(mcpPolicy(context.mcp), info)) {
+        return toolError(ownerRefusal(info.name));
+      }
+      if (item.object === undefined) {
+        return toolError(`the pending item "${waitId}" names no object`);
+      }
       try {
-        await context.views.answer({
-          runId,
-          waitId,
-          choice,
+        const run = await context.views.act(info.name, item.object, {
+          args: {},
           ...(note === undefined ? {} : { note }),
-          ...(args.confirmed === true ? { confirmed: true } : {}),
+          yes: args.confirmed === true,
           actor,
         });
         return {
-          content: [text(`answered ${waitId}\n`)],
-          structuredContent: result,
+          content: [text(valueText(run.value) || `ran "${run.name}"\n`)],
+          structuredContent: run,
         };
       } catch (error) {
         return toolError(messageOf(error));
@@ -727,9 +716,16 @@ export async function runTool(
         return { content: [text(`${help}\n`)], structuredContent: { value: help } };
       }
       try {
-        // An agent working on an object runs only what the plugin opens to it (ADR 0013 D7).
-        if (context.caller !== undefined && !context.registry.commandOpenToAgents(argv)) {
-          return toolError(agentRefusal(argv));
+        // A call the plugin does not open to agents is refused to an agent
+        // working on an object (ADR 0013 D7); a lead runs it only when the
+        // owner lists it like an action (D9).
+        if (!context.registry.commandOpenToAgents(argv, context.caller)) {
+          if (context.caller !== undefined) return toolError(agentRefusal(argv));
+          const name = `${plugin}:${verb}`;
+          const action = actionInfoNamed(context.registry.actions(), name);
+          if (!actionMayRun(mcpPolicy(context.mcp), { name, confirm: action?.confirm === true })) {
+            return toolError(commandRefusal(argv, name));
+          }
         }
         const run = await context.registry.runCommand(
           argv,

@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadTui, main, type CliIo, type TuiCommand, type TuiRunner } from "../src/main.ts";
@@ -226,6 +226,49 @@ describe("operad with no command", () => {
     expect(seen[0]?.home).toBe(home);
     expect(seen[0]?.startChat).toBe("bot:default");
     expect(seen[0]?.noStart).toBeUndefined();
+  });
+
+  test("tells the terminal app the folder it was started in, but not the home directory or the operad home", async () => {
+    const root = mkdtempSync(join(tmpdir(), "operad-bare-folder-"));
+    roots.push(root);
+    const userHome = join(root, "me");
+    const home = join(userHome, ".operad");
+    const repo = join(userHome, "repo");
+    const inside = join(home, "bot", "default");
+    const empty = join(root, "empty");
+    for (const folder of [repo, inside, empty]) mkdirSync(folder, { recursive: true });
+    // A link to the home directory is the home directory.
+    const link = join(root, "link");
+    symlinkSync(userHome, link);
+    const previous = process.env.PATH;
+    process.env.PATH = empty;
+    const startedFrom = async (cwd: string): Promise<string | undefined> => {
+      const seen: TuiCommand[] = [];
+      const code = await main([], {
+        home,
+        cwd,
+        userHome,
+        io: capture().io,
+        isTTY: true,
+        pluginInstall: fakePiInstall(),
+        tui: async (command) => {
+          seen.push(command);
+          return 0;
+        },
+      });
+      expect(code).toBe(0);
+      expect(seen).toHaveLength(1);
+      return seen[0]?.startedIn;
+    };
+    try {
+      expect(await startedFrom(repo)).toBe(realpathSync(repo));
+      for (const folder of [userHome, link, home, inside]) {
+        expect(await startedFrom(folder)).toBeUndefined();
+      }
+    } finally {
+      if (previous === undefined) delete process.env.PATH;
+      else process.env.PATH = previous;
+    }
   });
 
   test("help still prints the usage and creates no home", async () => {
