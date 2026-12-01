@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { personStarted } from "@operad-io/access-match";
-import { CHAT_TYPE, createChat, ENTRY_FACT, allMessages, promptFor, chatRef, RUN_FACT } from "@operad-io/chat";
+import { CHAT_TYPE, ATTEMPT_END_FACT, STOP_FACT, createChat, ENTRY_FACT, allMessages, promptFor, chatRef, RUN_FACT } from "@operad-io/chat";
 import { createViews, type ClientApi, type RunControl, type TriggerEvent } from "@operad-io/engine";
 import {
   BotScheduleSource,
@@ -934,6 +934,57 @@ describe("scheduled prompts", () => {
       await source.settled();
       entry = (await routinesOf(r.store, "default"))[0];
       expect(entry?.runs?.filter((run) => run.status === "stopped")).toHaveLength(2);
+
+      const answer = await r.act("bot-routine", "RT-0001", "bot/run-now", {});
+      expect(String(answer)).toContain("running routine");
+    } finally {
+      views.close();
+    }
+  });
+
+  test("a run stopped or interrupted with no stopped entry ends, so the next minute fires and run now is accepted", async () => {
+    const r = await rig();
+    const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });
+    const clock = { value: Date.parse("2026-01-01T07:59:10Z") };
+    const source = sourceFor(r, views as unknown as ClientApi, clock, [], {
+      active: (runId) => (runId === "run-stop-2" ? false : undefined),
+      cancel: () => false,
+    });
+    try {
+      await add(r, { name: "Morning", schedule: "* * * * *", prompt: "Digest." });
+      await source.begin();
+      clock.value = Date.parse("2026-01-01T08:00:10Z");
+      await source.poll();
+      const [first] = await chats(r);
+      if (first === undefined) throw new Error("no first run");
+      // A /stop during a tool call leaves the stop fact and no stopped entry.
+      await r.store.append({ type: RUN_FACT, object: chatRef(first), cause: "test", data: { runId: "run-stop-1" } });
+      await r.store.append({
+        type: STOP_FACT,
+        object: chatRef(first),
+        cause: "test",
+        data: { runId: "run-stop-1", by: { via: "cli", id: "me" } },
+      });
+      await source.settled();
+      let entry = (await routinesOf(r.store, "default"))[0];
+      expect(entry?.runs?.find((run) => run.id === first)).toMatchObject({ status: "stopped", result: "Stopped." });
+      expect((await views.list("bot-routine")).rows[0]).toMatchObject({ running: false, data: { running: false } });
+
+      // The next minute fires; an interrupted attempt with no text leaves only its attempt-end fact.
+      clock.value = Date.parse("2026-01-01T08:01:10Z");
+      await source.poll();
+      const second = (await chats(r)).find((id) => id !== first);
+      if (second === undefined) throw new Error("no second run");
+      await r.store.append({ type: RUN_FACT, object: chatRef(second), cause: "test", data: { runId: "run-stop-2" } });
+      await r.store.append({
+        type: ATTEMPT_END_FACT,
+        object: chatRef(second),
+        cause: "test",
+        data: { runId: "run-stop-2" },
+      });
+      await source.settled();
+      entry = (await routinesOf(r.store, "default"))[0];
+      expect(entry?.runs?.find((run) => run.id === second)).toMatchObject({ status: "stopped", result: "Stopped." });
 
       const answer = await r.act("bot-routine", "RT-0001", "bot/run-now", {});
       expect(String(answer)).toContain("running routine");

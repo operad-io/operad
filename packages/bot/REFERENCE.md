@@ -259,9 +259,10 @@ Its first message has the event source `bot`, which the bot's own rule sends to
 follow-up instruction. At `full` the background flag adds no outward question. A
 catch-up firing appends `latenessLine` to the prompt.
 
-The source watches the run's facts. On the first assistant message, on a
-failure entry, or on a stopped entry when the reply stopped or a restart
-interrupted it, it records `replySummary` as the routine's `result`, updates the
+The source watches the run's facts. On the first assistant message, a failure
+entry, or a stopped end (a stopped entry, a stop fact, or an attempt-end fact
+with no reply) it records `replySummary`, or `Stopped.` when no stopped entry
+wrote one, as the routine's `result`, updates the
 run in `runs` (pruning those older than `ROUTINE_HISTORY_DAYS`), delivers the
 result with `deliverToMainChat` (a `delivery` message in the chat `mainChatOf`
 names, ADR 0026 D19; a quiet ending or a stopped run delivers nothing, a failure

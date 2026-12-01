@@ -16,7 +16,7 @@
  */
 
 import { messageOf } from "@operad-io/engine";
-import { CHAT_TYPE, chatData, latestRunOf, sendMessage } from "@operad-io/chat";
+import { CHAT_TYPE, attemptEndedOfFact, chatData, latestRunOf, sendMessage, stopOfFact } from "@operad-io/chat";
 import { deliverToMainChat } from "./delivery.ts";
 import { ChatWatches } from "./chat-watch.ts";
 import {
@@ -1273,14 +1273,21 @@ export class BotScheduleSource {
               ? replySummary(failure.text ?? "The reply failed.")
               : replySummary(reply.text);
         if (result === undefined) {
-          // A run that was stopped or interrupted leaves only a stopped entry: it
-          // has finished, but no reply answered it and no failure names it.
+          // A run that was stopped or interrupted has finished, but no reply
+          // answered it and no failure names it. A stop during a tool call, or
+          // an interrupted attempt with no text, leaves no stopped entry: its
+          // stop or attempt-end fact is the end.
           const replyRun = latestRunOf(read.facts);
           const stopped = [...read.entries]
             .reverse()
             .find((item) => item.kind === "stopped" && (replyRun === undefined || item.runId === replyRun));
-          if (stopped === undefined) return undefined;
-          const stoppedText = stopped.text?.trim();
+          const stoppedFact =
+            replyRun !== undefined &&
+            read.facts.some(
+              (fact) => stopOfFact(fact)?.runId === replyRun || attemptEndedOfFact(fact) === replyRun,
+            );
+          if (stopped === undefined && !stoppedFact) return undefined;
+          const stoppedText = stopped?.text?.trim();
           const stoppedResult =
             stoppedText === undefined || stoppedText.length === 0 ? "Stopped." : replySummary(stoppedText);
           return { result: stoppedResult, quiet: false, failed: false, stopped: true, text: stoppedResult };
