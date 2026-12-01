@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { allMessages, chatViews, deliverResult, messageMarkdown, type Delivery } from "../src/index.ts";
+import { allMessages, chatViews, deliverResult, messageMarkdown, MESSAGE_FACT, readChat, RUN_FACT, type Delivery } from "../src/index.ts";
+import { deliveriesToCarry } from "../src/model.ts";
 import { cleanupRoots, reply, rig } from "./support.ts";
 
 afterAll(cleanupRoots);
@@ -65,6 +66,34 @@ describe("a delivered result", () => {
     await r.say(chat, "three");
     await r.round(chat);
     expect(String(r.calls[2]?.params.prompt)).not.toContain("Routine results");
+  });
+
+  test("a later round of the same run does not hide a result the run had not seen", async () => {
+    const r = await rig(() => reply("ok", "s-1"));
+    const chat = await r.chat();
+    const ref = { type: "chat", id: chat };
+    const run = "run-two-facts";
+    await r.store.append({ type: RUN_FACT, object: ref, cause: "test", data: { runId: run, agent: "pi" } });
+    await r.store.append({
+      type: MESSAGE_FACT,
+      object: ref,
+      cause: "test",
+      data: {
+        id: "m-answer",
+        role: "assistant",
+        from: { via: "pi", id: "pi" },
+        text: "first answer",
+        attachments: [],
+        source: { kind: "pi", ref: null },
+        runId: run,
+      },
+    });
+    await deliver(r, chat, delivery("R-0001"));
+    // The same run goes another round after a change of agent.
+    await r.store.append({ type: RUN_FACT, object: ref, cause: "test", data: { runId: run, agent: "claude" } });
+    const read = readChat(r.store, chat);
+    const carried = deliveriesToCarry(read.messages, read.facts);
+    expect(carried.map((message) => message.delivery.runId)).toEqual(["R-0001"]);
   });
 
   test("a failed run says so in the header and the carried line", async () => {

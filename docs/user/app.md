@@ -150,8 +150,8 @@ arguments and the first message in one step, then opens the returned chat.
 
 - **Agent**: `claude`, `codex` or `pi` when loaded. A repository chat offers
   only `claude` and `pi`: they can stop a tool call before it starts, and the
-  chat is read-only by default. The agent cannot change after the chat starts;
-  make a new chat to change it.
+  chat is read-only by default. The agent can be changed later with `/agent`;
+  the next reply starts a new session of the new agent.
 - **Model** and **effort**: the lists and defaults come from the chosen agent.
   An agent that lists none has no model or effort to pick, and the field is not
   shown. The chat can change its model or effort at any time; the change applies

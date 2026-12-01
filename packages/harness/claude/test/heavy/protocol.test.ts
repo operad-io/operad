@@ -669,6 +669,34 @@ test("a resumed session reports this turn's cost, not the session's saved total"
   expect(last(run)["cost"]).toEqual({ micros: 150_000, quality: "exact" });
 });
 
+test("a resumed session whose transcript saved no cost reports the turn's cost as unknown, not the cumulative total", async () => {
+  for (const withFile of [true, false]) {
+    const s = setup();
+    const config = join(tempDir(), "claude");
+    const project = join(config, "projects", "-work");
+    mkdirSync(project, { recursive: true });
+    if (withFile) {
+      // The session is there, but it has no cost-state line to subtract.
+      writeFileSync(join(project, `${SESSION}.jsonl`), `${JSON.stringify({ type: "user", message: "earlier" })}\n`);
+    }
+    s.input["resumeSession"] = SESSION;
+    const run = await runFake(
+      s,
+      {
+        steps: [
+          { say: systemInit() },
+          { say: assistant("m1", "the answer") },
+          { say: result({ total_cost_usd: 0.25 }) },
+        ],
+      },
+      { CLAUDE_CONFIG_DIR: config },
+    );
+
+    expect(run.exitCode).toBe(0);
+    expect(last(run)["cost"]).toBeNull();
+  }
+});
+
 test("a claude that exits with no result is failed, not done", async () => {
   const run = await runFake(setup(), { steps: [{ say: systemInit() }, { exit: 1 }] });
 

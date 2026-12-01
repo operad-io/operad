@@ -608,8 +608,8 @@ const agentAction: ActionTypeDefinition = {
     const efforts = ctx.efforts[agent];
     const model = models?.default ?? undefined;
     const effort = efforts?.default ?? undefined;
-    // A reply that updates the chat's sessions holds the same lock, so the
-    // change and its first reply are ordered.
+    // A reply that updates the chat's sessions holds the same queue lock, so
+    // the change and its first reply are ordered.
     return withQueueLock(ctx.home, ctx.object.id, async () => {
       const fresh = await openChat(ctx, "its agent cannot change");
       const chat = chatData(fresh.data);
@@ -634,7 +634,13 @@ const agentAction: ActionTypeDefinition = {
           ...(effort === undefined || effort.length === 0 ? {} : { effort, effortDefault: effort }),
         };
       });
-      return `chat ${ctx.object.id} now uses agent ${agent}; the next reply starts a new session`;
+      // The old agent's kept worker holds the session this chat has left.
+      await endKeptWorker(ctx.home, chat, ctx.object.id);
+      const once =
+        ctx.capabilities?.[agent]?.oneTimePermissions === false
+          ? "; its permission questions can only be refused once"
+          : "";
+      return `chat ${ctx.object.id} now uses agent ${agent}; the next reply starts a new session${once}`;
     });
   },
 };
@@ -810,6 +816,7 @@ const newAction: ActionTypeDefinition = {
       data: {
         by: { via: ctx.actor.via, id: ctx.actor.id },
         ...(goal.length === 0 ? {} : { goal }),
+        ...(goal.length === 0 ? {} : { agent: chat.harness }),
         ...(goal.length === 0 || from === undefined ? {} : { from }),
       },
     });

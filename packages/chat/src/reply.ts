@@ -96,8 +96,23 @@ import { agentLogPath, foldLogTail } from "./tail.ts";
  * Brings the chat object in line with its facts: the session after a reply, and
  * the model and the cost so far, summed from the replies recorded. Reading the
  * facts, not adding to the object, makes a rerun after a crash end in the same state.
+ * It holds the chat's queue lock, which a change of agent also holds, so the
+ * session a reply records and a change made meanwhile take turns.
  */
 async function syncChat(
+  ctx: StepContext,
+  id: string,
+  session: string | undefined,
+  contextCwd?: string | undefined,
+  noteHashes?: ChatNoteHashes | undefined,
+  agent?: string | undefined,
+): Promise<void> {
+  await withQueueLock(ctx.home, id, () =>
+    syncChatLocked(ctx, id, session, contextCwd, noteHashes, agent),
+  );
+}
+
+async function syncChatLocked(
   ctx: StepContext,
   id: string,
   session: string | undefined,
@@ -256,6 +271,8 @@ interface BriefWork {
   readonly agent?: string | undefined;
   /** The prompt to ask it with, when it is not the `/new` one. */
   readonly prompt?: string | undefined;
+  /** True for the brief a change of agent makes instead of a transcript. */
+  readonly handover?: boolean | undefined;
 }
 
 /** What the old agent is asked when a change of agent needs a brief instead of the transcript. */
@@ -372,13 +389,16 @@ async function makeBrief(
       const live = await liveSettings(ctx, chat, object, runStep);
       const briefAgent = due.agent ?? chat.harness;
       const use = `${briefAgent}/agent`;
-      const model = due.agent === undefined ? chat.model : undefined;
+      // The model and effort belong to the agent making the brief; the new
+      // agent's own are not its to use.
+      const sameAgent = briefAgent === chat.harness;
+      const model = sameAgent ? chat.model : undefined;
       if ("result" in live) failedWhy = failureOf(live).message;
       else if (ctx.stepLoaded !== undefined && !ctx.stepLoaded(use)) {
         failedWhy = `the agent "${briefAgent}" is not loaded`;
       } else {
         const efforts = ctx.harnessEfforts?.(briefAgent);
-        const asked = due.agent === undefined ? chosenEffort(chat) : undefined;
+        const asked = sameAgent ? chosenEffort(chat) : undefined;
         const effort = asked !== undefined && efforts?.list.includes(asked) === true ? asked : undefined;
         const effortFlag = efforts?.flag ?? (briefAgent === "pi" ? "--thinking" : "--effort");
         const heading = due.goal.length === 0 ? "Continue the same conversation in a new session." : `Goal: ${due.goal}`;
@@ -437,8 +457,8 @@ async function makeBrief(
       {
         kind: "tool",
         callId,
-        toolName: due.agent === undefined ? "/new" : "/agent",
-        input: due.agent === undefined ? due.goal : due.agent,
+        toolName: due.handover === true ? "/agent" : "/new",
+        input: due.handover === true ? chat.harness : due.goal,
         result: reason === undefined ? "done" : "failed",
         at: startedAt,
         durationMs: Date.now() - startedAt,
@@ -457,6 +477,8 @@ async function makeBrief(
       goal: maskSecrets(due.goal, secrets),
       text,
       called,
+      forSequence: due.sequence,
+      ...(due.agent === undefined ? {} : { agent: due.agent }),
       ...(reason === undefined ? {} : { failed: reason }),
       usage: {
         ...(usage.model === undefined ? {} : { model: usage.model }),
@@ -1258,6 +1280,39 @@ function entryKey(entry: EntryData): string {
   return entry.kind === "tool" ? `tool:${entry.callId ?? ""}` : `${entry.kind}:${entry.text ?? ""}`;
 }
 
+/** The same key for an entry still in the agent's log. */
+function foldedEntryKey(entry: FoldEntry, secrets: readonly string[]): string {
+  return entry.kind === "tool"
+    ? `tool:${maskSecrets(entry.callId, secrets)}`
+    : `${entry.kind}:${maskSecrets(entry.text, secrets)}`;
+}
+
+/**
+ * What a run's log holds that its facts do not: an entry already recorded by
+ * any round of the run is left out, so a brief line or an earlier agent's
+ * entry never hides a finished item of the log being read.
+ */
+function unrecordedLogEntries(
+  entries: readonly FoldEntry[],
+  recorded: readonly Entry[],
+  runId: string,
+  secrets: readonly string[],
+): readonly FoldEntry[] {
+  const counts = new Map<string, number>();
+  for (const entry of recorded) {
+    if (entry.runId !== runId) continue;
+    const key = entryKey(entry);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return entries.filter((entry) => {
+    const key = foldedEntryKey(entry, secrets);
+    const seen = counts.get(key) ?? 0;
+    if (seen === 0) return true;
+    counts.set(key, seen - 1);
+    return false;
+  });
+}
+
 /**
  * Records the finished entries on the chat. A step that runs again after a
  * restart emits the same tool calls again: a call id already recorded is
@@ -1613,24 +1668,24 @@ export async function keepInterrupted(ctx: StepContext, _params: unknown): Promi
   const messages = chatRead.messages;
   const facts = chatRead.facts;
   const pending = unanswered(messages, facts);
+  const chat = chatData(stored.data);
+  const logAgent = runAgentOf(facts, ctx.runId) ?? chat.harness;
   const replied = messages.some((message) => message.role === "assistant" && message.runId === ctx.runId);
   if (replied && pending.length === 0) {
     // The reply entered the record before the crash and owes no message: there is nothing to mark.
-    await syncChat(ctx, object.id, undefined);
+    await syncChat(ctx, object.id, undefined, undefined, undefined, logAgent);
     return { result: "done", data: { kept: false } };
   }
   if (facts.some((fact) => attemptEndedOfFact(fact) === ctx.runId)) {
     // The reply step ended on its own and recorded its entries first.
     return { result: "done", data: { kept: false } };
   }
-  const chat = chatData(stored.data);
-  const logAgent = runAgentOf(facts, ctx.runId) ?? chat.harness;
   const read = foldLogTail(agentLogPath(ctx.store.root, logAgent, ctx.runId));
   const folded = read?.state ?? emptyFold;
-  // The log holds every round of the run; a round whose reply is already in
-  // the record is a prefix of it and is not recorded again.
-  const prior = chatRead.entries.filter((entry) => entry.runId === ctx.runId).length;
-  const current = prior === 0 ? folded : { ...folded, entries: folded.entries.slice(prior) };
+  // The log holds every round this agent ran; only the items its facts do not
+  // hold yet are recorded.
+  const entries = unrecordedLogEntries(folded.entries, chatRead.entries, ctx.runId, await secretValues(ctx));
+  const current = { ...folded, entries };
   await recordEntries(ctx, object.id, current, { stopped: true, interrupted: true });
   // A run that ended on its own is recorded by its last round; one that was
   // stopped after writing still gets its changes recorded here.
@@ -1823,6 +1878,7 @@ async function replyOnce(
         sequence: dueHandover.sequence,
         agent: dueHandover.fromAgent,
         prompt: HANDOVER_BRIEF_PROMPT,
+        handover: true,
       });
       chat = chatData((await ctx.store.get(CHAT_TYPE, object.id))?.data ?? stored.data);
       read = readChat(ctx.store, object.id);

@@ -1450,6 +1450,13 @@ export interface HarnessCapabilities {
    * level refuses the reply instead of ignoring the level.
    */
   readonly accessLevels?: readonly string[] | undefined;
+  /**
+   * False when the agent cannot enforce a one-time permission, so a permission
+   * question there can only be refused once. Absent: the agent can enforce one.
+   * The registry fills it from the harness's `agent` step when that step says
+   * `grants: false`.
+   */
+  readonly oneTimePermissions?: boolean | undefined;
 }
 
 /** An action a plugin offers on an object type, or without one. */

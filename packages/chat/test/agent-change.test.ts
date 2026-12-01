@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { join } from "node:path";
 import { Views, definePlugin, type HarnessModels, type PluginStepResult } from "@operad-io/engine";
 import {
   AGENT_FACT,
@@ -468,7 +469,7 @@ describe("chat:agent", () => {
     expect(chatTooFull(readChat(r.store, chat).facts)).toBe(false);
   });
 
-  test("/new clears only the current agent's session reference", async () => {
+  test("/new clears only the current agent's session reference and cursor", async () => {
     const claudeCalls: Call[] = [];
     const r = await rig(() => reply("pi", "p-1"), PI_MODELS, PI_EFFORTS, "pi", [
       claude(() => reply("claude", "c-1"), claudeCalls),
@@ -476,15 +477,194 @@ describe("chat:agent", () => {
     const chat = await r.chat({ model: "p", effort: "low", effortDefault: "low" });
     await r.say(chat, "one");
     await r.round(chat);
+    const piReply = readChat(r.store, chat).messages.findLast((message) => message.role === "assistant");
+    if (piReply === undefined) throw new Error("no pi reply");
     await act(r, chat, "claude");
     await r.say(chat, "two");
     await r.round(chat);
+    const claudeReply = readChat(r.store, chat).messages.findLast((message) => message.role === "assistant");
+    if (claudeReply === undefined) throw new Error("no claude reply");
     expect(chatData((await r.store.get(CHAT_TYPE, chat))?.data ?? {}).session).toEqual({
       pi: "p-1",
       claude: "c-1",
     });
+    expect(chatData((await r.store.get(CHAT_TYPE, chat))?.data ?? {}).cursor).toEqual({
+      pi: piReply.id,
+      claude: claudeReply.id,
+    });
     await send(r, chat, "/new");
-    expect(chatData((await r.store.get(CHAT_TYPE, chat))?.data ?? {}).session).toEqual({ pi: "p-1" });
+    const after = chatData((await r.store.get(CHAT_TYPE, chat))?.data ?? {});
+    expect(after.session).toEqual({ pi: "p-1" });
+    expect(after.cursor).toEqual({ pi: piReply.id });
+  });
+
+  test("a message with only a file keeps its path in the handover transcript", async () => {
+    const claudeCalls: Call[] = [];
+    const r = await rig(() => reply("pi answer", "p-1"), PI_MODELS, PI_EFFORTS, "pi", [
+      claude(() => reply("claude answer", "c-1"), claudeCalls),
+    ]);
+    const chat = await r.chat({ model: "p", effort: "low", effortDefault: "low" });
+    const file = { path: join(r.root, "notes.pdf"), name: "notes.pdf", type: "application/pdf", size: 3 };
+    await r.say(chat, "", [file]);
+    await r.round(chat);
+    await act(r, chat, "claude");
+    await r.say(chat, "next");
+    await r.round(chat);
+
+    const prompt = String(claudeCalls[0]?.params.prompt);
+    expect(prompt).toContain("Person:\nAttached files:");
+    expect(prompt).toContain(`- ${file.path} (notes.pdf, application/pdf, 3 B)`);
+    expect(prompt).not.toContain("Person:\n\n");
+  });
+
+  test("a /new goal still gets its brief from the agent that left before a change", async () => {
+    const claudeCalls: Call[] = [];
+    const r = await rig(
+      (_ctx, call) =>
+        String(call.params.prompt).includes("Write a short brief")
+          ? { result: "done", data: { finalMessage: "BRIEF", sessionId: "brief-1" } }
+          : reply("pi answer", "p-1"),
+      PI_MODELS,
+      PI_EFFORTS,
+      "pi",
+      [claude(() => reply("claude answer", "c-1"), claudeCalls)],
+    );
+    const chat = await r.chat({ model: "p", effort: "low", effortDefault: "low" });
+    await r.say(chat, "one");
+    await r.round(chat);
+    await send(r, chat, "/new add docs");
+    await act(r, chat, "claude");
+    await r.say(chat, "go");
+    await r.round(chat);
+
+    expect(r.calls).toHaveLength(2);
+    expect(r.calls[1]?.params.resumeSession).toBe("p-1");
+    expect(String(r.calls[1]?.params.prompt)).toContain("Goal: add docs");
+    expect(claudeCalls).toHaveLength(1);
+    expect(claudeCalls[0]?.params.resumeSession).toBeUndefined();
+    const prompt = String(claudeCalls[0]?.params.prompt);
+    expect(prompt).toContain("BRIEF");
+    expect(prompt).toContain("Goal for this session: add docs");
+  });
+
+  test("a /new brief made before a change still reaches the new agent", async () => {
+    const claudeCalls: Call[] = [];
+    const r = await rig(
+      (_ctx, call) =>
+        String(call.params.prompt).includes("Write a short brief")
+          ? { result: "done", data: { finalMessage: "BRIEF", sessionId: "brief-1" } }
+          : reply("pi answer", "p-1"),
+      PI_MODELS,
+      PI_EFFORTS,
+      "pi",
+      [claude(() => reply("claude answer", "c-1"), claudeCalls)],
+    );
+    const chat = await r.chat({ model: "p", effort: "low", effortDefault: "low" });
+    await r.say(chat, "one");
+    await r.round(chat);
+    await send(r, chat, "/new add docs");
+    // The brief is made by a round with nothing to answer.
+    expect((await r.round(chat)).result).toBe("done");
+    expect(r.calls).toHaveLength(2);
+    expect(r.calls[1]?.params.resumeSession).toBe("p-1");
+    await act(r, chat, "claude");
+    await r.say(chat, "go");
+    await r.round(chat);
+
+    expect(claudeCalls).toHaveLength(1);
+    const prompt = String(claudeCalls[0]?.params.prompt);
+    expect(prompt).toContain("BRIEF");
+    expect(prompt).toContain("Goal for this session: add docs");
+  });
+
+  test("the transcript starts at the session in force after an earlier change had a reply", async () => {
+    const claudeCalls: Call[] = [];
+    const codexCalls: Call[] = [];
+    const r = await rig(() => reply("pi answer", "p-1"), PI_MODELS, PI_EFFORTS, "pi", [
+      claude(() => reply("claude answer", "c-1"), claudeCalls),
+      fakeHarness("codex", () => reply("codex answer", "x-1"), codexCalls, {
+        list: ["x"],
+        default: "x",
+        windows: { x: 100_000 },
+      }),
+    ]);
+    const chat = await r.chat({ model: "p", effort: "low", effortDefault: "low" });
+    await r.say(chat, "one");
+    await r.round(chat);
+    await act(r, chat, "claude");
+    await r.say(chat, "two");
+    await r.round(chat);
+    await act(r, chat, "codex");
+    await r.say(chat, "three");
+    await r.round(chat);
+
+    expect(codexCalls).toHaveLength(1);
+    const prompt = String(codexCalls[0]?.params.prompt);
+    expect(prompt).toContain("Person:\ntwo");
+    expect(prompt).toContain("Assistant:\nclaude answer");
+    expect(prompt).not.toContain("Person:\none");
+    expect(prompt).not.toContain("pi answer");
+  });
+
+  test("a handover brief of an earlier change does not ride on a later change", async () => {
+    const claudeCalls: Call[] = [];
+    const codexCalls: Call[] = [];
+    const long = "a ".repeat(2000).trim();
+    let piCalls = 0;
+    const r = await rig(
+      (_ctx, call) => {
+        piCalls += 1;
+        return String(call.params.prompt).includes("Write a short brief")
+          ? { result: "done", data: { finalMessage: "FIRST BRIEF", sessionId: "b-1" } }
+          : reply("pi answer", "p-1");
+      },
+      PI_MODELS,
+      PI_EFFORTS,
+      "pi",
+      [
+        claude(() => reply("claude answer", "c-1"), claudeCalls, {
+          list: ["c"],
+          default: "c",
+          windows: { c: 40 },
+        }),
+        fakeHarness("codex", () => reply("codex answer", "x-1"), codexCalls, {
+          list: ["x"],
+          default: "x",
+          windows: { x: 100_000 },
+        }),
+      ],
+    );
+    const chat = await r.chat({ model: "p", effort: "low", effortDefault: "low" });
+    await r.say(chat, long);
+    await r.round(chat);
+    await act(r, chat, "claude");
+    // The long pi session is handed over as a brief made by pi.
+    expect((await r.round(chat)).result).toBe("done");
+    expect(claudeCalls).toHaveLength(0);
+    expect(piCalls).toBe(2);
+    const briefLine = readChat(r.store, chat).entries.find((entry) => entry.toolName === "/agent");
+    expect(briefLine).toMatchObject({ input: "claude", output: "FIRST BRIEF" });
+    await act(r, chat, "codex");
+    await r.say(chat, "next");
+    await r.round(chat);
+
+    expect(codexCalls).toHaveLength(1);
+    const prompt = String(codexCalls[0]?.params.prompt);
+    expect(prompt).toContain(long);
+    expect(prompt).not.toContain("FIRST BRIEF");
+  });
+
+  test("a change to an agent with no one-time permission says a question can only be refused once", async () => {
+    const radianCalls: Call[] = [];
+    const r = await rig(() => reply("pi", "p-1"), PI_MODELS, PI_EFFORTS, "pi", [
+      fakeHarness("radian", () => reply("radian", "r-1"), radianCalls, PI_MODELS, undefined, {
+        oneTimePermissions: false,
+      }),
+    ]);
+    const chat = await r.chat();
+    const line = await act(r, chat, "radian");
+    expect(String(line.value)).toContain("now uses agent radian");
+    expect(String(line.value)).toContain("refused once");
   });
 
   test("a closed chat does not offer it and refuses it; an unknown agent is refused", async () => {
@@ -732,10 +912,11 @@ describe("chat:agent", () => {
 
     expect(r.calls).toHaveLength(2);
     expect(r.calls[1]?.params.resumeSession).toBeUndefined();
+    // The session in force is claude's, so only its stretch is handed over.
     const prompt = String(r.calls[1]?.params.prompt);
     expect(prompt).toContain("Person:\ntwo");
     expect(prompt).toContain("Assistant:\nclaude answer");
-    expect(prompt).toContain("Person:\none");
-    expect(prompt).toContain("Assistant:\npi answer");
+    expect(prompt).not.toContain("Person:\none");
+    expect(prompt).not.toContain("pi answer");
   });
 });

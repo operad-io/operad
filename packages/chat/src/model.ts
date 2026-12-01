@@ -1659,13 +1659,15 @@ export function sessionHoldsPrivate(messages: readonly Message[], facts: readonl
 /** The goal of the latest `/new`, when it had one and no brief has been recorded for it yet. */
 export function briefDue(
   facts: readonly PluginFact[],
-): { readonly goal: string; readonly from: string | undefined; readonly sequence: number } | undefined {
-  let due: { readonly goal: string; readonly from: string | undefined; readonly sequence: number } | undefined;
+): { readonly goal: string; readonly from: string | undefined; readonly agent: string | undefined; readonly sequence: number } | undefined {
+  let due: { readonly goal: string; readonly from: string | undefined; readonly agent: string | undefined; readonly sequence: number } | undefined;
   for (const fact of facts) {
     if (fact.type === NEW_FACT) {
       const goal = typeof fact.data.goal === "string" ? fact.data.goal.trim() : "";
       const from = typeof fact.data.from === "string" && fact.data.from.length > 0 ? fact.data.from : undefined;
-      due = goal.length === 0 ? undefined : { goal, from, sequence: fact.sequence };
+      const agent =
+        typeof fact.data.agent === "string" && fact.data.agent.length > 0 ? fact.data.agent : undefined;
+      due = goal.length === 0 ? undefined : { goal, from, agent, sequence: fact.sequence };
     } else if (fact.type === BRIEF_FACT) {
       due = undefined;
     }
@@ -1674,14 +1676,24 @@ export function briefDue(
 }
 
 /**
- * The text the new session starts with: the brief of the latest `/new`, until
- * a reply has been written after it. Undefined when the latest `/new` had no goal.
+ * The text the new session starts with: the brief of the latest `/new`, or the
+ * handover brief of the change in force, until a reply has been written after
+ * it. Undefined when that session starts with no brief.
  */
 export function briefToCarry(messages: readonly Message[], facts: readonly PluginFact[]): string | undefined {
+  const start = sessionStart(facts);
+  const since = sinceSessionInForce(facts, messages);
+  const newAt = lastNewAt(facts);
   let found: PluginFact | undefined;
   for (const fact of facts) {
-    if (fact.type === NEW_FACT) found = undefined;
-    else if (fact.type === BRIEF_FACT) found = fact;
+    if (fact.type !== BRIEF_FACT) continue;
+    const forSequence = typeof fact.data.forSequence === "number" ? fact.data.forSequence : undefined;
+    // An older fact recorded no sequence: it belongs to the latest `/new`.
+    const belongs =
+      forSequence === undefined
+        ? fact.sequence > newAt
+        : forSequence === start.sequence || forSequence === since;
+    if (belongs) found = fact;
   }
   if (found === undefined) return undefined;
   const at = found.sequence;
@@ -1708,6 +1720,36 @@ export interface AgentHandover {
 }
 
 /**
+ * The sequence of the boundary that began the conversation in force: the last
+ * `/new`, or a change of agent that its new agent answered. A change whose
+ * agent never replied did not start a session, so the boundary before it stays
+ * in force.
+ */
+function sinceSessionInForce(facts: readonly PluginFact[], messages: readonly Message[]): number {
+  const boundaries = facts.filter((fact) => fact.type === NEW_FACT || fact.type === AGENT_FACT);
+  let since = -1;
+  for (let index = 0; index < boundaries.length; index += 1) {
+    const boundary = boundaries[index];
+    if (boundary === undefined) continue;
+    if (boundary.type === NEW_FACT) {
+      since = boundary.sequence;
+      continue;
+    }
+    const next = boundaries[index + 1]?.sequence ?? Number.POSITIVE_INFINITY;
+    const to = typeof boundary.data.to === "string" ? boundary.data.to : "";
+    const replied = messages.some(
+      (message) =>
+        message.role === "assistant" &&
+        message.sequence > boundary.sequence &&
+        message.sequence < next &&
+        message.from.via === to,
+    );
+    if (replied) since = boundary.sequence;
+  }
+  return since;
+}
+
+/**
  * The labelled transcript of the chat's messages after `since`, verbatim, with
  * the messages still unanswered left to the prompt that follows it.
  */
@@ -1716,19 +1758,21 @@ function handoverTranscript(
   since: number,
   pending: ReadonlySet<string>,
 ): string {
-  const said = messages.filter(
-    (message) =>
-      message.sequence > since &&
-      (message.role === "user" || message.role === "assistant") &&
-      !(message.role === "user" && pending.has(message.id)),
-  );
-  return said.length === 0
+  const blocks: string[] = [];
+  for (const message of messages) {
+    if (message.sequence <= since) continue;
+    if (message.role !== "user" && message.role !== "assistant") continue;
+    if (message.role === "user" && pending.has(message.id)) continue;
+    const said = [message.text, attachmentLines(message, new Set())]
+      .filter((part) => part.length > 0)
+      .join("\n\n");
+    // A message with only a withdrawn or empty body adds no empty block.
+    if (said.length === 0) continue;
+    blocks.push(`${message.role === "assistant" ? "Assistant" : "Person"}:\n${said}`);
+  }
+  return blocks.length === 0
     ? ""
-    : [
-        "[Earlier conversation in this chat]",
-        ...said.map((message) => `${message.role === "assistant" ? "Assistant" : "Person"}:\n${message.text}`),
-        "[End of earlier conversation]",
-      ].join("\n\n");
+    : ["[Earlier conversation in this chat]", ...blocks, "[End of earlier conversation]"].join("\n\n");
 }
 
 /**
@@ -1757,20 +1801,20 @@ export function agentHandover(
     return undefined;
   }
   if (facts.some((fact) => fact.type === BRIEF_FACT && fact.sequence > start.sequence)) return undefined;
-  // The session in force is the one before the first of a run of changes since
-  // the last `/new`; a change that had no reply does not start a new one.
-  const sinceNew = lastNewAt(facts);
+  // The session in force is the one the chat was in before this run of changes;
+  // a change that no new agent answered did not start another.
+  const since = sinceSessionInForce(facts, messages);
   let lastReply: Message | undefined;
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
-    if (message === undefined || message.sequence <= sinceNew) break;
+    if (message === undefined || message.sequence <= since) break;
     if (message.sequence >= start.sequence) continue;
     if (message.role === "assistant") {
       lastReply = message;
       break;
     }
   }
-  const firstChange = facts.find((fact) => fact.type === AGENT_FACT && fact.sequence > sinceNew);
+  const firstChange = facts.find((fact) => fact.type === AGENT_FACT && fact.sequence > since);
   const firstFrom =
     firstChange !== undefined && typeof firstChange.data.from === "string" && firstChange.data.from.length > 0
       ? firstChange.data.from
@@ -1779,7 +1823,7 @@ export function agentHandover(
   const fromAgent = lastReply?.from.via || firstFrom || changeFrom;
   const fromSession = (fromAgent === undefined ? undefined : chat?.session?.[fromAgent]) ?? lastReply?.session;
   const pending = new Set(unanswered(messages, facts).map((message) => message.id));
-  const text = handoverTranscript(messages, sinceNew, pending);
+  const text = handoverTranscript(messages, since, pending);
   return { sequence: start.sequence, fromAgent, fromSession, to, text };
 }
 
@@ -1857,7 +1901,10 @@ export function deliveriesToCarry(
 ): readonly (Message & { readonly delivery: DeliveryData })[] {
   const started = new Map<string, number>();
   for (const fact of facts) {
-    if (fact.type === RUN_FACT && typeof fact.data.runId === "string") started.set(fact.data.runId, fact.sequence);
+    if (fact.type !== RUN_FACT || typeof fact.data.runId !== "string") continue;
+    // A run that goes another round records its fact again after a change of
+    // agent; its prompt still carried what was there when the run first began.
+    if (!started.has(fact.data.runId)) started.set(fact.data.runId, fact.sequence);
   }
   let seen = lastNewAt(facts);
   for (const message of messages) {

@@ -339,7 +339,7 @@ function chatArgs(
         type: "string",
         ...(harnesses.length === 0 ? {} : { enum: [...harnesses] }),
         ...(fallback === undefined ? {} : { default: fallback }),
-        description: "Which agent answers in this chat; it cannot change later.",
+        description: "Which agent answers in this chat; it can be changed later with /agent.",
       },
       model: {
         type: "string",

@@ -239,3 +239,51 @@ test("a claude chat keeps its worker between replies and closes it with the chat
   expect(await waitGone(pid)).toBe(true);
   expect(readKeptWorkers(home, "claude")).toEqual([]);
 });
+
+test("a change of agent ends the kept worker of the agent it leaves", async () => {
+  const home = mkdtempSync(join(tmpdir(), "ck-change-"));
+  roots.push(home);
+  const work = join(home, "work");
+  mkdirSync(work, { recursive: true });
+  process.env["FAKE_KEEP_RECORD"] = join(home, "inputs.jsonl");
+  const store = new MemoryPluginStore({ root: join(home, "store") });
+  const registry = new PluginRegistry(
+    [
+      createChatPlugin(),
+      createPiHarnessPlugin({ command: process.execPath, args: [FAKE], keepMs: 60_000 }),
+      createClaudeHarnessPlugin({ command: process.execPath, args: [CLAUDE_FAKE], keepMs: 60_000 }),
+    ],
+    { home, cwd: work, store, onLog: () => undefined },
+  );
+  const chat = await createChat(store, { harness: "pi", cwd: work, title: "Kept" }, "test");
+  await store.append({
+    type: MESSAGE_FACT,
+    object: chatRef(chat),
+    cause: "test",
+    data: {
+      id: newMessageId(),
+      role: "user",
+      from: { via: "cli", id: "tester" },
+      text: "first",
+      attachments: [],
+      source: { kind: "cli", ref: null },
+    },
+  });
+  const object = await store.get("chat", chat);
+  if (object === undefined) throw new Error("no chat");
+  expect((await registry.runStep("chat/reply", {}, {
+    runId: "run-1",
+    object: { type: "chat", id: chat, data: object.data },
+    params: null,
+    signal: new AbortController().signal,
+  })).result).toBe("done");
+  const pid = readKeptWorkers(home, "pi")[0]?.pid ?? 0;
+  expect(pid).toBeGreaterThan(1);
+
+  await registry.runAction("chat/agent", { agent: "claude" }, {
+    object: { type: "chat", id: chat, data: object.data },
+    actor: { via: "cli", id: "me" },
+  });
+  expect(await waitGone(pid)).toBe(true);
+  expect(readKeptWorkers(home, "pi")).toEqual([]);
+});

@@ -409,7 +409,7 @@ function chatArgs(
       agent: {
         type: "string",
         enum: [...CHAT_HARNESSES],
-        description: "Which agent answers in this chat; the first loaded one when left out. It cannot change later.",
+        description: "Which agent answers in this chat; the first loaded one when left out. It can be changed later with /agent.",
       },
       model: {
         type: "string",

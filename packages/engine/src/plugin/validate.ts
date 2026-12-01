@@ -1177,7 +1177,8 @@ function normalizeCapabilities(value: unknown, kind: string, at: string): Harnes
       key !== "backgroundModel" &&
       key !== "loadsSkills" &&
       key !== "takesMessagesMidRun" &&
-      key !== "accessLevels"
+      key !== "accessLevels" &&
+      key !== "oneTimePermissions"
     ) {
       throw new PluginError(`${at}: capabilities.${key}: not a capability`);
     }
@@ -1187,6 +1188,7 @@ function normalizeCapabilities(value: unknown, kind: string, at: string): Harnes
     loadsSkills?: boolean;
     takesMessagesMidRun?: boolean;
     accessLevels?: readonly string[];
+    oneTimePermissions?: boolean;
   } = {};
   const backgroundModel = value["backgroundModel"];
   if (backgroundModel !== undefined) {
@@ -1202,6 +1204,11 @@ function normalizeCapabilities(value: unknown, kind: string, at: string): Harnes
     }
     if (capability === true) result[key] = true;
   }
+  const oneTime = value["oneTimePermissions"];
+  if (oneTime !== undefined && typeof oneTime !== "boolean") {
+    throw new PluginError(`${at}: capabilities.oneTimePermissions: must be a boolean`);
+  }
+  if (oneTime === false) result.oneTimePermissions = false;
   const levels = value["accessLevels"];
   if (levels !== undefined) {
     if (!Array.isArray(levels) || !levels.every((level) => typeof level === "string" && level.length > 0)) {

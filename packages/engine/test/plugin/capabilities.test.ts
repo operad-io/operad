@@ -79,6 +79,23 @@ describe("harness capabilities", () => {
     ).toEqual({});
   });
 
+  test("an agent step that cannot enforce a one-time permission shows it as a capability", () => {
+    const plugin = definePlugin({
+      name: "a",
+      kind: "harness",
+      version: "0.0.1",
+      steps: [
+        {
+          name: "agent",
+          grants: false,
+          results: ["done"],
+          run: () => ({ result: "done", data: {} }),
+        },
+      ],
+    });
+    expect(registryOf(plugin).loadedCapabilities()).toEqual({ a: { oneTimePermissions: false } });
+  });
+
   test("a capability only a harness has is refused on another kind", () => {
     expect(() =>
       registryOf(

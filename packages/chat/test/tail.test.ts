@@ -566,6 +566,95 @@ describe("chat transcript: after, mark and tail", () => {
     expect(readChat(r.store, chat).entries.some((entry) => entry.text === "half from pi")).toBe(true);
   });
 
+  test("a kept reply of the old agent does not name its model as the new agent's", async () => {
+    const r = await rig(() => reply("x"), undefined, undefined, "claude");
+    const chat = await r.chat();
+    const run = "run-pi-model-keep";
+    await r.store.append({ type: RUN_FACT, object: { type: "chat", id: chat }, cause: "test", data: { runId: run, agent: "pi" } });
+    await r.store.append({
+      type: MESSAGE_FACT,
+      object: { type: "chat", id: chat },
+      cause: "test",
+      data: {
+        id: "m-pi-old",
+        role: "assistant",
+        from: { via: "pi", id: "pi" },
+        text: "old answer",
+        attachments: [],
+        source: { kind: "pi", ref: null },
+        runId: run,
+        replyTo: [],
+        model: "old-pi-model",
+      },
+    });
+    const object = await r.store.get("chat", chat);
+    if (object === undefined) throw new Error("no chat");
+    const kept = await r.registry.runStep("chat/keep", {}, {
+      runId: run,
+      object: { type: "chat", id: chat, data: object.data },
+      params: null,
+      signal: new AbortController().signal,
+    });
+    expect(kept.result).toBe("done");
+    const data = (await r.store.get("chat", chat))?.data;
+    expect(data?.lastModel).toBeUndefined();
+  });
+
+  test("a kept reply after a change records every item of the new agent's log, not the run's earlier entries", async () => {
+    const r = await rig(() => reply("x"), undefined, undefined, "claude");
+    const chat = await r.chat();
+    await r.say(chat, "go");
+    const run = "run-change-keep";
+    await r.store.append({ type: RUN_FACT, object: { type: "chat", id: chat }, cause: "test", data: { runId: run, agent: "pi" } });
+    await r.store.append({
+      type: ENTRY_FACT,
+      object: { type: "chat", id: chat },
+      cause: "test",
+      data: { runId: run, kind: "text", text: "old pi words" },
+    });
+    // The brief line has the same run but is not in the new agent's log.
+    await r.store.append({
+      type: ENTRY_FACT,
+      object: { type: "chat", id: chat },
+      cause: "test",
+      data: {
+        runId: run,
+        kind: "tool",
+        callId: `brief:${run}`,
+        toolName: "/agent",
+        input: "claude",
+        result: "done",
+        startedAt: 1,
+        durationMs: 1,
+        output: null,
+        error: null,
+      },
+    });
+    await r.store.append({ type: RUN_FACT, object: { type: "chat", id: chat }, cause: "test", data: { runId: run, agent: "claude" } });
+    const path = agentLogPath(r.store.root, "claude", run);
+    mkdirSync(join(path, ".."), { recursive: true });
+    writeFileSync(
+      path,
+      text([
+        { type: "text_end", text: "claude finished words" },
+        { type: "tool_execution_start", toolCallId: "c1", toolName: "Bash", input: "ls", at: 1_000 },
+        { type: "tool_execution_end", toolCallId: "c1", toolName: "Bash", isError: false, durationMs: 9 },
+      ]),
+    );
+    const object = await r.store.get("chat", chat);
+    if (object === undefined) throw new Error("no chat");
+    const kept = await r.registry.runStep("chat/keep", {}, {
+      runId: run,
+      object: { type: "chat", id: chat, data: object.data },
+      params: null,
+      signal: new AbortController().signal,
+    });
+    expect(kept.result).toBe("done");
+    const entries = readChat(r.store, chat).entries.filter((entry) => entry.runId === run);
+    expect(entries.some((entry) => entry.text === "claude finished words")).toBe(true);
+    expect(entries.some((entry) => entry.kind === "tool" && entry.callId === "c1")).toBe(true);
+  });
+
   test("a large unfinished line is read once, not at every poll", async () => {
     const r = await rig(() => reply("x"));
     const path = logIn(r, "run-partial");
