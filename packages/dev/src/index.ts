@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import pkg from "../package.json" with { type: "json" };
 import { definePlugin } from "@operad-io/engine";
 import { WORKTREE_EVENT } from "@operad-io/chat";
-import { PLAN_FILTERS, REPO_FILTERS, TASK_FILTERS } from "./model.ts";
+import { PLAN_FILTERS, PLAN_INDEX_VALUES, REPO_FILTERS, TASK_FILTERS, TASK_INDEX_VALUES } from "./model.ts";
 import devFlow from "../flows/dev.flow.ts";
 import chatWorktreeFlow from "../flows/chat-worktree.flow.ts";
 import { actions } from "./actions.ts";
@@ -43,13 +43,15 @@ export function createDevPlugin() {
       {
         name: "plan",
         filters: PLAN_FILTERS,
-        index: ["repository"],
+        index: ["repository", "finished", "attention"],
+        indexValues: PLAN_INDEX_VALUES,
         resolve: (ctx, type, id) => resolveDevKey(ctx.store, type, id, ctx.cwd, ctx.scope),
       },
       {
         name: "task",
         filters: TASK_FILTERS,
-        index: ["repository"],
+        index: ["repository", "finished", "phase", "plan", "followupPending", "mergeReportPending"],
+        indexValues: TASK_INDEX_VALUES,
         answeredAutomatically: taskWaitAnsweredAutomatically,
         facts: taskContentFacts,
         resolve: (ctx, type, id) => resolveDevKey(ctx.store, type, id, ctx.cwd, ctx.scope),

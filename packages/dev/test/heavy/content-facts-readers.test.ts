@@ -12,7 +12,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { changeOfPutFact, isPutFact, OBJECT_CHANGE_FACT } from "@operad-io/engine";
 import { ANSWER_FACT, OUTCOME_FACT, REVIEW_FACT, taskContentFacts } from "../../src/content-facts.ts";
-import { taskData } from "../../src/model.ts";
+import { TASK_INDEX_VALUES, taskData } from "../../src/model.ts";
 import { getTask } from "../../src/service.ts";
 import { metrics, taskViews } from "../../src/views.ts";
 import { changeBytes, FIXTURE_NOW, openFixture, renderFixture, writeFixture, type Written } from "../content-facts-fixture.ts";
@@ -121,11 +121,16 @@ describe("the sections that read a task's history", () => {
       model: "fact-model",
       findings: [{ file: "src/c.ts", line: 1, severity: "major", summary: "From the fact.", trigger: "t" }],
     };
-    store.declare("task", ["repository"], () => [
-      { type: ANSWER_FACT, data: { attempt: 3, finalMessage: "from the fact" } },
-      { type: REVIEW_FACT, data: { attempt: 3, round: 3, record: fromFact } },
-      { type: OUTCOME_FACT, data: { attempt: 3, verify: "fail", integration: null } },
-    ]);
+    store.declare(
+      "task",
+      ["repository", "finished", "phase", "plan", "followupPending", "mergeReportPending"],
+      () => [
+        { type: ANSWER_FACT, data: { attempt: 3, finalMessage: "from the fact" } },
+        { type: REVIEW_FACT, data: { attempt: 3, round: 3, record: fromFact } },
+        { type: OUTCOME_FACT, data: { attempt: 3, verify: "fail", integration: null } },
+      ],
+      TASK_INDEX_VALUES,
+    );
     store.put(
       "task",
       key,
@@ -142,7 +147,12 @@ describe("the sections that read a task's history", () => {
       },
       "dev:verify",
     );
-    store.declare("task", ["repository"], taskContentFacts);
+    store.declare(
+      "task",
+      ["repository", "finished", "phase", "plan", "followupPending", "mergeReportPending"],
+      taskContentFacts,
+      TASK_INDEX_VALUES,
+    );
     // The next attempt begins; the object's own data no longer holds attempt 3,
     // which only the history tells.
     const after = taskData((await getTask(store, key)).data);

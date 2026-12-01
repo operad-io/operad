@@ -264,10 +264,12 @@ export async function repositoryMetrics(
   const name = repositoryData(repository.data).name;
   const dayStart = Math.floor(now / DAY) * DAY;
   const since = dayStart - 6 * DAY;
-  const tasks = (await listAll(ctx.store, "task")).filter((object) => {
-    const data = taskData(object.data);
+  const tasks = (await listAll(ctx.store, "task", {
+    repository: name,
+    phase: "merged",
+  })).filter((object) => {
     // A merged task was last written at or after its merge.
-    return data.repository === name && data.phase === "merged" && object.at >= since;
+    return object.at >= since;
   });
   const merged: MergedTask[] = [];
   for (let index = 0; index < tasks.length; index += BATCH) {

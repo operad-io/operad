@@ -9,7 +9,7 @@ import { Database } from "bun:sqlite";
 import { join } from "node:path";
 import { OBJECT_CHANGE_FACT, SqlitePluginStore, type ObjectData, type ViewContext } from "@operad-io/engine";
 import { taskContentFacts } from "../src/content-facts.ts";
-import { appendRework, taskData, type TaskData } from "../src/model.ts";
+import { appendRework, TASK_INDEX_VALUES, taskData, type TaskData } from "../src/model.ts";
 import { addPlan, addRepository, addTask, findRepository, getTask } from "../src/service.ts";
 import { repositoryMetrics } from "../src/throughput.ts";
 import { metrics, taskViews } from "../src/views.ts";
@@ -95,7 +95,14 @@ export async function writeFixture(options: FixtureOptions = {}): Promise<Writte
     }
   }
   const store = new SqlitePluginStore({ root: storeRoot, clock: () => clock, follow: false });
-  if (options.version2 === undefined) store.declare("task", ["repository"], taskContentFacts);
+  if (options.version2 === undefined) {
+    store.declare(
+      "task",
+      ["repository", "finished", "phase", "plan", "followupPending", "mergeReportPending"],
+      taskContentFacts,
+      TASK_INDEX_VALUES,
+    );
+  }
   const repository = await addRepository(store, { path });
   const plan = await addPlan(store, { repository, slug: "p", title: "P", request: "r" });
   const task = await addTask(store, { plan: plan.id, slug: "one", title: "One", brief: "Do it." });
@@ -132,7 +139,12 @@ export async function writeFixture(options: FixtureOptions = {}): Promise<Writte
 /** Opens a fixture written as version 2 the way dev opens it: the store, then the task type declared. */
 export function openFixture(written: Written, onLog: (message: string) => void): Written {
   const store = new SqlitePluginStore({ root: written.root, follow: false, onLog });
-  store.declare("task", ["repository"], taskContentFacts);
+  store.declare(
+    "task",
+    ["repository", "finished", "phase", "plan", "followupPending", "mergeReportPending"],
+    taskContentFacts,
+    TASK_INDEX_VALUES,
+  );
   return withContext(store, written.root, written.key, written.repository);
 }
 

@@ -147,16 +147,13 @@ export async function collectFollowups(
   store: ObjectStore,
   repository: string,
   settings: DevSettings,
-  knownTasks?: readonly StoredObject[] | undefined,
 ): Promise<string[]> {
-  // A tick that has nothing to collect must not wait for the repository lock.
-  const pending = (knownTasks ?? (await listAll(store, "task", { repository }))).some(
-    (object) => {
-      const task = taskData(object.data);
-      return task.repository === repository && task.followups?.state === "collect";
-    },
-  );
-  if (!pending) return [];
+  // A tick that has nothing to collect reads no task and takes no lock.
+  const pending = await listAll(store, "task", {
+    followupPending: true,
+    repository,
+  });
+  if (pending.length === 0) return [];
   return withRepoLock(store, repository, async (fresh) => {
     // Finish a collection a crash cut short: a follow-up names its tasks.
     const before = await listAll(store, "task", { repository });

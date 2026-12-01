@@ -24,9 +24,11 @@ import {
   dependencyLabel,
   listAll,
   planData,
+  planState,
   priorityIndex,
   storeKey,
   taskData,
+  taskFinished,
   type PlanData,
   type RepositoryData,
   type TaskData,
@@ -46,6 +48,8 @@ import {
   recordPlanStart,
   recordPlanFinishedReported,
   tryRefreshPlanCounts,
+  countedPlanFromOpen,
+  writePlan,
   reopenTask,
   releaseTaskClaim,
 } from "./service.ts";
@@ -550,12 +554,20 @@ async function reportFinishedPlans(
     if (plan.status !== "confirmed" || plan.finishedReported === true) {
       continue;
     }
-    const mine = planTasks(tasks, idOfKey(object.id));
-    if (mine.length === 0) continue;
-    const finished = mine.every((task) => {
-      const phase = taskData(task.data).phase;
-      return phase === "merged" || phase === "cancelled";
-    });
+    const mine = planTasks(tasks, idOfKey(object.id)).filter(
+      (task) => !taskFinished(task.data),
+    );
+    if (mine.length > 0) continue;
+    if (plan.taskCount === 0) continue;
+    const finished =
+      planState(plan) === "finished" ||
+      (await listAll(store, "task", {
+        plan: idOfKey(object.id),
+        repository: plan.repository,
+      })).every((task) => {
+        const phase = taskData(task.data).phase;
+        return phase === "merged" || phase === "cancelled";
+      });
     if (!finished) continue;
     if (!(await recordPlanFinishedReported(store, object.id))) continue;
     writeSchedulerLine(`${idOfKey(object.id)} confirmed -> finished`);
@@ -566,22 +578,17 @@ async function reportFinishedPlans(
  * Ends a run that is still active on a cancelled task. A cancel that could
  * not reach its run (one made where no run control was set) left the run
  * waiting for a person; the task is final, so no person has anything to do.
+ * Only the active runs are read, never the whole history.
  */
 async function endRunsOfCancelledTasks(
   ctx: TickContext,
   runs: NonNullable<TickContext["runLookup"]>,
-  tasks: readonly StoredObject[],
-  repository: string,
 ): Promise<void> {
   if (ctx.runs === undefined) return;
-  const cancelled = new Set(
-    tasksOf(tasks, repository)
-      .filter((object) => taskData(object.data).phase === "cancelled")
-      .map((object) => `task:${object.id}`),
-  );
-  if (cancelled.size === 0) return;
   for (const run of await runs.active()) {
-    if (!cancelled.has(run.object)) continue;
+    if (!run.object.startsWith("task:")) continue;
+    const object = await ctx.store.get("task", run.object.slice(5));
+    if (object === undefined || taskData(object.data).phase !== "cancelled") continue;
     await ctx.runs.cancel(run.runId);
     writeSchedulerLine(`${run.object.slice(5)} cancelled: ended its run ${run.runId}`);
   }
@@ -728,30 +735,41 @@ interface PassSnapshot {
   readonly store: ObjectStore;
   tasks: StoredObject[];
   readonly plans: readonly StoredObject[];
+  /** Finished tasks whose integration result this pass still reports. */
+  readonly mergeReports: readonly StoredObject[];
 }
 
-/** Replaces one repository's tasks in the pass snapshot; other repositories stay as read. */
+/** Adds the finished tasks an open task follows, so its dependencies are known. */
+async function addDependencyTasks(
+  store: ObjectStore,
+  tasks: StoredObject[],
+): Promise<void> {
+  const seen = new Set(tasks.map((object) => object.id));
+  for (const object of [...tasks]) {
+    const task = taskData(object.data);
+    for (const entry of task.after) {
+      const key = dependencyKey(task.repository, entry);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const found = await store.get("task", key);
+      if (found !== undefined) tasks.push(found);
+    }
+  }
+}
+
+/** Replaces one repository's open tasks in the pass snapshot; other repositories stay as read. */
 async function refreshRepositoryTasks(
   snapshot: PassSnapshot,
   repository: string,
 ): Promise<void> {
-  const fresh = await listAll(snapshot.store, "task", { repository });
+  const fresh = await listAll(snapshot.store, "task", { finished: false, repository });
   snapshot.tasks = [
-    ...snapshot.tasks.filter(
-      (object) => taskData(object.data).repository !== repository,
-    ),
+    ...snapshot.tasks.filter((object) => {
+      const task = taskData(object.data);
+      return task.repository !== repository || taskFinished(object.data);
+    }),
     ...fresh,
   ];
-}
-
-/** The versions of a plan's tasks, so an unchanged finished plan is left alone. */
-const planTaskSignatures = new WeakMap<ObjectStore, Map<string, string>>();
-
-function taskSignature(tasks: readonly StoredObject[]): string {
-  return tasks
-    .map((object) => `${object.id}:${object.version}`)
-    .sort()
-    .join("\n");
 }
 
 async function scheduleRepository(
@@ -760,12 +778,7 @@ async function scheduleRepository(
   snapshot: PassSnapshot,
 ): Promise<void> {
   let dirty = false;
-  const initialTasks = tasksOf(snapshot.tasks, repository.name);
   reportSettingsProblem(repository);
-  // A cancelled task's run ends whether or not the settings can be read.
-  if (ctx.runLookup !== undefined) {
-    await endRunsOfCancelledTasks(ctx, ctx.runLookup, initialTasks, repository.name);
-  }
   let settings: DevSettings;
   try {
     settings = await readDevSettings(repository.path);
@@ -820,12 +833,22 @@ async function scheduleRepository(
 
   // Findings that did not fail a review become one follow-up task once the
   // plan has no open task; this runs before a plan can be reported finished.
-  const followupsPending = snapshot.tasks.some((object) => {
-    const task = taskData(object.data);
-    return task.repository === repository.name && task.followups?.state === "collect";
+  const openTasks = tasksOf(snapshot.tasks, repository.name).filter(
+    (task) => !taskFinished(task.data),
+  );
+  const followupsPossible = snapshot.plans.some((object) => {
+    const plan = planData(object.data);
+    if (plan.repository !== repository.name || plan.status !== "confirmed") return false;
+    if (plan.finishedReported === true || plan.taskCount === 0) return false;
+    const id = idOfKey(object.id);
+    return !openTasks.some((task) => taskData(task.data).plan === id);
   });
-  await collectFollowups(ctx.store, repository.name, settings, snapshot.tasks);
-  if (followupsPending) dirty = true;
+  if (
+    followupsPossible &&
+    (await collectFollowups(ctx.store, repository.name, settings)).length > 0
+  ) {
+    dirty = true;
+  }
 
   // A recovered claim changes the store; read the phases again before counting.
   if (dirty) {
@@ -839,7 +862,10 @@ async function scheduleRepository(
   );
   declareStoredFlows(ctx, current);
 
-  dirty = (await reportIntegrationResults(ctx.store, current)) || dirty;
+  const mergeReports = snapshot.mergeReports.filter(
+    (object) => taskData(object.data).repository === repository.name,
+  );
+  dirty = (await reportIntegrationResults(ctx.store, [...current, ...mergeReports])) || dirty;
   await reportFinishedPlans(ctx.store, plans, current);
 
   const planActive = new Map<string, number>();
@@ -1221,34 +1247,34 @@ async function scheduleRepository(
   const final = tasksOf(snapshot.tasks, repository.name);
   const tasksByPlan = new Map<string, StoredObject[]>();
   for (const object of final) {
+    if (taskFinished(object.data)) continue;
     const plan = taskData(object.data).plan;
     const mine = tasksByPlan.get(plan);
     if (mine === undefined) tasksByPlan.set(plan, [object]);
     else mine.push(object);
   }
-  let signatures = planTaskSignatures.get(ctx.store);
-  if (signatures === undefined) {
-    signatures = new Map();
-    planTaskSignatures.set(ctx.store, signatures);
-  }
-
   // Keep each plan's cached counts, and with them its row's mark, current.
   for (const planObject of plans) {
     const id = idOfKey(planObject.id);
     const mine = tasksByPlan.get(id) ?? [];
-    const signature = taskSignature(mine);
-    const changed = signatures.get(planObject.id) !== signature;
-    if (planData(planObject.data).finishedReported === true && !changed) continue;
-    const counted = await tryRefreshPlanCounts(
+    const latest = await getPlan(ctx.store, planObject.id);
+    const planned = planData(latest.data);
+    const counted = countedPlanFromOpen(planned, mine);
+    if (counted !== "recount") {
+      if (counted !== planned) {
+        await writePlan(ctx.store, planObject.id, counted, "dev:refresh-plan");
+      }
+      continue;
+    }
+    const reread = await tryRefreshPlanCounts(
       ctx.store,
-      await getPlan(ctx.store, planObject.id),
+      latest,
       mine,
       schedulerTestHooks.countLock,
     );
     // The other plans would likely wait for the same lock or store: leave them,
     // and this one unrecorded, to a later pass.
-    if (counted === undefined) break;
-    signatures.set(planObject.id, signature);
+    if (reread === undefined) break;
   }
 }
 
@@ -1298,11 +1324,18 @@ export function runScheduler(ctx: TickContext): Promise<void> {
 async function runPass(ctx: TickContext): Promise<void> {
   const repositories = await listRepositories(ctx.store);
   if (repositories.length === 0) return;
+  const tasks = await listAll(ctx.store, "task", { finished: false });
+  await addDependencyTasks(ctx.store, tasks);
   const snapshot: PassSnapshot = {
     store: ctx.store,
-    tasks: await listAll(ctx.store, "task"),
-    plans: await listAll(ctx.store, "plan"),
+    tasks,
+    plans: await listAll(ctx.store, "plan", { attention: true }),
+    mergeReports: await listAll(ctx.store, "task", { mergeReportPending: true }),
   };
+  // A cancelled task's run ends whether or not a repository's settings can be read.
+  if (ctx.runLookup !== undefined) {
+    await endRunsOfCancelledTasks(ctx, ctx.runLookup);
+  }
   await schedulerTestHooks.afterRead?.();
   for (const repository of repositories) {
     try {

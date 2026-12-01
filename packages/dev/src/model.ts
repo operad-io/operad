@@ -105,6 +105,50 @@ export const TASK_FINAL_STATES: readonly string[] = ["merged", "cancelled"];
 /** The plan states that end a plan. */
 export const PLAN_FINAL_STATES: readonly string[] = ["finished", "cancelled"];
 
+/** Whether a task ended; the indexed field the scheduler filters on. */
+export function taskFinished(data: Record<string, unknown>): boolean {
+  return TASK_FINAL_STATES.includes(taskData(data).phase);
+}
+
+/** Whether a plan ended; the indexed field the scheduler filters on. */
+export function planFinished(data: Record<string, unknown>): boolean {
+  return PLAN_FINAL_STATES.includes(planState(planData(data)));
+}
+
+/**
+ * Whether a plan still needs a scheduler pass: it is not cancelled, and either
+ * it has not ended or its end has not been reported yet.
+ */
+export function planNeedsPass(data: Record<string, unknown>): boolean {
+  const plan = planData(data);
+  return plan.status !== "cancelled" && !(planState(plan) === "finished" && plan.finishedReported === true);
+}
+
+/** Whether this task has an integration result the scheduler has not reported. */
+export function taskMergeReportPending(data: Record<string, unknown>): boolean {
+  const task = taskData(data);
+  const attempt = task.attempt;
+  return (
+    task.phase === "merged" &&
+    attempt !== undefined &&
+    task.autoMergeAttempt === attempt.number &&
+    task.mergeReportedAttempt !== attempt.number
+  );
+}
+
+/** The computed index fields of tasks. */
+export const TASK_INDEX_VALUES = {
+  finished: taskFinished,
+  followupPending: (data: Record<string, unknown>): boolean => taskData(data).followups?.state === "collect",
+  mergeReportPending: taskMergeReportPending,
+};
+
+/** The computed index fields of plans. */
+export const PLAN_INDEX_VALUES = {
+  finished: planFinished,
+  attention: planNeedsPass,
+};
+
 export const TASK_FILTERS = [
   {
     name: "active",

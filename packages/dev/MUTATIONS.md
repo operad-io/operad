@@ -1950,3 +1950,15 @@ the row fields.
 | T-0935-M2 | packages/dev/src/rerun.ts | a whole-list rerun ignored the leftover and ran the command a second time | `a check that leaves entries in its temporary directory > a whole-list rerun does not rerun a run that left a leftover` (`packages/dev/test/rerun.test.ts`) |
 | T-0935-M3 | packages/dev/src/rerun.ts | a failed test that passed alone replaced the leftover failure with a pass | `a check that leaves entries in its temporary directory > a failed test that passes alone still leaves the check failed for the leftover` (`packages/dev/test/rerun.test.ts`) |
 | T-0935-M4 | packages/dev/src/rerun.ts | a failed test with no leftover was not rerun alone | `a check that leaves entries in its temporary directory > only a failed test that passes alone is still rerun-passed`, and the two `a failed test that fails again when run alone` rerun tests (`packages/dev/test/rerun.test.ts`) |
+
+## T-0944 — a serve pass reads only the open tasks and plans
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0944-M5 | packages/dev/src/schedule.ts | the pass snapshot read every task instead of only the open ones | `an idle pass and a pass after one write read only the open tasks` (`packages/dev/test/heavy/pass-open-tasks.test.ts`) |
+| T-0944-M6 | packages/dev/src/model.ts | `taskFinished` counted only merged and left cancelled tasks open | `every final task phase is excluded and a reopened task comes back` (`packages/dev/test/heavy/pass-open-tasks.test.ts`) |
+| T-0944-M7 | packages/dev/src/model.ts | a plan that ended but was not reported yet was left out of the pass | `dev scheduling > a finished plan is reported once` (`packages/dev/test/heavy/schedule.test.ts`) |
+| T-0944-M8 | packages/dev/src/model.ts | `mergeReportPending` was never true, so a merged task's integration result was not reported | `dev scheduling > auto merge answers a passed review once and never answers other waits` (`packages/dev/test/heavy/schedule.test.ts`) |
+| T-0944-M9 | packages/dev/src/model.ts | `followupPending` was never true, so marked merged tasks were not collected | `review follow-ups > collects the findings of every round and task, deduplicated, grouped by task, duplicates kept once within a task` (`packages/dev/test/heavy/followups.test.ts`) |
+| T-0944-M10 | packages/dev/src/service.ts | a plan's counts were always recounted from all its tasks instead of its open tasks and cached counts | `an idle pass and a pass after one write read only the open tasks` (`packages/dev/test/heavy/pass-open-tasks.test.ts`) |
+| T-0944-M11 | packages/dev/src/service.ts | a final task write no longer kept the flow label its repository's multiple flows name | `a finished task keeps its flow label > a task cancelled before any tick still names its flow` (`packages/dev/test/heavy/flow-choice.test.ts`) |

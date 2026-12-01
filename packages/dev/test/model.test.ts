@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { appendChange, appendRework, changeClock, briefBody, editBrief, hasRework, planState, renderChanges, parseId, replaceBriefBody, splitBrief, validateSlug, type PlanData } from "../src/model.ts";
+import { appendChange, appendRework, changeClock, briefBody, editBrief, hasRework, planFinished, planState, renderChanges, parseId, replaceBriefBody, splitBrief, taskFinished, validateSlug, type PlanData } from "../src/model.ts";
 import { guardLockHandles, reworkBody, changesBody } from "./support.ts";
 
 guardLockHandles();
@@ -149,6 +149,16 @@ describe("dev model", () => {
     );
     expect(planState(plan({ status: "cancelled" }))).toBe("cancelled");
     expect(planState(plan({ status: "draft" }))).toBe("draft");
+  });
+
+  test("a plan and a task are finished in every final phase", () => {
+    expect(planFinished(plan())).toBe(false);
+    expect(planFinished(plan({ mergedCount: 1, cancelledCount: 1 }))).toBe(true);
+    expect(planFinished(plan({ status: "cancelled" }))).toBe(true);
+    expect(taskFinished({ phase: "merged" })).toBe(true);
+    expect(taskFinished({ phase: "cancelled" })).toBe(true);
+    expect(taskFinished({ phase: "ready" })).toBe(false);
+    expect(taskFinished({ phase: "waiting" })).toBe(false);
   });
 });
 

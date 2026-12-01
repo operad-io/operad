@@ -77,9 +77,8 @@ export async function devStanding(ctx: StandingContext): Promise<readonly Standi
     string,
     { titles: string[]; tasks: { type: string; id: string }[]; byDev: boolean; chats: Set<string> }
   >();
-  for (const object of await listAll(ctx.store, "task")) {
+  for (const object of await listAll(ctx.store, "task", { phase: "proposed" })) {
     const task = taskData(object.data);
-    if (task.phase !== "proposed") continue;
     const planKey = storeKey(task.repository, task.plan);
     const plan = await ctx.store.get("plan", planKey);
     if (plan !== undefined && planData(plan.data).status === "draft") {

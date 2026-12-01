@@ -21,7 +21,9 @@ import { openWaitHandleCount as openLockHandleCount } from "@operad-io/engine/pl
 import {
   appendRework,
   listAll,
+  PLAN_INDEX_VALUES,
   splitBrief,
+  TASK_INDEX_VALUES,
   taskData,
   type TaskPhase,
 } from "../src/model.ts";
@@ -85,7 +87,18 @@ export async function makeGitRepository(
 export function storeAt(path: string): SqlitePluginStore {
   const store = new SqlitePluginStore({ root: join(path, "store") });
   // The registry declares it so in a real home; a test store does the same.
-  store.declare("task", ["repository"], taskContentFacts);
+  store.declare(
+    "task",
+    ["repository", "finished", "phase", "plan", "followupPending", "mergeReportPending"],
+    taskContentFacts,
+    TASK_INDEX_VALUES,
+  );
+  store.declare(
+    "plan",
+    ["repository", "finished", "attention"],
+    undefined,
+    PLAN_INDEX_VALUES,
+  );
   return store;
 }
 

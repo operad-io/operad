@@ -38,8 +38,6 @@ import {
   type PlanCostTotals,
   isIntegrating,
   planState,
-  PLAN_FINAL_STATES,
-  TASK_FINAL_STATES,
   PRIORITIES,
   repositoryData,
   storeKey,
@@ -63,7 +61,8 @@ import {
   type PlanActionName,
   type TaskActionName,
 } from "./refusals.ts";
-import { DEFAULT_DEV_SETTINGS, DEV_SETTINGS_SCHEMA } from "./settings.ts";
+import { DEFAULT_DEV_SETTINGS, DEV_SETTINGS_SCHEMA, readDevSettings } from "./settings.ts";
+import { flowNamesOf } from "./project-flows.ts";
 
 /** An optional way for the dev plugin to ask the kernel to cancel a run. */
 export interface DevRunControl {
@@ -175,19 +174,11 @@ async function openCounts(
   readonly openTasks: number;
   readonly activeTasks: number;
 }> {
-  const plans = (await listAll(store, PLAN_TYPE)).filter(
-    (object) => planData(object.data).repository === name,
-  );
-  const tasks = (await listAll(store, TASK_TYPE)).filter(
-    (object) => taskData(object.data).repository === name,
-  );
+  const plans = await listAll(store, PLAN_TYPE, { finished: false, repository: name });
+  const tasks = await listAll(store, TASK_TYPE, { finished: false, repository: name });
   return {
-    openPlans: plans.filter(
-      (object) => !PLAN_FINAL_STATES.includes(planState(planData(object.data))),
-    ).length,
-    openTasks: tasks.filter(
-      (object) => !TASK_FINAL_STATES.includes(taskData(object.data).phase),
-    ).length,
+    openPlans: plans.length,
+    openTasks: tasks.length,
     activeTasks: tasks.filter((object) => isActiveTask(taskData(object.data))).length,
   };
 }
@@ -627,10 +618,7 @@ async function assertNoOpenTasks(
   store: ObjectStore,
   name: string,
 ): Promise<void> {
-  const open = (await listAll(store, TASK_TYPE)).filter((object) => {
-    const task = taskData(object.data);
-    return task.repository === name && isOpenTask(task);
-  });
+  const open = await listAll(store, TASK_TYPE, { finished: false, repository: name });
   if (open.length > 0) {
     throw new DevError(
       "repo",
@@ -675,10 +663,7 @@ async function tasksOfPlan(
 ): Promise<readonly StoredObject[]> {
   const repository = keyRepository(planKey);
   const plan = idOfKey(planKey);
-  return (await allTasks(store)).filter((object) => {
-    const task = taskData(object.data);
-    return task.repository === repository && task.plan === plan;
-  });
+  return listAll(store, TASK_TYPE, { plan, repository });
 }
 
 /**
@@ -737,7 +722,7 @@ function markWaiting<T extends PlanData | TaskData>(data: T, waits: boolean): T 
   return next as unknown as T;
 }
 
-async function writePlan(
+export async function writePlan(
   store: ObjectStore,
   id: string,
   data: PlanData,
@@ -765,6 +750,25 @@ async function writeTask(
   return putTaskKeepingPlanCost(store, id, data, cause);
 }
 
+/** The flow a final task names, when its repository defines more than one. */
+async function finalFlowShown(
+  store: ObjectStore,
+  data: TaskData,
+): Promise<string | undefined> {
+  if (isOpenTask(data) || data.flowShown !== undefined) return data.flowShown;
+  try {
+    const repository = await store.get(REPOSITORY_TYPE, data.repository);
+    if (repository === undefined) return undefined;
+    const path = repositoryData(repository.data).path;
+    const names = flowNamesOf(path, await readDevSettings(path));
+    if (names.length <= 1) return undefined;
+    const plan = await store.get(PLAN_TYPE, storeKey(data.repository, data.plan));
+    return data.flow ?? (plan === undefined ? undefined : planData(plan.data).flow) ?? "default";
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Writes a task and, when its cost share changed, moves its plan's running
  * cost total by the difference in the same operation. A plan stored before the
@@ -777,15 +781,17 @@ export async function putTaskKeepingPlanCost(
   cause: string,
 ): Promise<StoredObject> {
   const before = await store.get(TASK_TYPE, id);
+  const shown = await finalFlowShown(store, data);
+  const next: TaskData = shown === data.flowShown ? data : { ...data, flowShown: shown };
   const written = await store.put(
     TASK_TYPE,
     id,
-    markWaiting(data, data.phase === "proposed"),
+    markWaiting(next, next.phase === "proposed"),
     cause,
   );
   const previous = before === undefined ? undefined : taskData(before.data);
   const a = previous === undefined ? undefined : taskCostShare(previous);
-  const b = taskCostShare(data);
+  const b = taskCostShare(next);
   if (a?.micros === b?.micros && a?.quality === b?.quality) return written;
   const plan = await store.get(PLAN_TYPE, storeKey(data.repository, data.plan));
   if (plan === undefined) return written;
@@ -941,6 +947,39 @@ function countedPlan(data: PlanData, tasks: readonly StoredObject[]): PlanData |
     ...(taskCount > 0 && mergedCount + cancelledCount === taskCount
       ? {}
       : { finishedReported: false }),
+  };
+}
+
+/** The plan counts a pass can take from its open tasks and the counts it cached. */
+export function countedPlanFromOpen(
+  data: PlanData,
+  openTasks: readonly StoredObject[],
+): PlanData | "recount" {
+  // A stored count that the open tasks do not add up to may be stale: recount
+  // the whole plan then, as a task that ended without refreshing it needs.
+  if (data.mergedCount + data.cancelledCount + openTasks.length !== data.taskCount) {
+    return "recount";
+  }
+  const activeCount = openTasks.filter((object) => isActiveTask(taskData(object.data))).length;
+  const waitingCount = openTasks.filter((object) => needsPerson(taskData(object.data))).length;
+  const flowHeld = openTasks
+    .map((object) => taskData(object.data))
+    .find((task) => task.phase === "ready" && task.flowHeld !== undefined)?.flowHeld;
+  const finished = data.taskCount > 0 && data.mergedCount + data.cancelledCount === data.taskCount;
+  if (
+    data.flowHeld === flowHeld &&
+    (data.activeCount ?? 0) === activeCount &&
+    (data.waitingCount ?? 0) === waitingCount &&
+    (finished || data.finishedReported !== true)
+  ) {
+    return data;
+  }
+  return {
+    ...data,
+    activeCount,
+    waitingCount,
+    flowHeld,
+    ...(finished ? {} : { finishedReported: false }),
   };
 }
 
