@@ -806,3 +806,11 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 |---|---|---|---|
 | T-0873-M12 | packages/cli/test/shipped-guides.test.ts | a word after `operad` at the start of a code span was no longer a command | `the guides operad ships > a command is told from the word operad in a sentence` |
 | T-0873-M13 | packages/cli/test/shipped-guides.test.ts | the kernel's verbs were left out of the commands looked for | `the guides operad ships > every verb of the command line is a command outside a code span too` |
+
+## T-0890 — a bot proposes plugin switches and settings
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0890-M12 | packages/cli/src/main.ts | the command line switched no plugin for an approval | `a plugin change a bot's chat proposes > approved from the command line, with the plugins it needs, they are all turned on` |
+| T-0890-M13 | packages/cli/src/main.ts | opening a home did not share what each plugin needs | `a plugin change a bot's chat proposes > the tools server a harness starts names the plugins that are turned on with one` |
+| T-0890-M14 | packages/cli/src/main.ts | serve did not tell an approval that its install failed | `an approved switch in serve > is confirmed, says an install goes on, and tells one that failed` |

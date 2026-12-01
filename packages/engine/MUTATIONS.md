@@ -1820,3 +1820,14 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | T-0891-M21 | packages/engine/src/plugin/registry.ts | a source was not given the efforts of a harness | `Setup Operad Bot in the first chat (ADR 0030 D18) > a bot with no agent and an effort claude lists opens on a signed-in claude, past a signed-out pi` (`packages/bot/test/first-chat.test.ts`) |
 
 | T-0901-M5 | packages/engine/src/plugin/registry.ts | a waiting run's item offered an action declared `offeredOnWaits: false` | `plugin registry > an action declared off waits is left out of a waiting run's item and kept by a standing item that names it` |
+
+## T-0890 — a bot proposes plugin switches and settings
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0890-M1 | packages/engine/src/views/settings.ts | a setting's name and new value were no longer read for access, grant or secret words | `a bot proposes a plugin's setting > a setting that says who or what may be reached, or holds a secret, is refused` |
+| T-0890-M2 | packages/engine/src/views/settings.ts | a `personOnly` mark on a setting above the named one was ignored | `a bot proposes a plugin's setting > a setting that says who or what may be reached, or holds a secret, is refused` |
+| T-0890-M3 | packages/engine/src/views/settings.ts | a proposed value was not checked against the schema | `a bot proposes a plugin's setting > a value the schema refuses, an unknown setting and an unloaded plugin are refused when proposed` |
+| T-0890-M4 | packages/engine/src/views/settings.ts | approving wrote over a setting that had changed since the proposal | `a bot proposes a plugin's setting > approving is refused when the setting changed after it was proposed` |
+| T-0890-M5 | packages/engine/src/plugin/registry.ts | a plugin that is on and set up could be proposed on again | `a bot proposes turning a plugin on or off > a change that changes nothing, an unknown plugin and a chat's own plugins are refused` |
+| T-0890-M6 | packages/engine/src/plugin/registry.ts | a switch did not name the plugins turned on with it | `a bot proposes turning a plugin on or off > the review names the plugins that are turned on with it` |

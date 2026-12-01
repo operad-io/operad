@@ -572,3 +572,9 @@ _The second "## T-0766" section above repeats the rows of the first; the rows of
 |---|---|---|---|
 | T-0873-M1 | packages/harness/pi/skills/setup/SKILL.md | the `enable` step told the person to run `operad plugin enable pi` again | `the guides operad ships > name no operad command` |
 | T-0873-M3 | packages/harness/pi/skills/setup/SKILL.md | the guide sent the person to Log in on the bot running it | `the setup guide sends the person to Log in on a bot that can sign pi in, not on any bot running it` |
+
+## T-0890 — a bot proposes plugin switches and settings
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0890-M17 | packages/harness/pi/skills/setup/SKILL.md | the guide did not check again after an approval | `how a setup guide talks to the person > harness/pi/skills/setup/SKILL.md proposes a switch or a setting and waits for the approval` |

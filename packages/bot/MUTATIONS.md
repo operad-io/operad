@@ -656,3 +656,13 @@ changes for bots, in the order they were recorded. The root
 | T-0901-M7 | packages/bot/src/setup-dev.ts | separate folders asked for a folder without git were no longer refused | `Setup Dev and the way of working > separate folders without git are refused` |
 | T-0901-M8 | packages/bot/src/setup-dev.ts | the check of `--work-in` only counted the arguments, so an unknown flag or value was ignored | `Setup Dev and the way of working > a way that is neither of the two is answered with the usage` |
 | T-0901-M9 | packages/bot/src/setup-dev.ts | a requested `branch` was proposed with workers of a pool adding up to more than 1 | `Setup Dev and the way of working > a requested branch with workers adding up to more than one is refused, and one worker is proposed` |
+
+## T-0890 — a bot proposes plugin switches and settings
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0890-M7 | packages/bot/src/plugin-proposals.ts | turning off `bot` or `chat` was proposed | `a bot proposes turning a plugin on or off > a change that changes nothing, an unknown plugin and a chat's own plugins are refused` |
+| T-0890-M8 | packages/bot/src/plugin-proposals.ts | a setting of the `bot` plugin was not refused by the command | `a bot proposes a plugin's setting > a setting that says who or what may be reached, or holds a secret, is refused` |
+| T-0890-M9 | packages/bot/src/proposals.ts | a failed install left the proposal applied | `a bot proposes turning a plugin on or off > an install that fails after the approval makes the proposal wait again, with why` |
+| T-0890-M10 | packages/bot/src/proposals.ts | a failed install did not wait for the approval to be recorded, which then overwrote it | `a bot proposes turning a plugin on or off > an install that fails before the approval is recorded still leaves the proposal waiting` |
+| T-0890-M11 | packages/bot/src/schedule.ts | a bot chat did not start with the line about plugin proposals | `a bot proposes a plugin's setting > a bot chat starts with the line that says how these are proposed` |
