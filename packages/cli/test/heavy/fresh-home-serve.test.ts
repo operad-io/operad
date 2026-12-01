@@ -62,13 +62,16 @@ interface Started {
   /** What `operad doctor` prints while serve runs. */
   readonly doctor: string;
   readonly plugins: readonly string[];
+  readonly root: string;
+  readonly bunHome: string;
 }
 
 /** Runs `init`, then `serve` as a real process on the new home, and asks what waits. */
 async function freshHome(agents: Readonly<Record<string, string>>, prepare: (home: string) => void): Promise<Started> {
   const root = await tempRoot();
   madeRoots.push(root);
-  const bunHome = await tempRoot("operad-test-bun-");
+  const bunHome = join(root, "bun-home");
+  mkdirSync(bunHome, { recursive: true });
   const home = join(root, "home");
   const bin = join(root, "bin");
   mkdirSync(bin, { recursive: true });
@@ -150,7 +153,7 @@ async function freshHome(agents: Readonly<Record<string, string>>, prepare: (hom
     const doctor = await run(["doctor"], [0, 1]);
     await run(["serve", "stop"]);
     await serve.exited;
-    return { pending, doctor, serveErrors: await errors, plugins: Object.keys(config.plugins) };
+    return { pending, doctor, serveErrors: await errors, plugins: Object.keys(config.plugins), root, bunHome };
   } finally {
     killProcessGroup(serve.pid, "SIGKILL");
     await serve.exited;
@@ -158,6 +161,11 @@ async function freshHome(agents: Readonly<Record<string, string>>, prepare: (hom
 }
 
 describe("serve on a new home with nothing set up", () => {
+  test("the fresh home's Bun folder is inside the root removed after the test", async () => {
+    const started = await freshHome({}, homePi);
+    expect(started.bunHome.startsWith(`${started.root}/`)).toBe(true);
+  });
+
   test("with no agent but operad's pi and no token, only the bot's login waits", async () => {
     const started = await freshHome({}, homePi);
     expect(started.plugins).toEqual(expect.arrayContaining(["telegram", "dev", "pool", "terminal", "codex", "pi"]));

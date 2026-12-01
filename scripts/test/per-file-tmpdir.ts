@@ -8,7 +8,7 @@ if (root !== undefined && root !== "") {
   const file = Bun.main;
   const fromCwd = relative(process.cwd(), file);
   const named = fromCwd.startsWith("..") ? join("outside", basename(file)) : fromCwd;
-  const directory = join(root, named);
+  const directory = join(root, named.replaceAll("/", "__"));
   mkdirSync(directory, { recursive: true });
   process.env.TMPDIR = directory;
 }

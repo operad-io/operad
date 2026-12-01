@@ -232,6 +232,7 @@ while IFS= read -r directory; do
   count=$(printf '%s\n' "$entries" | wc -l | tr -d ' ')
   left_total=$((left_total + count))
   file=${directory#"$tests_root"/}
+  file=${file//__//}
   echo "run-tests: $file left $count entries in its temporary directory; a test removes what it makes. By name, without the random end:" >&2
   printf '%s\n' "$entries" | sed -E 's/[-.][A-Za-z0-9]{6}$//; s/-[0-9]+$//' | sort | uniq -c | sort -rn >&2
 done < <(find "$tests_root" -mindepth 1 -type d -name '*.test.ts' -print)
