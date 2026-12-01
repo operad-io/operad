@@ -48,6 +48,42 @@ A plugin that runs a command starts it in a process group of its own and stops o
 `LineOutcome` is `{ exitCode, signal, timedOut, cancelled, spawnError, log, tail }`: the exit code (or `null`), the signal name, whether the timeout or a cancel ended it, the error text when the shell could not start, the log's path, and the last lines of output (a bounded tail of 64 KiB).
 The process the line starts leads its own group through a *sentinel*: it ignores SIGTERM, announces `ready` on a control pipe, runs the line in the same group, reports the line's status, and stays alive until the stop's last SIGKILL, so the group id cannot be reused by an unrelated group in between. It also watches the process that started it, and kills the whole group if that process is killed before it can stop it. A line that reported its own status is stopped with SIGKILL at once, and the stop looks again for a child forked as the signal went out, so neither the line's own work nor the sentinel's `sleep` outlives it.
 
+### Windows process trees
+
+On Windows a process group cannot be ended as one, so the platform gives each command line, harness run, terminal and kept worker a Job Object and starts it through a small launcher. Only the platform module makes or joins a job; a plugin still calls `runLine`, `createGroupStop` and `killProcessGroup`. `SIGKILL` ends the job, every other signal only reports whether the tree has a live process, and `taskkill /T /F` is the fallback when no job could be made. A shell line runs with the `sh` of Git for Windows, not the bare name on `PATH`. The names below are the platform's Windows helpers; most are internal to the host and a plugin uses `runLine` and `killProcessGroup` instead.
+
+| Export | Type | What it does |
+|---|---|---|
+| `killWindowsTree(kernel, pid, signal, options?)` | function | The Windows `killProcessGroup`: `SIGKILL` terminates the tree's job or runs `taskkill`, every other signal only reports liveness |
+| `realJobKernel()` | function | The kernel32 binding, loaded on first use; a test passes a fake `JobKernel` instead |
+| `startWindowsLine(options)` | function | Starts one shell line through the launcher in a job of its own |
+| `startWindowsHarness(options)` | function | Starts one harness program through the launcher in a job of its own, with its stderr in a file |
+| `startWindowsProgram(options)` | function | Starts a program whose stdin, stdout and stderr the caller owns, as an MCP server's, through the launcher in a job |
+| `LAUNCHER_FLAGS` | string array | Bun's `--no-env-file` and `--config=<dev null>`, so a launcher reads no `.env` or `bunfig.toml` of its folder |
+| `WINDOWS_NO_JOB_NOTICE` | string | What a run says once when Windows could not make its job and `taskkill` is the fallback |
+| `findGitShell(host?)` | function | The `sh.exe` of the installed Git for Windows, or `undefined` |
+| `shellCandidates(git)` | function | Where `sh.exe` may sit for a `git.exe` |
+| `WINDOWS_LAUNCHER` | string | The path of the Bun launcher that joins the job before it starts anything |
+| `launcherExists(path?)` | function | Whether the launcher file exists |
+| `newJobName()` | function | A random `Global\operad-<token>` job name |
+| `ignoreConsoleEvents()` | function | Makes a launcher ignore Ctrl+C with `SetConsoleCtrlHandler(NULL, TRUE)` and registers no-op `SIGINT`, `SIGBREAK` and `SIGHUP` listeners; a console close still ends it after the listeners return |
+| `rememberJobTree(tree)` | function | Remembers a tree by its launcher pid for `killProcessGroup` and the step sweep |
+| `jobTreeOf(pid)` | function | The tree this process started, or `undefined` |
+| `forgetJobTree(pid)` | function | Forgets a tree that was ended or that died with its owner |
+| `rememberWindowsStepTree(marker, pid)` | function | Remembers one job tree of a step |
+| `TREE_END_WAIT_MS` | `2000` | How long ending a tree may take to leave no live process |
+| `JobKernel` | type | The small kernel32 interface: create, open, assign, terminate, list, close, liveness and the `taskkill` fallback |
+| `JobHandle` | type | An opaque handle to one job |
+| `JobMember` | type | One process in a job: its pid and program file |
+| `JobTree` | type | One tree this process started: its name, launcher pid and job |
+| `EndTreeOptions` | type | How long ending a tree waits and how a test replaces the pause and clock |
+| `WindowsTree` | type | A started launcher child, its job name and its job |
+| `WindowsLineOptions` | type | The line, directory, environment, kernel, launcher and Git `sh` of a Windows line |
+| `WindowsHarnessOptions` | type | The program, arguments, error file, directory, environment, kernel and launcher of a Windows harness run |
+| `WindowsProgramOptions` | type | The program, arguments, directory, environment, kernel and launcher of a Windows program whose stdio the caller owns |
+| `ConsoleControlSymbols` | type | The one kernel32 call that adds a console control handler |
+| `IgnoreConsoleOptions` | type | The symbols and listener registration a test injects into `ignoreConsoleEvents` |
+
 ## Pseudo terminals
 
 A program that needs a terminal runs on one from Bun, with no native module. POSIX only. The child leads a process group of its own and has three stdio entries, all on the terminal.

@@ -24,6 +24,7 @@ import {
   KEPT_WORKER_MS,
   MAX_KEPT_WORKERS,
   killProcessGroup,
+  killWindowsTree,
   lastLines,
   markerEnv,
   newKeptWorkerSlot,
@@ -35,11 +36,15 @@ import {
   waitForChange,
   type KeptWorkerRecord,
   reportWorkerStarted,
+  realJobKernel,
+  startWindowsHarness,
   trackRoot,
+  WINDOWS_NO_JOB_NOTICE,
   systemClock,
   type Clock,
   type Ended,
   type Exit,
+  type JobKernel,
   type Startup,
 } from "@operad-io/engine/platform";
 import { isRecord, messageOf } from "@operad-io/engine";
@@ -211,6 +216,14 @@ export interface AgentRunOptions {
   readonly killGroup?:
     | ((pgid: number, signal: NodeJS.Signals | 0) => boolean)
     | undefined;
+  /** The system this run is for; a test can ask for the Windows path. */
+  readonly platform?: NodeJS.Platform | undefined;
+  /** The kernel32 calls a Windows run uses; a test supplies a fake. */
+  readonly jobKernel?: JobKernel | undefined;
+  /** The launcher a Windows run starts; a test supplies its own. */
+  readonly launcherPath?: string | undefined;
+  /** Where a warning goes when Windows cannot make the run's job. */
+  readonly warn?: ((message: string) => void) | undefined;
 }
 
 export interface AgentRunOutcome {
@@ -531,6 +544,13 @@ export async function runAgent(
   }
 
   const clock = options.clock ?? systemClock;
+  const platform = options.platform ?? process.platform;
+  const warn = options.warn ?? ((message: string): void => console.error(message));
+  const windowsKill =
+    platform === "win32"
+      ? (pid: number, signal: NodeJS.Signals | 0): boolean =>
+          killWindowsTree(options.jobKernel ?? realJobKernel(), pid, signal)
+      : undefined;
   let watchedLine: (line: string) => void = () => {};
   let onLineOverflow: () => void = () => {};
   let skippedLine: (chars: number) => void = () => {};
@@ -560,24 +580,38 @@ export async function runAgent(
 
   let child: ChildProcess;
   try {
-    child = spawn(
-      "sh",
-      [
-        "-c",
-        SENTINEL,
-        "operad-harness",
+    if (windowsKill === undefined) {
+      child = spawn(
+        "sh",
+        [
+          "-c",
+          SENTINEL,
+          "operad-harness",
+          errorPath,
+          String(process.pid),
+          executablePath,
+          ...options.args,
+        ],
+        {
+          cwd: options.cwd,
+          env: { ...process.env, ...markerEnv() },
+          detached: true,
+          stdio: ["pipe", "pipe", "pipe"],
+        },
+      );
+    } else {
+      const started = startWindowsHarness({
+        program: executablePath,
+        args: options.args,
         errorPath,
-        String(process.pid),
-        executablePath,
-        ...options.args,
-      ],
-      {
         cwd: options.cwd,
         env: { ...process.env, ...markerEnv() },
-        detached: true,
-        stdio: ["pipe", "pipe", "pipe"],
-      },
-    );
+        kernel: options.jobKernel,
+        launcherPath: options.launcherPath,
+        warn,
+      });
+      child = started.child;
+    }
   } catch (error) {
     await rm(errorDirectory, { recursive: true, force: true });
     return emptyOutcome({ spawnError: messageOf(error) });
@@ -631,13 +665,15 @@ export async function runAgent(
   });
 
   let readySeen = false;
+  const sendGroup = options.killGroup ?? windowsKill ?? killProcessGroup;
   const stop = createGroupStop({
     clock,
-    killGroup: options.killGroup ?? killProcessGroup,
+    killGroup: sendGroup,
     pid: () => child.pid,
     sentinelExited: () => sentinelExited,
     readySeen: () => readySeen,
     ready: readyGate,
+    platform,
   });
 
   const watch = watchRun({
@@ -661,11 +697,18 @@ export async function runAgent(
   };
   watch.start();
 
+  const startupControl = (async (): Promise<Startup> => {
+    for (;;) {
+      const line = await nextControl();
+      if (line === "fallback") {
+        warn(WINDOWS_NO_JOB_NOTICE);
+        continue;
+      }
+      return line === "ready" ? { kind: "ready" } : { kind: "closed" };
+    }
+  })();
   const startup = await Promise.race<Startup>([
-    nextControl().then(
-      (line): Startup =>
-        line === "ready" ? { kind: "ready" } : { kind: "closed" },
-    ),
+    startupControl,
     failed.then((message): Startup => ({ kind: "error", message })),
     exited.then((exit): Startup => ({ kind: "exit", exit })),
   ]);
@@ -722,12 +765,23 @@ export async function runAgent(
   reportWorkerStarted();
   watch.listenInbox();
 
+  const endedRead = (async (): Promise<string | null> => {
+    for (;;) {
+      const line = await nextControl();
+      if (line !== "fallback") return line;
+      warn(WINDOWS_NO_JOB_NOTICE);
+    }
+  })();
   const ended = await Promise.race<Ended>([
-    nextControl().then((line): Ended => {
+    endedRead.then((line): Ended => {
       const status = endStatus(line);
-      return status === undefined
-        ? { kind: "closed" }
-        : { kind: "end", exit: exitFromStatus(status) };
+      if (status === undefined) return { kind: "closed" };
+      // A shell line reads 128 and above as a signal; another program keeps
+      // Windows' number and names no signal (ADR 0041 D3).
+      return {
+        kind: "end",
+        exit: platform === "win32" ? { code: status, signal: null } : exitFromStatus(status),
+      };
     }),
     exited.then((exit): Ended => ({ kind: "exit", exit })),
   ]);
@@ -745,7 +799,7 @@ export async function runAgent(
   // finished run pay 500 ms. A cancellation or limit still takes the TERM path.
   if (ended.kind === "end" && stoppingFor === undefined) {
     const pid = child.pid;
-    if (pid !== undefined) (options.killGroup ?? killProcessGroup)(pid, "SIGKILL");
+    if (pid !== undefined) sendGroup(pid, "SIGKILL");
   } else {
     await stop();
   }

@@ -1873,3 +1873,23 @@ resume window`. Rows are append-only, so the old lines stay as history.
 |---|---|---|---|
 | T-0921-M4 | packages/engine/src/log/sqlite.ts | the active run list kept the parameter that made SQLite unable to use the active partial index, so it scanned every run | `the active run list and change snapshot read indexes, not every run` |
 | T-0921-M5 | packages/engine/src/log/sqlite.ts | a change snapshot read every run again instead of only the active runs and the rows newer than the last snapshot | `the active run list and change snapshot read indexes, not every run` |
+
+## T-0915 — the Windows process layer, part 1
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0915-M1 | packages/engine/src/platform/job-object.ts | every signal ended the tree instead of only `SIGKILL` | `a Windows tree > SIGKILL ends its job; every other signal sends nothing and only reports liveness` |
+| T-0915-M2 | packages/engine/src/platform/process-group.ts | a Windows stop sent `SIGTERM` instead of ending the job at once | `a Windows stop > ends the tree at once with SIGKILL, with no TERM and no grace` |
+| T-0915-M3 | packages/engine/src/platform/step-reap.ts | `trackRoot` no longer remembered a Windows job tree for the step | `a Windows step > ends the jobs it started and logs their processes without a process table` |
+| T-0915-M4 | packages/engine/src/platform/process-group.ts | `runLine` did not take the Windows launcher path | `a Windows tree > runLine's Windows branch starts the launcher and reads its control lines` |
+| T-0915-M5 | packages/engine/src/platform/job-object.ts | a tree with no job was ended without `taskkill` | `a Windows tree > a tree with no job is ended with taskkill, and only by SIGKILL` |
+| T-0915-M6 | packages/engine/src/platform/windows-run.ts | the launcher was started without the flags that keep it from reading the folder's `.env` and `bunfig.toml` | `a Windows launcher > does not read the folder's .env or bunfig.toml` |
+| T-0915-M7 | packages/engine/src/platform/job-object.ts | the launcher registered a callback console handler instead of `SetConsoleCtrlHandler(NULL, TRUE)` and the signal listeners | `the console control handler > calls SetConsoleCtrlHandler with NULL, TRUE and registers the signal listeners` |
+| T-0915-M8 | packages/engine/src/platform/windows-run.ts | a job that could not be made fell back to `taskkill` without saying so | `a Windows launcher > says once when the job cannot be made, and the fallback ends by pid` |
+| T-0915-M9 | packages/engine/src/platform/process-group.ts | a launcher that could not join its job said nothing to the owner | `a Windows launcher > says once when the launcher cannot join a job that exists` |
+| T-0915-M10 | packages/engine/src/platform/windows-run.ts | Git's `sh` was looked up as a bare name instead of from the installed git | `Git for Windows' sh > is resolved from the installed git, not a bare name on PATH` |
+| T-0915-M11 | packages/engine/src/platform/windows-launcher.ts | the program started before the launcher joined its job | `a Windows launcher > joins the job before it starts anything, and reports a join failure` |
+| T-0915-M12 | packages/engine/src/platform/windows-launcher.ts | a launcher with no job did not watch its owner | `a Windows launcher > watches its owner and ends its own tree when the owner is gone` |
+| T-0915-M13 | packages/engine/src/platform/step-reap.ts | `reapStale` read the process table on Windows | `a Windows step > serve start looks for nothing on Windows` |
+| T-0915-M14 | packages/engine/src/platform/windows-run.ts | a plain launcher's join failure was not turned into the owner's notice | `a Windows launcher > says once when a plain launcher cannot join a job, without writing to the server's stderr` |
+| T-0915-M15 | packages/engine/src/platform/windows-launcher.ts | a plain launcher wrote its join failure to the control pipe (the server's stderr) instead of its notice file | `a Windows launcher > writes a plain join failure to its notice file, not the control pipe` |
