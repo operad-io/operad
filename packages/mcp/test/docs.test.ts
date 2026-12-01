@@ -133,6 +133,27 @@ describe("the read tool and operad's docs", () => {
     expect(() => readDocs("operad-docs:telegram.md", {}, join(installed, "gone"))).toThrow("not in this install");
   });
 
+  test("packing again removes a page the repository no longer has", () => {
+    // A repository of its own, so the script writes nothing into this checkout.
+    const root = scratch();
+    const packed = join(root, "packages", "mcp");
+    mkdirSync(join(packed, "src"), { recursive: true });
+    cpSync(join(repository, "packages", "mcp", "src", "docs-pack.ts"), join(packed, "src", "docs-pack.ts"));
+    for (const folder of ["user", "plugins"]) {
+      mkdirSync(join(root, "docs", folder), { recursive: true });
+      writeFileSync(join(root, "docs", folder, "kept.md"), `# Kept ${folder}\n`);
+      writeFileSync(join(root, "docs", folder, "renamed.md"), "# Before\n");
+    }
+    const pack = (): number => Bun.spawnSync({ cmd: [process.execPath, "src/docs-pack.ts"], cwd: packed }).exitCode;
+    expect(pack()).toBe(0);
+    for (const folder of ["user", "plugins"]) rmSync(join(root, "docs", folder, "renamed.md"));
+    expect(pack()).toBe(0);
+    for (const folder of ["user", "plugins"]) {
+      expect(readdirSync(join(packed, "docs", folder))).toEqual(["kept.md"]);
+      expect(readFileSync(join(packed, "docs", folder, "kept.md"), "utf8")).toBe(`# Kept ${folder}\n`);
+    }
+  });
+
   test("the page named for each plugin operad ships exists", () => {
     const shipped = ["bot", "chat", "claude", "codex", "dev", "memory", "pi", "pool", "telegram", "terminal"];
     for (const plugin of shipped) {

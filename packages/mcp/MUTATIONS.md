@@ -228,3 +228,4 @@ All fail in `packages/mcp/test/web-proxy.test.ts`. M6 also stands for a redirect
 | T-0899-M6 | packages/mcp/src/tools.ts | an unknown verb's error did not list the verbs and the page | `a verb the command tool does not know > is refused with the plugin's verbs and its page` |
 | T-0899-M7 | packages/mcp/src/tools.ts | the verb `help` was refused like any unknown verb | `a verb the command tool does not know > help answers with the same and is no error` |
 | T-0899-M9 | packages/mcp/package.json | packing did not copy the docs into the package | `publishing and installing the packages > an installed operad has the docs, and a chat's tools read them and no other file of the install` |
+| T-0899-M10 | packages/mcp/src/docs-pack.ts | packing kept a copied page the repository no longer has | `the read tool and operad's docs > packing again removes a page the repository no longer has` |
