@@ -43,14 +43,14 @@ of the plugins that declare verbs.
 
 ### D7: An agent runs only the commands a plugin opens to it
 
-The `command` tool, called for an agent that works on an object (D4), runs a command only when the command declares that an agent may run it with those arguments: `agentMayRun`, true or a function of the arguments after the verb. A command that declares nothing is closed to agents. A plugin opens a command, or one use of it, only when it reads, when what it makes waits for a person before it takes effect, or when what it changes is the agent's own (ADR 0030 D16). The kernel carries the declaration, as it carries `reachesOutside` (ADR 0025 D11); the tool applies it.
+The `command` tool, called for an agent that works on an object (D4), runs a command only when the command declares that an agent may run it with those arguments: `agentMayRun`, true or a function of the arguments after the verb, which is also given that object, or none for a lead (D9). A command that declares nothing is closed to agents. A plugin opens a command, or one use of it, only when it reads, when what it makes waits for a person before it takes effect, or when what it changes is the agent's own (ADR 0030 D16). The kernel carries the declaration, as it carries `reachesOutside` (ADR 0025 D11); the tool applies it.
 
-Any other call is refused before the command runs. The result says that nothing was changed, gives the command line, and says to ask the person to run it. It is refused and not asked, because operad's tools run apart from the agent's step and cannot put a question to a person (ADR 0026 D6), and because an agent is already answered this way about an action the owner keeps (ADR 0034 D4). The rule holds at every access level (ADR 0025 D8), which judges the agent's own tools and not operad's. A shell command the agent runs, `operad` among them, is judged by the access level and not by this rule. A command a person runs on the command line or over HTTP, and one run through `operad mcp` with no such object, are not affected. The list of a plugin's verbs (D6) runs nothing and is answered to every caller.
+Any other call is refused before the command runs. The result says that nothing was changed, gives the command line, and says to ask the person to run it. It is refused and not asked, because operad's tools run apart from the agent's step and cannot put a question to a person (ADR 0026 D6), and because an agent is already answered this way about an action the owner keeps (ADR 0034 D4). The rule holds at every access level (ADR 0025 D8), which judges the agent's own tools and not operad's. A shell command the agent runs, `operad` among them, is judged by the access level and not by this rule. A command a person runs on the command line or over HTTP is not affected. One run through `operad mcp` with no such object is a lead's and follows D9. The list of a plugin's verbs (D6) runs nothing and is answered to every caller.
 
 | Plugin | Open to an agent | Closed |
 |---|---|---|
 | `dev` | `repo list`, `plan add`, `task add`, `reruns` | `repo add`, `repo remove`, `task edit`, `task update`, `start` |
-| `bot` | `skill`, `mcp`, `setting`, `setup-dev`, `setup-git`, `schedule` (each a proposal), `setup`, `follow-up`, `follow-ups` | none |
+| `bot` | `skill`, `mcp`, `setting`, `setup-dev`, `setup-git`, `schedule` (each a proposal), `setup`, `follow-up`, `follow-ups` (setting and canceling in the agent's own chat only, ADR 0030 D16) | to a lead only: `follow-up`, `follow-ups --cancel` (D9) |
 | `memory` | `search`, `read`, `propose` | `score` |
 | `cron` | `routines list` | every other use of `routines` |
 
@@ -62,8 +62,10 @@ One kind of question stands for actions: its choices are all actions of its obje
 
 These are the tools only. What an agent runs in its own shell is held back by the access profile (ADR 0025 D15).
 
-### D9: A command needs the owner's grant unless it says it needs none
+### D9: A lead's command needs the owner's grant unless the command is open
 
-The `command` tool keeps the same allow list as `act`. A plugin command declares which calls need no grant (`noGrant`, true or a function of the arguments after the verb): a call that only reads, or only proposes what a person then approves. The tool runs any other call only when `mcp.actions` names `<plugin>:<verb>`; when an action of that name asks to confirm, `mcp.confirmActions` must name it too. A command that declares nothing needs the grant for every call, so a plugin that has not said what its verb changes is held back. The kernel carries the field and reads no meaning into it. This holds for a lead and for a chat's agent alike; a person's command line and HTTP ask no grant.
+`operad mcp` with no object serves a lead, and its `command` tool keeps the same allow list as `act`. A call the command declares open (D7) runs. Any other runs only when `mcp.actions` names `<plugin>:<verb>`; when an action of that name asks to confirm, `mcp.confirmActions` must name it too. So a command that declares nothing needs the grant for every call, and a plugin that has not said what its verb changes is held back.
 
-The shipped calls that need none are `dev repo list`, `dev plan add` and `dev task add` (what they make waits for a person, ADR 0030 D19), `dev reruns`, `memory search`, `memory read`, `memory propose`, `cron routines list`, the `bot` plugin's proposing and guiding commands (`skill`, `mcp`, `setting`, `setup`, `setup-dev`, `setup-git`, `schedule`), and its `follow-up` and `follow-ups`, which are the agent's own (ADR 0030).
+What is open only because it is the agent's own is not open to a lead, which has no chat of its own: `bot follow-up` and `bot follow-ups --cancel` need the grant, and listing a chat's follow-ups does not.
+
+The grant is the lead's. It opens no call to an agent that works on an object (D7). A person's command line and HTTP ask no grant.
