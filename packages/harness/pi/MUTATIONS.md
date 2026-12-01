@@ -591,3 +591,4 @@ _The second "## T-0766" section above repeats the rows of the first; the rows of
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0925-M1 | packages/harness/pi/src/index.ts | `modelsPath` lost its personOnly mark | `the models file is personOnly` |
+| T-0925-M2 | packages/harness/pi/src/index.ts | a caller that cannot wait still got forms (the step was told `forms: true`) | `a caller that cannot wait is offered no form` (`packages/harness/pi/test/heavy/plugin.test.ts`) |

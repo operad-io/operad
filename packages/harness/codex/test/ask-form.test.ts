@@ -191,6 +191,29 @@ test("an answer reaches codex under its own id, not the form's trimmed one", asy
   expect(env.responses()).toEqual([{ answers: { " loader ": { answers: ["Built-in"] } } }]);
 }, 30_000);
 
+test("a caller that cannot wait is offered no form", async () => {
+  const env = await setup();
+  let asked = 0;
+  const result = await env.registry.runStep(
+    "codex/agent",
+    { prompt: "load it", cwd: env.root },
+    {
+      runId: "run-1",
+      forms: false,
+      asker: {
+        ask: () => {
+          asked += 1;
+          return Promise.resolve({ kind: "answered", answer: { choice: "", answers: [{ id: "loader", choices: ["Built-in"] }] } });
+        },
+        useGrant: () => Promise.resolve(false),
+      },
+    },
+  );
+  expect(result.result).toBe("done");
+  expect(asked).toBe(0);
+  expect(env.responses()).toEqual([{ answers: { loader: { answers: [] } } }]);
+}, 30_000);
+
 test("a secret question is answered empty and leaves no pending item", async () => {
   const env = await setup([SECRET]);
   expect(await env.runner(new FakeTimer()).run()).toBe("ended");

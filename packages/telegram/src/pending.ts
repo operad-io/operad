@@ -86,6 +86,9 @@ const SECRET_DROPPED = "That was not passed on. Answer this in the app, and dele
 /** How long `/pending` waits for its count line before it sends the items anyway. */
 export const HOLD_MS = 30_000;
 
+/** How long an action gets for its event to take effect before its item counts as still pending. */
+const SETTLE_MS = 50;
+
 /** How long stored changes are gathered before one pending pass reads them. */
 export const PENDING_DEBOUNCE_MS = 100;
 
@@ -905,10 +908,15 @@ export class PendingSender implements PendingResponder {
         return true;
       }
       const { refusal, value } = await this.answer(sent, option, actor, undefined);
-      // Only a review stays open after answering: it shows what the review says
-      // and leaves the buttons. Every other action settles now, even when its
-      // effect, such as a login's event, lands a moment later.
-      if (refusal === undefined && option.action?.endsWith(":review") === true && (await this.stillWaits(sent))) {
+      // An action that leaves a question-less item pending sends its text and
+      // keeps the buttons (ADR 0033 D8). An action whose effect lands a moment
+      // later, such as a login's event, gets that moment before it counts.
+      let pending = refusal === undefined && (await this.stillWaits(sent));
+      if (pending) {
+        await this.wait(SETTLE_MS, this.controller.signal).catch(() => undefined);
+        pending = await this.stillWaits(sent);
+      }
+      if (refusal === undefined && pending) {
         await this.tell(callback.id, undefined);
         await this.say(sent.chatId, value);
       } else if (refusal === undefined) {

@@ -50,6 +50,8 @@ class StubClient {
   refuse = false;
   /** An action whose effect lands later: the item is still listed when it answers. */
   actKeepsItem = false;
+  /** What a test action returns. */
+  actValue: unknown = null;
   /** What the history section of a chat reads. */
   history = "";
   /** How often the pending items were read. */
@@ -108,7 +110,7 @@ class StubClient {
         // A review answers nothing: the item stays. A test may make its effect land later.
         if (name.endsWith(":review")) return { plugin: "dev", action: name, name, value: "## What would change" };
         if (!this.actKeepsItem) this.items = this.items.filter((item) => item.object !== id);
-        return { plugin: "dev", action: name, name, value: null };
+        return { plugin: "dev", action: name, name, value: this.actValue };
       },
       answer: async (options) => {
         if (this.refuse) throw new ViewError("not-available", "already answered");
@@ -212,7 +214,13 @@ describe("pending items go to Telegram", () => {
   });
 
   test("an action whose effect lands after it answers settles the item instead of keeping its buttons", async () => {
-    const { w, api, chat, client, sender, source } = await setup();
+    let held: StubClient | undefined;
+    const { w, api, chat, client, sender, source } = await setup({
+      wait: async () => {
+        if (held !== undefined) held.items = [];
+      },
+    });
+    held = client;
     const login = item({
       runId: "fake:login",
       flow: "fake",
@@ -230,6 +238,30 @@ describe("pending items go to Telegram", () => {
     await source.poll();
     expect(api.sent).toHaveLength(1);
     expect(api.edits.at(-1)?.text).toEndWith("answered: login");
+    await w.close();
+  });
+
+  test("an action that leaves the item pending sends its text and keeps the buttons", async () => {
+    const { w, api, chat, client, sender, source } = await setup({ wait: async () => undefined });
+    client.items = [
+      item({
+        runId: "fake:done",
+        flow: "fake",
+        kind: "standing",
+        prompt: "Sign in",
+        object: "fake:done",
+        actions: [{ plugin: "fake", action: "done" }],
+        covers: [`chat:${chat}`],
+      }),
+    ];
+    await sender.sync();
+    const card = 9_001;
+    client.actKeepsItem = true;
+    client.actValue = "still not signed in";
+    api.updates = [tap(200, 42, 555, card, "o:0")];
+    await source.poll();
+    expect(api.sent.at(-1)?.text).toBe("still not signed in");
+    expect(api.edits).toEqual([]);
     await w.close();
   });
 
@@ -1127,13 +1159,13 @@ describe("free-text questions in Telegram", () => {
   test("a prompt that only contains another question's text is kept", async () => {
     const { w, api, chat, client, sender } = await setup();
     const made = form(chat, [
+      { id: "first", text: "First?", freeText: true },
       { id: "agent", text: "agent", freeText: true },
-      { id: "name", text: "What name?", freeText: true },
     ]);
     client.items = [{ ...made, prompt: "Set up the agent" }];
     await sender.sync();
     expect(api.sent[0]?.text).toContain("Set up the agent");
-    expect(api.sent[1]?.text).toBe("What name?\n\nReply to this message with your answer.");
+    expect(api.sent[1]?.text).toBe("agent\n\nReply to this message with your answer.");
     await w.close();
   });
 
