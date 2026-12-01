@@ -150,8 +150,8 @@ export function writeSent(home: string, state: SentState): void {
 export interface SentOption {
   /** The words on the button, and in "answered: X". */
   readonly label: string;
-  /** `act` runs an action, `choice` answers one of the question's choices, `free` takes any text. */
-  readonly how: "act" | "choice" | "free";
+  /** `act` runs an action, `choice` answers one of the question's choices, `free` takes any text, `skip` leaves the question unanswered. */
+  readonly how: "act" | "choice" | "free" | "skip";
   /** The raw choice an answer sends; `label` when unset. */
   readonly choice?: string | undefined;
   /** The action's `<plugin>:<action>` for `act`. */
@@ -203,7 +203,7 @@ export function telegramPendingPath(home: string): string {
 
 function optionOf(value: unknown): SentOption | undefined {
   if (!isRecord(value) || typeof value.label !== "string") return undefined;
-  if (value.how !== "act" && value.how !== "choice" && value.how !== "free") return undefined;
+  if (value.how !== "act" && value.how !== "choice" && value.how !== "free" && value.how !== "skip") return undefined;
   const note = value.note === true || value.note === "required"
     ? "required"
     : value.note === "optional"
@@ -277,10 +277,14 @@ export function prunePending(
   const entries = Object.entries(state);
   if (entries.length <= keep) return state;
   const open = entries.filter(([, item]) => item.answered === undefined).slice(-keep);
-  const answered = entries.filter(([, item]) => item.answered !== undefined);
-  const room = Math.max(0, keep - open.length);
+  // A secret message is kept after its question closes too: a late reply to it
+  // is still dropped rather than becoming an ordinary chat message.
+  const secret = entries.filter(([, item]) => item.secret === true);
+  const answered = entries.filter(([, item]) => item.answered !== undefined && item.secret !== true);
+  const room = Math.max(0, keep - open.length - secret.length);
   const kept = new Set([
     ...open.map(([key]) => key),
+    ...secret.map(([key]) => key),
     ...answered.slice(-room).map(([key]) => key),
   ]);
   const bounded: Record<string, SentItem> = {};

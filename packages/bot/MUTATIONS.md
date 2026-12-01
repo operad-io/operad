@@ -584,6 +584,7 @@ changes for bots, in the order they were recorded. The root
 | T-0872-M7 | packages/bot/src/proposals.ts | a proposal's item covered no chat | `a proposal from a chat > shows in that chat with its actions, and in no other chat` |
 | T-0872-M8 | packages/bot/src/proposals.ts | a rejection did not write to the chat again | `a proposal from a chat > answering it in Pending removes it from the chat` |
 | T-0872-M9 | packages/bot/src/proposals.ts | a routine's run counted as a chat | `a proposal from a chat > one a run of a routine proposes shows in no chat` |
+| T-0872-M17 | packages/bot/src/proposals.ts | an approval did not write to the chat again | `a proposal from a chat > approving it from the chat applies it and removes it from Pending and the chat` |
 | T-0872-M10 | packages/bot/src/login.ts | a chat with no unanswered message was covered | `a message to a bot that is not logged in > puts the login item in that chat, offering the login alone, until the agent is signed in` |
 
 ## T-0872 rework: an MCP server proposal in its chat
@@ -623,13 +624,6 @@ changes for bots, in the order they were recorded. The root
 | T-0879-M20 | packages/bot/src/setup.ts | the bot plugin's guide was titled Setup Bot | `the bot plugin's own guide is Setup Operad Bot, as its chat and its prompt say` (`packages/bot/test/setup.test.ts`) |
 
 | T-0882-M13 | packages/bot/src/schedule.ts | a bot chat started without the line that makes a change a task | `a bot chat that asks for a change > ends with a task waiting for a confirm in that chat, and confirming it there starts it` |
-## T-0873 — guides ask in the chat and name no operad command
-
-| id | file | mutation | failing test |
-|---|---|---|---|
-| T-0873-M17 | packages/bot/src/setup-dev.ts | the way of working an existing `dev.json` chose gave way to the proposed text | `Setup Dev and the way of working > a dev.json that already works in separate folders keeps doing so in the proposal` |
-| T-0873-M18 | packages/bot/skills/setup/SKILL.md | Setup Operad Bot allowed its questions as text in the reply | `the guides operad ships > Setup Operad Bot asks by the question tool` |
-
 | T-0891-M7 | packages/bot/src/bot.ts | a signed-in claude was not preferred | `a bot that names no agent > uses claude once it is signed in, offers it and has no login item; an old chat keeps its agent` (`packages/bot/test/agent-choice.test.ts`) |
 | T-0891-M8 | packages/bot/src/bot.ts | a claude that cannot tell its sign-in was preferred | `a bot that names no agent > is not taken over by a claude whose sign-in answers undefined` (`packages/bot/test/agent-choice.test.ts`) |
 | T-0891-M9 | packages/bot/src/bot.ts | a model claude does not list did not keep the chat off claude | `a bot that names no agent > keeps pi when it names a pi model` (`packages/bot/test/agent-choice.test.ts`) |
@@ -752,7 +746,22 @@ changes for bots, in the order they were recorded. The root
 | T-0918-M10 | packages/bot/src/schedule.ts | a stop or attempt-end fact with no stopped entry did not finish the run | `scheduled prompts > a run stopped or interrupted with no stopped entry ends, so the next minute fires and run now is accepted` |
 | T-0918-M11 | packages/bot/src/schedule.ts | the poll did not close a run interrupted while it was still active at its attempt-end fact | `scheduled prompts > an interrupted run still active at its attempt-end fact closes on the next poll` |
 | T-0918-M12 | packages/bot/src/schedule.ts | an interrupted run with no chat.run fact never found its flow run, so the poll never closed it | `scheduled prompts > an interrupted run with no chat.run fact closes on the next poll` |
+
+## T-0887 — Setup Telegram
+
+| id | file | mutation | failing test |
+|---|---|---|---|
 | T-0887-M13 | packages/bot/src/telegram-user.ts | an id that never wrote to the bot could be proposed | `Setup Telegram > from the hidden field to an allowed account, with no restart and the token nowhere but the secret` (`packages/telegram/test/setup.test.ts`) |
 | T-0887-M14 | packages/bot/src/telegram-user.ts | approving added no account to `telegram.users` | `Setup Telegram > from the hidden field to an allowed account, with no restart and the token nowhere but the secret` (`packages/telegram/test/setup.test.ts`) |
 | T-0887-M15 | packages/bot/src/index.ts | `bot telegram-user` was not declared open to agents | `Setup Telegram > every command the guide has the agent call is declared open to agents` (`packages/telegram/test/setup.test.ts`) |
 | T-0887-M21 | packages/bot/src/telegram-user.ts | an account proposal used the English title and heading on a Chinese computer | `a bot proposes allowing a Telegram account > the item and its review use the Chinese words on a Chinese computer` (`packages/bot/test/proposals.test.ts`) |
+
+## T-0925 — follow-ups of the guide questions in the chat
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0925-M1 | packages/bot/src/setup-dev.ts | a file that works in a branch kept the text's `concurrency` | `a file that works in a branch leaves out the text's concurrency` |
+| T-0925-M2 | packages/bot/src/setup-dev.ts | an unreadable `dev.json` fell back to the text's branch instead of separate folders | `a dev.json that cannot be read keeps separate folders, not the text's branch` |
+| T-0925-M3 | packages/bot/src/setup-dev.ts | another invalid field hid a requested branch's worker count | `a requested branch with workers adding up to more than one is refused, and one worker is proposed` |
+| T-0925-M4 | packages/bot/src/proposals.ts | a switch was not checked again when it was approved | `approving is refused when the switch changed after it was proposed` |
+| T-0925-M5 | packages/bot/src/plugin-proposals.ts | a long value was cut in the title, and so in the chat's `Pending:` line | `a long value is whole in the title and in the pending text` |

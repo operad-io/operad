@@ -8,7 +8,7 @@
 import { firstErrorLine, messageSummary, REFUSED_IN_LOG, summarizeCall, type AccessProfile } from "@operad-io/access-match";
 import { isRecord } from "@operad-io/engine";
 import { capToolOutput, maskSecrets, type ToolEvent } from "@operad-io/harness-process";
-import type { AppServerUsage } from "./app-server.ts";
+import { questionsOf, type AppServerUsage } from "./app-server.ts";
 
 const TOOL_ITEMS = new Set([
   "commandExecution",
@@ -271,6 +271,9 @@ export class CodexLog {
     // A question has no item that completes: the app-server says its request is
     // resolved. Request ids and item ids are kept apart.
     if (method === "item/tool/requestUserInput") {
+      // A request the client refuses for holding no usable question is answered
+      // at once and never resolved, so it must not pause the timer.
+      if (questionsOf(params["questions"]).length === 0) return undefined;
       const key = `request:${String(message["id"])}`;
       if (this.watching.has(key)) return undefined;
       this.watching.add(key);

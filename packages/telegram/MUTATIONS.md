@@ -276,7 +276,7 @@ T-0588 added the `bot-tidy` type, which stores one object per bot under the bot'
 | T-0892-M8 | packages/telegram/src/pending.ts | the last answer was kept before the client took it | `free-text questions in Telegram > a refused form leaves the last question open to answer again` |
 | T-0892-M9 | packages/telegram/src/pending.ts | an answer longer than the kernel takes was kept | `free-text questions in Telegram > an answer too long for a form is refused and not kept` |
 | T-0892-M10 | packages/telegram/src/pending.ts | an item with one question's message sent counted as sent | `free-text questions in Telegram > a question's message that did not go is sent by the next pass, and no other is sent again` |
-| T-0892-M11 | packages/telegram/src/pending.ts | a form with several choices to pick and no free text was asked question by question | `free-text questions in Telegram > a form with several choices to pick and no free text is answered in the app` |
+| T-0892-M11 | packages/telegram/src/pending.ts | a question that cannot be answered here turned the whole form into "answer in the app", so it could not be skipped | `free-text questions in Telegram > a question that cannot be answered here can be skipped while the others are asked` |
 | T-0892-M12 | packages/telegram/src/pending.ts | a question of several choices did not list a choice without a description | `free-text questions in Telegram > a question of several choices with free text lists them and takes a reply` |
 | T-0892-M13 | packages/telegram/src/pending.ts, packages/telegram/src/source.ts | a message that replied to nothing answered the open text question | `free-text questions in Telegram > a plain message while a text question waits goes to the chat` |
 | T-0892-M14 | packages/telegram/src/pending.ts | only a form of secret questions alone was treated as secret | `free-text questions in Telegram > a form with a secret question among others is one message whose reply is dropped` |
@@ -291,6 +291,10 @@ T-0588 added the `bot-tidy` type, which stores one object per bot under the bot'
 |---|---|---|---|
 | T-0890-M15 | packages/telegram/src/settings.ts | `users` lost its `personOnly` mark | `the telegram settings > the schema file in the package says what the plugin's settings schema says` |
 
+## T-0887 — Setup Telegram
+
+| id | file | mutation | failing test |
+|---|---|---|---|
 | T-0887-M1 | packages/telegram/src/index.ts | the source looked for a token only once, so a new one waited for a restart | `Setup Telegram > a new token stops the old bot's reading and starts the new one from its beginning` |
 | T-0887-M2 | packages/telegram/src/source.ts | a sender was kept although a user was already listed | `Setup Telegram > no sender is kept once an account is allowed` |
 | T-0887-M3 | packages/telegram/src/source.ts | an unlisted sender was not kept | `Setup Telegram > from the hidden field to an allowed account, with no restart and the token nowhere but the secret` (`packages/telegram/test/setup.test.ts`) |
@@ -308,3 +312,19 @@ T-0588 added the `bot-tidy` type, which stores one object per bot under the bot'
 | T-0887-M19 | packages/telegram/src/connect.ts | the token was asked only once | `Setup Telegram > a token Telegram refuses is asked again and is not stored` (`packages/telegram/test/setup.test.ts`) |
 | T-0887-M20 | packages/telegram/src/connect.ts | the token was stored before Telegram took it | `Setup Telegram > a token Telegram refuses is asked again and is not stored` (`packages/telegram/test/setup.test.ts`) |
 | T-0887-M22 | packages/telegram/skills/setup/SKILL.md | the guide asked the person to turn the plugin on instead of proposing it | `telegram/skills/setup/SKILL.md proposes turning the plugin on` (`packages/cli/test/shipped-guides.test.ts`) |
+
+## T-0925 — follow-ups of the guide questions in the chat
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0925-M1 | packages/telegram/src/pending.ts | a settled message counted as the item already sent, so a login item that returned was not sent again | `an item that returns after its message was settled is sent again` |
+| T-0925-M3 | packages/telegram/src/pending.ts | a long prompt cut the question's address, code and reply line from the end | `a long prompt leaves a question's address, code and reply line whole` |
+| T-0925-M4 | packages/telegram/src/pending.ts | a form sent before question-by-question messages was left with its old buttons | `a form sent before question-by-question messages is moved to them` |
+| T-0925-M5 | packages/telegram/src/pending.ts | a one-question form sent before replies kept its action buttons | `a one-question form sent before replies is moved to a reply` |
+| T-0925-M6 | packages/telegram/src/pending.ts | a tap on a form with choices and free text sent no choice | `a question with choices and free text has buttons, and a tap or a reply answers it` |
+| T-0925-M7 | packages/telegram/src/pending.ts | the prompt was dropped whenever it held another question's text as a substring | `a message of a form whose prompt joins the questions asks only its own` |
+| T-0925-M8 | packages/telegram/src/index.ts | senders of the earlier bot stayed after a token change | `a new token stops the old bot's reading and starts the new one from its beginning` (`packages/telegram/test/setup.test.ts`) |
+| T-0925-M9 | packages/telegram/src/senders.ts | the senders were not bounded to the newest ones, or a name was not cut | `lists the newest senders only, with a long name cut and no control characters` |
+| T-0925-M10 | packages/telegram/src/state.ts | a settled secret message was pruned with the other answered ones | `a settled secret message stays, so a late reply to it is still dropped` |
+| T-0925-M11 | packages/telegram/src/source.ts | stopping a source did not wait for its poll loop | `a new token stops the old bot's reading and starts the new one from its beginning` (`packages/telegram/test/setup.test.ts`) |
+| T-0925-M12 | packages/telegram/src/pending.ts | an action whose effect landed after it answered kept the buttons until a later pass | `an action whose effect lands after it answers settles the item instead of keeping its buttons` |

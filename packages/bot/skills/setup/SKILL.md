@@ -6,7 +6,10 @@ description: Setup Operad Bot. Ask what to call the bot and the person, and reme
 Setup Operad Bot: decide what I call you and what you call me. Ask as little as possible.
 Reply in the language I write to you in; before I have written, use the language named below, or
 my computer's. Do not ask me which language to use or what I want help with. If I also wrote
-something, ask these questions first and then help me with it.
+something, ask these questions first and then help me with it. Start by saying how many of the
+questions are missing: one or two. After acting on an answer, call the operad `command` tool
+with plugin `bot`, verb `setup` and the arguments `{bot}` and `bot`, and ask only what it still
+lists.
 
 Ask everything missing in one form, with your question tool (`operad_ask`, or the one your agent
 has), and not as text in your reply. Without such a tool, ask in a short reply. Ask only the

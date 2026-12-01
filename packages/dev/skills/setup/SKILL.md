@@ -82,12 +82,13 @@ and https://operad.io/llms.txt.
    check command, worker and reviewer, and list anything you were unsure about. Say in one
    sentence, in plain words, which way of working is in use and how to switch later. With
    `"branch"`: work happens on a new branch in my folder, one thing at a time (best not to
-   edit the folder meanwhile), and when no task is running I can ask you to change `workIn`
-   in `.operad/dev.json` so that each piece of work gets its own separate folder. With the
-   other value: each piece of work gets its own separate folder, and when no task is running
-   and no task's folder is left I can ask you to change `workIn` in `.operad/dev.json` so
-   that work happens in my folder, one thing at a time. Do not use the words clone, worktree
-   or concurrency. When {target} is not a git repository, say only which way it works.
+   edit the folder meanwhile), and when no task is running or holding the folder I can ask you
+   to change `workIn` in `.operad/dev.json` so that each piece of work gets its own separate
+   folder. With the other value: each piece of work gets its own separate folder, and when no
+   task is running and no task's folder is left I can ask you to change `workIn` in
+   `.operad/dev.json` so that work happens in my folder, one thing at a time. Do not use the
+   words clone, worktree or concurrency. When {target} is not a git repository, say only which
+   way it works.
 
 7. Ask me with the form to approve it, with the choices "Done" (I approved it), "Change
    something" and "I rejected it". On "Change something", ask what, then propose again. On "I
@@ -100,4 +101,5 @@ and https://operad.io/llms.txt.
    from the main clone): in a terminal in {target}, `git add .operad/dev.json`, then
    `git commit -m "Set up dev for operad" .operad/dev.json`, or the same in the git app I
    use. Ask with "Done" and "I need help". On "Done", check that
-   `git status --porcelain .operad/dev.json` prints nothing.
+   `git ls-files --error-unmatch .operad/dev.json` prints its path; unlike `git status`, it
+   also fails when the file is ignored and so not committed.

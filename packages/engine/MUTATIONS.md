@@ -1820,6 +1820,7 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | T-0891-M21 | packages/engine/src/plugin/registry.ts | a source was not given the efforts of a harness | `Setup Operad Bot in the first chat (ADR 0030 D18) > a bot with no agent and an effort claude lists opens on a signed-in claude, past a signed-out pi` (`packages/bot/test/first-chat.test.ts`) |
 
 | T-0901-M5 | packages/engine/src/plugin/registry.ts | a waiting run's item offered an action declared `offeredOnWaits: false` | `plugin registry > an action declared off waits is left out of a waiting run's item and kept by a standing item that names it` |
+| T-0901-M11 | packages/engine/src/plugin/validate.ts | an action's `offeredOnWaits` of any type was accepted | `plugin registry > an action declared off waits is left out of a waiting run's item and kept by a standing item that names it` |
 | T-0905-M2 | packages/engine/src/plugin/sqlite-store.ts | a later put left a changed `title` out of the change it recorded in history | `2 000 random operations rebuild from history every time` (`packages/dev/test/heavy/replay.test.ts`) |
 | T-0898-M15 | packages/engine/src/plugin/registry.ts | a command was not told which agents are loaded | `a model is checked when it is set (ADR 0030 D10) > a proposed add or edit with a model the agent does not offer is refused and proposes nothing` (`packages/bot/test/routine-agent.test.ts`) |
 | T-0898-M19 | packages/engine/src/plugin/registry.ts | a command was given no reader that waits for a model list | `a model list that is only there after a wait (ADR 0030 D10) > is waited for by a proposal, which refuses a model it lacks` (`packages/bot/test/routine-agent.test.ts`) |
@@ -1858,3 +1859,11 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | T-0918-M2 | packages/engine/src/views/presentation.ts | a plugin's own running flag was dropped from a page row | `the running view names the object and times the step > a plugin's own running flag marks a row running although no run is on the object` (`packages/engine/test/views/running.test.ts`) |
 | T-0918-M3 | packages/engine/src/views/presentation.ts | a change did not announce the other objects its view names | `the running view names the object and times the step > a change of one object announces the other object its view names` (`packages/engine/test/views/running.test.ts`) |
 | T-0918-M4 | packages/engine/src/plugin/validate.ts | a view's `growthObjects` of any type was accepted | `plugin registry validation > rejects a views growthObjects that is not a function` (`packages/engine/test/plugin/validate.test.ts`) |
+
+## T-0925 — follow-ups of the guide questions in the chat
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0925-M1 | packages/engine/src/plugin/registry.ts | a nested step did not inherit the caller's `forms` flag | `passes the caller's forms flag to a nested step` |
+| T-0925-M2 | packages/engine/src/views/settings.ts | only the proposed value was checked for a person-only name, not the stored one | `a stored object that holds such a name cannot be removed or replaced either` (`packages/bot/test/plugin-proposals.test.ts`) |
+| T-0925-M3 | packages/engine/src/views/settings.ts | `tokens` was not a person-only word | `a setting that says who or what may be reached, or holds a secret, is refused` (`packages/bot/test/plugin-proposals.test.ts`) |

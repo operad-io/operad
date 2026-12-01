@@ -4,7 +4,7 @@
  * failure: the plugin stays as it was and the next start tries again.
  */
 
-import { messageOf, standInModule, type OperadConfig } from "@operad-io/engine";
+import { messageOf, standInForMissing, type OperadConfig } from "@operad-io/engine";
 
 type Entry = OperadConfig["plugins"][number];
 
@@ -39,7 +39,9 @@ export function awaitedPlugins(
 ): Set<string> {
   return new Set(
     entries
-      .filter((entry) => entry.enabled && standInModule(home, entry.module, standIns) !== undefined)
+      // A guide-only stand-in, such as claude's before its package is installed,
+      // is awaited too: the config need not change when the package arrives.
+      .filter((entry) => entry.enabled && standInForMissing(home, entry.module, standIns))
       .flatMap((entry) => (entry.name === undefined ? [] : [entry.name])),
   );
 }

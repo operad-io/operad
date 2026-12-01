@@ -1056,6 +1056,13 @@ async function applyPlugin(
     await changes.applySetting(change.plugin, change.key, change);
     return undefined;
   }
+  // A switch is checked again when it is approved, as its setting is.
+  const current = await changes.previewSwitch(change.plugin, change.after);
+  if (current.enabled !== change.before) {
+    throw new BotError(
+      `bot plugin: "${change.plugin}" has changed since this was proposed; reject it and propose again`,
+    );
+  }
   const { installing } = await changes.switchPlugin(change.plugin, change.after, {
     actor: approval.actor,
     onFailed: async (reason) => {

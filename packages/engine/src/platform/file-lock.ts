@@ -401,6 +401,14 @@ async function acquire(
   }
 }
 
+/** True when the lock file names a holder that is still alive. */
+export function lockHeldByLiveHolder(lockPath: string): boolean {
+  const file = readLockFile(lockPath);
+  if (file.raw === undefined) return false;
+  if (file.record === undefined) return true;
+  return !holderGone(lockPath, file.record);
+}
+
 /** Releases this process's lock, never deleting a record that is not ours. */
 function release(
   lockPath: string,

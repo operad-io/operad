@@ -1849,19 +1849,7 @@ the row fields.
 | T-0873-M9 | packages/dev/skills/setup/SKILL.md | the guide no longer said at the start how many steps are left | `how a setup guide talks to the person > dev/skills/setup/SKILL.md counts the steps at the start` |
 | T-0873-M10 | packages/dev/skills/git/SKILL.md | the guide took the person's word that they approved | `how a setup guide talks to the person > dev/skills/git/SKILL.md checks the approval` |
 | T-0873-M11 | packages/dev/skills/git/SKILL.md | the install of git was not offered Done and checked again | `how a setup guide talks to the person > dev/skills/git/SKILL.md checks the install` |
-| T-0873-M14 | packages/dev/skills/setup/SKILL.md | the guide asked which way to work again | `the Setup Dev page > the guide does not ask which way to work and always works on a branch in the folder` |
-| T-0873-M15 | packages/dev/skills/setup/SKILL.md | the result no longer said how to switch later | `the Setup Dev page > the guide's result says which way was chosen and how to switch later` |
-| T-0873-M16 | packages/dev/skills/git/SKILL.md | the name and email were asked for without the form | `how a setup guide talks to the person > dev/skills/git/SKILL.md asks for the name and email by the form` |
-
-## T-0873 — guides ask in the chat and name no operad command
-
-| id | file | mutation | failing test |
-|---|---|---|---|
-| T-0873-M8 | packages/dev/skills/setup/SKILL.md | the approval was asked for without the form | `how a setup guide talks to the person > dev/skills/setup/SKILL.md asks for the approval by the form` |
-| T-0873-M9 | packages/dev/skills/setup/SKILL.md | the guide no longer said at the start how many steps are left | `how a setup guide talks to the person > dev/skills/setup/SKILL.md counts the steps at the start` |
-| T-0873-M10 | packages/dev/skills/git/SKILL.md | the guide took the person's word that they approved | `how a setup guide talks to the person > dev/skills/git/SKILL.md checks the approval` |
-| T-0873-M11 | packages/dev/skills/git/SKILL.md | the install of git was not offered Done and checked again | `how a setup guide talks to the person > dev/skills/git/SKILL.md checks the install` |
-| T-0873-M14 | packages/dev/skills/setup/SKILL.md | the guide asked which way to work again | `the Setup Dev page > the guide does not ask which way to work and always works on a branch in the folder` |
+| T-0873-M14 | packages/dev/skills/setup/SKILL.md | the guide asked which way to work again | `the Setup Dev page > the guide does not ask which way to work, keeps today's way and passes on a requested one` |
 | T-0873-M15 | packages/dev/skills/setup/SKILL.md | the result no longer said how to switch later | `the Setup Dev page > the guide's result says which way was chosen and how to switch later` |
 | T-0873-M16 | packages/dev/skills/git/SKILL.md | the name and email were asked for without the form | `how a setup guide talks to the person > dev/skills/git/SKILL.md asks for the name and email by the form` |
 | T-0901-M3 | packages/dev/skills/setup/SKILL.md | the guide passed `--work-in` without the person asking for the other way | `the Setup Dev page > the guide does not ask which way to work, keeps today's way and passes on a requested one` |

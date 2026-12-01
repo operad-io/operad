@@ -1292,6 +1292,7 @@ export class PluginRegistry {
       params: options.params ?? null,
       flow: options.flow,
       access: options.access ?? null,
+      ...(options.forms === undefined ? {} : { forms: options.forms }),
       trigger: options.trigger,
       emit,
       ask,
@@ -1327,6 +1328,7 @@ export class PluginRegistry {
           flow: nestedOptions.flow ?? options.flow,
           limits: nestedOptions.limits ?? options.limits,
           asker: nestedOptions.asker ?? options.asker,
+          forms: nestedOptions.forms ?? options.forms,
           // A nested step reports its events to the same destination.
           emit: nestedOptions.emit ?? options.emit,
         }, true);

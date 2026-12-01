@@ -572,9 +572,12 @@ export function createCodexHarnessPlugin(options: CodexHarnessOptions = {}) {
               // The host ends this program, and the answer comes back to the
               // resumed thread as text.
               if (got.decision === "stop") return undefined;
-              for (const question of questions) {
+              for (const [index, question] of questions.entries()) {
+                // codex's answer is keyed by its own question id; the form trims
+                // and suffixes ids, so the raw id is the key.
+                const key = asked[index]?.id ?? question.id;
                 const answer = answerFor(got.answers, question.id);
-                answers[question.id] = isSkipped(answer)
+                answers[key] = isSkipped(answer)
                   ? []
                   : [...(answer?.choices ?? []), ...(answer?.text === undefined ? [] : [answer.text])];
               }

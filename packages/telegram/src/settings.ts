@@ -26,6 +26,7 @@ export const TELEGRAM_SETTINGS: ActionArgsSchema = {
       title: "Default bot",
       minLength: 1,
       default: DEFAULT_BOT,
+      personOnly: true,
       description: "The bot a chat is opened on when a listed user writes first.",
     },
     pending: {
@@ -33,6 +34,7 @@ export const TELEGRAM_SETTINGS: ActionArgsSchema = {
       title: "Forward pending",
       items: { type: "string", minLength: 1 },
       default: [],
+      personOnly: true,
       description:
         "The plugins whose pending items are also sent to Telegram, such as [\"dev\"]. Items of a chat bound to Telegram are always sent.",
     },

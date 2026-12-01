@@ -1,9 +1,9 @@
 /** The MCP stdio server: JSON-RPC framing, method dispatch and read tools. */
 
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Kernel, ViewError, defaultOperadHome, isRecord, listPending, loadTriggerRules, messageOf, openHome, type ActionInfo, type LogBackend, type OperadConfig, type PluginRegistry, type Views,
+import { Kernel, ViewError, configPath, defaultOperadHome, isRecord, listPending, loadTriggerRules, messageOf, openHome, type ActionInfo, type LogBackend, type OperadConfig, type PluginRegistry, type Views,
   shareOptionalPlugins,
   shareStandInPlugins,
   sharePluginNeeds,
@@ -551,23 +551,53 @@ export interface OpenMcpToolsOptions {
 export async function openMcpTools(options: OpenMcpToolsOptions = {}): Promise<McpTools> {
   const home = options.home ?? defaultOperadHome();
   const clock = options.clock ?? (() => Date.now());
-  const opened = await openContext(
-    home,
-    options.cwd ?? process.cwd(),
-    clock,
-    (message) => {
-      options.onLog?.(message);
-    },
-    options.installOnEnable,
-    options.optional,
-  );
-  const context: ToolContext = {
+  const open = (): Promise<OpenContext> =>
+    openContext(
+      home,
+      options.cwd ?? process.cwd(),
+      clock,
+      (message) => {
+        options.onLog?.(message);
+      },
+      options.installOnEnable,
+      options.optional,
+    );
+  let opened = await open();
+  const stamp = (): string => {
+    try {
+      const file = statSync(configPath(home));
+      return `${file.mtimeMs}:${file.size}`;
+    } catch {
+      return "missing";
+    }
+  };
+  let loadedStamp = stamp();
+  let context: ToolContext = {
     ...toolContext(opened, clock, options.caller),
     ...(options.web === undefined ? {} : { web: options.web }),
+  };
+  /** A config.json written since this process opened it is read again, as a new command would. */
+  const reload = async (): Promise<void> => {
+    const current = stamp();
+    if (current === loadedStamp) return;
+    try {
+      const fresh = await open();
+      opened.views.close();
+      await opened.log.close();
+      opened = fresh;
+      loadedStamp = current;
+      context = {
+        ...toolContext(opened, clock, options.caller),
+        ...(options.web === undefined ? {} : { web: options.web }),
+      };
+    } catch (error) {
+      options.onLog?.(`could not read config.json again: ${messageOf(error)}`);
+    }
   };
   return {
     tools: TOOLS,
     async call(name, args) {
+      await reload();
       const tool = toolByName(name);
       if (tool === undefined) return toolError(`unknown tool "${name}"`);
       try {

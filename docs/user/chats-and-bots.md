@@ -25,10 +25,10 @@ The plugins are deliberately cautious. A chat on a repository is read-only until
 1. A chat is opened by a plugin: `dev:chat` on a repository, `bot:chat` on a bot. The agent is chosen then and does not change; the model, effort and access level can be changed later with `chat:model`, `chat:effort` and `chat:access`.
 2. `chat:send` records a message. A message is an event whose source is `ios`, `telegram`, `cli`, `tui` or `other`, and the `chat` plugin's own rule starts `chat:reply` for it (see [Chats](#chats)).
 3. `chat:reply` takes the messages that no reply answers yet from the chat's own record, continues the agent's session, and records the reply. A message sent while the reply is being written is given to the agent in that same reply when its agent takes messages mid-run (`claude`, `pi`, `codex`); otherwise, or when it has an attachment, it waits for the next round as a **queued** message. If messages are still waiting it goes round again, at most 20 rounds. Without `operad serve` the message is only recorded and is answered when `serve` runs. A reply being written can be stopped; its half-written text stays in the transcript, and `/retry` answers the last message again after a failed or stopped reply. A `pi` chat retries a failed model request by itself with pi's bounded backoff; the live transcript shows the attempt, the time of the next try and why, and a successful retry leaves no line behind.
-4. While the agent works, the `transcript` section shows the messages, tool calls and the unfinished text of the current reply. When the agent itself needs a decision or a detail from you (`claude`, `pi`), its question is a pending item on the chat too: one or more questions, each answered with a choice, your own words where the question takes them, or skipped. The answer goes back to the agent and is not a chat message; an item you answer late still reaches the agent, which carries on from there.
+4. While the agent works, the `transcript` section shows the messages, tool calls and the unfinished text of the current reply. When the agent itself needs a decision or a detail from you (`claude`, `pi`, `codex`), its question is a pending item on the chat too: one or more questions, each answered with a choice, your own words where the question takes them, or skipped. The answer goes back to the agent and is not a chat message; an item you answer late still reaches the agent, which carries on from there.
 5. Each tool call is checked against the chat's access profile with the chat's access level composed into it (see [Access](access.md) and [Access level](#access-level)). For a bot chat the profile is the default profile plus the bot's own `access` settings; the bot's settings are read again at every reply (see [Bots](#bots)).
 6. A chat on a repository starts in the main clone as read-only. A write, or a command that is not known to only read, becomes the worktree question, which offers Allow once, Always allow, Deny and opening a worktree; the worktree offer has `dev` open `work/chat-<id>`, ends the asking reply and answers the same message again there, so the agent continues with write access.
-7. When a bot proposes a skill, a settings change, an MCP server, a routine or a change to a plugin (`operad bot skill`, `bot setting`, `bot mcp`, `bot schedule`, `bot plugin`), a `bot-proposal` object waits in Pending. `bot:approve` applies it and `bot:reject` drops it (see [Bot objects and proposals](#bot-objects-and-proposals)).
+7. When a bot proposes a skill, a settings change, an MCP server, a routine, a change to a plugin or a Telegram account (`operad bot skill`, `bot setting`, `bot mcp`, `bot schedule`, `bot plugin`, `bot telegram-user`), a `bot-proposal` object waits in Pending. `bot:approve` applies it and `bot:reject` drops it (see [Bot objects and proposals](#bot-objects-and-proposals)).
 8. `chat:close` records `chat.closed`; the transcript stays readable and `chat:send` is refused.
 
 ## Chats
@@ -394,7 +394,9 @@ proposal is one of:
 - an MCP server (`bot mcp`): a new server, an upgrade, or a server whose tools
   changed;
 - a routine (`bot schedule`): adding, changing or removing one routine,
-  shown with its name, schedule in words and as cron, prompt, model and effort.
+  shown with its name, schedule in words and as cron, prompt, model and effort;
+- a Telegram account (`bot telegram-user`): an account that wrote to the
+  Telegram bot during its setup, added to `telegram.users`;
 - Set up git here (`bot setup-git`, for the bot's agent): see
   [Set up git here](#set-up-git-here);
 - a change to a plugin (`bot plugin`): see
@@ -422,7 +424,9 @@ Only you can make these changes, so no bot proposes them: turning off `bot` or
 `bot setting`); and a setting that says who or what may be reached or holds a
 secret, such as `telegram.users`, `memory.wikiDir`, `pi.authPath` or a setting
 whose name has a word such as `access`, `allow`, `deny`, `grant`, `secret`,
-`token`, `password` or `auth`.
+`token`, `password` or `auth`. The one exception is `bot telegram-user`: it
+proposes adding an account the Telegram plugin saw write to the bot during setup,
+and nothing else changes `telegram.users`.
 
 ### Ask for a change
 

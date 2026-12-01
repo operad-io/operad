@@ -183,6 +183,15 @@ function noteOnly(standIn: string): boolean {
  * The plugin module that loads in place of `specifier` while its package is not
  * installed in the home; undefined when `specifier` itself is what loads.
  */
+/** True when a stand-in exists for `specifier` because its package is not installed. */
+export function standInForMissing(
+  home: string,
+  specifier: string,
+  standIns: Readonly<Record<string, string>>,
+): boolean {
+  return standInFor(specifier, installedPackageFile(home, specifier), standIns) !== undefined;
+}
+
 export function standInModule(
   home: string,
   specifier: string,

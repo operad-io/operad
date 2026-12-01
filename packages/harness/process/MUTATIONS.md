@@ -351,3 +351,9 @@ Fails in `packages/harness/codex/test/plugin.test.ts`.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0890-M18 | packages/harness/process/src/operad-tools.ts | the tools server was started without what each plugin needs | `a plugin change a bot's chat proposes > the tools server a harness starts names the plugins that are turned on with one` |
+
+## T-0925 — follow-ups of the guide questions in the chat
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0925-M1 | packages/harness/process/src/ask-tool.ts | a secret was looked for in the JSON-escaped form instead of the raw strings | `a secret is found in the raw text, with a quote, a backslash or a newline` |

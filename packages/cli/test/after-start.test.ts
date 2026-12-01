@@ -65,6 +65,15 @@ describe("the plugins awaiting their install", () => {
     expect([...awaited]).toEqual(["absent"]);
   });
 
+  test("include a plugin whose stand-in is a guide alone", () => {
+    const awaited = awaitedPlugins(
+      "/tmp/operad-test-no-home",
+      [{ ...entry("guide"), module: "operad-test-guide" }],
+      { "operad-test-guide": "/stand-in/SKILL.md" },
+    );
+    expect([...awaited]).toEqual(["guide"]);
+  });
+
   test("stay while a reload will load them, and leave when none will", async () => {
     const awaited = new Set(["new", "there", "broken"]);
     await installAfterStart({
