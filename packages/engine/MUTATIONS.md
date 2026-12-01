@@ -1950,3 +1950,20 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0926-M1 | packages/engine/src/loop/code-watch.ts | `isCodeFile` counted a hidden file such as `.page.md.<pid>` as code, so a page packed through a temporary name looked like a code change | `a hidden temporary file beside a page is not code; a .ts change still is` (`packages/engine/test/loop/code-watch.test.ts`) |
+
+## T-0917 — the Windows process layer, part 3
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0917-M1 | packages/engine/src/platform/serve-presence.ts | a stop request named no pid, so neither a serve nor its supervisor could see it | `the stop request file > is written whole and names each pid once, in order` (`packages/engine/test/platform/serve-presence.test.ts`) |
+| T-0917-M2 | packages/engine/src/platform/pty.ts | a Windows terminal's ended program closed its job even when a process it started was still running | `a terminal on Windows > the program's exit leaves the job and what it started running` (`packages/engine/test/platform/pty-windows.test.ts`) |
+| T-0917-M3 | packages/engine/src/platform/folder-holds.ts | a hold that named a job did not open and end it | `a hold on Windows names the tree's job > a release opens the job by name, ends it and drops the hold` (`packages/engine/test/platform/folder-holds.test.ts`) |
+| T-0917-M4 | packages/engine/src/platform/detached.ts | a process that must outlive its starter was not detached and hidden on Windows | `a process that outlives its starter > is detached and has no console window on Windows only` (`packages/engine/test/platform/detached.test.ts`) |
+| T-0917-M5 | packages/engine/src/platform/job-object.ts | `endJobByName` waited for the job to end without terminating it | `a hold on Windows names the tree's job > a release opens the job by name, ends it and drops the hold` (`packages/engine/test/platform/folder-holds.test.ts`) |
+| T-0917-M6 | packages/engine/src/platform/job-object.ts | a plain launcher left the inherited ignore-Ctrl+C attribute on its program | `the console control handler > a plain launcher stops ignoring the console before it starts its program` (`packages/engine/test/platform/windows-job.test.ts`) |
+| T-0917-M7 | packages/engine/src/platform/detached.ts | a program below a detached process was not hidden on Windows | `a process that outlives its starter > a program below a detached process opens no window on Windows` (`packages/engine/test/platform/detached.test.ts`) |
+| T-0917-M8 | packages/engine/src/loop/serve.ts | `beforeRelease` ran after the home lock was released, so a reload supervisor was named too late | `serve loop > beforeRelease runs before the home lock is released` (`packages/engine/test/heavy/serve.test.ts`) |
+| T-0917-M9 | packages/engine/src/platform/detached.ts | a detached start skipped the synchronous check, so a missing command failed as an unhandled error event | `a process that outlives its starter > a command or directory that is gone fails the start synchronously` (`packages/engine/test/platform/detached.test.ts`) |
+| T-0917-M10 | packages/engine/src/platform/detached.ts | the `error` listener that keeps an asynchronous start failure from ending the starter was removed | `a process that outlives its starter > an asynchronous start failure is handled instead of ending the starter` (`packages/engine/test/platform/detached.test.ts`) |
+| T-0917-M11 | packages/engine/src/platform/pty.ts | a Windows terminal ran a POSIX shell name as given instead of through the found Git `sh` | `a terminal on Windows > a POSIX shell name runs through the resolved Git shell` (`packages/engine/test/platform/pty-windows.test.ts`) |
+| T-0917-M12 | packages/engine/src/platform/windows-run.ts | a POSIX shell name with no resolved Git sh dropped the program instead of leaving argv unchanged | `Git for Windows' sh > a terminal's POSIX shell name is run through that sh` (`packages/engine/test/platform/windows-job.test.ts`) |

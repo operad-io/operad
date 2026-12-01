@@ -17,7 +17,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { isRecord, type HarnessModelCapability, type HarnessModelInfo } from "@operad-io/engine";
-import { writeJsonAtomic } from "@operad-io/engine/platform";
+import { hiddenWindowOptions, writeJsonAtomic } from "@operad-io/engine/platform";
 
 /** How long `pi --list-models` may take before pi counts as not answering. */
 export const PI_LIST_TIMEOUT_MS = 10_000;
@@ -515,6 +515,7 @@ async function answerOf(
       stdin: "ignore",
       stdout: "pipe",
       stderr: "pipe",
+      ...hiddenWindowOptions(),
     });
   } catch {
     return undefined;

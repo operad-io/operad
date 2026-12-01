@@ -9,6 +9,8 @@ import {
   readProcessTable,
   releaseFolder,
   spawnPty,
+  type JobHandle,
+  type JobKernel,
   type Pty,
 } from "../../src/platform/index.ts";
 import { leftJob } from "./left-job.ts";
@@ -152,6 +154,106 @@ describe("after the shell exited", () => {
     await pty.exited;
     fail = false;
     await pty.hangUp();
+  });
+});
+
+class HoldJobKernel implements JobKernel {
+  readonly jobs = new Set<string>();
+  readonly terminated: string[] = [];
+  readonly closed: string[] = [];
+  readonly live = new Set<number>();
+
+  create(name: string): JobHandle {
+    this.jobs.add(name);
+    return { name };
+  }
+  open(name: string): JobHandle | undefined {
+    return this.jobs.has(name) ? { name } : undefined;
+  }
+  assign(job: JobHandle, pid: number): void {
+    this.jobs.add(job.name);
+    this.live.add(pid);
+  }
+  terminate(job: JobHandle): boolean {
+    this.terminated.push(job.name);
+    this.live.clear();
+    return true;
+  }
+  members(job: JobHandle): readonly { readonly pid: number; readonly image: string | undefined }[] {
+    return [...this.live].map((pid) => ({ pid, image: undefined }));
+  }
+  close(job: JobHandle): void {
+    this.closed.push(job.name);
+  }
+  isProcessLive(pid: number): boolean {
+    return this.live.has(pid);
+  }
+  taskkillTree(): boolean {
+    return false;
+  }
+}
+
+describe("a hold on Windows names the tree's job", () => {
+  test("a release opens the job by name, ends it and drops the hold", async () => {
+    const home = directory();
+    const folder = directory();
+    const kernel = new HoldJobKernel();
+    kernel.create("Global\\operad-held");
+    kernel.assign({ name: "Global\\operad-held" }, 4321);
+    const hold = holdFolder({
+      home,
+      folder,
+      pid: 4321,
+      job: "Global\\operad-held",
+    });
+    const failing = async (): Promise<never> => {
+      throw new Error("the job path reads no process table");
+    };
+
+    expect(
+      await releaseFolder(home, folder, { jobKernel: kernel, platform: "win32", table: failing }),
+    ).toBe(1);
+    expect(kernel.terminated).toEqual(["Global\\operad-held"]);
+    expect(kernel.closed).toEqual(["Global\\operad-held"]);
+    expect(hold.released()).toBe(true);
+    hold.drop();
+    expect(readdirSync(join(home, FOLDER_HOLDS_DIRECTORY))).toEqual([]);
+  });
+
+  test("a job name that does not open means the tree is gone, and the hold is removed", async () => {
+    const home = directory();
+    const folder = directory();
+    const kernel = new HoldJobKernel();
+    const hold = holdFolder({ home, folder, pid: 4321, job: "Global\\operad-gone" });
+
+    expect(await releaseFolder(home, folder, { jobKernel: kernel, platform: "win32" })).toBe(1);
+    expect(kernel.terminated).toEqual([]);
+    expect(readdirSync(join(home, FOLDER_HOLDS_DIRECTORY))).toEqual([]);
+    expect(hold.released()).toBe(false);
+  });
+
+  test("a Windows hold with no job is released and waits for its owner to drop it", async () => {
+    const home = directory();
+    const folder = directory();
+    const hold = holdFolder({ home, folder, pid: 4321 });
+    let sleeps = 0;
+
+    expect(
+      await releaseFolder(home, folder, {
+        platform: "win32",
+        clock: {
+          setTimeout: () => undefined,
+          clearTimeout: () => undefined,
+          sleep: async () => {
+            sleeps += 1;
+            hold.drop();
+          },
+        },
+      }),
+    ).toBe(1);
+    expect(sleeps).toBe(1);
+    expect(hold.released()).toBe(true);
+    expect(readdirSync(join(home, FOLDER_HOLDS_DIRECTORY))).toEqual([]);
   });
 });
 

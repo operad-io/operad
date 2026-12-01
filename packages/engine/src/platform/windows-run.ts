@@ -14,7 +14,7 @@
 import { spawn, type ChildProcess, type StdioOptions } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { devNull, tmpdir } from "node:os";
-import { join, win32 } from "node:path";
+import { join, posix, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   findGit,
@@ -59,6 +59,26 @@ export function findGitShell(host: GitFinderHost = realGitFinderHost()): string 
   const git = findGit(host);
   if (git === undefined || host.platform !== "win32") return undefined;
   return shellCandidates(git).find((candidate) => host.exists(candidate));
+}
+
+/**
+ * The program a terminal starts on Windows. A terminal's login shell is named
+ * `/bin/sh` on POSIX; Windows has no such file, so the same shell is the one
+ * installed beside Git for Windows. Any other program is left as it was.
+ */
+export function windowsShellArgv(
+  argv: readonly string[],
+  shell: string | undefined,
+): readonly string[] {
+  const [program, ...rest] = argv;
+  if (program === undefined || shell === undefined) return argv;
+  // An already-resolved Windows path is not a POSIX shell name.
+  if (program.includes("\\") || /^[A-Za-z]:/.test(program)) return argv;
+  const name = posix.basename(program).toLowerCase();
+  if (name !== "sh" && name !== "sh.exe" && name !== "bash" && name !== "bash.exe") {
+    return argv;
+  }
+  return [shell, ...rest];
 }
 
 export interface WindowsTree {

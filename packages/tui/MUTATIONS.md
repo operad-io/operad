@@ -641,3 +641,9 @@ The rows above reused ids that other packages hold for T-0790 (T-0790-M1); they 
 | T-0900-M6 | packages/tui/src/client.ts | a refused connection was not reported as unreachable | `TuiClient > reports a refused connection as unreachable` |
 
 | T-0906-M10 | packages/tui/src/app.ts | `runTui` did not give its client the folder | `a terminal client started in a folder > names the folder when it sends the chat's first message` |
+
+## T-0917 — the Windows process layer, part 3
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0917-M1 | packages/tui/src/autostart.ts | a serve the TUI starts was detached without hiding its console window on Windows | `a serve the TUI starts > is detached everywhere and has no console window on Windows` (`packages/tui/test/autostart-options.test.ts`) |

@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isRecord, type HarnessModelInfo, type HarnessModels } from "@operad-io/engine";
-import { writeJsonAtomic } from "@operad-io/engine/platform";
+import { hiddenWindowOptions, writeJsonAtomic } from "@operad-io/engine/platform";
 import { CLAUDE_CONTEXT_WINDOWS, claudeContextWindow } from "./protocol.ts";
 
 /** How old the kept list may get before a read starts a background refresh. */
@@ -227,6 +227,7 @@ export function createClaudeModelList(options: ClaudeModelListOptions) {
         stdout: "ignore",
         stderr: "ignore",
         env: { ...process.env },
+        ...hiddenWindowOptions(),
       });
       child.unref();
       const done = child.exited.then(async (code) => {

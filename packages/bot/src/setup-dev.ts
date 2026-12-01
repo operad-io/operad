@@ -20,7 +20,7 @@ import {
   type CommandContext,
   type ObjectStore,
 } from "@operad-io/engine";
-import { findGit, writeFileAtomic } from "@operad-io/engine/platform";
+import { findGit, hiddenWindowOptions, writeFileAtomic } from "@operad-io/engine/platform";
 import { BotError, readBots } from "./bot.ts";
 import { setupDevPrompt } from "./setup.ts";
 
@@ -82,6 +82,7 @@ function toplevelOf(directory: string): string | undefined {
   const result = spawnSync(program, ["-C", directory, "rev-parse", "--show-toplevel"], {
     encoding: "utf8",
     env: { ...process.env, LC_ALL: "C", LANGUAGE: "" },
+    ...hiddenWindowOptions(),
   });
   const top = (result.stdout ?? "").trim();
   if (result.status === 0 && top.length > 0) return top;

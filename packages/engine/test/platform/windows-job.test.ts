@@ -14,8 +14,10 @@ import {
   forgetJobTree,
   ignoreConsoleEvents,
   rememberJobTree,
+  restoreConsoleEvents,
   runLine,
   shellCandidates,
+  windowsShellArgv,
   startWindowsLine,
   startWindowsProgram,
   stopKeptWorker,
@@ -582,6 +584,26 @@ describe("Git for Windows' sh", () => {
     );
   });
 
+  test("a terminal's POSIX shell name is run through that sh", () => {
+    const sh = "C:\\Program Files\\Git\\bin\\sh.exe";
+    expect(windowsShellArgv(["/bin/sh", "-ilc", "printf x"], sh)).toEqual([
+      sh,
+      "-ilc",
+      "printf x",
+    ]);
+    expect(windowsShellArgv(["sh", "-il"], sh)).toEqual([sh, "-il"]);
+    expect(windowsShellArgv(["/bin/sh", "-c", "x"], undefined)).toEqual([
+      "/bin/sh",
+      "-c",
+      "x",
+    ]);
+    expect(windowsShellArgv(["/usr/bin/vim", "x"], sh)).toEqual(["/usr/bin/vim", "x"]);
+    expect(windowsShellArgv(["C:\\Git\\bin\\sh.exe", "-il"], sh)).toEqual([
+      "C:\\Git\\bin\\sh.exe",
+      "-il",
+    ]);
+  });
+
   test("is resolved from the installed git, not a bare name on PATH", () => {
     const sh = "C:\\Program Files\\Git\\bin\\sh.exe";
     const found = findGitShell({
@@ -615,6 +637,22 @@ describe("the console control handler", () => {
     expect(handler).toBeNull();
     expect(add).toBe(1);
     expect(signals).toEqual(["SIGINT", "SIGBREAK", "SIGHUP"]);
+  });
+
+  test("a plain launcher stops ignoring the console before it starts its program", () => {
+    let handler: unknown = "not called";
+    let add: number | undefined;
+    restoreConsoleEvents({
+      symbols: {
+        SetConsoleCtrlHandler: (value, adding) => {
+          handler = value;
+          add = adding;
+          return 1;
+        },
+      },
+    });
+    expect(handler).toBeNull();
+    expect(add).toBe(0);
   });
 });
 

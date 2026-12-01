@@ -503,10 +503,18 @@ test("the active run list and change snapshot read indexes, not every run", asyn
   const writer = await open(directory);
   try {
     // Ended history makes a full scan visible in the plan and in the cost.
-    for (let at = 0; at < 100; at += 1) {
-      const old = await writer.startRun("flow", `old:${at}`);
-      await writer.endRun(old.runId);
-    }
+    // Seeded in one transaction: 100 ended runs through the backend are 200
+    // fsyncs, and a slow test host spent the whole test limit on them.
+    withDatabase(directory, (database) => {
+      const insert = database.query(
+        "INSERT INTO runs (run_id, flow, object, started_at, ended_at) VALUES (?, 'flow', ?, ?, ?)",
+      );
+      database.transaction(() => {
+        for (let at = 0; at < 100; at += 1) {
+          insert.run(`old:${at}`, `old:${at}`, at, at + 1);
+        }
+      })();
+    });
     const active = await writer.startRun("flow", "active");
 
     const changes: LogChange[] = [];

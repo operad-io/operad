@@ -855,3 +855,17 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0923-M1 | packages/cli/test/heavy/setup-dev-live.test.ts | the test waited for the task row and then read `pending` once, in the order the announce step does not guarantee; the announce step's gap between the row and the wait was held at 1 s, as load can | `a repository Setup Dev registers in a running serve > gets its confirmed task started without a restart, with dev off before approval` (seen as `Received: "nothing is waiting"`; a race, so only when the row leads the wait) |
+
+## T-0917 — the Windows process layer, part 3
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0917-M1 | packages/cli/src/serve-stop.ts | the Windows stop request named the lock's holder but not a supervisor that answered | `operad serve stop on Windows > the request names the lock holder and the supervisor that answered` (`packages/cli/test/serve-stop-windows.test.ts`) |
+| T-0917-M2 | packages/cli/src/code-reload.ts | a request naming the supervisor did not stop it from starting another serve | `a supervisor and the stop request file > a request naming the supervisor starts no further serve and waits for the one it has` (`packages/cli/test/supervise-request.test.ts`) |
+| T-0917-M3 | packages/cli/src/main.ts | the serve pipe was not closed when the command returned | `serve on Windows > listens before the lock, watches the request, removes a foreign one and closes the pipe` (`packages/cli/test/serve-windows.test.ts`) |
+| T-0917-M4 | packages/cli/src/serve-stop.ts | a serve about to supervise its reload did not record itself before releasing the lock | `a serve about to supervise its reload > records itself before the lock is released, but only when it reloads` (`packages/cli/test/serve-stop-windows.test.ts`) |
+| T-0917-M5 | packages/cli/src/code-reload.ts | the Windows supervisor killed its child on a signal instead of letting the console reach it | `a supervisor and the stop request file > a signal on Windows stops the supervisor without killing its child` (`packages/cli/test/supervise-request.test.ts`) |
+| T-0917-M6 | packages/cli/src/main.ts | a run was started with a plain attached `Bun.spawn` instead of the runtime's detached start | `a process serve starts that must outlive it > a run and a replacement both go through the runtime's detached start` (`packages/cli/test/serve-windows.test.ts`) |
+| T-0917-M7 | packages/cli/src/main.ts | a replacement serve was started with a plain attached `Bun.spawn` instead of the runtime's detached start | `a process serve starts that must outlive it > a run and a replacement both go through the runtime's detached start` (`packages/cli/test/serve-windows.test.ts`) |
+| T-0917-M8 | packages/cli/src/main.ts | the serve loop was not given the `beforeRelease` hook that records a reload supervisor before the lock is released | `a serve about to become the supervisor records itself before the lock is released` (`packages/cli/test/heavy/reload.test.ts`) |
+| T-0917-M9 | packages/cli/src/main.ts | the `{ home }` option was not passed to the supervisor, so it would not watch `serve-stop.json` | `the supervisor main starts after a reload > is given the home whose stop request it watches` (`packages/cli/test/serve-windows.test.ts`) |

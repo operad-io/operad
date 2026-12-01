@@ -131,7 +131,14 @@ import {
 } from "@operad-io/engine";
 import { flowStarterFor } from "./start-flow.ts";
 import { loginAction, loginBotFor } from "@operad-io/bot";
-import { findGit, findOnPath, LockTimeoutError, stopAllKeptWorkers } from "@operad-io/engine/platform";
+import {
+  findGit,
+  findOnPath,
+  hiddenWindowOptions,
+  LockTimeoutError,
+  serveRequestAction,
+  stopAllKeptWorkers,
+} from "@operad-io/engine/platform";
 import { ChannelTypeError, runMcpServer } from "@operad-io/mcp";
 import {
   guardBackgroundBusy,
@@ -166,10 +173,12 @@ import { QrTooLongError, encodeQr, renderQr } from "./qr.ts";
 import {
   DEFAULT_STOP_TIMEOUT_SECS,
   parseStopTimeout,
+  recordReloadSupervisor,
   recordSupervisor,
   serveStop,
 } from "./serve-stop.ts";
 import { readPipedInput } from "./stdin.ts";
+import { realServeRuntime, type ServeRuntime } from "./serve-runtime.ts";
 
 /** Where a command writes. Tests pass a collector instead of the process. */
 export interface CliIo {
@@ -306,6 +315,10 @@ export interface MainOptions {
   readonly cwd?: string | undefined;
   /** The person's home directory; defaults to `$HOME`. */
   readonly userHome?: string | undefined;
+  /** The serve pipe, request watch and detached starts; a test supplies its own. */
+  readonly serveRuntime?: ServeRuntime | undefined;
+  /** Replaces the supervisor in a test; the real one starts the next serve. */
+  readonly supervise?: typeof superviseServe | undefined;
 }
 
 /** What the CLI hands the terminal app. */
@@ -1157,7 +1170,13 @@ function systemDoctorEnv(home: string, io: CliIo): DoctorEnv & { close(): Promis
       if (host.length === 0) return undefined;
       const probe = Bun.spawn(
         ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host, "true"],
-        { env: process.env, stdin: "ignore", stdout: "ignore", stderr: "ignore" },
+        {
+          env: process.env,
+          stdin: "ignore",
+          stdout: "ignore",
+          stderr: "ignore",
+          ...hiddenWindowOptions(),
+        },
       );
       return { host, reachable: (await probe.exited) === 0 };
     },
@@ -2363,9 +2382,10 @@ function commandFlows(context: Context, io: CliIo, json: boolean): void {
 
 const CLI_ENTRY = fileURLToPath(new URL("../bin/operad.ts", import.meta.url));
 
-function spawnChild(
+export function spawnChild(
   home: string,
   storeRoot: string,
+  startDetached: ServeRuntime["startDetached"],
 ): SpawnRun {
   return (runId, options) => {
     const directory = join(storeRoot, "logs", "runs");
@@ -2373,9 +2393,11 @@ function spawnChild(
     const output = join(directory, `${runId}.out`);
     const fd = openSync(output, "a");
     try {
-      const child = Bun.spawn({
-        cmd: [
-          process.execPath,
+      // A run process outlives the serve that starts it (ADR 0041 D10):
+      // detached and with no console window on Windows.
+      startDetached({
+        command: process.execPath,
+        args: [
           CLI_ENTRY,
           "run-internal",
           runId,
@@ -2384,15 +2406,26 @@ function spawnChild(
         ],
         cwd: home,
         env: { ...process.env, OPERAD_HOME: home },
-        stdin: "ignore",
-        stdout: fd,
-        stderr: fd,
+        stdio: ["ignore", fd, fd],
       });
-      child.unref();
     } finally {
       closeSync(fd);
     }
   };
+}
+
+/** Starts the replacement serve that outlives this one (ADR 0041 D10). */
+export function startServeReplacement(
+  runtime: ServeRuntime,
+  argv: readonly string[] = process.argv,
+): void {
+  runtime.startDetached({
+    command: process.execPath,
+    args: [...argv.slice(1)],
+    cwd: process.cwd(),
+    env: replacementEnv(),
+    stdio: ["ignore", "inherit", "inherit"],
+  });
 }
 
 async function commandServe(
@@ -2401,7 +2434,8 @@ async function commandServe(
   lock: LockHandle,
   supervised: boolean,
   retryBind: boolean,
-  installRun?: InstallRunner,
+  installRun: InstallRunner | undefined,
+  runtime: ServeRuntime,
 ): Promise<"stopped" | "reload"> {
   const interval = process.env.OPERAD_SERVE_INTERVAL_MS;
   const parsed = interval === undefined ? Number.NaN : Number(interval);
@@ -2410,6 +2444,13 @@ async function commandServe(
     controller.abort();
   };
   const releaseStop = listenForStop(supervised, stop);
+  // A request names the serve or its supervisor; either stops this serve the
+  // way a signal does. A request that names neither is from an older start and
+  // is removed, so it cannot stop this one later (ADR 0041 D11).
+  const releaseRequest = runtime.watch(context.home, (pids) => {
+    if (serveRequestAction(pids, process.pid, process.ppid) === "stop") stop();
+    else runtime.clearRequest(context.home);
+  });
 
   let rules: readonly TriggerRule[] = [];
   let rulesLoaded = true;
@@ -2623,11 +2664,14 @@ async function commandServe(
       registry: context.registry,
       lockRoot: context.storeRoot,
       kernel,
-      spawnRun: spawnChild(context.home, context.storeRoot),
+      spawnRun: spawnChild(context.home, context.storeRoot, runtime.startDetached),
       onLog: (message) => io.error(`${message}\n`),
       intervalMs: Number.isFinite(parsed) && parsed > 0 ? parsed : 1_000,
       signal: controller.signal,
       clock: () => Date.now(),
+      // Before the lock is released: a serve about to become the supervisor
+      // of its reload is named all through the reload (ADR 0041 D11).
+      beforeRelease: () => recordReloadSupervisor(context.home, supervised, outcome),
       // The command can take 30 seconds; the loop must not wait for it.
       onPass: () => {
         notifier.pass().catch((error: unknown) => {
@@ -2669,6 +2713,7 @@ async function commandServe(
       }
     }
     await kernel.stopSources();
+    releaseRequest?.();
     releaseStop();
   }
   if (unreleased !== undefined) throw new HandOverStuck(unreleased, outcome === "reload");
@@ -4170,6 +4215,12 @@ export async function main(
 
     if (command === "serve") {
       if (args.length > 1) throw new UsageError("serve takes no arguments");
+      const serveRuntime = options.serveRuntime ?? realServeRuntime();
+      // The pipe is listened on before the lock or the supervisor's record: a
+      // pid is a live serve exactly when its pipe answers (ADR 0041 D11). A
+      // process that cannot listen does not start, and every return closes it.
+      const presence = await serveRuntime.listen(home);
+      try {
       // The home lock comes first, before the store, the plugins or the port:
       // a second serve fails here, with exit 4, and touches nothing. The lock
       // is handed to `serve`, so there is no check and then act.
@@ -4211,26 +4262,27 @@ export async function main(
             opened.code === undefined
               ? opened
               : { ...opened, code: snapshotOf(opened.code, restored) };
+          let outcome: "stopped" | "reload";
           try {
-            return await commandServe(context, io, lock, isSupervised, retryBind, options.pluginInstall);
+            outcome = await commandServe(
+              context,
+              io,
+              lock,
+              isSupervised,
+              retryBind,
+              options.pluginInstall,
+              serveRuntime,
+            );
           } finally {
             await closeServeContext(context, closePluginStore);
           }
+          return outcome;
         } finally {
           unguard();
           lock.release();
         }
       };
-      const startReplacement = (): void => {
-        Bun.spawn({
-          cmd: [process.execPath, ...process.argv.slice(1)],
-          cwd: process.cwd(),
-          env: replacementEnv(),
-          stdin: "ignore",
-          stdout: "inherit",
-          stderr: "inherit",
-        }).unref();
-      };
+      const startReplacement = (): void => startServeReplacement(serveRuntime);
       const runOnce = async (
         isSupervised: boolean,
         retryBind: boolean,
@@ -4277,14 +4329,19 @@ export async function main(
       // again under the process that was started: a supervised serve hands
       // the restart back with a code, the first one becomes the supervisor.
       if (result === "reload") {
+        const supervise = options.supervise ?? superviseServe;
         return supervised
           ? RELOAD_EXIT
-          : await superviseServe(
+          : await supervise(
               () => runOnce(false, true, true),
               (message) => io.error(message),
+              { home },
             );
       }
       return 0;
+      } finally {
+        presence?.close();
+      }
     }
 
     if (command === "trigger") {

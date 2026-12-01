@@ -22,6 +22,7 @@ import {
   KEPT_FIRST_LINE_MS,
   KEPT_WORKER_MS,
   MAX_KEPT_WORKERS,
+  keptWorkerStartOptions,
   killProcessGroup,
   killWindowsTree,
   lastLines,
@@ -1029,13 +1030,18 @@ async function runKeptFresh(
 
   let child: ChildProcess;
   try {
-    child = spawn(program, [...found.argv.slice(1), ...options.args, keptWorkerArgument(slot.token)], {
-      cwd: options.cwd,
-      env,
-      detached: true,
-      windowsHide: platform === "win32",
-      stdio: ["pipe", "pipe", "pipe"],
-    });
+    // A kept worker outlives the reply that started it (ADR 0041 D10):
+    // detached on every system, and with no console window on Windows.
+    child = spawn(
+      program,
+      [...found.argv.slice(1), ...options.args, keptWorkerArgument(slot.token)],
+      {
+        cwd: options.cwd,
+        env,
+        ...keptWorkerStartOptions(platform),
+        stdio: ["pipe", "pipe", "pipe"],
+      },
+    );
   } catch (error) {
     return emptyOutcome({ spawnError: messageOf(error) });
   }
