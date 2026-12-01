@@ -115,17 +115,46 @@ function answerOf(
   };
 }
 
-/** Every question of the run, in the order they were opened. */
-export async function scanAsks(
+/** Everything one run's facts have said about its questions so far. */
+interface AskScan {
+  lastSeq: number;
+  asks: Map<string, AskRecord>;
+  /** The scan in flight, so two callers never apply the same fact twice. */
+  updating: Promise<void> | undefined;
+}
+
+/** The last scan of each run, by log; a log's facts only grow. */
+const askScans = new WeakMap<LogBackend, Map<string, AskScan>>();
+
+function askScanFor(log: LogBackend, runId: string): AskScan {
+  let kept = askScans.get(log);
+  if (kept === undefined) {
+    kept = new Map();
+    askScans.set(log, kept);
+  }
+  const found = kept.get(runId);
+  if (found !== undefined) return found;
+  const created: AskScan = {
+    lastSeq: 0,
+    asks: new Map(),
+    updating: undefined,
+  };
+  kept.set(runId, created);
+  return created;
+}
+
+/** Adds the facts after the last scan to one run's kept questions. */
+async function advanceAsks(
   log: LogBackend,
   runId: string,
-): Promise<{
-  readonly asks: ReadonlyMap<string, AskRecord>;
-  readonly lastSeq: number;
-}> {
-  const asks = new Map<string, AskRecord>();
-  let lastSeq = 0;
-  for await (const fact of log.read(runId)) {
+  scan: AskScan,
+): Promise<void> {
+  const after = scan.lastSeq;
+  const asks = new Map(scan.asks);
+  let lastSeq = after;
+  for await (const fact of log.read(runId, { after })) {
+    // A backend that ignores `after` must not apply the same fact twice.
+    if (fact.seq <= after) continue;
     lastSeq = fact.seq;
     if (
       fact.kind !== "ask_opened" &&
@@ -176,7 +205,45 @@ export async function scanAsks(
       asks.set(waitId, { ...existing, status: "answered", answer });
     }
   }
-  return { asks, lastSeq };
+  scan.asks = asks;
+  scan.lastSeq = lastSeq;
+}
+
+/** Adds one run's new facts under its kept questions, waiting for a read already in flight. */
+async function advanceAskOnce(
+  log: LogBackend,
+  runId: string,
+  scan: AskScan,
+): Promise<void> {
+  while (scan.updating !== undefined) await scan.updating;
+  const work = advanceAsks(log, runId, scan);
+  scan.updating = work;
+  try {
+    await work;
+  } finally {
+    if (scan.updating === work) scan.updating = undefined;
+  }
+}
+
+/** Every question of the run, in the order they were opened. */
+export async function scanAsks(
+  log: LogBackend,
+  runId: string,
+  /** The run's last sequence, when the caller already read it. */
+  lastSeq?: number,
+): Promise<{
+  readonly asks: ReadonlyMap<string, AskRecord>;
+  readonly lastSeq: number;
+}> {
+  const scan = askScanFor(log, runId);
+  if (lastSeq === undefined) {
+    // The caller named no target: read whatever is there now, covering a
+    // read that was in flight when this call began.
+    await advanceAskOnce(log, runId, scan);
+  } else {
+    while (scan.lastSeq < lastSeq) await advanceAskOnce(log, runId, scan);
+  }
+  return { asks: scan.asks, lastSeq: scan.lastSeq };
 }
 
 interface FactSpec {

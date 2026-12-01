@@ -82,7 +82,7 @@ export async function listPending(
     const state = await readState(log, run.runId);
     if (state.status === "running") {
       // A step waiting on its own question is one item, like a flow wait.
-      const { asks } = await scanAsks(log, run.runId);
+      const { asks } = await scanAsks(log, run.runId, run.lastSeq);
       const open = answerableAsks(asks, state).at(-1);
       if (open !== undefined) {
         items.push({

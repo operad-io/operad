@@ -36,23 +36,58 @@ export interface RunningItem {
   readonly mark?: RowMark;
 }
 
-/** Reads a run's state and when its current step's current attempt started. */
-async function readRun(
-  log: LogBackend,
-  runId: string,
-): Promise<{
+/** What one run's facts have said so far, kept so a later read does only what is new. */
+interface RunRead {
+  lastSeq: number;
   state: KernelState;
   stepStartedAt: number | null;
   queuedMs: number;
-  queuedSince: number | null;
-}> {
-  let state = initialState();
-  let stepStartedAt: number | null = null;
-  let queuedMs = 0;
-  // Open waits for a place by effect id, and when each began.
-  const queues = new Map<string, number>();
-  for await (const fact of log.read(runId)) {
+  /** Open waits for a place by effect id, and when each began. */
+  queues: Map<string, number>;
+  /** The read in flight, so two callers never apply the same fact twice. */
+  updating: Promise<void> | undefined;
+}
+
+/** The last read of each run, by log; a log's facts only grow. */
+const runReads = new WeakMap<LogBackend, Map<string, RunRead>>();
+
+function readFor(log: LogBackend, runId: string): RunRead {
+  let kept = runReads.get(log);
+  if (kept === undefined) {
+    kept = new Map();
+    runReads.set(log, kept);
+  }
+  const found = kept.get(runId);
+  if (found !== undefined) return found;
+  const created: RunRead = {
+    lastSeq: 0,
+    state: initialState(),
+    stepStartedAt: null,
+    queuedMs: 0,
+    queues: new Map(),
+    updating: undefined,
+  };
+  kept.set(runId, created);
+  return created;
+}
+
+/** Adds the facts after the last read to one run's kept read. */
+async function advanceRun(
+  log: LogBackend,
+  runId: string,
+  kept: RunRead,
+): Promise<void> {
+  const after = kept.lastSeq;
+  let state = kept.state;
+  let stepStartedAt = kept.stepStartedAt;
+  let queuedMs = kept.queuedMs;
+  const queues = new Map(kept.queues);
+  let lastSeq = after;
+  for await (const fact of log.read(runId, { after })) {
+    // A backend that ignores `after` must not evolve the same fact twice.
+    if (fact.seq <= after) continue;
     state = evolve(state, fact);
+    lastSeq = fact.seq;
     // A new step, or a new request for the step (a retry or a recovery),
     // starts the attempt over.
     if (fact.kind === "step_entered" || fact.kind === "effect_requested") {
@@ -74,8 +109,47 @@ async function readRun(
       stepStartedAt = fact.time;
     }
   }
-  const queuedSince = queues.size === 0 ? null : Math.min(...queues.values());
-  return { state, stepStartedAt, queuedMs, queuedSince };
+  kept.state = state;
+  kept.stepStartedAt = stepStartedAt;
+  kept.queuedMs = queuedMs;
+  kept.queues = queues;
+  kept.lastSeq = lastSeq;
+}
+
+/** Reads a run's state and when its current step's current attempt started. */
+async function readRun(
+  log: LogBackend,
+  runId: string,
+  lastSeq: number,
+): Promise<{
+  state: KernelState;
+  stepStartedAt: number | null;
+  queuedMs: number;
+  queuedSince: number | null;
+}> {
+  const kept = readFor(log, runId);
+  for (;;) {
+    if (kept.lastSeq >= lastSeq) break;
+    if (kept.updating !== undefined) {
+      await kept.updating;
+      continue;
+    }
+    const work = advanceRun(log, runId, kept);
+    kept.updating = work;
+    try {
+      await work;
+    } finally {
+      if (kept.updating === work) kept.updating = undefined;
+    }
+  }
+  const queuedSince =
+    kept.queues.size === 0 ? null : Math.min(...kept.queues.values());
+  return {
+    state: kept.state,
+    stepStartedAt: kept.stepStartedAt,
+    queuedMs: kept.queuedMs,
+    queuedSince,
+  };
 }
 
 /** A run that waits for a person or has ended is not running. */
@@ -158,6 +232,14 @@ export async function listRunning(
   const runs = (await log.runs({ active: true })).sort(
     (left, right) => left.startedAt - right.startedAt,
   );
+  // A run that is no longer active needs no kept read.
+  const keptReads = runReads.get(log);
+  if (keptReads !== undefined) {
+    const activeIds = new Set(runs.map((run) => run.runId));
+    for (const runId of keptReads.keys()) {
+      if (!activeIds.has(runId)) keptReads.delete(runId);
+    }
+  }
   const queued = await queuedSteps(log);
   const live: {
     run: (typeof runs)[number];
@@ -168,7 +250,7 @@ export async function listRunning(
   }[] = [];
 
   for (const run of runs) {
-    const read = await readRun(log, run.runId);
+    const read = await readRun(log, run.runId, run.lastSeq);
     if (!isRunning(read.state)) continue;
     live.push({ run, ...read });
   }

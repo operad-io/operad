@@ -1849,3 +1849,11 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0890-M19 | packages/engine/src/plugin/registry.ts | a process without a plugin switch, such as an agent's tools server, answered an approval as switched instead of refusing it | `a plugin change a bot's chat proposes > an agent the owner lets approve switches no plugin from its tools process` |
+
+## T-0921 — serve CPU reads the same history again
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0921-M1 | packages/engine/src/views/running.ts | the running view reset its kept read to sequence 0 on every call, so it read the whole run history again | `a view of an active run reads its history once > a repeated running view reads no facts, and a new fact costs only itself` |
+| T-0921-M2 | packages/engine/src/runner/limits.ts | the limit scan reset its kept read to sequence 0 on every call, so a grant pass read every active run's whole history again | `a view of an active run reads its history once > a repeated limit scan reads no facts, and a new fact costs only itself` |
+| T-0921-M3 | packages/engine/src/runner/ask.ts | the question scan reset its kept read to sequence 0 on every call, so the pending view read every running run's whole history again | `a view of an active run reads its history once > a repeated question scan reads no facts, and a new fact costs only itself` |

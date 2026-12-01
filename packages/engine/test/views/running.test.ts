@@ -8,6 +8,8 @@ import {
   runTimes,
   listRunning,
   openLog,
+  scanAsks,
+  scanLimits,
   type LogBackend,
   type Views,
 } from "../../src/index.ts";
@@ -84,6 +86,35 @@ async function add(
     })),
   );
   seq.set(runId, from + facts.length);
+}
+
+/** A log that counts the facts its readers take, to show a read is incremental. */
+function countingReads(log: LogBackend): {
+  readonly log: LogBackend;
+  facts(): number;
+  reads(): number;
+} {
+  let facts = 0;
+  let reads = 0;
+  const counted = new Proxy(log, {
+    get(target, key, receiver) {
+      if (key === "read") {
+        return (runId: string, options?: Parameters<LogBackend["read"]>[1]) => {
+          reads += 1;
+          const inner = target.read(runId, options);
+          return (async function* () {
+            for await (const fact of inner) {
+              facts += 1;
+              yield fact;
+            }
+          })();
+        };
+      }
+      const value: unknown = Reflect.get(target, key, receiver);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  }) as LogBackend;
+  return { log: counted, facts: () => facts, reads: () => reads };
 }
 
 const enter = (step: string, visit = 1) => ({
@@ -267,3 +298,96 @@ describe("the running view names the object and times the step", () => {
     expect(plain !== undefined && "mark" in plain).toBe(false);
   });
 });
+
+describe("a view of an active run reads its history once", () => {
+  test("a repeated running view reads no facts, and a new fact costs only itself", async () => {
+    seq = new Map();
+    const e = await env();
+    const run = await e.log.startRun("flow", "item:one");
+    await add(
+      e.log,
+      run.runId,
+      Array.from({ length: 1000 }, (_, at) => ({
+        kind: "trigger_received",
+        payload: { at },
+      })),
+    );
+    const counted = countingReads(e.log);
+    expect(await listRunning(counted.log, () => now)).toHaveLength(1);
+    expect(counted.facts()).toBeGreaterThanOrEqual(1000);
+
+    const factsAfterFirst = counted.facts();
+    const readsAfterFirst = counted.reads();
+    expect(await listRunning(counted.log, () => now)).toHaveLength(1);
+    expect(counted.facts()).toBe(factsAfterFirst);
+    expect(counted.reads()).toBe(readsAfterFirst);
+
+    now += 1_000;
+    await add(e.log, run.runId, [{ kind: "trigger_received", payload: { at: 1001 } }]);
+    const beforeAppend = counted.facts();
+    expect(await listRunning(counted.log, () => now)).toHaveLength(1);
+    expect(counted.facts() - beforeAppend).toBeLessThanOrEqual(2);
+  });
+
+  test("a repeated limit scan reads no facts, and a new fact costs only itself", async () => {
+    seq = new Map();
+    const e = await env();
+    const run = await e.log.startRun("flow", "item:one");
+    await add(
+      e.log,
+      run.runId,
+      Array.from({ length: 1000 }, (_, at) => ({
+        kind: "trigger_received",
+        payload: { at },
+      })),
+    );
+    const counted = countingReads(e.log);
+    expect(await scanLimits(counted.log)).toEqual([]);
+    expect(counted.facts()).toBeGreaterThanOrEqual(1000);
+
+    const factsAfterFirst = counted.facts();
+    expect(await scanLimits(counted.log)).toEqual([]);
+    expect(counted.facts()).toBe(factsAfterFirst);
+
+    now += 1_000;
+    await add(e.log, run.runId, [{ kind: "trigger_received", payload: { at: 1001 } }]);
+    const beforeAppend = counted.facts();
+    expect(await scanLimits(counted.log)).toEqual([]);
+    expect(counted.facts() - beforeAppend).toBe(1);
+  });
+});
+
+  test("a repeated question scan reads no facts, and a new fact costs only itself", async () => {
+    seq = new Map();
+    const e = await env();
+    const run = await e.log.startRun("flow", "item:one");
+    await add(
+      e.log,
+      run.runId,
+      Array.from({ length: 1000 }, (_, at) => ({
+        kind: "trigger_received",
+        payload: { at },
+      })),
+    );
+    const counted = countingReads(e.log);
+    expect((await scanAsks(counted.log, run.runId)).asks.size).toBe(0);
+    expect(counted.facts()).toBeGreaterThanOrEqual(1000);
+
+    const factsAfterFirst = counted.facts();
+    expect((await scanAsks(counted.log, run.runId)).asks.size).toBe(0);
+    expect(counted.facts()).toBe(factsAfterFirst);
+
+    now += 1_000;
+    await add(e.log, run.runId, [
+      {
+        kind: "ask_opened",
+        payload: { waitId: "w", effectId: "ask:1", step: "ask", prompt: "p", choices: ["yes"] },
+      },
+    ]);
+    const fresh = await e.log.run(run.runId);
+    if (fresh === undefined) throw new Error("the run is gone");
+    const beforeAppend = counted.facts();
+    const scanned = await scanAsks(counted.log, run.runId, fresh.lastSeq);
+    expect(scanned.asks.size).toBe(1);
+    expect(counted.facts() - beforeAppend).toBe(1);
+  });
