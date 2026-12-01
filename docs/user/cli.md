@@ -469,8 +469,7 @@ server and runs nothing. The first approval starts it and reads its tool list; a
 second approval, of the item that shows the tools, adds it to the bot (see
 [Bot commands](chats-and-bots.md#bot-commands)). With no command, stdin is a
 pasted `mcpServers` entry. A package command (`npx`, `bunx`, `uvx`, `pipx`) must
-name an exact version, as `name@1.2.3`; a tag or range is refused before the
-server starts. A remote server (an address) cannot be registered yet.
+name an exact version, as `name@1.2.3`; a tag or range is refused. A remote server (an address) cannot be registered yet.
 
 `operad bot setting <bot>` reads a JSON object from stdin and proposes the
 change. A bot can tighten the default access profile, never loosen it. MCP

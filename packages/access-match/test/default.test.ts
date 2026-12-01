@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { defaultAccess, defaultDenies, match, readProfile, withAccessLevel, withDefaultAccess, type AccessProfile } from "../src/index.ts";
 
 const HOME = "/home/u";
@@ -39,7 +39,19 @@ const DENY_COMMANDS = [
   "killall",
 ];
 
-const ASK_COMMANDS = ["git push", "brew install", "npm install -g", "pip install", "osascript", "open"];
+const ASK_COMMANDS = [
+  "git push",
+  "brew install",
+  "npm install -g",
+  "pip install",
+  "osascript",
+  "open",
+  "operad *remove",
+  "operad delete",
+  "operad cancel",
+  "operad *:cancel",
+  "operad plugin disable",
+];
 const ASK_PATHS = ["~/.zshrc", "~/.*profile"];
 const OUTWARD_COMMANDS = [
   "git push",
@@ -265,4 +277,37 @@ test("a task worker is never asked or refused for what the matcher cannot follow
     expect(verdict.allow).toBe(false);
     expect(verdict.ask).toBeUndefined();
   }
+});
+
+describe("an operad command that removes something", () => {
+  const REMOVING = [
+    "operad dev repo remove blog",
+    "operad routines remove r-1",
+    "/usr/local/bin/operad bot:routine-remove default:digest",
+    "operad secret delete bot notes.TOKEN",
+    "operad dev:cancel T-0001-first",
+    "operad cancel T-0001-first",
+    "cd /tmp && operad plugin disable dev",
+  ];
+  const run = (profile: Parameters<typeof match>[0], command: string) =>
+    match(profile, { tool: "bash", input: { command }, cwd: CWD }, { home: HOME });
+
+  test("is asked about by a step with no level, and a command that removes nothing is not", () => {
+    for (const command of REMOVING) {
+      expect(run(withDefaultAccess(), command)).toMatchObject({ allow: false, ask: true });
+    }
+    for (const command of ["operad dev repo list", "operad pending", "operad plugin enable dev"]) {
+      expect(run(withDefaultAccess(), command)).toEqual({ allow: true });
+    }
+  });
+
+  test("runs without a question at full access and for a dev task, and is refused where operad is denied", () => {
+    for (const command of REMOVING) {
+      expect(run(withAccessLevel({}, "full"), command)).toEqual({ allow: true });
+      expect(run(defaultDenies(), command)).toEqual({ allow: true });
+      const chat = run(withAccessLevel({ denyCommands: ["operad"] }, "full"), command);
+      expect(chat.allow).toBe(false);
+      expect(chat.ask).toBeUndefined();
+    }
+  });
 });
