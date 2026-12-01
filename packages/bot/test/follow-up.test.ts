@@ -153,6 +153,35 @@ describe("listing and canceling", () => {
   });
 });
 
+describe("an agent and another chat's follow-ups", () => {
+  test("an agent sets and cancels in its own chat only; a person's command names any chat", async () => {
+    const r = await rig();
+    const own = await r.open("default");
+    const other = await r.open("default");
+    const as = (chat: string, verb: string, args: readonly string[]) => r.command("bot", verb, args, "", `chat:${chat}`);
+    const set = ["--at", "+2h", "--do", "Check the build."];
+
+    await as(other, "follow-up", [other, ...set]);
+    const [theirs] = await pending(r);
+    if (theirs === undefined) throw new Error("no follow-up");
+    const cancel = [other, "--cancel", theirs.id];
+    const refused = `an agent sets and cancels follow-ups in its own chat only, not in chat ${other}; nothing was changed`;
+    await expect(as(own, "follow-up", [other, ...set])).rejects.toThrow(refused);
+    await expect(as(own, "follow-ups", cancel)).rejects.toThrow(refused);
+    await expect(r.command("bot", "follow-ups", cancel, "", "task:repo/T-0001")).rejects.toThrow(refused);
+    expect(await pending(r)).toEqual([theirs]);
+    // Listing only reads.
+    expect(String(await as(own, "follow-ups", [other]))).toContain(theirs.id);
+
+    await as(other, "follow-ups", cancel);
+    expect(await pending(r)).toEqual([]);
+    await r.command("bot", "follow-up", [other, ...set]);
+    const [again] = await pending(r);
+    await r.command("bot", "follow-ups", [other, "--cancel", again?.id ?? ""]);
+    expect(await pending(r)).toEqual([]);
+  });
+});
+
 describe("a due follow-up", () => {
   test("is sent into the same chat as a background message from the bot source, once, and not before it is due", async () => {
     const events: TriggerEvent[] = [];
