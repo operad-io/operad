@@ -1925,6 +1925,22 @@ export class PluginRegistry {
     return (typeof stdin === "function" ? stdin(resolved.argv) : stdin) === true;
   }
 
+  /**
+   * True when the command a CLI verb resolves to says these arguments need no
+   * grant. A command that says nothing, or whose answer is not `true`, needs
+   * one. What the command's own function throws reaches the caller.
+   */
+  commandNeedsNoGrant(argv: readonly string[]): boolean {
+    const resolved = this.resolveCommand(argv);
+    if (resolved === undefined) return false;
+    const command = this.byName
+      .get(resolved.plugin)
+      ?.commands.find((item) => item.name === resolved.command);
+    const noGrant = command?.noGrant;
+    if (typeof noGrant !== "function") return noGrant === true;
+    return noGrant(resolved.argv) === true;
+  }
+
   /** Resolves and runs a CLI verb. Returns undefined when none matches. */
   async runCommand(
     argv: readonly string[],

@@ -40,6 +40,7 @@ import {
 import {
   actionInfoNamed,
   actionMayRun,
+  commandRefusal,
   mcpPolicy,
   ownerRefusal,
   PERSON_ANSWERS,
@@ -296,7 +297,8 @@ export const TOOLS = [
   },
   {
     name: "command",
-    description: "Run a plugin verb the way the CLI does.",
+    description:
+      "Run a plugin verb the way the CLI does. A call that changes something no person approves runs only when the owner allows it.",
     inputSchema: {
       type: "object",
       required: ["plugin", "verb"],
@@ -663,6 +665,14 @@ export async function runTool(
         );
       }
       try {
+        // A call that is not declared free of a grant is listed like an action.
+        if (!context.registry.commandNeedsNoGrant(argv)) {
+          const name = `${plugin}:${verb}`;
+          const action = actionInfoNamed(context.registry.actions(), name);
+          if (!actionMayRun(mcpPolicy(context.mcp), { name, confirm: action?.confirm === true })) {
+            return toolError(commandRefusal(argv, name));
+          }
+        }
         const run = await context.registry.runCommand(
           argv,
           {

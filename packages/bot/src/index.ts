@@ -904,12 +904,16 @@ export function createBotPlugin() {
     commands: [
       {
         name: "skill",
+        // Only proposes, or only answers with steps.
+        noGrant: true,
         args: "<bot> <name> [--from <dir>]",
         stdin: (argv) => !argv.includes("--from"),
         run: runSkillCommand,
       },
       {
         name: "mcp",
+        // Only proposes, or only answers with steps.
+        noGrant: true,
         args: "<bot> <name> [<command> [args...]]",
         // With no command, the pasted entry is on stdin.
         stdin: (argv) => argv.length === 2,
@@ -917,39 +921,53 @@ export function createBotPlugin() {
       },
       {
         name: "setting",
+        // Only proposes, or only answers with steps.
+        noGrant: true,
         args: "<bot>",
         stdin: true,
         run: runSettingCommand,
       },
       {
         name: "setup-dev",
+        // Only proposes, or only answers with steps.
+        noGrant: true,
         args: "<bot> <repository directory> [--work-in branch|worktree] [< dev.json]",
         stdin: true,
         run: runSetupDev,
       },
       {
         name: "setup-git",
+        // Only proposes, or only answers with steps.
+        noGrant: true,
         args: "<bot> <folder> [< {gitignore, identity}]",
         stdin: true,
         run: runSetupGit,
       },
       {
         name: "setup",
+        // Only proposes, or only answers with steps.
+        noGrant: true,
         args: "<bot> <plugin> [target]",
         run: runSetup,
       },
       {
         name: "schedule",
+        // Only proposes, or only answers with steps.
+        noGrant: true,
         args: "<bot> add|edit|remove <name> [--words <text>] [--schedule <cron>] [--prompt <text>] [--model <model>] [--effort <effort>]",
         run: runScheduleCommand,
       },
       {
         name: "follow-up",
+        // The agent's own reminders: setting and canceling are no proposal (ADR 0030).
+        noGrant: true,
         args: "<chat> --at <time> --do <one sentence>",
         run: runFollowUpCommand,
       },
       {
         name: "follow-ups",
+        // The agent's own reminders: setting and canceling are no proposal (ADR 0030).
+        noGrant: true,
         args: "<chat> [--cancel <id>]",
         run: runFollowUpsCommand,
       },

@@ -24,7 +24,7 @@ function home(): string {
   const plugin = join(root, "who.ts");
   writeFileSync(
     plugin,
-    'export default { operadPlugin: 1, name: "who", kind: "domain", version: "0.0.0", commands: [{ name: "ami", args: "", run: (ctx) => ctx.caller ?? "nobody" }] };\n',
+    'export default { operadPlugin: 1, name: "who", kind: "domain", version: "0.0.0", commands: [{ name: "ami", args: "", noGrant: true, run: (ctx) => ctx.caller ?? "nobody" }] };\n',
   );
   writeFileSync(
     join(home, "config.json"),

@@ -79,14 +79,15 @@ export function createMemoryPlugin() {
     actions: caseProposalActions,
     steps: [{ name: "commit", results: ["done", "failed"], run: runMemoryCommit }],
     commands: [
-      { name: "search", args: "[--scope <scope>] [--field <name>=<value>] [--limit <n>] <query>", stdin: takesJsonArguments, run: runMemorySearch },
-      { name: "read", args: "<id> [from] [to] [--json]", stdin: takesJsonArguments, run: runMemoryRead },
+      { name: "search", args: "[--scope <scope>] [--field <name>=<value>] [--limit <n>] <query>", stdin: takesJsonArguments, noGrant: true, run: runMemorySearch },
+      { name: "read", args: "<id> [from] [to] [--json]", stdin: takesJsonArguments, noGrant: true, run: runMemoryRead },
       {
         name: "score",
         args: "[--cases <dir>] [--bot <name>] [--memory <dir>] [--window <n>] [--answer-with <program> [args]] [--no-record]",
         run: runMemoryScore,
       },
-      { name: "propose", args: "[--chat <id>]", run: runMemoryPropose },
+      // A proposed test case counts only once a person approves it.
+      { name: "propose", args: "[--chat <id>]", noGrant: true, run: runMemoryPropose },
     ],
     // The wiki is there before the first bot needs it; a directory that is
     // already a git repository is used as it is. The index is brought up to

@@ -137,11 +137,15 @@ async function objectById(
   });
 }
 
+const REPO_FLAGS = ["--name"];
+const PLAN_FLAGS = ["--repo", "--slug", "--title", "--concurrency", "--flow"];
+const TASK_FLAGS = ["--repo", "--plan", "--slug", "--title", "--after", "--area", "--flow", "--chat"];
+
 async function runRepo(
   ctx: CommandContext,
   argv: readonly string[],
 ): Promise<string> {
-  const parsed = parseArguments(argv, ["--name"]);
+  const parsed = parseArguments(argv, REPO_FLAGS);
   const call = subcommand(parsed, ["add", "list", "remove"], "repo");
   if (call.name === "add") {
     const path = call.rest[0];
@@ -239,7 +243,7 @@ async function runPlan(
   ctx: CommandContext,
   argv: readonly string[],
 ): Promise<string> {
-  const parsed = parseArguments(argv, ["--repo", "--slug", "--title", "--concurrency", "--flow"]);
+  const parsed = parseArguments(argv, PLAN_FLAGS);
   const call = subcommand(parsed, ["add"], "plan");
   if (call.rest.length > 0) {
     throw new DevError("command", `plan ${call.name} takes flags, not ${call.rest[0]}`);
@@ -368,16 +372,8 @@ export async function createTask(
 async function runTask(
   ctx: CommandContext,
   argv: readonly string[],
-): Promise<string> {  const parsed = parseArguments(argv, [
-    "--repo",
-    "--plan",
-    "--slug",
-    "--title",
-    "--after",
-    "--area",
-    "--flow",
-    "--chat",
-  ]);
+): Promise<string> {
+  const parsed = parseArguments(argv, TASK_FLAGS);
   const call = subcommand(parsed, ["add", "edit", "update"], "task");
 
   if (call.name === "add") {
@@ -477,26 +473,44 @@ async function runReruns(
     .join("\n");
 }
 
+/**
+ * Whether the call is `<verb> <subcommand>` as the verb itself reads it. Naming
+ * flags makes the parser skip their values, so a value is never the subcommand.
+ */
+function isSubcommand(
+  argv: readonly string[],
+  flags: readonly string[],
+  name: string,
+): boolean {
+  return parseArguments(argv, flags).positionals[0] === name;
+}
+
 export const commands: readonly CommandDefinition[] = [
   {
     name: "repo",
     args: "add <path> [--name <name>] | list | remove <name>",
+    noGrant: (argv) => isSubcommand(argv, REPO_FLAGS, "list"),
     run: runRepo,
   },
   {
     name: "plan",
     args: "add --slug <slug> --title <title> [--concurrency <n>] [--flow <name>] [--repo <name>]",
+    // A new plan is a draft: nothing starts until a person confirms it (ADR 0030 D19).
+    noGrant: (argv) => isSubcommand(argv, PLAN_FLAGS, "add"),
     run: runPlan,
   },
   {
     name: "task",
     args:
       "add --plan <plan> --slug <slug> --title <title> [--after <task>]... [--area <area>] [--flow <name>] [--repo <name>] [--chat <id>] | edit <id> [--repo <name>] (the new brief on stdin, or $EDITOR) | update <id> [--title <title>] [--after <task>]... [--area <area>] [--flow <name>] [--repo <name>]",
+    // A new task is proposed until a person confirms; changing one needs the grant.
+    noGrant: (argv) => isSubcommand(argv, TASK_FLAGS, "add"),
     run: runTask,
   },
   {
     name: "reruns",
     args: "",
+    noGrant: true,
     run: runReruns,
   },
   {

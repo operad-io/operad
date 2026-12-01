@@ -222,4 +222,5 @@ All fail in `packages/mcp/test/web-proxy.test.ts`. M6 also stands for a redirect
 |---|---|---|---|
 | T-0909-M1 | packages/mcp/src/tools.ts | the old code: `answer` recorded a choice for any question that stands for no action | `a question meant for the person > is not answered by the tools of a lead while its step waits` (and of `job:other`, `chat:C-0001`), `a question meant for the person > is not answered by the tools after it moved to a flow wait` |
 | T-0909-M2 | packages/mcp/src/tools.ts | `answer` ran a question's action without `actionMayRun` | `a question whose choices are the object's actions > runs only an action the owner keeps` |
-
+| T-0909-M3 | packages/mcp/src/tools.ts | `command` ran a call without asking `mcp.actions` for a grant | `the command tool > keeps a repository the owner did not let it remove` |
+| T-0909-M4 | packages/mcp/src/tools.ts | `command` left `confirmActions` out for a verb named like a confirm action | `the command tool > asks the grant for a verb that says nothing, and both lists when the name is an action that confirms` |

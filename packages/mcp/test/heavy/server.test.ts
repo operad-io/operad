@@ -120,7 +120,7 @@ async function makeDevHome(
       plugins: [chatPluginPath, devPluginPath],
       store: { backend: "sqlite", path: join(root, "store", "log.sqlite") },
       mcp: {
-        actions: ["dev:rework", "dev:reverify", "dev:reject", "dev:priority", "dev:concurrency", "chat:close"],
+        actions: ["dev:rework", "dev:reverify", "dev:reject", "dev:priority", "dev:concurrency", "chat:close", "dev:repo", "dev:task"],
         confirmActions: ["chat:close"],
       },
       ...extra,
@@ -1339,7 +1339,7 @@ describe("operad mcp", () => {
 
   test("cancelling a task through MCP ends the run that waits on it", async () => {
     const { home, repository } = await makeDevHome({
-      mcp: { actions: ["dev:cancel"], confirmActions: ["dev:cancel"] },
+      mcp: { actions: ["dev:cancel", "dev:repo"], confirmActions: ["dev:cancel"] },
     });
     const child = openSession(home, repository);
     let runId = "";
@@ -1392,7 +1392,7 @@ describe("operad mcp", () => {
 
   test("cancelling a task through MCP ends a run of the flow the task stored", async () => {
     const { home, repository } = await makeDevHome({
-      mcp: { actions: ["dev:cancel"], confirmActions: ["dev:cancel"] },
+      mcp: { actions: ["dev:cancel", "dev:repo"], confirmActions: ["dev:cancel"] },
     });
     const child = openSession(home, repository);
     let runId = "";
@@ -1461,7 +1461,7 @@ describe("operad mcp", () => {
   test("a confirm action runs when both MCP lists name it", async () => {
     const { home, repository } = await makeDevHome({
       mcp: {
-        actions: ["dev:merge"],
+        actions: ["dev:merge", "dev:repo"],
         confirmActions: ["dev:merge"],
       },
     });

@@ -25,7 +25,7 @@ It is deliberately limited. It never starts a step and never takes an owner deci
 
 1. The client starts `operad mcp` from an entry in `.mcp.json` ([Setting it up](#setting-it-up)). The server reads the home named by `$OPERAD_HOME`, or `~/.operad`, and speaks JSON-RPC on stdio ([Transport](#transport)).
 2. The client sends `initialize`, then calls tools. The read tools (`types`, `list`, `show`, `section`, `pending`, `running`, `history`) return the same data as the matching commands and `/v1` calls ([Tools](#tools)).
-3. `command` runs a plugin verb as `operad <plugin> <verb>` would, with `input` standing in for stdin. `act` runs an action through the same path as `POST /v1/act`, recorded with the actor `{ "via": "mcp", "id": "lead" }`.
+3. `command` runs a plugin verb as `operad <plugin> <verb>` would, with `input` standing in for stdin; a call that changes something no person approves needs [your grant](#command). `act` runs an action through the same path as `POST /v1/act`, recorded with the actor `{ "via": "mcp", "id": "lead" }`.
 4. Before `act` runs anything, the server checks [`mcp.actions`](#lead-permissions) from `config.json`. An action not listed is refused with a message that says the owner runs it. An action that asks to confirm also needs `mcp.confirmActions`. `show` lists the refused actions under `ownerActions`, so the lead can tell you what to run.
 5. `answer` never answers a question for you. Only when every choice of a question is also an action on its object does it run that action, under the same allow list and confirmation as `act`; every other question waits for you.
 6. A malformed request gets a JSON-RPC error; a refusal from the data itself comes back as a normal result with `"isError": true` ([Errors](#errors)).
@@ -236,7 +236,8 @@ claude --dangerously-load-development-channels server:operad
 
 ## Lead permissions
 
-The server may run only the actions `mcp.actions` names; every other action is
+The server may run only the actions `mcp.actions` names, and the same list
+grants [`command`](#command) calls; every other action is
 the owner's, and `show` lists it under `ownerActions` instead. An action that
 carries `confirm: true` also needs `mcp.confirmActions` to name it. The
 settings are in `config.json` and are read when `operad mcp` starts:
@@ -244,7 +245,7 @@ settings are in `config.json` and are read when `operad mcp` starts:
 | Key | Type | Default | Allowed values | When it takes effect |
 |---|---|---|---|---|
 | `mcp` | object | see the keys below | `channel`, `actions`, `confirmActions` | When `operad mcp` starts. |
-| `mcp.actions` | array of strings | `[]` (`operad init` writes `["chat:close"]` into a new file) | `plugin:action` names | When `operad mcp` starts: the actions the lead may run. Any other action is refused with a message naming it and saying the owner runs it. |
+| `mcp.actions` | array of strings | `[]` (`operad init` writes `["chat:close"]` into a new file) | `plugin:action` names, and `plugin:verb` names for `command` | When `operad mcp` starts: the actions the lead may run, and the verbs whose changing calls it may make. Any other is refused with a message naming it and saying the owner runs it. |
 | `mcp.confirmActions` | array of strings | `[]` (`operad init` writes `["chat:close"]` into a new file) | `plugin:action` names | When `operad mcp` starts: the allowed actions that also carry `confirm: true`. An action that is only in `actions` and asks to confirm is refused; one only in this list is refused too. |
 | `mcp.channel` | object | see the two keys below | `notify`, `loopAfter` | When `operad mcp --claude-channel` starts. |
 | `mcp.channel.notify` | array of strings | `["waiting", "ended", "loop"]` | `waiting`, `ended`, `loop`, `changes` | When the channel starts: what sends a block. `waiting` is a wait opening; `ended` a final state; `loop` the same state reached `loopAfter` times with no wait or end between; `changes` every state change. An unknown value is a config error naming it. |
@@ -502,6 +503,25 @@ is refused, even when the pair resolves to one of its commands. A kernel verb
 the named plugin does not declare (`serve`, `init`, `plugin ...`, `secret ...`,
 `http ...`, and the other commands the CLI owns), and any other verb it does not
 declare, is refused with a tool error.
+
+A call runs without a grant only when it reads, or only proposes what you then
+approve:
+
+| Plugin | Calls that need no grant |
+|---|---|
+| `dev` | `repo list`, `plan add`, `task add` (a new plan or task waits for you), `reruns` |
+| `memory` | `search`, `read`, `propose` |
+| `cron` | `routines list` |
+| `bot` | `skill`, `mcp`, `setting`, `schedule`, `setup`, `setup-dev`, `setup-git` (each proposes or answers with steps), `follow-up`, `follow-ups` (the agent's own reminders) |
+
+Every other call, such as `dev repo remove`, `dev repo add`, `dev task update`,
+`dev start`, `memory score` or `cron routines add`, is refused unless
+`mcp.actions` names `<plugin>:<verb>`, such as `dev:repo`. The name grants every
+call of that verb: `dev:repo` allows both `repo add` and `repo remove`. When an
+action of the same name asks to confirm, `mcp.confirmActions` must name it too.
+A plugin of your own declares its free calls with the command's `noGrant`
+field; without it, each of its calls needs the grant. The command line asks no
+grant. These rules hold for a chat agent's tools too.
 
 ### `act`
 

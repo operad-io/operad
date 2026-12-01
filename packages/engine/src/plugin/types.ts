@@ -1516,6 +1516,13 @@ export interface CommandDefinition {
    * The command line then reads stdin for it, and reads none otherwise.
    */
   readonly stdin?: boolean | ((argv: readonly string[]) => boolean) | undefined;
+  /**
+   * True, or a function of the arguments after the verb that returns true, when
+   * an agent may make the call without the owner's grant: it only reads, or it
+   * only proposes what a person then approves. Every other call needs the grant
+   * (ADR 0013 D6). The kernel carries it and reads no meaning into it.
+   */
+  readonly noGrant?: boolean | ((argv: readonly string[]) => boolean) | undefined;
   readonly run: (
     ctx: CommandContext,
     argv: readonly string[],
