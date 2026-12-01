@@ -8,6 +8,7 @@ import type { PluginAdmin, PluginInfo } from "./plugins.ts";
 import type { FlowStarter } from "./flows.ts";
 import { listFlows } from "../views/flows.ts";
 import { randomBytes } from "node:crypto";
+import { isAbsolute } from "node:path";
 import type { HttpConfig } from "../config/config.ts";
 import type { LogBackend } from "../log/types.ts";
 import { messageOf } from "../plugin/errors.ts";
@@ -1218,9 +1219,14 @@ function createHandler(
       if (confirmed !== undefined && typeof confirmed !== "boolean") {
         return errorResponse(400, "args", "confirmed must be a boolean");
       }
+      const startedIn = body.startedIn;
+      if (startedIn !== undefined && (typeof startedIn !== "string" || !isAbsolute(startedIn))) {
+        return errorResponse(400, "args", "startedIn must be an absolute path");
+      }
       const actor: Actor = { via: clientName(request.headers.get(CLIENT_HEADER)), id: token.label };
       try {
         const result = await options.views.act(action, id, {
+          ...(startedIn === undefined ? {} : { startedIn }),
           args,
           ...(note === undefined ? {} : { note }),
           yes: confirmed === true,

@@ -552,6 +552,8 @@ export interface MessageData {
   readonly instruction?: string | undefined;
   /** A user message a plugin sent to start a reply: no view draws it and it is not queued (ADR 0026 D25). */
   readonly hidden?: true | undefined;
+  /** A user message: the folder the person started their client in; no view shows it (ADR 0030 D23). */
+  readonly startedIn?: string | undefined;
   /** The run whose answer this message or entry belongs to. */
   readonly runId?: string | undefined;
   /** An assistant message: the harness session after it. */
@@ -1254,6 +1256,9 @@ function messageOfFact(fact: PluginFact): Message | undefined {
       ? { instruction: data.instruction }
       : {}),
     ...(data.role === "user" && data.hidden === true ? { hidden: true as const } : {}),
+    ...(data.role === "user" && typeof data.startedIn === "string" && data.startedIn.length > 0
+      ? { startedIn: data.startedIn }
+      : {}),
     ...(typeof data.runId === "string" && data.runId.length > 0 ? { runId: data.runId } : {}),
     ...(typeof data.session === "string" ? { session: data.session } : {}),
     ...(typeof data.model === "string" && data.model.length > 0 ? { model: data.model } : {}),

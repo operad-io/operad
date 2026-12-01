@@ -264,3 +264,18 @@ All fail in `packages/mcp/test/web-proxy.test.ts`.
 | T-0899-M9 | packages/mcp/package.json | packing did not copy the docs into the package | `publishing and installing the packages > an installed operad has the docs, and a chat's tools read them and no other file of the install` |
 | T-0899-M10 | packages/mcp/src/docs-pack.ts | packing kept a copied page the repository no longer has | `the read tool and operad's docs > packing again removes a page the repository no longer has` |
 | T-0899-M11 | packages/mcp/src/tools.ts | the verb list did not end with the plugin's docs page | `a verb the command tool does not know > is refused with the plugin's verbs and its page` |
+
+## T-0909 — an agent answers no question of a person
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0909-M1 | packages/mcp/src/tools.ts | the old code: `answer` recorded a choice for any question that stands for no action | `a question meant for the person > is not answered by the tools of a lead while its step waits` (and of `job:other`, `chat:C-0001`), `a question meant for the person > is not answered by the tools after it moved to a flow wait` |
+| T-0909-M2 | packages/mcp/src/tools.ts | `answer` ran a question's action without `actionMayRun` | `a question whose choices are the object's actions > runs only an action the owner keeps` |
+| T-0909-M3 | packages/mcp/src/tools.ts | `command` ran a call without asking `mcp.actions` for a grant | `the command tool > keeps a repository the owner did not let it remove` |
+| T-0909-M4 | packages/mcp/src/tools.ts | `command` left `confirmActions` out for a verb named like a confirm action | `the command tool > asks the grant for a verb that says nothing, and both lists when the name is an action that confirms` |
+
+## T-0909 — which calls need no grant
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0909-M13 | packages/mcp/src/tools.ts | the `command` tool did not tell the declaration who calls | `the command tool > lets a lead set or cancel no follow-up the owner did not list, and passes the chat's own agent through` (`packages/mcp/test/command-grant.test.ts`) |

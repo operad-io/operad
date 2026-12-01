@@ -98,7 +98,7 @@ output saved to a file first, then `< file`.
 | `operad dev start <task>` | `--repo` | Asks for a ready task to start. Prints `start requested for <id>`. |
 | `operad dev reruns` | none | Lists tests that passed only on a rerun, with the task they are attached to. |
 | `operad bot skill <bot> <name>` | `--from <dir>` | Proposes a new or changed skill; a person approves it. |
-| `operad bot mcp <bot> <name> [<command> [args…]]` | none of its own; the command's words are the server's | Proposes a local MCP server after reading its tools. With no command, reads a pasted `mcpServers` entry from stdin. |
+| `operad bot mcp <bot> <name> [<command> [args…]]` | none of its own; the command's words are the server's | Proposes a local MCP server; nothing is started until a person approves. With no command, reads a pasted `mcpServers` entry from stdin. |
 | `operad bot setting <bot>` | none | Proposes a settings change for one bot from JSON on stdin; a person approves it. |
 | `operad bot setup-dev <bot> <repository directory> [--work-in branch\|worktree]` | `< dev.json` | Setup Dev: with no input it prints the steps for the agent; with the repository's `dev.json` on stdin it proposes turning `dev` on for that repository, and a person approves it. `--work-in` sets where work is done, when the person asked for it. |
 | `operad bot setup-git <bot> <folder>` | `< {"gitignore", "identity"}` | Set up git here, for a bot's agent: with no input it prints the steps (install git when it is missing, with each command an approved pending item, then the proposal); with a JSON object on stdin (`{}` for the defaults) it proposes the first commit of a folder that has no git or no commit: the `.gitignore`, the list of files and the name and email (prefilled from the computer account), and a person approves it in Pending. A folder inside another git repository, the home folder and a disk root are refused. |
@@ -465,11 +465,12 @@ Without `--from`, stdin is a JSON object with `skill_md` and `files`; with it,
 the directory's files are read. The skill needs a `SKILL.md`. Nothing is written
 until a person approves the proposal in pending.
 
-`operad bot mcp <bot> <name> <command> [args…]` starts a local MCP server once,
-reads its tool list, and proposes registering it. With no command, stdin is a
+`operad bot mcp <bot> <name> <command> [args…]` proposes registering a local MCP
+server and runs nothing. The first approval starts it and reads its tool list; a
+second approval, of the item that shows the tools, adds it to the bot (see
+[Bot commands](chats-and-bots.md#bot-commands)). With no command, stdin is a
 pasted `mcpServers` entry. A package command (`npx`, `bunx`, `uvx`, `pipx`) must
-name an exact version, as `name@1.2.3`; a tag or range is refused before the
-server starts. A remote server (an address) cannot be registered yet.
+name an exact version, as `name@1.2.3`; a tag or range is refused. A remote server (an address) cannot be registered yet.
 
 `operad bot setting <bot>` reads a JSON object from stdin and proposes the
 change. A bot can tighten the default access profile, never loosen it. MCP

@@ -1829,6 +1829,10 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | T-0895-M4 | packages/engine/src/plugin/object-facts.ts | a field set to undefined was not recorded as removed (the old code) | `a flow hold that cleared leaves no waiting note in the rebuilt history` (`packages/dev/test/heavy/replay.test.ts`), `object facts hold changes > a field set to undefined is recorded as removed (sqlite)` |
 | T-0895-M5 | packages/engine/src/plugin/validate.ts | a command's `agentMayRun` of any type was accepted | `plugin registry validation > rejects a command agentMayRun that is not a boolean or a function` |
 
+| T-0906-M1 | packages/engine/src/http/server.ts | `/v1/act` did not pass `startedIn` to the action | `the folder the person started operad in > rides on a new chat's first message and on a later message of the same session` (`packages/bot/test/started-in.test.ts`) |
+| T-0906-M2 | packages/engine/src/http/server.ts | a relative `startedIn` was accepted | `the folder the person started operad in > must be an absolute path` (`packages/bot/test/started-in.test.ts`) |
+| T-0909-M5 | packages/engine/src/plugin/registry.ts | a `noGrant` function counted as true whatever the arguments | `the command tool > keeps a repository the owner did not let it remove` |
+
 ## T-0918
 
 | id | file | mutation | failing test |

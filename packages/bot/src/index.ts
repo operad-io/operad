@@ -775,6 +775,8 @@ export async function runSettings(ctx: StepContext, params: unknown): Promise<Pl
         ...(ctx.stepLoaded !== undefined && ctx.stepLoaded(MEMORY_COMMIT_STEP) ? { after: MEMORY_COMMIT_STEP } : {}),
         // A run of a routine is not a chat: it proposes no schedule and sets no follow-up.
         ...(chatData(stored.data).run === true ? {} : { context: scheduledChatContext(stored.id, bot.speaker ?? undefined, name) }),
+        // Only the default bot's chats are told where the person started their client (ADR 0030 D23).
+        ...(name === DEFAULT_BOT ? { startedIn: true } : {}),
       },
     };
   } catch (error) {
@@ -897,7 +899,7 @@ export function createBotPlugin() {
     check: checkBot,
     guide: BOT_SETUP_GUIDE,
     actions: [chatAction, setupDevAction, setupAction, chatSetupAction, createAction, loginAction, claudeSignedInAction, ...proposalActions, ...scheduleActions, ...routineActions, ...followUpActions, ...tidyActions],
-    // Each is open to agents: it proposes, reads, or handles the agent's own follow-ups (ADR 0013 D7).
+    // Open to agents: each proposes, reads, or handles the agent's own follow-ups (ADR 0013 D7).
     commands: [
       {
         name: "skill",
@@ -950,13 +952,15 @@ export function createBotPlugin() {
       {
         name: "follow-up",
         args: "<chat> --at <time> --do <one sentence>",
-        agentMayRun: true,
+        // The agent's own: a lead has no chat of its own.
+        agentMayRun: (_argv, caller) => caller !== undefined,
         run: runFollowUpCommand,
       },
       {
         name: "follow-ups",
         args: "<chat> [--cancel <id>]",
-        agentMayRun: true,
+        // Listing reads; canceling is for the chat's own agent.
+        agentMayRun: (argv, caller) => caller !== undefined || !argv.includes("--cancel"),
         run: runFollowUpsCommand,
       },
     ],

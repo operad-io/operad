@@ -120,7 +120,7 @@ async function makeDevHome(
       plugins: [chatPluginPath, devPluginPath],
       store: { backend: "sqlite", path: join(root, "store", "log.sqlite") },
       mcp: {
-        actions: ["dev:rework", "dev:reverify", "dev:reject", "dev:priority", "dev:concurrency", "chat:close"],
+        actions: ["dev:rework", "dev:reverify", "dev:reject", "dev:priority", "dev:concurrency", "chat:close", "dev:repo", "dev:task"],
         confirmActions: ["chat:close"],
       },
       ...extra,
@@ -628,12 +628,9 @@ describe("operad mcp", () => {
           note: "go ahead",
         },
       });
-      expect(structuredOf(answered)).toMatchObject({
-        runId: waitingRun,
-        waitId: "wait:1",
-        choice: "yes",
-        note: "go ahead",
-      });
+      // The question stands for no action, so it stays the person's.
+      expect(resultOf(answered).isError).toBe(true);
+      expect(textOf(answered)).toContain("the owner answers it");
       const answeredLog = openConfigLog(await readConfig(home));
       const inputs = [];
       try {
@@ -641,15 +638,7 @@ describe("operad mcp", () => {
       } finally {
         await answeredLog.close();
       }
-      expect(
-        inputs.find((input) => input.runId === waitingRun)?.payload,
-      ).toMatchObject({
-        kind: "person_answer",
-        waitId: "wait:1",
-        choice: "yes",
-        note: "go ahead",
-        actor: { via: "mcp", id: "lead" },
-      });
+      expect(inputs.filter((input) => input.runId === waitingRun)).toEqual([]);
 
       const running = await child.request(7, "tools/call", {
         name: "running",
@@ -1060,7 +1049,7 @@ describe("operad mcp", () => {
         arguments: { runId: "run-nope", waitId: "wait:1", choice: "yes" },
       });
       expect(resultOf(refused).isError).toBe(true);
-      expect(textOf(refused)).toContain('no run "run-nope"');
+      expect(textOf(refused)).toContain('no open question "wait:1" in run "run-nope"');
     } finally {
       const closed = await child.close();
       expect(closed.code).toBe(0);
@@ -1350,7 +1339,7 @@ describe("operad mcp", () => {
 
   test("cancelling a task through MCP ends the run that waits on it", async () => {
     const { home, repository } = await makeDevHome({
-      mcp: { actions: ["dev:cancel"], confirmActions: ["dev:cancel"] },
+      mcp: { actions: ["dev:cancel", "dev:repo"], confirmActions: ["dev:cancel"] },
     });
     const child = openSession(home, repository);
     let runId = "";
@@ -1403,7 +1392,7 @@ describe("operad mcp", () => {
 
   test("cancelling a task through MCP ends a run of the flow the task stored", async () => {
     const { home, repository } = await makeDevHome({
-      mcp: { actions: ["dev:cancel"], confirmActions: ["dev:cancel"] },
+      mcp: { actions: ["dev:cancel", "dev:repo"], confirmActions: ["dev:cancel"] },
     });
     const child = openSession(home, repository);
     let runId = "";
@@ -1472,7 +1461,7 @@ describe("operad mcp", () => {
   test("a confirm action runs when both MCP lists name it", async () => {
     const { home, repository } = await makeDevHome({
       mcp: {
-        actions: ["dev:merge"],
+        actions: ["dev:merge", "dev:repo"],
         confirmActions: ["dev:merge"],
       },
     });
