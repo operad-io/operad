@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -26,11 +26,17 @@ const allow = JSON.parse(readFileSync(join(import.meta.dir, "docs-coverage.allow
 
 // ── files ──────────────────────────────────────────────────────────────────
 
+/**
+ * The files under `dir` that `keep` names. A hidden entry is not a page or a
+ * source file: it is often a temporary name a writer renames into place (the
+ * mcp pack writes `.page.md.<pid>` beside the page), so walking it would race
+ * the rename.
+ */
 function walk(dir: string, keep: (path: string) => boolean): string[] {
   if (!existsSync(dir)) return [];
   const found: string[] = [];
   for (const name of readdirSync(dir)) {
-    if (name === "node_modules" || name === ".git") continue;
+    if (name === "node_modules" || name === ".git" || name.startsWith(".")) continue;
     const path = join(dir, name);
     if (statSync(path).isDirectory()) found.push(...walk(path, keep));
     else if (keep(path)) found.push(path);
@@ -465,6 +471,23 @@ function check(kind: string, missing: ReadonlyMap<string, string>, allowed: Read
 }
 
 describe("the user docs", () => {
+  test("the walk leaves a hidden temporary page alone", () => {
+    const dir = mkdtempSync(join(tmpdir(), "docs-walk-"));
+    try {
+      mkdirSync(join(dir, "plugins"), { recursive: true });
+      writeFileSync(join(dir, "plugins", "actions.md"), "# Actions\n");
+      writeFileSync(join(dir, "plugins", ".actions.md.1234"), "# half written\n");
+      // A hidden directory is a temporary place too, not a page.
+      mkdirSync(join(dir, "plugins", ".tmp"));
+      writeFileSync(join(dir, "plugins", ".tmp", "other.md"), "# Other\n");
+      expect(walk(dir, () => true).map((path) => relative(dir, path))).toEqual([
+        join("plugins", "actions.md"),
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("every page of the structure exists", () => {
     for (const name of [
       "index", "quickstart", "config", "dev", "access", "cli", "tui", "app", "http", "mcp",
