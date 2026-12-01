@@ -8,8 +8,14 @@ import {
   chatTooFull,
   commandOfFact,
   COMPACT_FACT,
+  deliverResult,
+  MESSAGE_FACT,
+  NEW_FACT,
   readChat,
+  runAgentOf,
+  sessionHoldsPrivate,
   type Command,
+  type Delivery,
 } from "../src/index.ts";
 import { cleanupRoots, fakeHarness, reply, rig, type Call } from "./support.ts";
 
@@ -146,7 +152,7 @@ describe("chat:agent", () => {
       PI_MODELS,
       PI_EFFORTS,
       "pi",
-      [claude(() => reply("claude answer", "c-1"), claudeCalls, { list: ["c"], default: "c", windows: { c: 20 } })],
+      [claude(() => reply("claude answer", "c-1"), claudeCalls, { list: ["c"], default: "c", windows: { c: 40 } })],
     );
     const chat = await r.chat({ model: "p", effort: "low", effortDefault: "low" });
     await r.say(chat, "one");
@@ -262,6 +268,164 @@ describe("chat:agent", () => {
     expect(claudeCalls[0]?.params.resumeSession).toBeUndefined();
     expect(claudeCalls[0]?.params.askAnswer).toBeUndefined();
     expect(String(claudeCalls[0]?.params.prompt)).toContain("Assistant:\npi answer");
+  });
+
+  test("a first reply that waits keeps its own session and answer when resumed", async () => {
+    const claudeCalls: Call[] = [];
+    let calls = 0;
+    const claudePlugin = fakeHarness(
+      "claude",
+      () => {
+        calls += 1;
+        return calls === 1
+          ? { result: "waiting", data: { sessionId: "c-wait", prompt: "Continue?" } }
+          : reply("claude answer", "c-wait");
+      },
+      claudeCalls,
+      CLAUDE_MODELS,
+      CLAUDE_EFFORTS,
+    );
+    const r = await rig(() => reply("pi answer", "p-1"), PI_MODELS, PI_EFFORTS, "pi", [claudePlugin]);
+    const chat = await r.chat({ model: "p", effort: "low", effortDefault: "low" });
+    await r.say(chat, "one");
+    await r.round(chat);
+    await act(r, chat, "claude");
+    await r.say(chat, "two");
+    expect((await r.round(chat)).result).toBe("waiting");
+
+    const answer = { prompt: "Continue?", choice: "yes" };
+    const resumed = await r.round(chat, { resumeSession: "c-wait", askAnswer: answer });
+    expect(resumed.result).toBe("done");
+    expect(claudeCalls).toHaveLength(2);
+    expect(claudeCalls[1]?.params.resumeSession).toBe("c-wait");
+    expect(claudeCalls[1]?.params.askAnswer).toEqual(answer);
+  });
+
+  test("a legacy single session belongs to the agent that is leaving", async () => {
+    const r = await rig(() => reply("pi", "p-1"), PI_MODELS, PI_EFFORTS, "pi", [
+      claude(() => reply("claude", "c-1"), []),
+    ]);
+    const chat = await r.chat();
+    const stored = await r.store.get(CHAT_TYPE, chat);
+    if (stored === undefined) throw new Error("no chat");
+    await r.store.put(CHAT_TYPE, chat, { ...stored.data, session: "old-session" }, "test");
+    await act(r, chat, "claude");
+    const data = chatData((await r.store.get(CHAT_TYPE, chat))?.data ?? {});
+    expect(data.session).toEqual({ pi: "old-session" });
+  });
+
+  test("a later round of the same run records the agent that ran it", async () => {
+    let chatId = "";
+    const claudeCalls: Call[] = [];
+    const r = await rig(
+      async () => {
+        await r.say(chatId, "second");
+        return reply("pi answer", "p-1");
+      },
+      PI_MODELS,
+      PI_EFFORTS,
+      "pi",
+      [claude(() => reply("claude answer", "c-1"), claudeCalls)],
+    );
+    chatId = await r.chat({ model: "p", effort: "low", effortDefault: "low" });
+    await r.say(chatId, "one");
+    const runId = "shared-run";
+    const runOnce = async (): Promise<PluginStepResult> => {
+      const object = await r.store.get(CHAT_TYPE, chatId);
+      if (object === undefined) throw new Error("no chat");
+      return r.registry.runStep("chat/reply", {}, {
+        runId,
+        object: { type: "chat", id: chatId, data: object.data },
+        params: null,
+        signal: new AbortController().signal,
+      });
+    };
+    expect((await runOnce()).result).toBe("more");
+    await act(r, chatId, "claude");
+    expect((await runOnce()).result).toBe("done");
+    expect(claudeCalls).toHaveLength(1);
+    const facts = readChat(r.store, chatId).facts;
+    expect(runAgentOf(facts, runId)).toBe("claude");
+    expect(facts.filter((fact) => fact.type === "chat.run" && fact.data.runId === runId).map((fact) => fact.data.agent)).toEqual([
+      "pi",
+      "claude",
+    ]);
+  });
+
+  test("an unseen routine result still reaches the new agent", async () => {
+    const claudeCalls: Call[] = [];
+    const r = await rig(() => reply("pi", "p-1"), PI_MODELS, PI_EFFORTS, "pi", [
+      claude(() => reply("claude", "c-1"), claudeCalls),
+    ]);
+    const chat = await r.chat({ model: "p", effort: "low", effortDefault: "low" });
+    await r.say(chat, "one");
+    await r.round(chat);
+    const item: Delivery = {
+      routine: "Morning news",
+      runId: "R-0001",
+      summary: "Three items; the first is about rates.",
+      text: "Three items today.",
+      from: { via: "bot", id: "Morning news" },
+    };
+    await deliverResult(
+      { store: r.store, facts: { append: async (input) => r.store.append({ ...input, cause: "test" }) } },
+      chat,
+      item,
+    );
+    await act(r, chat, "claude");
+    await r.say(chat, "about the news?");
+    await r.round(chat);
+    const prompt = String(claudeCalls[0]?.params.prompt);
+    expect(prompt).toContain("[Routine results]");
+    expect(prompt).toContain("Morning news, run R-0001: Three items; the first is about rates.");
+  });
+
+  test("a private message from before a change keeps the memory flush off", async () => {
+    const r = await rig(() => reply("pi", "p-1"), PI_MODELS, PI_EFFORTS, "pi", [
+      claude(() => reply("claude", "c-1"), []),
+    ]);
+    const chat = await r.chat();
+    await r.store.append({ type: NEW_FACT, object: chatRef(chat), cause: "test", data: {} });
+    await r.store.append({
+      type: MESSAGE_FACT,
+      object: chatRef(chat),
+      cause: "test",
+      data: {
+        id: "private-message",
+        role: "user",
+        from: { via: "cli", id: "me" },
+        text: "not remembered",
+        attachments: [],
+        source: { kind: "cli", ref: null },
+        private: true,
+      },
+    });
+    await act(r, chat, "claude");
+    const read = readChat(r.store, chat);
+    expect(sessionHoldsPrivate(read.messages, read.facts)).toBe(true);
+  });
+
+  test("a long transcript is measured in tokens, not characters", async () => {
+    const claudeCalls: Call[] = [];
+    const long = "a".repeat(120_000);
+    const r = await rig(() => reply("pi answer", "p-1"), PI_MODELS, PI_EFFORTS, "pi", [
+      claude(() => reply("claude answer", "c-1"), claudeCalls, {
+        list: ["c"],
+        default: "c",
+        windows: { c: 200_000 },
+      }),
+    ]);
+    const chat = await r.chat({ model: "p", effort: "low", effortDefault: "low" });
+    await r.say(chat, long);
+    await r.round(chat);
+    await act(r, chat, "claude");
+    await r.say(chat, "two");
+    await r.round(chat);
+    expect(r.calls).toHaveLength(1);
+    expect(claudeCalls).toHaveLength(1);
+    const prompt = String(claudeCalls[0]?.params.prompt);
+    expect(prompt).toContain(long);
+    expect(prompt).not.toContain("Brief of the earlier session");
   });
 
   test("the context view is empty after a change until the next reply", async () => {

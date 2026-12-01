@@ -2082,7 +2082,10 @@ async function replyOnce(
   const images = imagesOf(pending, chat.harness, directory);
 
   // The run is a fact before the agent starts: a view finds the step's log by it.
-  if (locked === undefined || latestRunOf(locked.facts) !== ctx.runId) {
+  // A later round after a change of agent records the agent it now runs.
+  const knownRun = locked !== undefined && latestRunOf(locked.facts) === ctx.runId;
+  const knownAgent = locked === undefined ? undefined : runAgentOf(locked.facts, ctx.runId);
+  if (!knownRun || knownAgent !== chat.harness) {
     await ctx.facts.append({ type: RUN_FACT, object: chatRef(object.id), data: { runId: ctx.runId, agent: chat.harness } });
   }
 

@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { appendFileSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SectionContent, StepContext, ViewContext } from "@operad-io/engine";
-import { agentLogPath, chatViews, ENTRY_FACT, foldLogTail, MESSAGE_FACT, RUN_FACT } from "../src/index.ts";
+import { agentLogPath, chatViews, ENTRY_FACT, foldLogTail, MESSAGE_FACT, readChat, RUN_FACT } from "../src/index.ts";
 import { cleanupRoots, reply, rig } from "./support.ts";
 
 afterAll(cleanupRoots);
@@ -522,6 +522,48 @@ describe("chat transcript: after, mark and tail", () => {
     expect((await view(r, chat)).tail).toBeUndefined();
     // The fact holds the entry, so the fold no longer keeps it for the whole run.
     expect(foldLogTail(path)?.state.entries).toHaveLength(0);
+  });
+
+  test("a running reply reads the log of the agent that ran it after a change", async () => {
+    const r = await rig(() => reply("x"), undefined, undefined, "claude");
+    const chat = await r.chat();
+    const run = "run-pi-after-change";
+    const path = agentLogPath(r.store.root, "pi", run);
+    mkdirSync(join(path, ".."), { recursive: true });
+    writeFileSync(path, `${JSON.stringify({ type: "text_end", text: "from pi" })}\n`);
+    await r.store.append({
+      type: RUN_FACT,
+      object: { type: "chat", id: chat },
+      cause: "test",
+      data: { runId: run, agent: "pi" },
+    });
+    expect((await view(r, chat)).tail).toContain("from pi");
+  });
+
+  test("an interrupted reply keeps the log of the agent that ran it after a change", async () => {
+    const r = await rig(() => reply("x"), undefined, undefined, "claude");
+    const chat = await r.chat();
+    await r.say(chat, "go");
+    const run = "run-pi-keep-after-change";
+    const path = agentLogPath(r.store.root, "pi", run);
+    mkdirSync(join(path, ".."), { recursive: true });
+    writeFileSync(path, `${JSON.stringify({ type: "text_end", text: "half from pi" })}\n`);
+    await r.store.append({
+      type: RUN_FACT,
+      object: { type: "chat", id: chat },
+      cause: "test",
+      data: { runId: run, agent: "pi" },
+    });
+    const object = await r.store.get("chat", chat);
+    if (object === undefined) throw new Error("no chat");
+    const kept = await r.registry.runStep("chat/keep", {}, {
+      runId: run,
+      object: { type: "chat", id: chat, data: object.data },
+      params: null,
+      signal: new AbortController().signal,
+    });
+    expect(kept.result).toBe("done");
+    expect(readChat(r.store, chat).entries.some((entry) => entry.text === "half from pi")).toBe(true);
   });
 
   test("a large unfinished line is read once, not at every poll", async () => {

@@ -1653,7 +1653,7 @@ export function briefDue(
 export function briefToCarry(messages: readonly Message[], facts: readonly PluginFact[]): string | undefined {
   let found: PluginFact | undefined;
   for (const fact of facts) {
-    if (fact.type === NEW_FACT || fact.type === AGENT_FACT) found = undefined;
+    if (fact.type === NEW_FACT) found = undefined;
     else if (fact.type === BRIEF_FACT) found = fact;
   }
   if (found === undefined) return undefined;
@@ -1753,11 +1753,23 @@ export function agentChangePending(
 ): boolean {
   const start = sessionStart(facts);
   if (start.kind !== "agent") return false;
-  return !messages.some(
-    (message) =>
-      message.role === "assistant" &&
-      message.sequence > start.sequence &&
-      message.from.via === chat.harness,
+  if (
+    messages.some(
+      (message) =>
+        message.role === "assistant" &&
+        message.sequence > start.sequence &&
+        message.from.via === chat.harness,
+    )
+  ) {
+    return false;
+  }
+  // A first reply that has begun has its own run fact, even while it waits for
+  // a person and has recorded no assistant message yet.
+  return !facts.some(
+    (fact) =>
+      fact.type === RUN_FACT &&
+      fact.sequence > start.sequence &&
+      fact.data.agent === chat.harness,
   );
 }
 

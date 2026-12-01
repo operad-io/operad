@@ -622,7 +622,7 @@ const agentAction: ActionTypeDefinition = {
       // The model, effort and last reply's model belong to the agent that is
       // leaving; the new agent starts at its own defaults.
       await changeChat(ctx, "action:chat/agent", (data) => {
-        const next: Record<string, unknown> = { ...data, harness: agent };
+        const next: Record<string, unknown> = { ...chatData(data), harness: agent };
         delete next.model;
         delete next.effort;
         delete next.effortDefault;
