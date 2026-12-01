@@ -192,7 +192,7 @@ step() {
 export TMPDIR="$scratch"
 tests_root="$scratch/files"
 mkdir -p "$tests_root"
-export OPERAD_TEST_TMPDIR_ROOT="$tests_root"
+export RUN_TESTS_TMPDIR_ROOT="$tests_root"
 if [ ${#heavy[@]} -gt 0 ] && [ "$overlap" = 1 ]; then
   (
     began=$(date +%s)

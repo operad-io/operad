@@ -3,7 +3,7 @@
 import { mkdirSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 
-const root = process.env.OPERAD_TEST_TMPDIR_ROOT;
+const root = process.env.RUN_TESTS_TMPDIR_ROOT;
 if (root !== undefined && root !== "") {
   const file = Bun.main;
   const fromCwd = relative(process.cwd(), file);
