@@ -267,12 +267,15 @@ test("an npm .cmd shim is followed with an injected Windows lookup", async () =>
   expect(found.dir).toBe(dir);
   expect(found.realPath).toBe(realpathSync(script));
   expect(found.command).toBe("C:\\bun\\bun.exe");
-  expect(found.args).toEqual([windowsScript]);
+  expect(found.args).toEqual(["--no-env-file", "--config=/dev/null", windowsScript]);
   expect(unfoundCommand(shim, options)).toEqual({
     command: "C:\\bun\\bun.exe",
-    args: [windowsScript],
+    args: ["--no-env-file", "--config=/dev/null", windowsScript],
   });
-  expect(signInCommandFor(undefined, shim, options)).not.toContain(".cmd");
+  // A person types the shim's name, not the interpreter and script in POSIX
+  // quoting that cmd.exe and PowerShell cannot run.
+  expect(signInCommandFor(undefined, shim, options)).toBe("pi");
+  expect(signInCommandFor("openai", shim, options)).toBe("pi auth login openai");
 });
 
 test.skipIf(process.platform !== "win32")(

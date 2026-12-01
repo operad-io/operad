@@ -776,3 +776,10 @@ changes for bots, in the order they were recorded. The root
 | T-0925-M3 | packages/bot/src/setup-dev.ts | another invalid field hid a requested branch's worker count | `a requested branch with workers adding up to more than one is refused, and one worker is proposed` |
 | T-0925-M4 | packages/bot/src/proposals.ts | a switch was not checked again when it was approved | `approving is refused when the switch changed after it was proposed` |
 | T-0925-M5 | packages/bot/src/plugin-proposals.ts | a long value was cut in the title, and so in the chat's `Pending:` line | `a long value is whole in the title and in the pending text` |
+
+## T-0929 — follow-ups of the Windows server review
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0929-M22 | packages/bot/src/mcp-client.ts | `StdioServer`'s default kill used `killProcessGroup`, so the injected kernel's job was never ended | `StdioServer.close ends the tree through its injected kernel, not a pid` (`packages/bot/test/mcp-stop.test.ts`) |
+| T-0929-M24 | packages/bot/src/setup-dev.ts | setup-dev's git call was not windowless on Windows | `a git process opens no console window on Windows` (`packages/bot/test/setup-dev.test.ts`) |

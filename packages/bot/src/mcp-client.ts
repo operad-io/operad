@@ -11,6 +11,8 @@ import { isRecord, messageOf } from "@operad-io/engine";
 import {
   KILL_GRACE_MS,
   killProcessGroup,
+  killWindowsTree,
+  realJobKernel,
   startWindowsProgram,
   systemClock,
   type Clock,
@@ -93,7 +95,6 @@ export class StdioServer {
   readonly #timeoutMs: number;
   readonly #platform: NodeJS.Platform;
   readonly #jobKernel: JobKernel | undefined;
-  readonly #launcherPath: string | undefined;
   readonly #killTree: (pid: number, signal: NodeJS.Signals | 0) => boolean;
   readonly #clock: Clock;
   readonly #graceMs: number | undefined;
@@ -106,8 +107,12 @@ export class StdioServer {
     this.#timeoutMs = options.timeoutMs ?? 30_000;
     this.#platform = options.platform ?? process.platform;
     this.#jobKernel = options.jobKernel;
-    this.#launcherPath = options.launcherPath;
-    this.#killTree = options.killTree ?? killProcessGroup;
+    this.#killTree =
+      options.killTree ??
+      ((pid, signal) =>
+        this.#platform === "win32"
+          ? killWindowsTree(this.#jobKernel ?? realJobKernel(), pid, signal)
+          : killProcessGroup(pid, signal));
     this.#clock = options.clock ?? systemClock;
     this.#graceMs = options.graceMs;
     // On Windows the server joins a job through the launcher, so what it

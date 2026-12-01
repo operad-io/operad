@@ -598,3 +598,8 @@ _The second "## T-0766" section above repeats the rows of the first; the rows of
 |---|---|---|---|
 | T-0916-M17 | packages/harness/pi/src/pi-install.ts | a located npm `.cmd` shim was started by its own name instead of the script entry and interpreter it names | `an npm .cmd shim is followed with an injected Windows lookup` (`packages/harness/pi/test/pi-install.test.ts`) |
 
+## T-0929 — follow-ups of the Windows server review
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0929-M26 | packages/harness/pi/src/pi-install.ts | a Windows npm shim was typed as its `.cmd` path instead of `pi` | `an npm .cmd shim is followed with an injected Windows lookup` (`packages/harness/pi/test/pi-install.test.ts`) |
