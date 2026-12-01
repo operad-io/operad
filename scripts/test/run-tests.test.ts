@@ -385,7 +385,8 @@ test("stays open", async () => {
       ),
     );
     try {
-      await waitUntil(() => existsSync(started));
+      // A loaded host takes long to start bash and bun: the limit is the test's.
+      await waitUntil(() => existsSync(started), 50_000);
       expect(scratchDirs(root)).toHaveLength(1);
       killProcessGroup(child.pid, "SIGTERM");
       expect(await child.exited).toBe(143);

@@ -5,7 +5,7 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { killProcessGroup, stopAllKeptWorkers } from "@operad-io/engine/platform";
+import { stopAllKeptWorkers } from "@operad-io/engine/platform";
 import { cleanupTempRoots, endEnvCarriers, tempRoot } from "../../../engine/test/plugin/support.ts";
 import { AGENT_DIRS_ENV } from "../../src/agent-path.ts";
 import { AGENT_WATCH_ENV } from "../../src/agent-watch.ts";
@@ -14,15 +14,14 @@ import { testEnv } from "../env.ts";
 import { fakePi } from "../fake-pi.ts";
 
 const homes: string[] = [];
-const children: { child: Bun.Subprocess; group: boolean }[] = [];
+const children: Bun.Subprocess[] = [];
 
 /** Wait for every child this file started, and what those started, before the roots go. */
 async function cleanupRoots(): Promise<void> {
-  for (const { child, group } of children) {
-    // A group child may have left a descendant after its leader exited; kill the
-    // group too, so no late cache write can remake the root.
-    if (group) killProcessGroup(child.pid, "SIGKILL");
-    else if (child.exitCode === null) child.kill("SIGKILL");
+  // The children stay in the test run's process group, so a stop of the run ends
+  // them too; what they started is found by its home below.
+  for (const child of children) {
+    child.kill("SIGKILL");
     await child.exited;
   }
   // A kept worker leads a group of its own, and has no record to stop it by
@@ -40,7 +39,7 @@ const started: { child: Bun.Subprocess; home: string }[] = [];
 
 afterEach(async () => {
   for (const { child, home } of started.splice(0)) {
-    killProcessGroup(child.pid, "SIGKILL");
+    child.kill("SIGKILL");
     await child.exited;
     await stopAllKeptWorkers({ home }).catch(() => undefined);
   }
@@ -87,20 +86,15 @@ async function machine() {
     OPERAD_RELOAD_POLL_MS: "200",
   });
   const operad = async (...argv: string[]): Promise<string> => {
-    const child = Bun.spawn(
-      Object.assign(
-        {
-          cmd: [process.execPath, CLI, ...argv],
-          cwd: root,
-          env,
-          stdin: "ignore" as const,
-          stdout: "pipe" as const,
-          stderr: "pipe" as const,
-        },
-        { detached: true },
-      ),
-    );
-    children.push({ child, group: true });
+    const child = Bun.spawn({
+      cmd: [process.execPath, CLI, ...argv],
+      cwd: root,
+      env,
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    children.push(child);
     const [out, err, code] = await Promise.all([
       new Response(child.stdout).text(),
       new Response(child.stderr).text(),
@@ -120,21 +114,16 @@ async function machine() {
     (JSON.parse(readFileSync(join(home, "config.json"), "utf8")) as { plugins: Record<string, unknown> }).plugins;
   /** A supervised `serve`: it ends, and does not restart, when it reloads. */
   const serve = async () => {
-    const child = Bun.spawn(
-      Object.assign(
-        {
-          cmd: [process.execPath, CLI, "serve"],
-          cwd: root,
-          env: { ...env, [SUPERVISED_ENV]: "1" },
-          stdin: "ignore" as const,
-          stdout: "pipe" as const,
-          stderr: "inherit" as const,
-        },
-        { detached: true },
-      ),
-    );
+    const child = Bun.spawn({
+      cmd: [process.execPath, CLI, "serve"],
+      cwd: root,
+      env: { ...env, [SUPERVISED_ENV]: "1" },
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "inherit",
+    });
     started.push({ child, home });
-    children.push({ child, group: true });
+    children.push(child);
     const reader = child.stdout.getReader();
     const decoder = new TextDecoder();
     let out = "";
@@ -150,7 +139,7 @@ async function machine() {
       read,
       exited: child.exited,
       end: async () => {
-        killProcessGroup(child.pid, "SIGKILL");
+        child.kill("SIGKILL");
         await child.exited;
         await stopAllKeptWorkers({ home }).catch(() => undefined);
         const at = started.findIndex((item) => item.child === child);

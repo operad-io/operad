@@ -41,11 +41,12 @@ describe("the testing helpers' temporary directories", () => {
 
   test("endEnvCarriers ends a process in a group of its own before it returns", async () => {
     const root = tempRootSync("operad-carrier-");
-    // As a kept worker: detached, and reached only through its environment.
+    // As a kept worker: detached, and reached only through its environment. A
+    // stop of the test run does not reach it either, so it ends by itself.
     const child = Bun.spawn(
       Object.assign(
         {
-          cmd: [process.execPath, "-e", "setInterval(() => {}, 1000)"],
+          cmd: [process.execPath, "-e", "setTimeout(() => {}, 60_000)"],
           env: { ...process.env, OPERAD_TEST_CARRIER: root },
           stdin: "ignore" as const,
           stdout: "ignore" as const,

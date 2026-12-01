@@ -3,8 +3,8 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openConfigLog, readConfig } from "../../../engine/src/index.ts";
-import { killProcessGroup, waitForChange } from "../../../engine/src/platform/index.ts";
-import { cleanupTempRoots, tempRoot } from "../../../engine/test/plugin/support.ts";
+import { waitForChange } from "../../../engine/src/platform/index.ts";
+import { cleanupTempRoots, endEnvCarriers, tempRoot } from "../../../engine/test/plugin/support.ts";
 import { waitForFile } from "@operad-io/engine/testing";
 import { testEnv } from "../env.ts";
 
@@ -174,19 +174,14 @@ describe("serve while another process holds the store's write lock", () => {
       OPERAD_HOME: home,
       OPERAD_SERVE_INTERVAL_MS: "100",
     });
-    const serve = Bun.spawn(
-      Object.assign(
-        {
-          cmd: [process.execPath, CLI_ENTRY, "serve"],
-          cwd: home,
-          env,
-          stdin: "ignore" as const,
-          stdout: "pipe" as const,
-          stderr: "pipe" as const,
-        },
-        { detached: true },
-      ),
-    );
+    const serve = Bun.spawn({
+      cmd: [process.execPath, CLI_ENTRY, "serve"],
+      cwd: home,
+      env,
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
     const output = new Output(serve, serve.stdout, serve.stderr);
     const deadline = Date.now() + 45_000;
     let holder: Bun.Subprocess<"pipe", "pipe", "pipe"> | undefined;
@@ -231,8 +226,10 @@ describe("serve while another process holds the store's write lock", () => {
         holder.kill("SIGKILL");
         await holder.exited;
       }
-      killProcessGroup(serve.pid, "SIGKILL");
+      serve.kill("SIGKILL");
       await serve.exited;
+      // What serve started may still write; it goes before the root does.
+      await endEnvCarriers("OPERAD_HOME", home);
     }
   }, 60_000);
 });

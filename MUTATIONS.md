@@ -288,3 +288,9 @@ passing after it.
 | T-0919-M6 | scripts/run-tests.sh | `cleanup` no longer removed the run's own `ort.XXXXXX` temporary directory | `run-tests.sh > a failing run removes its temporary directory` and `run-tests.sh > a stopped run removes its temporary directory` (`scripts/test/run-tests.test.ts`) |
 | T-0919-M15 | scripts/run-tests.sh | the per-test-file `--preload` was removed, so all files shared the run's temporary directory and a leftover no longer named its file | `run-tests.sh > a test that leaves an entry in the temporary directory fails the run and names it` (`scripts/test/run-tests.test.ts`) |
 | T-0919-M16 | scripts/run-tests.sh | the tui step ran without `--parallel=1`, so its serial run shared the first file's temporary directory | `run-tests.sh > a serial step gives each test file its own temporary directory` (`scripts/test/run-tests.test.ts`) |
+
+## T-0937 — a stopped check and a loaded host
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0937-M5 | scripts/test/run-tests.test.ts | with the nested test's marker written 3 s late, as on a loaded host, the wait for it had `waitUntil`'s 2 s limit again | `run-tests.sh > a stopped run removes its temporary directory` |
