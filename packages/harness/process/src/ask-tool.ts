@@ -19,6 +19,22 @@ export const ASK_TOOL_NAME = "ask";
 const MAX_QUESTIONS = 8;
 const MAX_CHOICES = 8;
 
+/**
+ * True when any string inside `value` holds one of `secrets`. The caller's raw
+ * input is checked, before a field is cut or JSON-escaped, so a secret with a
+ * quote, a backslash or a newline is found too.
+ */
+export function holdsSecretValue(value: unknown, secrets: readonly string[]): boolean {
+  const holds = (text: string): boolean => secrets.some((secret) => secret.length > 0 && text.includes(secret));
+  const walk = (found: unknown): boolean => {
+    if (typeof found === "string") return holds(found);
+    if (Array.isArray(found)) return found.some(walk);
+    if (isRecord(found)) return Object.values(found).some(walk);
+    return false;
+  };
+  return walk(value);
+}
+
 export const ASK_TOOL_DESCRIPTION =
   "Ask the person one or more questions and wait for the answers. Use it whenever you need a decision or a fact from them, instead of writing the question in your reply. " +
   "They get a form: put what belongs together in one call, give choices where you can, and set freeText when they may answer in their own words. " +

@@ -8,7 +8,10 @@
     "users": {
       "type": "array",
       "title": "Allowed users",
-      "items": { "type": "integer", "minimum": 1 },
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      },
       "default": [],
       "personOnly": true,
       "description": "The Telegram user ids whose private messages become chat messages. A message from anyone else is recorded and answered with nothing."
@@ -18,14 +21,19 @@
       "title": "Default bot",
       "minLength": 1,
       "default": "default",
-      "description": "The bot a chat is opened on when a listed user writes first."
+      "description": "The bot a chat is opened on when a listed user writes first.",
+      "personOnly": true
     },
     "pending": {
       "type": "array",
       "title": "Forward pending",
-      "items": { "type": "string", "minLength": 1 },
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
       "default": [],
-      "description": "The plugins whose pending items are also sent to Telegram, such as [\"dev\"]. Items of a chat bound to Telegram are always sent."
+      "description": "The plugins whose pending items are also sent to Telegram, such as [\"dev\"]. Items of a chat bound to Telegram are always sent.",
+      "personOnly": true
     }
   },
   "additionalProperties": false

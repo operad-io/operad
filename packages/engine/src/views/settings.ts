@@ -608,7 +608,7 @@ export interface ProposedSettingOptions {
  */
 const PERSON_ONLY_WORDS: ReadonlySet<string> = new Set([
   "access", "allow", "allows", "allowed", "allowlist", "deny", "denies", "denied", "denylist",
-  "grant", "grants", "permission", "permissions", "secret", "secrets", "token",
+  "grant", "grants", "permission", "permissions", "secret", "secrets", "token", "tokens",
   "password", "passwords", "credential", "credentials", "auth", "apikey",
 ]);
 
@@ -734,6 +734,12 @@ export async function previewSetting(
   const name = `${plugin}.${key}`;
   const file = await readJsonFile(found.file, () => ({}));
   const stored = storedAt(file, found);
+  if (personOnlyValue(stored)) {
+    throw new SettingsError(
+      "not-available",
+      `a proposal cannot change "${name}": it says who or what may be reached, or holds a secret, so only the person changes it`,
+    );
+  }
   // A copy, since the check below changes the file's value in place.
   const before = stored === undefined ? undefined : structuredClone(stored);
   const after = value === null ? undefined : value;
@@ -768,7 +774,14 @@ export async function applySetting(
   const name = `${plugin}.${key}`;
   await withLockFile(`${found.file}.lock`, async () => {
     const file = await readJsonFile(found.file, () => ({}));
-    if (!Bun.deepEquals(storedAt(file, found), change.before, true)) {
+    const stored = storedAt(file, found);
+    if (personOnlyValue(stored) || personOnlyValue(change.before)) {
+      throw new SettingsError(
+        "not-available",
+        `a proposal cannot change "${name}": it says who or what may be reached, or holds a secret, so only the person changes it`,
+      );
+    }
+    if (!Bun.deepEquals(stored, change.before, true)) {
       throw new SettingsError("refused", `"${name}" has changed since this was proposed; reject it and propose again`);
     }
     changeFile(file, found, name, change.after);

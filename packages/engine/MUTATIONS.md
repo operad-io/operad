@@ -1915,6 +1915,35 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | T-0927-M17 | packages/engine/src/runner/limits.ts | a scan that was already past the run list returned its newer queue instead of cutting entries to the run list's last sequence | `a view of an active run reads its history once > a kept scan already past the run list does not add a queue` (`packages/engine/test/views/running.test.ts`) |
 | T-0927-M18 | packages/engine/src/runner/ask.ts | a question scan that was already past its target returned the newer question instead of cutting questions to the target's sequence | `a question newer than the scan's target is left out` (`packages/engine/test/views/pending-reads.test.ts`) |
 
+## T-0925 — follow-ups of the guide questions in the chat
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0901-M11 | packages/engine/src/plugin/validate.ts | an action's `offeredOnWaits` of any type was accepted | `plugin registry > an action declared off waits is left out of a waiting run's item and kept by a standing item that names it` |
+| T-0925-M1 | packages/engine/src/plugin/registry.ts | a nested step did not inherit the caller's `forms` flag | `passes the caller's forms flag to a nested step` |
+| T-0925-M2 | packages/engine/src/views/settings.ts | only the proposed value was checked for a person-only name, not the stored one | `a stored object that holds such a name cannot be removed or replaced either` (`packages/bot/test/plugin-proposals.test.ts`) |
+| T-0925-M3 | packages/engine/src/views/settings.ts | `tokens` was not a person-only word | `a setting that says who or what may be reached, or holds a secret, is refused` (`packages/bot/test/plugin-proposals.test.ts`) |
+## T-0916 — the Windows process layer, part 2
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0916-M1 | packages/engine/src/platform/command-program.ts | a Windows name with no extension was not tried with `PATHEXT`, so a path written with `\` did not find its `.EXE` | `finding a command > a Windows path may use a backslash and gets PATHEXT when it has no extension` (`packages/engine/test/platform/command-program.test.ts`) |
+| T-0916-M2 | packages/engine/src/platform/command-program.ts | a `.cmd` shim was returned as the program instead of the script entry it names | `finding a command > an npm .cmd shim is followed to the script entry it starts, never run itself` (`packages/engine/test/platform/command-program.test.ts`) |
+| T-0916-M3 | packages/engine/src/platform/kept-workers.ts | a kept worker's job name kept only the first character of its token | `a kept worker's job > is named from its token and joined before the first reply starts` (`packages/engine/test/platform/windows-job.test.ts`) |
+| T-0916-M4 | packages/engine/src/platform/kept-workers.ts | a Windows stop removed the record instead of opening the job named from its token and ending it | `a kept worker's job > a stop finds the job by its token and ends the tree without a pid or a command line` (`packages/engine/test/platform/windows-job.test.ts`) |
+
+## T-0916 — rework 4: a shim's text names a script before an interpreter
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0916-M15 | packages/engine/src/platform/command-program.ts | a shim that names an interpreter and a script chose the native interpreter first, starting it without the script | `finding a command > a shim's text resolves a script entry with the interpreter before it` (`packages/engine/test/platform/command-program.test.ts`) |
+
+## T-0916 — rework 5: a shim's interpreter must exist
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0916-M16 | packages/engine/src/platform/command-program.ts | a shim's `%dp0%\node.exe` interpreter was used without checking that the file exists, so a standard npm shim started a missing node | `finding a command > a shim's node.exe is used only when that file exists` (`packages/engine/test/platform/command-program.test.ts`) |
+
 ## T-0919 — tests remove the temporary folders they make
 
 | id | file | mutation | failing test |

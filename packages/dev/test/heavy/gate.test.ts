@@ -100,6 +100,7 @@ interface ReviewCall {
   readonly stallSecs: number | undefined;
   readonly wallTimeSecs: number | undefined;
   readonly access: JsonValue;
+  readonly forms: boolean | undefined;
 }
 
 /**
@@ -184,7 +185,7 @@ function fakeReviewer(options: FakeReviewerOptions = {}): FakeReviewer {
     ],
   });
   async function runMode(
-    ctx: { readonly access: JsonValue },
+    ctx: { readonly access: JsonValue; readonly forms?: boolean | undefined },
     params: unknown,
   ): Promise<PluginStepResult> {
           count += 1;
@@ -204,6 +205,7 @@ function fakeReviewer(options: FakeReviewerOptions = {}): FakeReviewer {
             wallTimeSecs: input.wallTimeSecs,
             resultPath: input.resultPath,
             access: ctx.access,
+            forms: ctx.forms,
           });
           if (options.callLog !== undefined) {
             appendFileSync(options.callLog, "call\n");
@@ -1009,6 +1011,7 @@ describe("dev/review", () => {
     expect(result.result).toBe("pass");
     const access = state.reviewer.calls[0]?.access;
     expect(access).toMatchObject({ defaultAsks: false });
+    expect(state.reviewer.calls[0]?.forms).toBe(false);
     const profile = withDefaultAccess(access as AccessProfile);
     expect(profile.denyPaths).toContain("~/.ssh");
     expect(profile.denyCommands).toContain("sudo");

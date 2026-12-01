@@ -109,18 +109,11 @@ function switchText(change: PluginSwitchChange): string {
   return `${state(change.before)} → ${state(change.after)}${change.before && change.after ? " again" : ""}`;
 }
 
-/** The longest value a title shows; the item's text and the review show it whole. */
-const TITLE_VALUE = 40;
-
-function short(text: string): string {
-  return text.length <= TITLE_VALUE ? text : `${text.slice(0, TITLE_VALUE - 1)}…`;
-}
-
 /** What a list and a chat's `Pending:` line call the proposal. */
 export function pluginChangeTitle(change: PluginChangeProposal): string {
   return change.change === "switch"
     ? `Plugin ${change.plugin}: ${switchText(change)}`
-    : `Setting ${change.plugin}.${change.key}: ${short(written(change.before))} → ${short(written(change.after))}`;
+    : `Setting ${change.plugin}.${change.key}: ${written(change.before)} → ${written(change.after)}`;
 }
 
 /** The pending item's text, which says the whole change where no review is shown. */

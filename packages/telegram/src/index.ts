@@ -24,7 +24,7 @@ import {
   sendConnectRequests,
 } from "./connect.ts";
 import { TelegramEvents } from "./events.ts";
-import { SENDER_TYPE, runSenders } from "./senders.ts";
+import { SENDER_TYPE, clearSenders, runSenders } from "./senders.ts";
 import { TELEGRAM_SETTINGS, TOKEN_SECRET, telegramSettings } from "./settings.ts";
 import { PendingSender } from "./pending.ts";
 import { ProgressSender } from "./progress.ts";
@@ -168,20 +168,30 @@ export function createTelegramPlugin(options: TelegramPluginOptions = {}) {
       let current: string | undefined | null = null;
       let logged: string | undefined;
       const look = async (): Promise<void> => {
-        await sendConnectRequests(ctx);
         const token = await ctx.secrets.get(TOKEN_SECRET);
         const value = token?.reveal();
-        if (value === current) return;
-        await running?.stop();
-        running = undefined;
-        if (token === undefined) {
-          // A home that never set Telegram up is not broken: nothing reads
-          // Telegram, and only the plugin's own log says why (ADR 0033 D4).
-          await ctx.logger.write(`not set up: ${NO_TOKEN_LOG}\n`);
-        } else {
-          running = run(ctx, token);
+        if (value !== current) {
+          await running?.stop();
+          running = undefined;
+          // Senders kept for the previous bot are not accounts of this one.
+          if (typeof current === "string") {
+            try {
+              await clearSenders(ctx.store);
+            } catch (error) {
+              await ctx.logger.write(`could not clear the senders of the earlier bot: ${messageOf(error)}\n`);
+            }
+          }
+          if (token === undefined) {
+            // A home that never set Telegram up is not broken: nothing reads
+            // Telegram, and only the plugin's own log says why (ADR 0033 D4).
+            await ctx.logger.write(`not set up: ${NO_TOKEN_LOG}\n`);
+          } else {
+            running = run(ctx, token);
+          }
+          current = value;
         }
-        current = value;
+        // A request that cannot be sent must not stop a new token being taken up.
+        await sendConnectRequests(ctx);
       };
       /** One look; a failure is logged once and tried again at the next. */
       const tried = async (): Promise<void> => {

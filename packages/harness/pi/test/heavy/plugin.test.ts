@@ -136,6 +136,29 @@ describe("pi/agent", () => {
     expect(dataOf(result).usage).toMatchObject({ model: "openai-codex/gpt-test" });
   });
 
+  test("a caller that cannot wait is offered no form", async () => {
+    const env = await setup("form");
+    let asked = 0;
+    const result = await env.registry.runStep(
+      "pi/agent",
+      { prompt: "hello", cwd: env.root },
+      {
+        runId: "run-1",
+        forms: false,
+        asker: {
+          ask: () => {
+            asked += 1;
+            return Promise.resolve({ kind: "answered", answer: { choice: "", answers: [{ id: "q", text: "notes" }] } });
+          },
+          useGrant: () => Promise.resolve(false),
+        },
+      },
+    );
+    expect(result.result).toBe("done");
+    expect(asked).toBe(0);
+    expect(readFileSync(`${env.record}.form-ack`, "utf8")).toContain("rejected");
+  });
+
   test("a run with no model is told what the models setting offers", async () => {
     const env = await setup("chosen", { models: ["openai-codex/gpt-test"] });
     await runAgent(env, { prompt: "hello", cwd: env.root });

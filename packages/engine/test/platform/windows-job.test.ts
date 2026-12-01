@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 import {
   createGroupStop,
   jobTreeOf,
+  joinKeptWorkerJob,
+  keptWorkerJobName,
   killWindowsTree,
   reapStale,
   reapStep,
@@ -16,6 +18,7 @@ import {
   shellCandidates,
   startWindowsLine,
   startWindowsProgram,
+  stopKeptWorker,
   WINDOWS_NO_JOB_NOTICE,
   trackRoot,
   withStepMarker,
@@ -501,6 +504,74 @@ describe("a Windows step", () => {
     });
     expect(found).toEqual([]);
     expect(read).toBe(0);
+  });
+});
+
+describe("a kept worker's job", () => {
+  test("is named from its token and joined before the first reply starts", () => {
+    const kernel = new FakeKernel();
+    const job = joinKeptWorkerJob("abc123", { kernel, pid: 900 });
+    expect(job?.name).toBe("Global\\operad-kept-abc123");
+    expect(keptWorkerJobName("abc123")).toBe(job?.name ?? "");
+    expect(kernel.calls).toEqual(["assign"]);
+    expect(kernel.jobs.get("Global\\operad-kept-abc123")?.members.has(900)).toBe(true);
+    job?.close();
+    expect(kernel.calls).toEqual(["assign", "close"]);
+    expect(kernel.jobs.get("Global\\operad-kept-abc123")?.closed).toBe(true);
+
+    const refused = joinKeptWorkerJob("nope", {
+      pid: 901,
+      kernel: new FakeKernel({ createFails: true }),
+    });
+    expect(refused).toBeUndefined();
+  });
+
+  test("a stop finds the job by its token and ends the tree without a pid or a command line", async () => {
+    const kernel = new FakeKernel();
+    const token = "stop123";
+    const name = keptWorkerJobName(token);
+    const job = kernel.create(name);
+    kernel.assign(job, 910);
+    kernel.assign(job, 911);
+    const root = await tempRoot();
+    const record = {
+      pid: 910,
+      token,
+      scope: "chat:C",
+      key: "k",
+      socket: join(root, "missing.sock"),
+      meta: join(root, "missing.json"),
+      session: null,
+      startedAt: 0,
+      lastUsedAt: 0,
+    };
+    await stopKeptWorker(record, { clock: manualClock(), platform: "win32", jobKernel: kernel, treeWaitMs: 0 });
+    expect(kernel.jobs.get(name)?.terminated).toBe(true);
+    expect(kernel.jobs.get(name)?.closed).toBe(true);
+    expect(kernel.live.has(911)).toBe(false);
+    expect(kernel.taskkills).toEqual([]);
+  });
+
+  test("a stop whose job name does not open signals nothing", async () => {
+    const kernel = new FakeKernel();
+    kernel.live.add(920);
+    const root = await tempRoot();
+    await stopKeptWorker(
+      {
+        pid: 920,
+        token: "gone",
+        scope: "chat:C",
+        key: "k",
+        socket: join(root, "missing.sock"),
+        meta: join(root, "missing.json"),
+        session: null,
+        startedAt: 0,
+        lastUsedAt: 0,
+      },
+      { clock: manualClock(), platform: "win32", jobKernel: kernel, treeWaitMs: 0 },
+    );
+    expect(kernel.live.has(920)).toBe(true);
+    expect(kernel.taskkills).toEqual([]);
   });
 });
 

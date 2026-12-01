@@ -445,8 +445,10 @@ export function createCodexHarnessPlugin(options: CodexHarnessOptions = {}) {
             ask: (request) => ctx.ask(request),
             // Codex's own questions are one form the person fills in. A grace
             // that passed is thrown, as for a call: the asker ends the program
-            // and the step throws it.
-            askForm: async (form: AskForm) => formAnswer(await ctx.ask(askFormRequest(form))),
+            // and the step throws it. A caller that cannot wait offers no form.
+            ...(ctx.forms === false
+              ? {}
+              : { askForm: async (form: AskForm) => formAnswer(await ctx.ask(askFormRequest(form))) }),
             onStop: endRun,
             secrets: storeSecrets,
             ...(allowAlways ? { alwaysAllow: { home: ctx.home, cwd } } : {}),
@@ -572,9 +574,12 @@ export function createCodexHarnessPlugin(options: CodexHarnessOptions = {}) {
               // The host ends this program, and the answer comes back to the
               // resumed thread as text.
               if (got.decision === "stop") return undefined;
-              for (const question of questions) {
+              for (const [index, question] of questions.entries()) {
+                // codex's answer is keyed by its own question id; the form trims
+                // and suffixes ids, so the raw id is the key.
+                const key = asked[index]?.id ?? question.id;
                 const answer = answerFor(got.answers, question.id);
-                answers[question.id] = isSkipped(answer)
+                answers[key] = isSkipped(answer)
                   ? []
                   : [...(answer?.choices ?? []), ...(answer?.text === undefined ? [] : [answer.text])];
               }

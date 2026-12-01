@@ -340,7 +340,7 @@ export function createClaudeHarnessPlugin(options: ClaudeHarnessOptions = {}) {
             clock,
             now,
             toolEvent: toolExecutionEvent,
-            forms: true,
+            forms: ctx.forms !== false,
             modelFromResult: true,
           });
         },

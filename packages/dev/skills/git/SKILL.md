@@ -17,9 +17,9 @@ How to talk to me:
 - When something is mine to do outside this chat, say exactly what to do, then ask with the
   form, with the choices "Done" and "I need help". On "Done", check again.
 - Never tell me to run an `operad` command.
-- After step 1, say how many steps are missing: two when git must be installed (install it,
-  approve the first commit), one when it is there. After each, check it and say how many are
-  left.
+- After step 1, say how many steps are missing: three when git must be installed (install it,
+  choose the name and email, approve the first commit), two when it is there (choose the name
+  and email, approve the first commit). After each, check it and say how many are left.
 
 Rules that hold throughout:
 

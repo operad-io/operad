@@ -1,6 +1,6 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, existsSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { join, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cleanupTempRoots, tempRoot, waitForFile, waitForGone, waitForPid } from "../../process/test/support.ts";
 import { CODEX_EFFORTS, createCodexHarnessPlugin } from "../src/index.ts";
@@ -111,6 +111,74 @@ describe("the command that starts codex app-server", () => {
     const empty = await pathWith();
     expect(codexCommand("/bun", empty.root)).toBeUndefined();
   });
+
+  test("an npm .cmd shim is followed with an injected Windows lookup", async () => {
+    const root = await tempRoot();
+    const npm = join(root, "npm");
+    const dir = join(npm, "node_modules", "codex");
+    mkdirSync(join(dir, "bin"), { recursive: true });
+    const script = join(dir, "bin", "codex.js");
+    writeFileSync(script, "#!/usr/bin/env node\n");
+    const shim = "C:\\npm\\codex.cmd";
+    const windowsScript = "C:\\npm\\node_modules\\codex\\bin\\codex.js";
+    const text = `@ECHO off\r\n"%dp0%\\node_modules\\codex\\bin\\codex.js" %*\r\n`;
+    const toActual = (path: string): string => {
+      const normalized = win32.normalize(path);
+      const prefix = "c:\\npm\\";
+      return normalized.toLowerCase().startsWith(prefix)
+        ? join(npm, normalized.slice(prefix.length).split("\\").join("/"))
+        : normalized;
+    };
+    const commandHost = {
+      platform: "win32" as const,
+      path: "C:\\npm",
+      cwd: "C:\\work",
+      env: { PATHEXT: ".COM;.EXE;.BAT;.CMD" },
+      scriptRunner: process.execPath,
+      exists: (path: string) => path.toLowerCase() === shim.toLowerCase() || existsSync(toActual(path)),
+      executable: (path: string) => path.toLowerCase() === shim.toLowerCase() || existsSync(toActual(path)),
+      read: (path: string) => (path.toLowerCase() === shim.toLowerCase() ? text : undefined),
+    };
+    const options = {
+      platform: "win32" as const,
+      commandHost,
+      cwd: "C:\\work",
+      realpath: toActual,
+    };
+    expect(defaultCommand("C:\\npm", options)).toEqual([
+      process.execPath,
+      realpathSync(script),
+      "app-server",
+    ]);
+    expect(codexCommand(process.execPath, "C:\\npm", options)).toEqual([
+      process.execPath,
+      realpathSync(script),
+    ]);
+  });
+
+  test.skipIf(process.platform !== "win32")(
+    "an npm .cmd shim is followed to the script entry for the probes and the app-server",
+    async () => {
+      const root = await tempRoot();
+      const dir = join(root, "node_modules", "codex");
+      mkdirSync(join(dir, "bin"), { recursive: true });
+      const script = join(dir, "bin", "codex.js");
+      writeFileSync(script, "#!/usr/bin/env node\n");
+      writeFileSync(
+        join(root, "codex.cmd"),
+        `@ECHO off\r\n"%dp0%\\node_modules\\codex\\bin\\codex.js" %*\r\n`,
+      );
+      expect(defaultCommand(root)).toEqual([
+        process.execPath,
+        realpathSync(script),
+        "app-server",
+      ]);
+      expect(codexCommand(process.execPath, root)).toEqual([
+        process.execPath,
+        realpathSync(script),
+      ]);
+    },
+  );
 
   test("a version is compared against the floor it was built against", () => {
     expect(versionAtLeast("0.166.0", "0.166.0")).toBe(true);

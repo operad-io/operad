@@ -1,6 +1,9 @@
 {
  "exports": {
   "@operad-io/engine/platform:lockTestHooks": "a seam the lock's own tests use to stop between the write and the link; a plugin never sets it",
+  "@operad-io/engine/platform:lockHeldByLiveHolder": "serve's install watch asks whether another process still holds a lock; host code, a plugin never calls it",
+  "@operad-io/engine:installLockHeld": "serve's install watch asks whether another process is installing into the home; host code, a plugin never calls it",
+  "@operad-io/engine:standInForMissing": "serve's reload watch asks whether a stand-in loaded for a package that is not installed; host code, a plugin never calls it",
   "@operad-io/engine:ActOptions": "the presentation view the host builds for clients: a plugin declares views and never calls it",
   "@operad-io/engine:AnswerViewOptions": "the presentation view the host builds for clients: a plugin declares views and never calls it",
   "@operad-io/engine:AnsweredAskState": "the kernel's fact, input and state types: a plugin returns results and never builds them",

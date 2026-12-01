@@ -166,6 +166,21 @@ describe("Setup Dev and the way of working", () => {
     expect((await approvedOver(undefined)).workIn).toBe("branch");
   });
 
+  test("a dev.json that cannot be read keeps separate folders, not the text's branch", async () => {
+    expect((await approvedOver({ name: "repo", workIn: "nowhere" })).workIn).toBe("worktree");
+  });
+
+  test("a file that works in a branch leaves out the text's concurrency", async () => {
+    const written = await approvedOver({ name: "repo", workIn: "branch" }, [], {
+      name: "repo",
+      mainBranch: "main",
+      workIn: "worktree",
+      concurrency: 2,
+    });
+    expect(written.workIn).toBe("branch");
+    expect("concurrency" in written).toBe(false);
+  });
+
   test("the way the person asked for replaces the file's and the text's", async () => {
     const separate = { name: "repo", workIn: "worktree", concurrency: 2 };
     const inPlace = await approvedOver({ name: "repo", workIn: "worktree" }, ["--work-in", "branch"], separate);
@@ -185,6 +200,15 @@ describe("Setup Dev and the way of working", () => {
         r.command("bot", "setup-dev", ["default", path, "--work-in", "branch"], JSON.stringify({ workers })),
       ).rejects.toThrow('the workers of pool "default" add up to 2');
     }
+    // Another invalid field must not hide the branch's worker count.
+    await expect(
+      r.command(
+        "bot",
+        "setup-dev",
+        ["default", path, "--work-in", "branch"],
+        JSON.stringify({ workers: { one: { ...worker, count: 2 } }, flows: { broken: { stages: [] } } }),
+      ),
+    ).rejects.toThrow('the workers of pool "default" add up to 2');
     expect(await r.registry.standing()).toEqual([]);
     const one = await approvedOver({ workIn: "worktree" }, ["--work-in", "branch"], { workers: { one: worker } });
     expect(one.workIn).toBe("branch");
