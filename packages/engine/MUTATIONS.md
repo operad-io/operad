@@ -1892,3 +1892,4 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | T-0915-M12 | packages/engine/src/platform/windows-launcher.ts | a launcher with no job did not watch its owner | `a Windows launcher > watches its owner and ends its own tree when the owner is gone` |
 | T-0915-M13 | packages/engine/src/platform/step-reap.ts | `reapStale` read the process table on Windows | `a Windows step > serve start looks for nothing on Windows` |
 | T-0915-M14 | packages/engine/src/platform/windows-run.ts | a plain launcher's join failure was not turned into the owner's notice | `a Windows launcher > says once when a plain launcher cannot join a job, without writing to the server's stderr` |
+| T-0915-M15 | packages/engine/src/platform/windows-launcher.ts | a plain launcher wrote its join failure to the control pipe (the server's stderr) instead of its notice file | `a Windows launcher > writes a plain join failure to its notice file, not the control pipe` |

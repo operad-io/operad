@@ -27,6 +27,7 @@ import type { PluginLogger } from "../../src/plugin/types.ts";
 import {
   joinBeforeStart,
   parseLauncherArgs,
+  runLauncher,
   watchOwner,
 } from "../../src/platform/windows-launcher.ts";
 import {
@@ -220,6 +221,40 @@ describe("a Windows launcher", () => {
       () => missed.push("fallback"),
     );
     expect(missed).toEqual(["fallback", "start"]);
+  });
+
+  test("writes a plain join failure to its notice file, not the control pipe", () => {
+    const notices: string[] = [];
+    const control: string[] = [];
+    const started: string[] = [];
+    const watched: number[] = [];
+    runLauncher(
+      parseLauncherArgs(["gone", "plain", "9", "C:\\notice.txt", "program", "arg"]),
+      new FakeKernel(),
+      {
+        writeControl: (line) => control.push(line),
+        writeNotice: (path, text) => notices.push(`${path}:${text.trim()}`),
+        run: () => started.push("plain"),
+        watch: (_kernel, owner) => watched.push(owner),
+      },
+    );
+    expect(started).toEqual(["plain"]);
+    expect(notices).toEqual(["C:\\notice.txt:fallback"]);
+    expect(control).toEqual([]);
+    expect(watched).toEqual([9]);
+
+    const lineControl: string[] = [];
+    runLauncher(
+      parseLauncherArgs(["gone", "line", "9", "", "sh", "true"]),
+      new FakeKernel(),
+      {
+        writeControl: (line) => lineControl.push(line),
+        writeNotice: () => undefined,
+        run: () => undefined,
+        watch: () => undefined,
+      },
+    );
+    expect(lineControl).toEqual(["fallback"]);
   });
 
   test("watches its owner and ends its own tree when the owner is gone", () => {

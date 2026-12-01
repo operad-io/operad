@@ -172,32 +172,50 @@ function run(args: LauncherArgs, writeControl: (line: string) => void): void {
   });
 }
 
-function main(): void {
-  const args = parseLauncherArgs(process.argv.slice(2));
-  const kernel = realJobKernel();
-  ignoreConsoleEvents();
-  const writeControl = (line: string): void => {
-    process.stderr.write(`${line}\n`);
-  };
+export interface LauncherRun {
+  readonly writeControl: (line: string) => void;
+  readonly writeNotice?: ((path: string, text: string) => void) | undefined;
+  readonly run?: ((args: LauncherArgs, writeControl: (line: string) => void) => void) | undefined;
+  readonly watch?: ((kernel: JobKernel, owner: number) => unknown) | undefined;
+}
+
+/**
+ * Starts the tree after the job is joined, and reports a join failure. A
+ * plain-mode launcher leaves stderr to the program, so its notice goes to the
+ * file the owner reads when the program ends; the others use the control pipe.
+ */
+export function runLauncher(args: LauncherArgs, kernel: JobKernel, deps: LauncherRun): void {
+  const writeControl = deps.writeControl;
+  const watch = deps.watch ?? ((jobKernel: JobKernel, owner: number): unknown => watchOwner(jobKernel, owner));
+  const start = deps.run ?? ((value: LauncherArgs, line: (text: string) => void): void => run(value, line));
+  const notice = deps.writeNotice ?? ((path: string, text: string): void => writeFileSync(path, text));
   joinBeforeStart(
     kernel,
     args.name,
-    () => run(args, writeControl),
+    () => start(args, writeControl),
     () => {
       // The owner already knows when it could not make the job; only a join
-      // failure of a job that exists is news to it. A plain-mode launcher must
-      // leave stderr to the program, so it writes the notice to a file the
-      // owner reads when the program ends.
+      // failure of a job that exists is news to it.
       if (args.name !== "") {
         if (args.mode === "plain") {
-          if (args.noticePath !== "") writeFileSync(args.noticePath, "fallback\n");
+          if (args.noticePath !== "") notice(args.noticePath, "fallback\n");
         } else {
           writeControl("fallback");
         }
       }
-      watchOwner(kernel, args.owner);
+      watch(kernel, args.owner);
     },
   );
+}
+
+function main(): void {
+  const args = parseLauncherArgs(process.argv.slice(2));
+  const kernel = realJobKernel();
+  ignoreConsoleEvents();
+  runLauncher(args, kernel, {
+    writeControl: (line) => process.stderr.write(`${line}\n`),
+    writeNotice: (path, text) => writeFileSync(path, text),
+  });
 }
 
 if (import.meta.main) main();
