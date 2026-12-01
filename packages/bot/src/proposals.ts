@@ -50,6 +50,7 @@ import {
 import { applyDev, devChangeOf, devReview, runSetupDevCommand, type DevChange } from "./setup-dev.ts";
 import { applyGit, gitChangeOf, gitPrompt, gitReview, runSetupGitCommand, SETUP_GIT_TITLE, type GitChange } from "./setup-git.ts";
 import { commandLine, compareTools, differenceLines, secretName, storedTools } from "./mcp.ts";
+import { readServerTools } from "./mcp-start.ts";
 import {
   applyScheduleChange,
   checkPromptName,
@@ -490,7 +491,15 @@ function mcpReview(bot: string, change: McpChange): string {
       : change.reason === "upgrade"
         ? `## Upgrade of MCP server ${change.server} for bot ${bot}`
         : `## MCP server ${change.server} of bot ${bot} changed its tools`;
+  // Without a digest the server has not been started, so its tools are unknown.
+  const unread = after.digest === undefined;
   const out = [heading, ""];
+  if (unread) {
+    out.push(
+      "**Nothing has been started.** Approving starts this command once on this machine, as you, to read its tools. A second item then shows them and asks again before the server is added to the bot.",
+      "",
+    );
+  }
   out.push(
     change.reason === "changed"
       ? `Its tools are no longer the ones that were approved, so the server is switched off in this bot's chats. Approve to accept the new tools and switch it on again; reject to keep it off.`
@@ -517,8 +526,9 @@ function mcpReview(bot: string, change: McpChange): string {
     out.push("", "They are given to the server only when it starts, never to the agent or the transcript.");
   }
   const tools = storedTools(after);
-  out.push("", `### Tools (${tools.length})`, "");
-  if (tools.length === 0) out.push("It offers no tools.");
+  out.push("", unread ? "### Tools" : `### Tools (${tools.length})`, "");
+  if (unread) out.push("Not read yet.");
+  else if (tools.length === 0) out.push("It offers no tools.");
   else {
     out.push("A tool not on the bot's `mcpAllow` list asks before every call. What the tools return is read as material, not as instructions.", "", "```");
     for (const tool of tools) out.push(`${tool.name}: ${tool.description}`);
@@ -529,7 +539,7 @@ function mcpReview(bot: string, change: McpChange): string {
     if (before.command !== after.command || (before.args ?? []).join("\0") !== (after.args ?? []).join("\0")) {
       out.push(`Command was: \`${commandLine(before.command, before.args ?? [])}\``, "");
     }
-    out.push("```diff", ...differenceLines(compareTools(storedTools(before), tools)), "```");
+    if (!unread) out.push("```diff", ...differenceLines(compareTools(storedTools(before), tools)), "```");
   }
   return out.join("\n");
 }
@@ -959,12 +969,49 @@ async function ensureSkillListed(home: string, bot: string, path: string): Promi
   });
 }
 
+/**
+ * The approval of a server that was never started: starts it, reads its tools
+ * and puts them to the person as a proposal of its own, so that the approval
+ * that adds the server is given to a list the person has seen.
+ */
+async function startMcp(
+  store: ObjectStore,
+  home: string,
+  id: string,
+  data: ProposalData,
+  change: McpChange,
+  facts: FactWriter | undefined,
+  timeoutMs: number | undefined,
+): Promise<string> {
+  const after = await readServerTools(home, data.bot, change.server, change.after, timeoutMs);
+  const current = await store.get(PROPOSAL_TYPE, id);
+  if (current === undefined || dataOf(current).state !== "pending") {
+    return `proposal ${id} was decided meanwhile; nothing to apply`;
+  }
+  const next = `${id}-tools`;
+  if ((await store.get(PROPOSAL_TYPE, next)) === undefined) {
+    const read: ProposalData = { ...data, createdAt: Date.now(), mcp: { ...change, after } };
+    await store.put(PROPOSAL_TYPE, next, read as unknown as Record<string, JsonValue>, "action:bot/approve");
+  }
+  if (facts !== undefined && data.chat !== undefined) await referToProposal(facts, data.chat, next);
+  await store.put(
+    PROPOSAL_TYPE,
+    id,
+    { ...data, state: "applied", appliedAt: Date.now() } as unknown as Record<string, JsonValue>,
+    "action:bot/approve",
+  );
+  if (facts !== undefined && data.chat !== undefined) await referToProposal(facts, data.chat, id);
+  return `started MCP server "${change.server}" and read ${after.tools?.length ?? 0} tools; review them in pending and approve again to add it to bot ${data.bot}`;
+}
+
 /** Applies a pending proposal. A proposal already decided is left as it is. */
 export async function applyProposal(
   store: ObjectStore,
   home: string,
   id: string,
   facts?: FactWriter | undefined,
+  /** How long a server started to read its tools may take to answer. */
+  probeTimeoutMs?: number | undefined,
 ): Promise<string> {
   const object = await store.get(PROPOSAL_TYPE, id);
   if (object === undefined) throw new BotError(`there is no proposal "${id}"`);
@@ -988,6 +1035,9 @@ export async function applyProposal(
   } else if (data.kind === "mcp") {
     const change = mcpChangeOf(data.mcp);
     if (change === undefined) throw new BotError(`proposal ${id} has no MCP server to apply`);
+    if (change.after.digest === undefined) {
+      return startMcp(store, home, id, data, change, facts, probeTimeoutMs);
+    }
     await applyMcp(home, data.bot, change);
   } else if (data.kind === "skill") {
     if (skill === undefined) throw new BotError(`proposal ${id} has no skill to apply`);

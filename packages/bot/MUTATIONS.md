@@ -656,3 +656,11 @@ changes for bots, in the order they were recorded. The root
 | T-0901-M7 | packages/bot/src/setup-dev.ts | separate folders asked for a folder without git were no longer refused | `Setup Dev and the way of working > separate folders without git are refused` |
 | T-0901-M8 | packages/bot/src/setup-dev.ts | the check of `--work-in` only counted the arguments, so an unknown flag or value was ignored | `Setup Dev and the way of working > a way that is neither of the two is answered with the usage` |
 | T-0901-M9 | packages/bot/src/setup-dev.ts | a requested `branch` was proposed with workers of a pool adding up to more than 1 | `Setup Dev and the way of working > a requested branch with workers adding up to more than one is refused, and one worker is proposed` |
+
+## T-0909 — a proposed MCP server runs only after approval
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0909-M7 | packages/bot/src/mcp-proposals.ts | the server was started to read its tools when it was proposed | `registering a local MCP server > registering runs nothing: one pending item lists the command, package, pinned version and secrets, and says approving starts it` |
+| T-0909-M8 | packages/bot/src/proposals.ts | the first approval wrote the server with the tools it had just read | `registering a local MCP server > the first approval starts the server once and shows its tools in a second item; only that approval adds it` |
+| T-0909-M9 | packages/bot/src/mcp-start.ts | the start did not check the bot's access profile again | `registering a local MCP server > a profile tightened after the proposal still keeps the server from starting` |
