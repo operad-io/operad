@@ -35,4 +35,4 @@ Any other call is refused before the command runs. The result says that nothing 
 | `dev` | `repo list`, `plan add`, `task add`, `reruns` | `repo add`, `repo remove`, `task edit`, `task update`, `start` |
 | `bot` | `skill`, `mcp`, `setting`, `setup-dev`, `setup-git`, `schedule` (each a proposal), `setup`, `follow-up`, `follow-ups` | none |
 | `memory` | `search`, `read`, `propose` | `score` |
-| `source-cron` | `routines list` | every other use of `routines` |
+| `cron` | `routines list` | every other use of `routines` |
