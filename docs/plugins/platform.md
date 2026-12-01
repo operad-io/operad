@@ -63,6 +63,7 @@ On Windows a process group cannot be ended as one, so the platform gives each co
 | `LAUNCHER_FLAGS` | string array | Bun's `--no-env-file` and `--config=<dev null>`, so a launcher reads no `.env` or `bunfig.toml` of its folder |
 | `WINDOWS_NO_JOB_NOTICE` | string | What a run says once when Windows could not make its job and `taskkill` is the fallback |
 | `findGitShell(host?)` | function | The `sh.exe` of the installed Git for Windows, or `undefined` |
+| `windowsShellArgv(argv, shell?)` | function | A terminal's POSIX shell name becomes the found Git `sh`; any other program is left as it was |
 | `shellCandidates(git)` | function | Where `sh.exe` may sit for a `git.exe` |
 | `WINDOWS_LAUNCHER` | string | The path of the Bun launcher that joins the job before it starts anything |
 | `launcherExists(path?)` | function | Whether the launcher file exists |
@@ -128,7 +129,7 @@ A process that must outlive its starter, such as a run's process, a replacement 
 
 ## Pseudo terminals
 
-A program that needs a terminal runs on one from Bun, with no native module. On macOS and Linux the child leads a process group of its own and has three stdio entries, all on the terminal. On Windows it runs through the launcher on the pseudo console, in a job `serve` owns (ADR 0041 D9): the program's exit ends the terminal but not the job, and closing the terminal closes the console, waits the grace and ends the job.
+A program that needs a terminal runs on one from Bun, with no native module. On macOS and Linux the child leads a process group of its own and has three stdio entries, all on the terminal. On Windows it runs through the launcher on the pseudo console, in a job `serve` owns (ADR 0041 D9): the program's exit ends the terminal but not the job, and closing the terminal closes the console, waits the grace and ends the job. A POSIX shell name such as `/bin/sh` is run through the `sh` installed beside Git for Windows, so a terminal line has the same shell there.
 
 | Export | Type | What it does |
 |---|---|---|
@@ -145,7 +146,7 @@ A program that needs a terminal runs on one from Bun, with no native module. On 
 | `onData` | function | required | Receives the output bytes as they come |
 | `clock` | `Clock` | `systemClock` | Timers; a test injects its own |
 | `table` | `ProcessTable` | `readProcessTable` | How the processes are listed; a test replaces it |
-| `platform`, `jobKernel`, `launcherPath`, `warn` | | | The Windows path, its fake kernel, its launcher and where a missing job is reported |
+| `platform`, `jobKernel`, `launcherPath`, `shell`, `warn` | | | The Windows path, its fake kernel, its launcher, the resolved Git shell and where a missing job is reported |
 
 A `Pty` has `pid` (also the group id), `marker`, `jobName` (Windows only), `write(data)`, `resize(cols, rows)`, `kill()`, `hangUp()`, `alive()` and `exited`. Every process of a terminal inherits `marker` as `OPERAD_PTY`. `hangUp` closes the terminal on everything the child started, whatever group it moved to: SIGHUP to each, the group stop of `kill`, and after one more grace SIGKILL to what is left. It works after the child exited, finding what is left by the marker; a process that leads a session of its own is a daemon and is left alone, and on macOS a process of Apple's own binaries shows no marker. When the processes cannot be listed it still stops the group, rejects, and the next call tries again. `alive` resolves `true` while a process it would stop runs. `write` and `resize` do nothing once the terminal is closed. `exited` resolves with `{ code, signal }` after the child exited, its group was stopped and the output was delivered (waiting at most `DRAIN_GRACE_MS` for the end of the output); a child that a signal ended has the code 128 plus the signal number.
 

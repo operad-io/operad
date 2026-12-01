@@ -41,6 +41,7 @@ import {
   LAUNCHER_FLAGS,
   WINDOWS_LAUNCHER,
   WINDOWS_NO_JOB_NOTICE,
+  windowsShellArgv,
 } from "./windows-run.ts";
 
 export interface PtyOptions {
@@ -62,6 +63,8 @@ export interface PtyOptions {
   readonly jobKernel?: JobKernel | undefined;
   /** The launcher a Windows terminal starts; a test supplies its own. */
   readonly launcherPath?: string | undefined;
+  /** The Git for Windows shell a POSIX shell name becomes; found when not given. */
+  readonly shell?: string | undefined;
   /** Where a warning goes when Windows cannot make the terminal's job. */
   readonly warn?: ((message: string) => void) | undefined;
 }
@@ -276,7 +279,7 @@ function spawnWindowsPty(options: PtyOptions): Pty {
     String(process.pid),
     "",
     ...(job === undefined ? ["fallback"] : []),
-    ...options.argv,
+    ...windowsShellArgv(options.argv, options.shell),
   ];
   const child = runtime.spawn([process.execPath, ...args], {
     cwd: options.cwd,

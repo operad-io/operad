@@ -100,7 +100,7 @@ function instantClock(): Clock {
   };
 }
 
-function start(kernel: PtyJobKernel, line: string) {
+function start(kernel: PtyJobKernel, line: string, shell?: string) {
   let output = "";
   const decoder = new TextDecoder();
   const pty = spawnPty({
@@ -111,6 +111,7 @@ function start(kernel: PtyJobKernel, line: string) {
     platform: "win32",
     jobKernel: kernel,
     launcherPath: FAKE_LAUNCHER,
+    ...(shell === undefined ? {} : { shell }),
     clock: instantClock(),
     onData: (bytes) => {
       output += decoder.decode(bytes, { stream: true });
@@ -132,6 +133,13 @@ describe("a terminal on Windows", () => {
     const job = kernel.jobs.get(run.pty.jobName ?? "");
     expect(job?.terminated).toBe(true);
     expect(job?.closed).toBe(true);
+  });
+
+  test("a POSIX shell name runs through the resolved Git shell", async () => {
+    const kernel = new PtyJobKernel();
+    const run = start(kernel, 'printf %s "$0"', "/bin/bash");
+    expect(await run.pty.exited).toEqual({ code: 0, signal: null });
+    expect(run.output()).toBe("/bin/bash");
   });
 
   test("the program's exit leaves the job and what it started running", async () => {
