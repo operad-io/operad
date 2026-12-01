@@ -128,6 +128,8 @@ const socksAsked: { kind: number; host: string; port: number }[] = [];
 let socksMethod: number | undefined;
 let socksLoginStatus = 0;
 let socksReply = 0;
+/** When set, the stub's whole answer to the request, after which it ends the connection. */
+let socksAnswer: number[] | undefined;
 /** The kind of address in the stub's answer: IPv4, a name or IPv6. */
 let socksBound: 1 | 3 | 4 = 1;
 /** The stage at which the stub stops answering. */
@@ -189,6 +191,7 @@ function socksProxy(socket: Socket): void {
     socksAsked.push({ kind, host, port });
     socket.off("data", read);
     if (socksSilent === "request") return onSocksSilent();
+    if (socksAnswer !== undefined) return void socket.end(Buffer.from(socksAnswer));
     const bound = [5, socksReply, 0, ...BOUND[socksBound], 0, 80];
     if (socksReply !== 0) return void socket.end(Buffer.from(bound));
     if (socksSilent === "target") {
@@ -233,6 +236,7 @@ beforeEach(() => {
   socksMethod = undefined;
   socksLoginStatus = 0;
   socksReply = 0;
+  socksAnswer = undefined;
   socksBound = 1;
   socksSilent = undefined;
   socksSlow = false;
@@ -535,6 +539,37 @@ describe("a web read through a SOCKS5 proxy", () => {
         `the proxy 127.0.0.1:${port} ${why}`,
       );
     }
+  });
+
+  test("refuses a success answer with an unknown kind of address or with more after it", async () => {
+    const whole = [5, 0, 0, 1, 127, 0, 0, 1, 0, 80];
+    for (const reply of [
+      [5, 0, 0, 2, 127, 0, 0, 1, 0, 80],
+      [...whole, 0],
+    ]) {
+      socksAnswer = reply;
+      await expect(readWebPage(plain, {}, through({ ALL_PROXY: SOCKS }))).rejects.toThrow(
+        `the proxy 127.0.0.1:${socksPort} did not answer as a SOCKS5 proxy`,
+      );
+    }
+    expect(socksAsked.length).toBe(2);
+  });
+
+  test("refuses a host name too long to send, also from a redirect", async () => {
+    const suffix = ".example.com";
+    const longest = `${"a".repeat(255 - suffix.length)}${suffix}`;
+    const tooLong = `a${longest}`;
+    expect([longest.length, tooLong.length]).toEqual([255, 256]);
+    const env = { ALL_PROXY: SOCKS };
+    await readWebPage(`http://${longest}/`, {}, through(env));
+    expect(socksAsked.map((asked) => asked.host)).toEqual([longest]);
+    const refused = `the host name ${tooLong} is too long for a SOCKS5 proxy`;
+    socksGreetings.length = 0;
+    await expect(readWebPage(`http://${tooLong}/`, {}, through(env))).rejects.toThrow(refused);
+    expect(socksGreetings).toEqual([]);
+    const redirect = `http://page.example.com:${directPort}/to?http://${tooLong}/`;
+    await expect(readWebPage(redirect, {}, through(env))).rejects.toThrow(refused);
+    expect(socksGreetings.length).toBe(1);
   });
 
   test("checks the certificate of the page", async () => {

@@ -242,3 +242,6 @@ All fail in `packages/mcp/test/web-proxy.test.ts`.
 | T-0893-M18 | packages/mcp/src/web-proxy.ts | a `NO_PROXY` range was ignored | `NO_PROXY > which hosts it lists` |
 | T-0893-M19 | packages/mcp/src/web-proxy.ts | a `NO_PROXY` prefix longer than the address was not refused | `NO_PROXY > which hosts it lists` |
 | T-0893-M20 | packages/mcp/src/web-proxy.ts | a SOCKS proxy address without a host was accepted | `a web read through the environment's proxy > refuses a proxy it cannot use instead of passing it over` |
+| T-0893-M21 | packages/mcp/src/web-socks.ts | a host name too long to send was accepted | `a web read through a SOCKS5 proxy > refuses a host name too long to send, also from a redirect` |
+| T-0893-M22 | packages/mcp/src/web-socks.ts | an answer with an unknown kind of address was taken for an IPv4 one | `a web read through a SOCKS5 proxy > refuses a success answer with an unknown kind of address or with more after it` |
+| T-0893-M23 | packages/mcp/src/web-socks.ts | bytes after the proxy's answer were accepted | `a web read through a SOCKS5 proxy > refuses a success answer with an unknown kind of address or with more after it` |
