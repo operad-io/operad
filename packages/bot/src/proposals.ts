@@ -50,11 +50,12 @@ import {
 import { applyDev, devChangeOf, devReview, runSetupDevCommand, type DevChange } from "./setup-dev.ts";
 import { applyGit, gitChangeOf, gitPrompt, gitReview, runSetupGitCommand, SETUP_GIT_TITLE, type GitChange } from "./setup-git.ts";
 import {
-  accountName,
   allowUser,
+  proposalLanguage,
   senderChange,
   telegramUserChangeOf,
   telegramUserReview,
+  telegramUserTitle,
   type TelegramUserChange,
 } from "./telegram-user.ts";
 import { commandLine, compareTools, differenceLines, secretName, storedTools } from "./mcp.ts";
@@ -1327,11 +1328,12 @@ export async function runTelegramUser(ctx: CommandContext, argv: readonly string
     throw new BotError("usage: operad bot telegram-user <bot> <user id>");
   }
   if (readBots(ctx.home)[bot] === undefined) throw new BotError(`there is no bot "${bot}"`);
-  const change = await senderChange(ctx.store, id);
+  const found = await senderChange(ctx.store, id);
+  const change: TelegramUserChange = { ...found, language: proposalLanguage() };
   const data: ProposalData = {
     bot,
     kind: "telegram",
-    title: `Telegram account ${accountName(change)}`,
+    title: telegramUserTitle(change),
     state: "pending",
     createdAt: Date.now(),
     telegram: change,

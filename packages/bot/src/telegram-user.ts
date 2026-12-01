@@ -6,9 +6,18 @@
 
 import { isRecord, type ObjectStore } from "@operad-io/engine";
 import { BotError } from "./bot.ts";
+import { titleLanguage } from "./setup-git.ts";
 
 /** The object type `telegram` keeps a sender in; internal to both plugins. */
 const SENDER_TYPE = "telegram-sender";
+
+/** The title of a proposal, in English and Chinese. */
+export const TELEGRAM_ACCOUNT_TITLE = "Telegram account";
+export const TELEGRAM_ACCOUNT_TITLE_ZH = "Telegram 账号";
+
+/** The heading of the review, in English and Chinese. */
+export const ALLOW_TELEGRAM_ACCOUNT = "Allow a Telegram account";
+export const ALLOW_TELEGRAM_ACCOUNT_ZH = "允许一个 Telegram 账号";
 
 /** What a proposal to allow a Telegram account stores. */
 export interface TelegramUserChange {
@@ -16,6 +25,8 @@ export interface TelegramUserChange {
   /** The account's name and username as Telegram gave them. */
   readonly name: string | null;
   readonly username: string | null;
+  /** The language of the proposal's title and review heading; old proposals are English. */
+  readonly language: "en" | "zh";
 }
 
 function textOrNull(value: unknown): string | null {
@@ -24,7 +35,12 @@ function textOrNull(value: unknown): string | null {
 
 export function telegramUserChangeOf(value: unknown): TelegramUserChange | undefined {
   if (!isRecord(value) || typeof value.id !== "number" || !Number.isInteger(value.id)) return undefined;
-  return { id: value.id, name: textOrNull(value.name), username: textOrNull(value.username) };
+  return {
+    id: value.id,
+    name: textOrNull(value.name),
+    username: textOrNull(value.username),
+    language: value.language === "zh" ? "zh" : "en",
+  };
 }
 
 /** The sender recorded under this id; refused when none wrote to the bot. */
@@ -43,10 +59,16 @@ export function accountName(change: TelegramUserChange): string {
   return username === undefined ? change.name : `${change.name} (${username})`;
 }
 
+/** The proposal's title, such as `Telegram account Alice (@alice)`. */
+export function telegramUserTitle(change: TelegramUserChange): string {
+  const title = change.language === "zh" ? TELEGRAM_ACCOUNT_TITLE_ZH : TELEGRAM_ACCOUNT_TITLE;
+  return `${title} ${accountName(change)}`;
+}
+
 /** What a person reads before the account is allowed. */
 export function telegramUserReview(change: TelegramUserChange): string {
   return [
-    "## Allow a Telegram account",
+    `## ${change.language === "zh" ? ALLOW_TELEGRAM_ACCOUNT_ZH : ALLOW_TELEGRAM_ACCOUNT}`,
     "",
     "```",
     `Name: ${change.name ?? "(none)"}`,
@@ -62,4 +84,9 @@ export function telegramUserReview(change: TelegramUserChange): string {
 export function allowUser(settings: Readonly<Record<string, unknown>>, id: number): Record<string, unknown> {
   const users = Array.isArray(settings.users) ? settings.users : [];
   return { ...settings, users: users.includes(id) ? users : [...users, id] };
+}
+
+/** The language a new proposal is written in: the computer's. */
+export function proposalLanguage(): "en" | "zh" {
+  return titleLanguage();
 }
