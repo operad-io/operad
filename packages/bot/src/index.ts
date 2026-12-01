@@ -770,7 +770,7 @@ export async function runSettings(ctx: StepContext, params: unknown): Promise<Pl
         ...(ctx.stepLoaded !== undefined && ctx.stepLoaded(MEMORY_COMMIT_STEP) ? { after: MEMORY_COMMIT_STEP } : {}),
         // A run of a routine is not a chat: it proposes no schedule and sets no follow-up.
         ...(chatData(stored.data).run === true ? {} : { context: scheduledChatContext(stored.id, bot.speaker ?? undefined, name) }),
-        // Only the default bot's chats are told where the person started their client (ADR 0030 D22).
+        // Only the default bot's chats are told where the person started their client (ADR 0030 D23).
         ...(name === DEFAULT_BOT ? { startedIn: true } : {}),
       },
     };

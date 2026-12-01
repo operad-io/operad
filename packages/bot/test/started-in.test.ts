@@ -1,6 +1,6 @@
 /**
  * The folder the person started the terminal client in reaches the default bot's
- * agent beside the message (ADR 0029 D5, ADR 0030 D22): over the real HTTP
+ * agent beside the message (ADR 0029 D5, ADR 0030 D23): over the real HTTP
  * interface, to the prompt, and to Setup Dev.
  */
 

@@ -545,7 +545,7 @@ export interface MessageData {
   readonly instruction?: string | undefined;
   /** A user message a plugin sent to start a reply: no view draws it and it is not queued (ADR 0026 D25). */
   readonly hidden?: true | undefined;
-  /** A user message: the folder the person started their client in; no view shows it (ADR 0030 D22). */
+  /** A user message: the folder the person started their client in; no view shows it (ADR 0030 D23). */
   readonly startedIn?: string | undefined;
   /** The run whose answer this message or entry belongs to. */
   readonly runId?: string | undefined;

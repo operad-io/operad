@@ -247,6 +247,29 @@ describe("the assistant description (ADR 0030 D17)", () => {
     }
   });
 
+  test("a chat's first message says where the docs are, which page answers what, and to read before guessing", async () => {
+    const w = await world();
+    await w.open({ message: "hello" });
+    await w.settle();
+    const first = w.script.prompts[0] ?? "";
+    expect(first).toContain("call the operad `read` tool with `operad-docs:<page>`");
+    expect(first).toContain("Before you guess a command or a setting, or search files for how operad works, read the page");
+    for (const entry of [
+      "routines and schedules `chats-and-bots.md#routines`",
+      "bot settings and proposals `chats-and-bots.md#bot-objects-and-proposals`",
+      "bot commands `chats-and-bots.md#bot-commands`",
+      "access `access.md`",
+      "memory and wiki `memory.md`",
+      "dev flow `dev.md`",
+      "Telegram `telegram.md`",
+      "configuration `config.md`",
+      "anything else `index.md`",
+    ]) {
+      expect(first).toContain(entry);
+    }
+    await w.close();
+  });
+
   test("a bot with a speaker is described under it", async () => {
     const w = await world({ default: { speaker: "Ada" } });
     const chat = await w.open({ message: "hello" });

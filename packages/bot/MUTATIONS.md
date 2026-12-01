@@ -688,6 +688,11 @@ changes for bots, in the order they were recorded. The root
 | T-0895-M12 | packages/bot/src/follow-up.ts | an agent canceled another chat's follow-up | `an agent and another chat's follow-ups > an agent sets and cancels in its own chat only; a person's command names any chat` |
 
 | T-0895-M10 | packages/bot/src/index.ts | `schedule`, a proposal, was closed to agents | `the commands open to an agent > are those of ADR 0013 D7` (`packages/cli/test/heavy/agent-command.test.ts`) |
+## T-0899
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0899-M8 | packages/bot/src/schedule.ts | a bot chat's starting text left the docs index out | `the assistant description (ADR 0030 D17) > a chat's first message says where the docs are, which page answers what, and to read before guessing` |
 
 | T-0906-M6 | packages/bot/src/index.ts | every bot's chats were told the folder | `the folder the person started operad in > is not told to another bot's chat` |
 | T-0906-M7 | packages/bot/src/setup-dev.ts | the chat's opening line no longer said what "this folder" is | `the folder the person started operad in > an agent asked about "this folder" starts Setup Dev for that path` |
