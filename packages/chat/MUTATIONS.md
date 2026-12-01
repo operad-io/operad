@@ -858,3 +858,10 @@ The rows above reused ids that other packages hold for T-0790 (T-0790-M1, T-0790
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0918-M1 | packages/chat/src/views.ts | a run of a routine named no object whose page shows it live | `scheduled prompts > a routine's page hears its run while the run is still writing` (`packages/bot/test/schedule.test.ts`) |
+
+## T-0925 — follow-ups of the guide questions in the chat
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0925-M1 | packages/chat/src/reply.ts | the hidden title call was not told it cannot ask a person | `the hidden title call cannot ask a person` |
+| T-0925-M2 | packages/chat/src/reply.ts | the hidden brief call was not told it cannot ask a person | `the hidden brief call cannot ask a person` |

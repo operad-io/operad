@@ -250,6 +250,8 @@ async function nameSegment(
             access: withAccessLevel(live.access, "plan"),
             ...(ctx.trigger === undefined ? {} : { trigger: ctx.trigger }),
             signal: ctx.signal,
+            // A background call cannot hold the reply for a person.
+            forms: false,
             asker: contextAsker(ctx),
           },
         );
@@ -344,6 +346,8 @@ async function makeBrief(
             access: withAccessLevel(live.access, "plan"),
             ...(ctx.trigger === undefined ? {} : { trigger: ctx.trigger }),
             signal: ctx.signal,
+            // A background call cannot hold the reply for a person.
+            forms: false,
             asker: contextAsker(ctx),
           },
         );

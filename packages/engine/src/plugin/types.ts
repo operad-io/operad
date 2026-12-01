@@ -889,6 +889,11 @@ export interface StepContext extends PluginBaseContext {
   readonly flow?: FlowDefinition | undefined;
   /** The run's access profile, opaque to the kernel; null when it has none. */
   readonly access: JsonValue;
+  /**
+   * False when the caller cannot wait for a person: a harness step then offers
+   * its agent no tool that asks one. Absent means it can.
+   */
+  readonly forms?: boolean | undefined;
   /** The event that started the run, with paths to its text. */
   readonly trigger: TriggerView | undefined;
   /** Sends an event; the type must begin with this plugin's name. */
@@ -1013,6 +1018,11 @@ export interface StepRunOptions {
   readonly flow?: FlowDefinition | undefined;
   /** The run's access profile; the kernel only checks who enforces it. */
   readonly access?: JsonValue | undefined;
+  /**
+   * False when the caller cannot wait for a person, so a harness step must not
+   * offer its agent a tool that asks one. Absent means it can.
+   */
+  readonly forms?: boolean | undefined;
   readonly trigger?: TriggerView | undefined;
   /** Sends a step event; the plugin is the one that registered the step. */
   readonly emit?:

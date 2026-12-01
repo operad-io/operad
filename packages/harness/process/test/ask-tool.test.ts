@@ -4,7 +4,7 @@
  */
 
 import { expect, test } from "bun:test";
-import { ASK_TOOL_SCHEMA, askToolForm, askToolResult } from "../src/index.ts";
+import { ASK_TOOL_SCHEMA, askToolForm, askToolResult, holdsSecretValue } from "../src/index.ts";
 
 test("the tool's input becomes a form; a question without choices takes free text", () => {
   expect(
@@ -55,4 +55,12 @@ test("the result names every question, a skipped one too, and quotes the note", 
       "> please",
     ].join("\n"),
   );
+});
+
+test("a secret is found in the raw text, with a quote, a backslash or a newline", () => {
+  for (const secret of ['a"b', "a\\b", "a\nb", "x".repeat(600)]) {
+    const input = { questions: [{ text: `Ask about ${secret}` }] };
+    expect(holdsSecretValue(input, [secret])).toBe(true);
+  }
+  expect(holdsSecretValue({ questions: [{ text: "plain" }] }, ["secret"])).toBe(false);
 });

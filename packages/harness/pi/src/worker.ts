@@ -32,6 +32,7 @@ import {
   ASK_TOOL_SCHEMA,
   askToolForm,
   askToolResult,
+  holdsSecretValue,
   EXIT_CANCELLED,
   EXIT_FAILED,
   EXIT_INVALID_INPUT,
@@ -631,8 +632,8 @@ export async function runWorker(
               if (quiet) throw new Error("nobody can be asked during this turn");
               const questions = askToolForm(params);
               if (questions.length === 0) throw new Error("the call named no question a person can answer");
-              const shown = JSON.stringify(questions);
-              if ((input.secretValues ?? []).some((secret) => secret.length > 0 && shown.includes(secret))) {
+              // The raw input, before a text is cut or JSON-escaped.
+              if (holdsSecretValue(params, input.secretValues ?? [])) {
                 throw new Error("the question holds a secret value, so nobody is asked about it");
               }
               const got = await askForm({ questions, session: sessionFile });

@@ -105,6 +105,7 @@ function run(
         ? A
         : never
       : never;
+    readonly forms?: boolean;
   } = {},
 ): Promise<PluginStepResult> {
   return env.registry.runStep(
@@ -117,6 +118,7 @@ function run(
       ...(options.access === undefined ? {} : { access: options.access }),
       ...(options.receiver === undefined ? {} : { receiver: options.receiver }),
       ...(options.asker === undefined ? {} : { asker: options.asker }),
+      ...(options.forms === undefined ? {} : { forms: options.forms }),
     },
   );
 }
@@ -268,6 +270,29 @@ test("a plan review in a kept worker's second reply still reaches the person", a
   });
   expect(second.result).toBe("done");
   expect(asked[0]?.questions?.[0]).toMatchObject({ id: "plan", text: "Plan", body: plan });
+  await stopAllKeptWorkers({ home: env.root });
+});
+
+test("a caller that cannot wait is offered no form", async () => {
+  const planAsk = {
+    ask: { toolName: "ExitPlanMode", toolUseId: "p1", input: { plan: "# Plan\n\nDo the work." } },
+  };
+  const env = setup([firstTurn("one"), [{ say: assistant("m2", "two") }, planAsk, { say: result({ result: "two" }) }]]);
+  expect((await run(env)).result).toBe("done");
+  const asked: AskRequest[] = [];
+  const second = await run(env, { prompt: "again" }, {
+    runId: "run-2",
+    forms: false,
+    asker: {
+      ask: (request): Promise<AskOutcome> => {
+        asked.push(request);
+        return Promise.resolve({ kind: "answered", answer: { choice: undefined, answers: [] } });
+      },
+      useGrant: () => Promise.resolve(false),
+    },
+  });
+  expect(second.result).toBe("done");
+  expect(asked).toEqual([]);
   await stopAllKeptWorkers({ home: env.root });
 });
 

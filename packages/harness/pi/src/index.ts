@@ -230,6 +230,7 @@ const PLUGIN_SETTINGS = {
       title: "Models file",
       minLength: 1,
       default: DEFAULT_MODELS_PATH,
+      personOnly: true,
       description: "pi's custom models file.",
     },
     wallTimeSecs: WALL_TIME_SETTING,
@@ -532,7 +533,8 @@ export function createPiHarnessPlugin(options: PiHarnessOptions = {}) {
         name: "agent",
         // A question's answer comes back as `resumeSession` and `askAnswer`.
         resumable: true,
-        // `waiting`: a question about a call was not answered within the grace.
+        // `waiting`: a question, about a call or the agent's own form, was not
+        // answered within the grace.
         results: ["done", "failed", "interrupted", "waiting"],
         // The deny and ask fields are applied in the worker's tool_call hook.
         enforces: ["level", "denyPaths", "denyCommands", "askCommands", "askPaths", "readPaths", "alwaysAllow"],
@@ -689,7 +691,7 @@ export function createPiHarnessPlugin(options: PiHarnessOptions = {}) {
             clock,
             now,
             toolEvent: toolExecutionEvent,
-            forms: true,
+            forms: ctx.forms !== false,
             modelFromResult: true,
           });
         },

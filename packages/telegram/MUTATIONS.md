@@ -308,3 +308,29 @@ T-0588 added the `bot-tidy` type, which stores one object per bot under the bot'
 | T-0887-M19 | packages/telegram/src/connect.ts | the token was asked only once | `Setup Telegram > a token Telegram refuses is asked again and is not stored` (`packages/telegram/test/setup.test.ts`) |
 | T-0887-M20 | packages/telegram/src/connect.ts | the token was stored before Telegram took it | `Setup Telegram > a token Telegram refuses is asked again and is not stored` (`packages/telegram/test/setup.test.ts`) |
 | T-0887-M22 | packages/telegram/skills/setup/SKILL.md | the guide asked the person to turn the plugin on instead of proposing it | `telegram/skills/setup/SKILL.md proposes turning the plugin on` (`packages/cli/test/shipped-guides.test.ts`) |
+
+## T-0925 — follow-ups of the guide questions in the chat
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0925-M1 | packages/telegram/src/pending.ts | a settled message counted as the item already sent, so a login item that returned was not sent again | `an item that returns after its message was settled is sent again` |
+| T-0925-M3 | packages/telegram/src/pending.ts | a long prompt cut the question's address, code and reply line from the end | `a long prompt leaves a question's address, code and reply line whole` |
+| T-0925-M4 | packages/telegram/src/pending.ts | a form sent before question-by-question messages was left with its old buttons | `a form sent before question-by-question messages is moved to them` |
+| T-0925-M5 | packages/telegram/src/pending.ts | a one-question form sent before replies kept its action buttons | `a one-question form sent before replies is moved to a reply` |
+| T-0925-M6 | packages/telegram/src/pending.ts | a tap on a form with choices and free text sent no choice | `a question with choices and free text has buttons, and a tap or a reply answers it` |
+| T-0925-M7 | packages/telegram/src/pending.ts | the prompt was dropped whenever it held another question's text as a substring | `a message of a form whose prompt joins the questions asks only its own` |
+| T-0925-M8 | packages/telegram/src/index.ts | senders of the earlier bot stayed after a token change | `a new token stops the old bot's reading and starts the new one from its beginning` (`packages/telegram/test/setup.test.ts`) |
+| T-0925-M9 | packages/telegram/src/senders.ts | the senders were not bounded to the newest ones, or a name was not cut | `lists the newest senders only, with a long name cut and no control characters` |
+| T-0925-M10 | packages/telegram/src/state.ts | a settled secret message was pruned with the other answered ones | `a settled secret message stays, so a late reply to it is still dropped` |
+| T-0925-M11 | packages/telegram/src/source.ts | stopping a source did not wait for its poll loop | `a new token stops the old bot's reading and starts the new one from its beginning` (`packages/telegram/test/setup.test.ts`) |
+| T-0925-M12 | packages/telegram/src/pending.ts | an action whose effect landed after it answered kept the buttons until a later pass | `an action whose effect lands after it answers settles the item instead of keeping its buttons` |
+| T-0925-M13 | packages/telegram/src/pending.ts | a question that cannot be answered here turned the whole form into "answer in the app", so it could not be skipped (the T-0892-M11 row names the test's old name) | `free-text questions in Telegram > a question that cannot be answered here can be skipped while the others are asked` |
+| T-0925-M14 | packages/telegram/src/state.ts | a kept skipped answer was dropped when the state was read back | `a kept skipped answer survives the state file, so the form can still be completed` |
+| T-0925-M15 | packages/telegram/src/pending.ts | the callback text added an ellipsis after the 200th character | `a long answer is cut to 200 characters wherever it is shown` |
+| T-0925-M16 | packages/telegram/src/pending.ts | a one-question free-text form had no Skip button | `a text question has only a Skip button, and a reply to it is the answer` |
+| T-0925-M17 | packages/telegram/src/pending.ts | a waiting question got its object's actions as buttons | `a waiting question gets no action of its object, even when the object has some` |
+| T-0925-M18 | packages/telegram/src/index.ts | connect requests were sent before the token was read | `a connect request that cannot be sent does not stop a new token` (`packages/telegram/test/setup.test.ts`) |
+| T-0925-M19 | packages/telegram/src/settings.ts | `bot` or `pending` lost its personOnly mark | `the telegram settings > the schema file in the package says what the plugin's settings schema says` (`packages/telegram/test/telegram.test.ts`) |
+| T-0925-M20 | packages/telegram/src/source.ts | stopping did not wait for the poll loop, so the source.test wait check fails | `stop waits for the read in flight, so no old loop writes its offset after a new source` (`packages/telegram/test/source.test.ts`) |
+| T-0925-M21 | packages/telegram/src/pending.ts | an action that leaves the item pending was settled and its text dropped | `an action that leaves the item pending sends its text and keeps the buttons` |
+| T-0925-M22 | packages/telegram/src/pending.ts | the prompt was dropped whenever it held another question's text as a substring (replaces T-0925-M7, whose named test still passes under this mutation) | `a prompt that only contains another question's text is kept` |

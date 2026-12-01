@@ -8,6 +8,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openMcpTools, type ToolResult } from "../src/index.ts";
+import { openSession } from "./session.ts";
 
 const roots: string[] = [];
 
@@ -40,8 +41,57 @@ async function called(plugin: string, verb: string, args: readonly string[] = []
   }
 }
 
+test("the stdio server reads config.json again when it changes", async () => {
+  const root = mkdtempSync(join(tmpdir(), "mcp-stdio-reload-"));
+  roots.push(root);
+  const home = join(root, "home");
+  mkdirSync(home, { recursive: true });
+  const module = join(root, "later.ts");
+  writeFileSync(module, 'export default { operadPlugin: 1, name: "later", kind: "domain", version: "0.0.0", commands: [{ name: "ami", args: "", run: () => "here" }] };\n');
+  const store = { backend: "sqlite", path: join(root, "store", "log.sqlite") };
+  writeFileSync(join(home, "config.json"), JSON.stringify({ plugins: {}, store }));
+  const textOf = (response: Record<string, unknown>): string => {
+    const result = response.result;
+    const content = typeof result === "object" && result !== null && "content" in result ? result.content : undefined;
+    const first = Array.isArray(content) ? (content[0] as { text?: unknown } | undefined) : undefined;
+    return typeof first?.text === "string" ? first.text : "";
+  };
+  const session = openSession(home);
+  try {
+    const before = textOf(await session.request(1, "tools/call", { name: "command", arguments: { plugin: "later", verb: "help" } }));
+    expect(before).not.toContain("later ami");
+    writeFileSync(join(home, "config.json"), JSON.stringify({ plugins: { later: { module } }, store }));
+    const after = textOf(await session.request(2, "tools/call", { name: "command", arguments: { plugin: "later", verb: "help" } }));
+    expect(after).toContain("later ami");
+  } finally {
+    await session.close();
+  }
+});
+
 const PAGE = "Read operad-docs:index.md with the `read` tool.";
 const VERBS = `the verbs of plugin "who":\n- who ami\n- who rename <id> edit [--name <name>]\n${PAGE}`;
+
+test("the tools read config.json again when it changes", async () => {
+  const root = mkdtempSync(join(tmpdir(), "mcp-reload-"));
+  roots.push(root);
+  const home = join(root, "home");
+  mkdirSync(home, { recursive: true });
+  const module = join(root, "later.ts");
+  writeFileSync(module, 'export default { operadPlugin: 1, name: "later", kind: "domain", version: "0.0.0", commands: [{ name: "ami", args: "", run: () => "here" }] };\n');
+  const store = { backend: "sqlite", path: join(root, "store", "log.sqlite") };
+  writeFileSync(join(home, "config.json"), JSON.stringify({ plugins: {}, store }));
+  const tools = await openMcpTools({ home });
+  try {
+    const before = await tools.call("command", { plugin: "later", verb: "help" });
+    expect(before.content[0]?.text).not.toContain("later ami");
+    writeFileSync(join(home, "config.json"), JSON.stringify({ plugins: { later: { module } }, store }));
+    const after = await tools.call("command", { plugin: "later", verb: "help" });
+    expect(after.isError).toBeUndefined();
+    expect(after.content[0]?.text).toContain("later ami");
+  } finally {
+    await tools.close();
+  }
+});
 
 describe("the `command` tool and a verb it does not know", () => {
   test("is refused with the plugin's verbs, each with its usage", async () => {
