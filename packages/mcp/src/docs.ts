@@ -1,7 +1,6 @@
 /**
  * operad's own docs as an agent reads them (ADR 0030 D21): where the pages are,
- * the `operad-docs:` address of the `read` tool, and what the `command` tool
- * says about a verb it does not know.
+ * the `operad-docs:` address of the `read` tool, and each plugin's page.
  */
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -170,22 +169,4 @@ export function docsText(page: DocsPage): string {
   const head = `${page.id}, lines ${page.from}-${page.to} of ${page.lines}. A link to another page is read as ${DOCS_SCHEME}<page>.`;
   const cut = page.next === undefined ? "" : `\n\n(cut here; read on with from=${page.next})`;
   return `${head}\n\n${page.text}${cut}\n`;
-}
-
-/** The verbs a plugin declares, one line each, and its page; or the plugins that have verbs. */
-export function commandHelp(
-  plugin: string,
-  verbs: readonly { readonly name: string; readonly args: string }[] | undefined,
-  withVerbs: readonly string[],
-): string {
-  const lines =
-    verbs === undefined
-      ? [`No plugin "${plugin}" is loaded. The plugins with verbs are ${withVerbs.join(", ") || "none"}.`]
-      : verbs.length === 0
-        ? [`Plugin "${plugin}" declares no verbs.`]
-        : [
-            `Plugin "${plugin}" declares these verbs:`,
-            ...verbs.map((verb) => `- ${`${plugin} ${verb.name} ${verb.args}`.trimEnd()}`),
-          ];
-  return [...lines, `Read ${pluginDocs(plugin)} with the \`read\` tool.`].join("\n");
 }

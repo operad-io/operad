@@ -36,11 +36,12 @@ import {
   type SourceHandle,
   type StoredObject,
 } from "@operad-io/engine";
-import { BOT_TYPE, BotError } from "./bot.ts";
+import { BOT_TYPE, BotError, DEFAULT_BOT } from "./bot.ts";
 import { followUps, removeFollowUp, withBotLock, type FollowUp } from "./follow-up.ts";
 import { SETUP_DEV_INSTRUCTION } from "./setup-dev.ts";
 import { SETUP_GIT_INSTRUCTION } from "./setup-git.ts";
 import { SETUP_INSTRUCTION } from "./setup.ts";
+import { agentHostOf, checkRoutineAgent, withNote, type AgentHost } from "./routine-agent.ts";
 
 /** The source's name for a scheduled message; a message from it is a background run. */
 export const SCHEDULE_SOURCE = "bot";
@@ -123,6 +124,8 @@ export interface ScheduledPrompt {
   /** A five-field cron expression in the machine's local time zone. */
   readonly schedule: string;
   readonly prompt: string;
+  /** The agent a run uses (a harness plugin name); the bot's when left out. */
+  readonly agent?: string | undefined;
   readonly model?: string | undefined;
   readonly effort?: string | undefined;
   readonly paused: boolean;
@@ -208,6 +211,7 @@ export function scheduledPromptOf(value: unknown): ScheduledPrompt | undefined {
     schedule,
     prompt,
     ...(runs.length === 0 ? {} : { runs }),
+    ...(text(value.agent) === undefined ? {} : { agent: value.agent as string }),
     ...(text(value.model) === undefined ? {} : { model: value.model as string }),
     ...(text(value.effort) === undefined ? {} : { effort: value.effort as string }),
     paused: value.paused === true,
@@ -315,6 +319,7 @@ function stored(entry: ScheduledPrompt): Record<string, JsonValue> {
     name: entry.name,
     schedule: entry.schedule,
     prompt: entry.prompt,
+    ...(entry.agent === undefined ? {} : { agent: entry.agent }),
     ...(entry.model === undefined ? {} : { model: entry.model }),
     ...(entry.effort === undefined ? {} : { effort: entry.effort }),
     paused: entry.paused,
@@ -467,6 +472,11 @@ export function isQuietReply(message: string): boolean {
 export const SCHEDULE_INSTRUCTION =
   "To schedule something for me, propose it: call the operad `command` tool with plugin `bot`, verb `schedule`, action `add` (or `edit` or `remove`). Give the schedule both as a five-field cron expression and in words. Nothing takes effect until I approve it in Pending.";
 
+/** How a routine of this bot is changed, so the chat's agent need not guess the command (ADR 0030 D11). */
+export function scheduleEditInstruction(bot: string): string {
+  return `To change a routine, such as its agent or model, propose that the same way: \`bot schedule ${bot} edit <name> --model <model> --words <schedule in words>\` (the tool's args are [\`${bot}\`, \`edit\`, <name>, ...]), with \`--agent <agent>\`, \`--schedule <cron>\`, \`--prompt <text>\` or \`--effort <effort>\` for whatever else changes. Verb \`help\` of plugin \`bot\` lists its commands.`;
+}
+
 /** The line telling the agent how to set a follow-up for itself in this chat (ADR 0030 D16). */
 export function followUpInstruction(chat: string): string {
   return `To look at something again later in this chat (chat ${chat}), set a follow-up: call the operad \`command\` tool with plugin \`bot\`, verb \`follow-up\`, args [\`${chat}\`, \`--at\`, <a time such as "2026-12-01 09:00" or "+2h">, \`--do\`, <one sentence of what to do>]. It takes effect at once; at most 5 not yet due per chat and at most 30 days ahead. Verb \`follow-ups\` with args [\`${chat}\`] lists them, and with \`--cancel\`, <id> cancels one. When it is due you are sent that sentence here.`;
@@ -489,8 +499,8 @@ export const DOCS_INSTRUCTION =
   "How operad works is in its docs: call the operad `read` tool with `operad-docs:<page>`, adding `#<heading>` for one section. Before you guess a command or a setting, or search files for how operad works, read the page: routines and schedules `chats-and-bots.md#routines`; bot settings and proposals `chats-and-bots.md#bot-objects-and-proposals`; bot commands `chats-and-bots.md#bot-commands`; access `access.md`; memory and wiki `memory.md`; dev flow `dev.md`; Telegram `telegram.md`; configuration `config.md`; anything else `index.md`.";
 
 /** The text and place a bot chat starts with. */
-export function scheduledChatContext(chat: string, name: string = ASSISTANT_NAME): { readonly text: string; readonly where: string } {
-  const line = `${assistantDescription(name)} ${SCHEDULE_INSTRUCTION} ${followUpInstruction(chat)} ${TASK_INSTRUCTION} ${SETUP_DEV_INSTRUCTION} ${SETUP_GIT_INSTRUCTION} ${SETUP_INSTRUCTION} ${DOCS_INSTRUCTION}`;
+export function scheduledChatContext(chat: string, name: string = ASSISTANT_NAME, bot: string = DEFAULT_BOT): { readonly text: string; readonly where: string } {
+  const line = `${assistantDescription(name)} ${SCHEDULE_INSTRUCTION} ${scheduleEditInstruction(bot)} ${followUpInstruction(chat)} ${TASK_INSTRUCTION} ${SETUP_DEV_INSTRUCTION} ${SETUP_GIT_INSTRUCTION} ${SETUP_INSTRUCTION} ${DOCS_INSTRUCTION}`;
   return { text: line, where: line };
 }
 
@@ -601,6 +611,7 @@ function mergedEdit(
   after: ScheduledPrompt,
 ): ScheduledPrompt {
   const schedule = after.schedule === before.schedule ? current.schedule : after.schedule;
+  const agent = after.agent === before.agent ? current.agent : after.agent;
   const model = after.model === before.model ? current.model : after.model;
   const effort = after.effort === before.effort ? current.effort : after.effort;
   return {
@@ -608,6 +619,7 @@ function mergedEdit(
     name: after.name,
     schedule,
     prompt: after.prompt === before.prompt ? current.prompt : after.prompt,
+    ...(agent === undefined ? { agent: undefined } : { agent }),
     ...(model === undefined ? { model: undefined } : { model }),
     ...(effort === undefined ? { effort: undefined } : { effort }),
   };
@@ -689,9 +701,13 @@ function entryArgs(required: boolean): ActionTypeDefinition["args"] {
         minLength: 1,
         description: "What the routine asks the agent each time it runs.",
       },
+      agent: {
+        type: "string",
+        description: "The agent a run uses; the bot's agent when left out. An empty value clears it.",
+      },
       model: {
         type: "string",
-        description: "The model a run uses; the bot's model when left out. An empty value clears it.",
+        description: "The model a run uses, one the routine's agent lists; the bot's model when left out. An empty value clears it.",
       },
       effort: {
         type: "string",
@@ -719,6 +735,7 @@ export interface AddInput {
   readonly name: string;
   readonly schedule: string;
   readonly prompt: string;
+  readonly agent?: string | undefined;
   readonly model?: string | undefined;
   readonly effort?: string | undefined;
   readonly paused?: boolean | undefined;
@@ -728,27 +745,42 @@ export interface AddInput {
 export interface EditInput {
   readonly schedule?: string | undefined;
   readonly prompt?: string | undefined;
+  readonly agent?: string | undefined;
   readonly model?: string | undefined;
   readonly effort?: string | undefined;
 }
 
-/** Adds a routine to a bot. */
-export async function addRoutine(store: ObjectStore, bot: string, input: AddInput): Promise<string> {
+/** Adds a routine to a bot. `host` says what the agents offer; without it nothing is checked. */
+export async function addRoutine(store: ObjectStore, bot: string, input: AddInput, host?: AgentHost | undefined): Promise<string> {
   const entry: ScheduledPrompt = {
     name: checkPromptName(input.name),
     schedule: checkSchedule(input.schedule),
     prompt: input.prompt.trim(),
+    ...(text(input.agent) === undefined ? {} : { agent: (input.agent as string).trim() }),
     ...(text(input.model) === undefined ? {} : { model: input.model as string }),
     ...(text(input.effort) === undefined ? {} : { effort: input.effort as string }),
     paused: input.paused === true,
   };
   if (entry.prompt.length === 0) throw new BotError("a routine needs a prompt");
+  const unchecked =
+    entry.agent === undefined && entry.model === undefined ? undefined : await checkRoutineAgent(host, bot, entry);
   await addEntry(store, bot, entry);
-  return `added routine "${entry.name}" to bot ${bot}`;
+  return withNote(`added routine "${entry.name}" to bot ${bot}`, unchecked);
 }
 
-/** Changes a routine; what is left out stays, and an empty model or effort clears it. */
-export async function editRoutine(store: ObjectStore, bot: string, name: string, input: EditInput): Promise<string> {
+/** Changes a routine; what is left out stays, and an empty agent, model or effort clears it. */
+export async function editRoutine(store: ObjectStore, bot: string, name: string, input: EditInput, host?: AgentHost | undefined): Promise<string> {
+  let unchecked: string | undefined;
+  if (input.agent !== undefined || input.model !== undefined) {
+    const current = scheduledPromptOf((await findRoutine(store, bot, name))?.data);
+    if (current !== undefined) {
+      unchecked = await checkRoutineAgent(host, bot, {
+        agent: input.agent === undefined ? current.agent : text(input.agent)?.trim(),
+        model: input.model === undefined ? current.model : text(input.model),
+        effort: input.effort === undefined ? current.effort : text(input.effort),
+      });
+    }
+  }
   const changed = await replaceEntry(
     store,
     bot,
@@ -757,12 +789,14 @@ export async function editRoutine(store: ObjectStore, bot: string, name: string,
       const schedule = input.schedule === undefined ? entry.schedule : checkSchedule(input.schedule);
       const prompt = input.prompt === undefined ? entry.prompt : input.prompt.trim();
       if (prompt.length === 0) throw new BotError("a routine needs a prompt");
+      const agent = input.agent === undefined ? entry.agent : text(input.agent)?.trim();
       const model = input.model === undefined ? entry.model : text(input.model);
       const effort = input.effort === undefined ? entry.effort : text(input.effort);
       return {
         ...entry,
         schedule,
         prompt,
+        ...(agent === undefined ? { agent: undefined } : { agent }),
         ...(model === undefined ? { model: undefined } : { model }),
         ...(effort === undefined ? { effort: undefined } : { effort }),
         // A changed schedule keeps `last`: the poll sees its schedule is not the
@@ -773,7 +807,7 @@ export async function editRoutine(store: ObjectStore, bot: string, name: string,
     "action:bot/schedule-edit",
   );
   if (changed === undefined) throw new BotError(`bot ${bot} has no routine "${name}"`);
-  return `edited routine "${name}" of bot ${bot}`;
+  return withNote(`edited routine "${name}" of bot ${bot}`, unchecked);
 }
 
 /** Pauses a routine. */
@@ -855,7 +889,7 @@ export const scheduleActions: readonly ActionTypeDefinition[] = [
     },
     when: botUsable,
     why: botWhy,
-    run: async (ctx, args) => addRoutine(ctx.store, ctx.object.id, args as unknown as AddInput),
+    run: async (ctx, args) => addRoutine(ctx.store, ctx.object.id, args as unknown as AddInput, agentHostOf(ctx)),
   },
   {
     name: "schedule-edit",
@@ -865,7 +899,7 @@ export const scheduleActions: readonly ActionTypeDefinition[] = [
     why: botWhy,
     run: async (ctx, args) => {
       const input = args as unknown as EditInput & { readonly name: string };
-      return editRoutine(ctx.store, ctx.object.id, checkPromptName(input.name), input);
+      return editRoutine(ctx.store, ctx.object.id, checkPromptName(input.name), input, agentHostOf(ctx));
     },
   },
   {
@@ -1133,6 +1167,7 @@ export class BotScheduleSource {
           title,
           // The person's own prompt; the bot:chat action adds what only the agent needs.
           message: entry.prompt,
+          ...(entry.agent === undefined ? {} : { agent: entry.agent }),
           ...(entry.model === undefined ? {} : { model: entry.model }),
           ...(entry.effort === undefined ? {} : { effort: entry.effort }),
         },
@@ -1144,12 +1179,7 @@ export class BotScheduleSource {
         ? run.opens.slice(CHAT_TYPE.length + 1)
         : undefined;
     } catch (error) {
-      const message = messageOf(error);
-      await this.setLast(bot, entry.name, {
-        ...recorded,
-        result: replySummary(`Could not start: ${message}`),
-        failed: true,
-      });
+      await this.couldNotStart(bot, entry.name, recorded, replySummary(`Could not start: ${messageOf(error)}`));
       return;
     }
     if (runId === undefined) {
@@ -1182,6 +1212,28 @@ export class BotScheduleSource {
           .join(", ")}; only the latest missed run is caught up`,
       );
     }
+  }
+
+  /**
+   * Records a firing that started no run as a failed run of the routine, so its
+   * row and page say it failed and not how an earlier run ended. The run has no
+   * record; its id is only the one its history section goes by.
+   */
+  private async couldNotStart(bot: string, name: string, recorded: ScheduledLast & { readonly firedAt: number }, result: string): Promise<void> {
+    const now = recorded.firedAt;
+    const failed: RoutineRun = { id: `failed-${now}`, at: now, status: "failed", result, ...(recorded.manual === true ? { manual: true } : {}) };
+    const dropped: string[] = [];
+    await replaceEntry(
+      this.ctx.store,
+      bot,
+      name,
+      (current) => {
+        dropped.push(...droppedRuns(current.runs, failed, now));
+        return { ...current, last: { ...recorded, result, failed: true }, runs: withRun(current.runs, failed, now) };
+      },
+      "source:bot/scheduled",
+    );
+    await forgetRuns(this.ctx.store, dropped);
   }
 
   private async setLast(bot: string, name: string, last: ScheduledLast): Promise<void> {

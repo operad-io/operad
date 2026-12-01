@@ -26,7 +26,7 @@ import {
 } from "@operad-io/engine";
 import { machineLoad, type MachineLoad } from "@operad-io/engine/platform";
 import { InvalidToolArguments, validateArguments } from "./arguments.ts";
-import { commandHelp, DocsError, docsText, isDocsAddress, readDocs } from "./docs.ts";
+import { DocsError, docsText, isDocsAddress, pluginDocs, readDocs } from "./docs.ts";
 import {
   listMarkdown,
   pendingMarkdown,
@@ -409,6 +409,26 @@ function structuredValue(value: unknown): object {
   return { value };
 }
 
+/** The verbs that ask which verbs there are. */
+const HELP_WORDS: readonly string[] = ["help", "--help", "-h"];
+
+/**
+ * The verbs of one plugin, or one of them, each on a line with its usage; for a
+ * plugin that declares none, the plugins that do. It ends with the plugin's docs
+ * page (ADR 0030 D21).
+ */
+function commandHelp(registry: PluginRegistry, plugin: string, verb?: string): string {
+  const all = registry.commandUsages();
+  const found = all.filter((item) => item.plugin === plugin && (verb === undefined || item.name === verb));
+  const page = `Read ${pluginDocs(plugin)} with the \`read\` tool.`;
+  if (found.length === 0) {
+    const plugins = [...new Set(all.map((item) => item.plugin))];
+    return `no verbs for plugin "${plugin}"; the plugins that declare verbs are: ${plugins.join(", ") || "none"}\n${page}`;
+  }
+  const lines = found.map((item) => `- ${item.plugin} ${item.name} ${item.args}`.trimEnd());
+  return [`${verb === undefined ? `the verbs of plugin "${plugin}"` : "usage"}:`, ...lines, page].join("\n");
+}
+
 /** Runs one of the memory plugin's search verbs with JSON arguments. */
 async function runMemoryVerb(
   context: ToolContext,
@@ -675,25 +695,28 @@ export async function runTool(
         : [];
       const argv = [plugin, verb, ...commandArgs];
       const resolved = context.registry.resolveCommand(argv);
-      const help = (): string =>
-        commandHelp(plugin, context.registry.commandsOf(plugin), context.registry.pluginsWithCommands());
       const unknown = (): ToolResult =>
-        toolError(`no loaded plugin "${plugin}" declares the verb "${verb}"\n${help()}`);
+        toolError(`no loaded plugin "${plugin}" declares the verb "${verb}"\n${commandHelp(context.registry, plugin)}`);
       if (
         resolved === undefined ||
         resolved.plugin !== plugin ||
         resolved.command !== verb
       ) {
+        // A request for help is answered with the plugin's verbs (ADR 0013 D6).
+        if (HELP_WORDS.includes(verb)) {
+          const help = commandHelp(context.registry, plugin);
+          return { content: [text(`${help}\n`)], structuredContent: { value: help } };
+        }
         if (KERNEL_VERBS.some((name) => name === verb)) {
           const refused = `"${verb}" is a kernel verb; it is not reachable through MCP`;
-          return toolError(context.registry.commandsOf(plugin) === undefined ? refused : `${refused}\n${help()}`);
-        }
-        // Asking for help is not a mistake.
-        if (verb === "help") {
-          const value = help();
-          return { content: [text(value)], structuredContent: { value } };
+          return toolError(`${refused}\n${commandHelp(context.registry, plugin)}`);
         }
         return unknown();
+      }
+      const [only, ...more] = commandArgs;
+      if (only !== undefined && more.length === 0 && (only === "--help" || only === "-h")) {
+        const help = commandHelp(context.registry, plugin, verb);
+        return { content: [text(`${help}\n`)], structuredContent: { value: help } };
       }
       try {
         const run = await context.registry.runCommand(

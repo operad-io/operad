@@ -943,6 +943,21 @@ export function resolveBot(
   };
 }
 
+/**
+ * Why `agent` is not among the ones offered: a loaded harness whose agent is
+ * not on this machine is not set up, and says how to set it up.
+ */
+export function agentRefusal(
+  agent: string,
+  harnesses: readonly string[],
+  missing: Readonly<Record<string, string>> | undefined,
+): string {
+  const setup = missing?.[agent];
+  return setup === undefined
+    ? `agent "${agent}" is not loaded; the loaded ones are: ${harnesses.join(", ") || "none"}`
+    : `agent "${agent}" is not set up: ${setup}`;
+}
+
 /** The agent a bot with none set prefers while it is signed in (ADR 0030 D20). */
 const PREFERRED_AGENT = "claude";
 

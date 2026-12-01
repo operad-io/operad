@@ -1,6 +1,6 @@
 # operad-windows：在 Windows 上原生运行
 
-- 状态：draft（operad-5b 起草，2026-11-30）；方向是 owner 2026-11-14 定的"先 Mac 后 Windows，Linux 以后再说"；下面的做法和任务切分都还没经 owner 逐条确认，等 lead 审
+- 状态：open（operad-5b 起草，2026-11-30）；方向是 owner 2026-11-14 定的"先 Mac 后 Windows，Linux 以后再说"；"决定"一节的五条 owner 2026-11-30 已确认；任务切分是草稿
 - 依据：`research/2026-11-30-windows-port.md`（审计、外部调研、在真实 Windows 机器上的两轮全量测试）
 - 涉及 ADR：0002（D1 到 D4，内核边界；平台能力留在 `platform` 里）、0022（harness 接口）、0036（测试分轻重、lint）；桌面仓库的 ADR 0001（D4、D5、D7、D8）和 0003（D2，只承诺 macOS，做桌面端时要改）
 - 涉及：`operad-dev-steps.md`（不内置 git）；`operad-desktop.md`；`operad-sandbox.md`；`operad-harness.md`
@@ -9,9 +9,9 @@
 
 operad 只在 macOS 和 Linux 上跑过。在 Windows 11 x64 上不改任何代码：安装、类型检查、`operad --version` 通过，5777 个测试用例里 4939 个通过；失败的 218 个文件几乎都指向同一件事：跑一条命令并把它起的所有进程收干净，现在靠 `sh` 脚本、进程组和 `ps`，Windows 上都没有。桌面端的终端、登录和每次 agent 运行都经过 `operad serve`，所以先服务端，后桌面端。
 
-## 提议（等 owner 确认）
+## 决定（owner 2026-11-30）
 
-1. **Git for Windows 是前提。** shell 行、检查命令、通知钩子都用它带的 `sh` 跑，各系统语法一致。和"不内置 git、由 bot 带用户装"一致。
+1. **Git for Windows 是前提，不打包。** shell 行、检查命令、通知钩子都用它带的 `sh` 跑，各系统语法一致。operad 第一次运行时发现没有 Git，就在对话里用一张卡片提议安装 Git for Windows；用户同意后在后台用 winget 或安装包的静默模式装好。安全更新仍由 Git 自己负责。只有 winget 不可用、又没有管理员权限时，才考虑把 PortableGit 解压到 operad 自己的目录、只给 operad 用。
 2. **第一个里程碑只到服务端**：`operad serve` 和 CLI 在 Windows 上通过测试，能用一个真实 agent 跑完一个任务。桌面端是第二个里程碑。
 3. **只支持 Windows 11，先 x64。** 和 Electrobun 官方支持范围一致。
 4. **不用 WSL。**
@@ -36,7 +36,6 @@ operad 只在 macOS 和 Linux 上跑过。在 Windows 11 x64 上不改任何代�
 
 ## 待定
 
-- 上面"提议"的五条。
 - CI 用 GitHub Actions 是否可以（会把测试输出放到公开仓库的运行记录里）。
 - 测试机：owner 的 Windows 11 x64 机器已用于这次实测；要不要给它的 Windows 一侧开 SSH，或者只用 CI。
 - Codex 推荐的沙箱模式要求 Windows 11 24H2，且会在前台命令结束时结束残留子进程；对需要后台进程的任务有什么影响，还没测。

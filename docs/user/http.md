@@ -558,6 +558,7 @@ Markdown:
   "bot": "default",
   "schedule": "0 8 * * *",
   "prompt": "Collect the day's news.",
+  "agent": "claude",
   "model": "claude-sonnet",
   "effort": "high",
   "paused": false,
@@ -571,20 +572,20 @@ Markdown:
 
 `schedule` is a cron expression that runs in `timeZone`, the server's IANA time
 zone, so a client in another zone uses that zone, not its own, to preview a next
-run while the user edits; `nextRun` is already an absolute time. `model` and
+run while the user edits; `nextRun` is already an absolute time. `agent`, `model` and
 `effort` are `null` when the routine leaves them to the bot. `nextRun` is an ISO
 time, or `null` when the routine is paused or has no next run within two years.
 `lastResult` is `done`, `nothing to report` or `failed`, and `null` before the
 first run or while one is running; `lastSummary` is the reply's short summary.
-For the built-in Dreaming, `builtin` is `true` and `prompt`, `model` and
+For the built-in Dreaming, `builtin` is `true` and `prompt`, `agent`, `model` and
 `effort` are left out.
 
 The page's sections are `routine` (the prompt, schedule and last result) and one
 `run-<id>` per run of the last 30 days, newest first, each with that run's
 process and result. The actions are `bot:edit` (optional `schedule`, `prompt`,
-`model`, `effort`), `bot:pause`, `bot:resume`, `bot:run-now` and `bot:remove` on
+`agent`, `model`, `effort`), `bot:pause`, `bot:resume`, `bot:run-now` and `bot:remove` on
 the routine, and `bot:schedule-add` on the bot, which takes `name`, `schedule`,
-`prompt` and the optional fields; the older `bot:schedule-edit`,
+`prompt` and the optional fields (`agent`, `model`, `effort`, `paused`); the older `bot:schedule-edit`,
 `bot:schedule-pause`, `bot:schedule-resume`, `bot:schedule-run-now` and
 `bot:schedule-remove` stay on the bot and take `name`. `bot:run-now` runs a
 routine once now and leaves its next timed run unchanged; an unknown routine, or

@@ -23,3 +23,21 @@ A plugin can carry default bindings (`{ "m": "dev:merge" }`). A user overrides t
 ### D4: A command knows which object's agent runs it
 
 When operad's tools are given to an agent that works on an object, the host passes that object, as `<type>:<id>`, to every command the agent runs through the `command` tool (`ctx.caller`). The harness starts or opens the tools with it; no argument of the command can set or change it. A command a person runs on the command line or over HTTP has none. The kernel reads no meaning into it. The `chat` reply gives its chat.
+
+### D5: A command knows the agents that are loaded
+
+A command is given what an action is given about agents: the loaded agents that
+are on this machine, how to set up the missing ones, and each agent's models,
+efforts, capabilities and signed-in answer. A command that proposes something an
+agent will run can so refuse at once what could not run (ADR 0030 D10).
+
+### D6: A wrong verb is answered with the plugin's verbs
+
+When the `command` tool names a verb its plugin does not declare, the refusal
+lists the verbs that plugin declares, each on one line as
+`<plugin> <verb> <arguments>`. The verb `help` (also `--help` and `-h`) of a
+plugin that declares no such verb answers that list and is not a refusal, and so
+does a declared verb whose only argument is `--help` or `-h`: the command is not
+run. A plugin that is not loaded, or declares no verb, is answered with the names
+of the plugins that declare verbs.
+

@@ -271,7 +271,7 @@ a plugin later does not add its actions; list them by hand.
 | `answer` | `runId`, `waitId`, `choice` | `{ "runId", "waitId", "choice" }`; optional `note`, `confirmed`. |
 | `running` | none | `{ "items": [...], "load": { "load1", "cores" } }`. |
 | `history` | `id` | `{ "id", "markdown", "next" }`, the History section. |
-| `command` | `plugin`, `verb` | The plugin verb's value, the same as `operad <plugin> <verb>`; optional `args` and `input`. |
+| `command` | `plugin`, `verb` | The plugin verb's value, the same as `operad <plugin> <verb>`; optional `args` and `input`. A verb the plugin does not declare is refused with the list of its verbs and their arguments; the verb `help` answers that list, and `--help` as a declared verb's only argument answers its usage without running it. |
 | `act` | `action` | The action record; optional `id`, `args`, `note`. |
 | `read` | `id` | A web page, a document a search returned, or a page of this manual (below); optional `from`, `to`. |
 
@@ -507,11 +507,13 @@ its name matches a kernel command. A plugin whose name is itself a kernel verb
 is refused, even when the pair resolves to one of its commands. A kernel verb
 the named plugin does not declare (`serve`, `init`, `plugin ...`, `secret ...`,
 `http ...`, and the other commands the CLI owns), and any other verb it does not
-declare, is refused with a tool error. For a verb a loaded plugin does not
-declare, the error also lists the verbs it does declare, one line each with
-their arguments, and names its docs page; the verb `help` answers with that list
-and is no error. A name that is no loaded plugin is answered with the plugins
-that have verbs.
+declare, is refused with a tool error. The refusal of a verb a plugin does not
+declare lists the plugin's verbs, one `<plugin> <verb> <arguments>` line each,
+or, for a plugin that declares none, the plugins that do. The verb `help` (also
+`--help` and `-h`) of a plugin that declares no such verb answers that list
+without an error, and `--help` or `-h` as a declared verb's only argument answers
+its line without running it. Each of these answers ends with the plugin's docs
+page for `read`, or the index for a plugin that has none of its own.
 
 ### `act`
 

@@ -168,7 +168,7 @@ describe("the read tool and operad's docs", () => {
 });
 
 const BOT_HELP = [
-  'Plugin "bot" declares these verbs:',
+  'the verbs of plugin "bot":',
   "- bot schedule <bot> add|edit|remove <name>",
   "- bot tidy",
   "Read operad-docs:chats-and-bots.md#bot-commands with the `read` tool.",
@@ -189,18 +189,20 @@ describe("a verb the command tool does not know", () => {
 
   test("help answers with the same and is no error", async () => {
     const result = await call("command", { plugin: "bot", verb: "help" });
-    expect(result).toEqual({ error: false, text: BOT_HELP });
+    expect(result).toEqual({ error: false, text: `${BOT_HELP}\n` });
   });
 
   test("of a plugin without verbs says so", async () => {
     const result = await call("command", { plugin: "quiet", verb: "help" });
-    expect(result.text).toBe('Plugin "quiet" declares no verbs.\nRead operad-docs:index.md with the `read` tool.');
+    expect(result.text).toBe(
+      'no verbs for plugin "quiet"; the plugins that declare verbs are: bot\nRead operad-docs:index.md with the `read` tool.\n',
+    );
   });
 
   test("of no loaded plugin names the plugins that have verbs", async () => {
     const result = await call("command", { plugin: "routine", verb: "add" });
     expect(result.error).toBe(true);
-    expect(result.text).toContain('No plugin "routine" is loaded. The plugins with verbs are bot.');
+    expect(result.text).toContain('no verbs for plugin "routine"; the plugins that declare verbs are: bot');
     expect(result.text).toContain("operad-docs:index.md");
   });
 });

@@ -1866,3 +1866,4 @@ the row fields.
 | T-0873-M16 | packages/dev/skills/git/SKILL.md | the name and email were asked for without the form | `how a setup guide talks to the person > dev/skills/git/SKILL.md asks for the name and email by the form` |
 | T-0901-M3 | packages/dev/skills/setup/SKILL.md | the guide passed `--work-in` without the person asking for the other way | `the Setup Dev page > the guide does not ask which way to work, keeps today's way and passes on a requested one` |
 | T-0901-M10 | packages/dev/skills/setup/SKILL.md | the guide no longer limited the workers of a pool with `branch` | `the Setup Dev page > the guide does not ask which way to work, keeps today's way and passes on a requested one` |
+| T-0905-M1 | packages/dev/src/git-state.ts | the readiness check ignored the test hook and asked git about the known folder | `a task needs git > the test hook answers ready for its one folder only` (`packages/dev/test/heavy/task-needs-git.test.ts`) |

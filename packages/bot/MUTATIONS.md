@@ -656,6 +656,23 @@ changes for bots, in the order they were recorded. The root
 | T-0901-M7 | packages/bot/src/setup-dev.ts | separate folders asked for a folder without git were no longer refused | `Setup Dev and the way of working > separate folders without git are refused` |
 | T-0901-M8 | packages/bot/src/setup-dev.ts | the check of `--work-in` only counted the arguments, so an unknown flag or value was ignored | `Setup Dev and the way of working > a way that is neither of the two is answered with the usage` |
 | T-0901-M9 | packages/bot/src/setup-dev.ts | a requested `branch` was proposed with workers of a pool adding up to more than 1 | `Setup Dev and the way of working > a requested branch with workers adding up to more than one is refused, and one worker is proposed` |
+| T-0898-M1 | packages/bot/src/schedule.ts | a firing that started no run was recorded only on `last`, not as a run in the history | `a run that could not start (ADR 0030 D10) > is a failed run: the routine's history, row and page say failed, not how the earlier run ended` |
+| T-0898-M2 | packages/bot/src/routine.ts | a stored failed start with no run showed the earlier run's result | `a run that could not start (ADR 0030 D10) > one recorded before it joined the history shows failed too` |
+| T-0898-M3 | packages/bot/src/proposals.ts | a proposed schedule was not checked | `a model is checked when it is set (ADR 0030 D10) > a proposed add or edit with a model the agent does not offer is refused and proposes nothing` |
+| T-0898-M4 | packages/bot/src/schedule.ts | the owner's add was not checked | `a model is checked when it is set (ADR 0030 D10) > the owner's add and edit actions refuse it and change nothing` |
+| T-0898-M5 | packages/bot/src/schedule.ts | the owner's edit was not checked | `a model is checked when it is set (ADR 0030 D10) > a change of agent alone is checked against the routine's model` |
+| T-0898-M6 | packages/bot/src/schedule.ts | every edit was checked, also one that gives no agent or model | `a model is checked when it is set (ADR 0030 D10) > an edit that gives no agent or model is not blocked by a model that stopped being usable` |
+| T-0898-M7 | packages/bot/src/routine-agent.ts | an agent whose models cannot be read was checked against an empty list | `a model is checked when it is set (ADR 0030 D10) > a model is accepted, and the answer says it was not checked, when the agent's list cannot be read` |
+| T-0898-M8 | packages/bot/src/routine-agent.ts | a named agent that is not loaded or not on the machine was accepted | `a routine names its agent (ADR 0030 D10) > an agent that is not loaded, not on the machine or cannot run at full is refused` |
+| T-0898-M9 | packages/bot/src/routine-agent.ts | a named agent that cannot run at `full` was accepted | `a routine names its agent (ADR 0030 D10) > an agent that is not loaded, not on the machine or cannot run at full is refused` |
+| T-0898-M10 | packages/bot/src/schedule.ts | a firing did not pass the routine's agent to the run | `a routine names its agent (ADR 0030 D10) > proposed, it is in the review, the row and the page, and its run uses it at full access` |
+| T-0898-M11 | packages/bot/src/index.ts | a run on another agent still took the bot's model and effort | `a routine names its agent (ADR 0030 D10) > an agent other than the bot's needs no model: the bot's pi model and effort are left behind` |
+| T-0898-M12 | packages/bot/src/proposals.ts | the review left out the agent | `a routine names its agent (ADR 0030 D10) > proposed, it is in the review, the row and the page, and its run uses it at full access` |
+| T-0898-M13 | packages/bot/src/routine.ts | the routine's page left out the agent | `a routine names its agent (ADR 0030 D10) > a proposed edit sets and an empty value clears the agent; an approval applies only that` |
+| T-0898-M14 | packages/bot/src/schedule.ts | a bot chat was not told how to change a routine | `what a bot chat is told (ADR 0030 D11) > how to change a routine of its own bot, next to how to add one` |
+| T-0898-M21 | packages/bot/src/routine-agent.ts | the check read the list that answers at once | `a model list that is only there after a wait (ADR 0030 D10) > is waited for by a proposal, which refuses a model it lacks` |
+| T-0898-M22 | packages/bot/src/routine-agent.ts | the lists were not read before an agent was chosen for a bot that names none | `a model list that is only there after a wait (ADR 0030 D10) > is waited for when the bot names no agent and the model picks one` |
+| T-0898-M23 | packages/bot/src/routine-agent.ts | a list that failed to be read failed the change | `a model list that is only there after a wait (ADR 0030 D10) > that fails to be read leaves the model accepted and said to be unchecked` |
 
 ## T-0899
 
