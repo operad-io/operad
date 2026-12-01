@@ -1880,3 +1880,9 @@ the row fields.
 | T-0909-M23 | packages/dev/src/commands.ts | `dev plan add` needed a grant | `the command tool > asks a lead no grant for exactly the shipped calls that are open to agents` (`packages/mcp/test/command-grant.test.ts`) |
 | T-0909-M24 | packages/dev/src/commands.ts | `dev task add` needed a grant | `the command tool > asks a lead no grant for exactly the shipped calls that are open to agents` (`packages/mcp/test/command-grant.test.ts`) |
 | T-0909-M25 | packages/dev/src/commands.ts | `dev reruns` needed a grant | `the command tool > asks a lead no grant for exactly the shipped calls that are open to agents` (`packages/mcp/test/command-grant.test.ts`) |
+
+## T-0922 — the hold's ready event comes after the fifo is open
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0922-M1 | packages/dev/test/fixtures/hold.ts | the ready event ran before the fifo was opened, so a release sent on it was dropped | `the hold fixture > a release written as soon as the hold says it is ready is not lost` |

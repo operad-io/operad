@@ -4,7 +4,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, 
 import { tmpdir } from "node:os";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { holdUntilReleased } from "./fixtures/hold.ts";
+import { HOLD_LIFETIME_SECS, holdUntilReleased } from "./fixtures/hold.ts";
 import { anchoredPattern, rerunCommand } from "../../packages/dev/src/rerun.ts";
 import { alive, waitForGone } from "../../packages/engine/test/plugin/support.ts";
 
@@ -306,7 +306,12 @@ describe("remote-check.sh", () => {
       const started = join(root, `${name}-started`);
       const release = join(root, `${name}-release`);
       spawnSync("mkfifo", [started, release]);
-      const done = run(local, env, `pwd -P > '${started}'; ${holdUntilReleased(release)}; touch '${join(root, `${name}-ended`)}'`);
+      const done = run(
+        local,
+        env,
+        holdUntilReleased(release, process.pid, HOLD_LIFETIME_SECS, `pwd -P > '${started}'`) +
+          `; touch '${join(root, `${name}-ended`)}'`,
+      );
       return {
         done,
         started: async () => {

@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { holdUntilReleased } from "../fixtures/hold.ts";
+import { HOLD_LIFETIME_SECS, holdUntilReleased } from "../fixtures/hold.ts";
 import { cleanupTempRoots, osTempRoot } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -36,7 +36,7 @@ async function ready(child: Bun.Subprocess<"ignore", "pipe", "pipe">): Promise<v
   expect(seen).toContain("ready");
 }
 
-/** Writes a line to the fifo; opening it read-write never blocks. */
+/** Writes a line to the fifo; the hold opened it before it said ready. */
 async function release(path: string): Promise<void> {
   await Bun.spawn(["sh", "-c", `exec 3<>'${path}'; echo go >&3`], { stdin: "ignore" }).exited;
 }
@@ -47,7 +47,9 @@ describe("the hold fixture", () => {
     const path = join(dir, "release");
     const done = join(dir, "done");
     fifo(path);
-    const child = start(`echo ready; ${holdUntilReleased(path)}; echo done > '${done}'`);
+    const child = start(
+      `${holdUntilReleased(path, process.pid, HOLD_LIFETIME_SECS, "echo ready")}; echo done > '${done}'`,
+    );
     try {
       await ready(child);
       // It is still holding: the release line has not been written.
@@ -56,6 +58,33 @@ describe("the hold fixture", () => {
       expect(await child.exited).toBe(0);
       expect(existsSync(done)).toBe(true);
     } finally {
+      await release(path);
+      child.kill("SIGKILL");
+      await child.exited;
+    }
+  }, 30_000);
+
+  test("a release written as soon as the hold says it is ready is not lost", async () => {
+    const dir = await osTempRoot();
+    const path = join(dir, "release");
+    const goOn = join(dir, "go-on");
+    const done = join(dir, "done");
+    fifo(path);
+    fifo(goOn);
+    // The hold opens the release fifo, says ready, then waits for `goOn` before
+    // it starts reading. The release is therefore written while the shell is
+    // not yet reading, as it can be when the machine is loaded.
+    const child = start(
+      `${holdUntilReleased(path, process.pid, HOLD_LIFETIME_SECS, `echo ready; read -r _ < '${goOn}'`)}; echo done > '${done}'`,
+    );
+    try {
+      await ready(child);
+      await release(path);
+      await release(goOn);
+      expect(await child.exited).toBe(0);
+      expect(existsSync(done)).toBe(true);
+    } finally {
+      await release(goOn);
       await release(path);
       child.kill("SIGKILL");
       await child.exited;
@@ -73,7 +102,7 @@ describe("the hold fixture", () => {
       stderr: "ignore",
     });
     const child = start(
-      `echo ready; ${holdUntilReleased(path, owner.pid, 3)}; echo done > '${done}'`,
+      holdUntilReleased(path, owner.pid, 3, "echo ready") + `; echo done > '${done}'`,
     );
     try {
       await ready(child);
@@ -98,7 +127,7 @@ describe("the hold fixture", () => {
     const done = join(dir, "done");
     fifo(path);
     const child = start(
-      `echo ready; ${holdUntilReleased(path, process.pid, 1)}; echo done > '${done}'`,
+      holdUntilReleased(path, process.pid, 1, "echo ready") + `; echo done > '${done}'`,
     );
     try {
       await ready(child);

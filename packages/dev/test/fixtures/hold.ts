@@ -10,6 +10,11 @@
  * `finally` runs leaves no shell waiting for ever, and a reused or zombie owner
  * pid is only a delay: the lifetime is the last backstop. A passing test ends
  * the wait by writing the release line, never by the watcher.
+ *
+ * `announce` runs after the fifo is open, so a caller's ready event belongs
+ * there: when the event is seen the reader exists, and a release written on it
+ * is buffered for the wait instead of being dropped with a fifo that had no
+ * reader yet.
  */
 export const HOLD_LIFETIME_SECS = 600;
 
@@ -17,9 +22,11 @@ export function holdUntilReleased(
   release: string,
   owner: number = process.pid,
   lifetimeSecs: number = HOLD_LIFETIME_SECS,
+  announce: string = "",
 ): string {
   return (
     `exec 3<>'${release}'; ` +
+    (announce === "" ? "" : `${announce}; `) +
     `(` +
     `i=0; ` +
     `while [ "$i" -lt ${lifetimeSecs} ]; do ` +
