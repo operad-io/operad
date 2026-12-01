@@ -101,6 +101,13 @@ function instantClock(): Clock {
   };
 }
 
+/** Strips the CSI and OSC sequences a Windows pseudo console adds. */
+function plain(text: string): string {
+  return text
+    .replace(/\x1b\][\s\S]*?(?:\x07|\x1b\\)/g, "")
+    .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "");
+}
+
 function start(kernel: PtyJobKernel, line: string, shell?: string) {
   let output = "";
   const decoder = new TextDecoder();
@@ -129,7 +136,7 @@ describe("a terminal on Windows", () => {
     expect(run.pty.jobName).toBeDefined();
     expect(kernel.created).toEqual([run.pty.jobName ?? ""]);
     expect(await run.pty.exited).toEqual({ code: 0, signal: null });
-    expect(run.output()).toBe("hello");
+    expect(plain(run.output())).toBe("hello");
     // Nothing was left, so the empty job is closed with the terminal.
     const job = kernel.jobs.get(run.pty.jobName ?? "");
     expect(job?.terminated).toBe(true);
@@ -215,6 +222,6 @@ describe("a terminal on Windows", () => {
     expect(pty.jobName).toBeUndefined();
     expect(notices).toEqual([WINDOWS_NO_JOB_NOTICE]);
     expect(await pty.exited).toEqual({ code: 0, signal: null });
-    expect(output).toBe("fallback");
+    expect(plain(output)).toBe("fallback");
   });
 });
