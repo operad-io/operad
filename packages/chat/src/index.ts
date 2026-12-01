@@ -43,6 +43,7 @@ import {
   stoppedRunAfter,
   takenIds,
   unanswered,
+  withoutCursor,
   withoutSession,
   writingReplyNow,
   type AccessChangedData,
@@ -817,6 +818,9 @@ const newAction: ActionTypeDefinition = {
       const sessions = withoutSession(chatData(data).session, chat.harness);
       if (sessions === undefined) delete next.session;
       else next.session = sessions;
+      const cursors = withoutCursor(chatData(data).cursor, chat.harness);
+      if (cursors === undefined) delete next.cursor;
+      else next.cursor = cursors;
       return next;
     });
     // A kept worker holds the old session in memory; the next reply starts its own.
