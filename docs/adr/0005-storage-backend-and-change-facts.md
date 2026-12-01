@@ -18,7 +18,7 @@ Every status change of a `dev` task used to write a full snapshot of the object 
 
 - `changed`: each top-level field whose value differs by deep comparison, with its new value;
 - `removed`: the names of the top-level fields it removed;
-- `inner`: for a changed top-level field that is an object (not an array) in both the old and the new value, its own `changed` keys and `removed` key names, one level down, instead of the whole field;
+- `inner`: for a changed top-level field that is an object (not an array) in both the old and the new value, its own `changed` keys and `removed` key names, one level down, instead of the whole field; a new object value larger than 1 KB is set empty in `changed` and filled here, so its small keys stay readable;
 - `omitted`: the names of changed values (top-level, or `[field, key]` one level down) whose JSON is larger than 1 KB, recorded by name only, without their content.
 
 A reader that folds changes gets each small value at each version; a value recorded by name only is known to have changed but its content is not in the history. A plugin that needs the content of a large value at an earlier version records it in facts of its own (D3, D4). A fact without `inner` or `omitted` is a change of the same shape, so every change fact is read by one rule.
