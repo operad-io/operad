@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import type { TextChunk } from "@opentui/core";
 import type { ViewObject, ViewRow } from "@operad-io/engine";
 import { RESERVED_KEYS, isReserved, resolveBindings } from "../src/actions.ts";
@@ -21,9 +21,11 @@ import {
 } from "../src/theme.ts";
 import { drawState } from "../src/view/index.ts";
 import { footerOf, treeRows } from "./support.ts";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { cleanupTempRoots, tempRootSync } from "@operad-io/engine/testing";
+
+afterAll(cleanupTempRoots);
 
 function row(
   id: string,
@@ -485,7 +487,7 @@ describe("the tree and list layouts", () => {
   });
 
   test("the chosen layout is read from tui.json and saved next to the theme", () => {
-    const home = mkdtempSync(join(tmpdir(), "operad-object-page-"));
+    const home = tempRootSync("operad-object-page-");
     expect(chooseChildLayout({ home })).toBe("tree");
     saveChildLayout(home, "list");
     expect(chooseChildLayout({ home })).toBe("list");

@@ -884,3 +884,7 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 | T-0929-M30 | packages/cli/src/main.ts | doctor's ssh probe lost the windowless start on Windows | `its ssh probe opens no console window on Windows` (`packages/cli/test/doctor.test.ts`) |
 | T-0929-M37 | packages/cli/src/main.ts | a stop during the reload teardown no longer set the stopped flag | `a stop request during the reload teardown stops instead of reloading` (`packages/cli/test/serve-windows.test.ts`) |
 | T-0929-M38 | packages/cli/src/main.ts | doctor's ssh start dropped the windowless options before it spawned | `the ssh probe it starts gets those options and this process's environment` (`packages/cli/test/doctor.test.ts`) |
+
+| T-0919-M17 | packages/cli/test/heavy/fresh-home-serve.test.ts | the fresh home's Bun folder was made a separate temporary root outside the home's root | `serve on a new home with nothing set up > the fresh home's Bun folder is inside the root removed after the test` |
+| T-0937-M2 | packages/cli/test/heavy/fresh-home-serve.test.ts | the cleanup no longer ended the processes that carry a home before it removed the roots | `serve on a new home with nothing set up > cleanup ends a process that outlived serve before it removes the root` |
+| T-0937-M4 | packages/cli/test/heavy/fresh-home-serve.test.ts | `serve` was started detached again, outside the process group a stop of the test run signals | `serve on a new home with nothing set up > with no agent but operad's pi and no token, only the bot's login waits` |

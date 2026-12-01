@@ -4,6 +4,7 @@ import type { PluginDefinition, PluginShape } from "../../src/index.ts";
 export {
   alive,
   cleanupTempRoots,
+  endEnvCarriers,
   tempRoot,
   waitForFile,
   waitForGone,

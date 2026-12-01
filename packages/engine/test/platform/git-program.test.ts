@@ -1,6 +1,5 @@
-import { describe, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { afterAll, describe, expect, test } from "bun:test";
+import { chmodSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   findGit,
@@ -8,6 +7,9 @@ import {
   realGitFinderHost,
   type GitFinderHost,
 } from "../../src/platform/git-program.ts";
+import { cleanupTempRoots, tempRootSync } from "@operad-io/engine/testing";
+
+afterAll(cleanupTempRoots);
 
 interface Fake {
   readonly platform?: NodeJS.Platform;
@@ -41,7 +43,7 @@ const TOOLS = "/Library/Developer/CommandLineTools";
 
 describe("findGit", () => {
   test("a PATH without git finds none, on a real scan", () => {
-    const empty = mkdtempSync(join(tmpdir(), "nogit-"));
+    const empty = tempRootSync("nogit-");
     const found = findGit({
       ...realGitFinderHost(),
       platform: "linux",
@@ -52,7 +54,7 @@ describe("findGit", () => {
   });
 
   test("a git program put on PATH later is found on the next call", () => {
-    const dir = mkdtempSync(join(tmpdir(), "late-git-"));
+    const dir = tempRootSync("late-git-");
     const probe = () =>
       findGit({ ...realGitFinderHost(), platform: "linux", env: { PATH: dir } });
     expect(probe()).toBeUndefined();

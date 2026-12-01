@@ -236,10 +236,17 @@ export function startWindowsProgram(options: WindowsProgramOptions): WindowsTree
     throw error;
   }
   const stopNotice = watchLauncherNotice(noticePath, warn);
-  tree.child.once("close", () => {
+  // An exiting launcher is gone even if the caller keeps its stdio open; clean
+  // then too, so the temporary directory does not wait for a later close event.
+  let finished = false;
+  const finish = (): void => {
+    if (finished) return;
+    finished = true;
     stopNotice();
     rmSync(dir, { recursive: true, force: true });
-  });
+  };
+  tree.child.once("close", finish);
+  tree.child.once("exit", finish);
   return tree;
 }
 

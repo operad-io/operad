@@ -8,12 +8,10 @@ import {
   existsSync,
   linkSync,
   lstatSync,
-  mkdtempSync,
   readdirSync,
   rmSync,
   symlinkSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -79,6 +77,7 @@ import {
   storeAt,
   tempRoot,
 } from "../support.ts";
+import { tempRootSync } from "@operad-io/engine/testing";
 
 afterAll(cleanupTempRoots);
 
@@ -374,7 +373,7 @@ function fakeReviewer(options: FakeReviewerOptions = {}): FakeReviewer {
           }
           if (mode === "swap-review") {
             const folder = dirname(input.resultPath);
-            const outside = mkdtempSync(join(tmpdir(), "operad-swap-"));
+            const outside = tempRootSync("operad-swap-");
             writeFileSync(
               join(outside, basename(input.resultPath)),
               JSON.stringify({ findings: [], verified: ["outside"] }),
@@ -2818,7 +2817,7 @@ describe("dev/review report in the workspace", () => {
       const state = await fixture({ reviewerArgs: ["none"] });
       await verify(state);
       const gate = await gatePathOf(state);
-      const outside = mkdtempSync(join(tmpdir(), "operad-outside-"));
+      const outside = tempRootSync("operad-outside-");
       const target = shape === "report" ? join(outside, "file.json") : outside;
       if (shape === "report") writeFileSync(target, "outside\n");
       reviewTestHooks.beforeRun = () => {
@@ -2931,7 +2930,7 @@ describe("dev/review report in the workspace", () => {
     await verify(state);
     const gate = await gatePathOf(state);
     const folder = join(gate, ".operad", "review");
-    const outside = mkdtempSync(join(tmpdir(), "operad-race-"));
+    const outside = tempRootSync("operad-race-");
     let swapped = false;
     reviewTestHooks.afterOpen = () => {
       if (swapped) return;
@@ -3030,7 +3029,7 @@ describe("dev/review report in the workspace", () => {
     const gate = await gatePathOf(state);
     const folder = join(gate, ".operad", "review");
     const name = readdirSync(folder)[0] ?? "";
-    const outside = mkdtempSync(join(tmpdir(), "operad-after-crash-"));
+    const outside = tempRootSync("operad-after-crash-");
     writeFileSync(
       join(outside, name),
       JSON.stringify({ findings: [], verified: ["outside"] }),

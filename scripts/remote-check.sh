@@ -24,6 +24,10 @@
 # OPERAD_CHECK_WAIT_SECS  seconds between the lines a check waiting for a slot
 #                    prints (default 60; the tests shorten it)
 # OPERAD_CHECK_SSH, OPERAD_CHECK_SCP  the ssh and scp commands (tests replace them)
+#
+# Before its command, a host run removes temporary entries older than a day that
+# an earlier run left (the prefixes of T-0919). A running check is younger than
+# its 45-minute timeout, so its entries stay.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 argv=()
@@ -224,6 +228,20 @@ git checkout -q --detach --force "$sha" || { echo "remote-check: checkout of $sh
 # node_modules, and tests that list packages/ would find it.
 git clean -q -ffdx -e /node_modules >/dev/null 2>&1 || true
 export PATH="$(eval echo "$path_dirs"):$PATH"
+# A run before T-0919 left its temporary folder in the host's temporary
+# directory. Only entries older than a day go: a running check is younger (its
+# command timeout is 45 minutes), so its folders stay.
+clean_temp_leaks() {
+  local dir=${TMPDIR:-/tmp}
+  [ -d "$dir" ] || return 0
+  find "$dir" -mindepth 1 -maxdepth 1 -mtime +0 \
+    \( -name 'operad-pi-worker*' -o -name 'stress-lock*' -o -name 'stress-test*' \
+      -o -name 'stress.*' -o -name 'operad-theme*' -o -name 'operad-palette-theme*' \
+      -o -name 'operad-popular*' -o -name 'mainclone*' -o -name 'operad-test*' \
+      -o -name 'operad-dev-test-home*' -o -name 'operad-wb*' \) \
+    -exec rm -rf -- {} + 2>/dev/null || true
+}
+clean_temp_leaks
 # The session watcher above ends this command's group if the local check stops.
 load_line
 set -m
