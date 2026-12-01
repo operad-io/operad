@@ -11,7 +11,7 @@
  */
 
 import { spawn, type ChildProcess } from "node:child_process";
-import { closeSync, openSync } from "node:fs";
+import { closeSync, openSync, writeFileSync } from "node:fs";
 import { constants as osConstants } from "node:os";
 import {
   ignoreConsoleEvents,
@@ -23,6 +23,8 @@ export interface LauncherArgs {
   readonly name: string;
   readonly mode: string;
   readonly owner: number;
+  /** A plain-mode launcher writes its join failure here instead of to stderr. */
+  readonly noticePath: string;
   /** True when the launcher was started after the job could not be made. */
   readonly fallback: boolean;
   readonly payload: readonly string[];
@@ -30,13 +32,14 @@ export interface LauncherArgs {
 
 /** Reads the arguments `windows-run.ts` gives the launcher. */
 export function parseLauncherArgs(argv: readonly string[]): LauncherArgs {
-  const [name = "", mode = "line", ownerText = "0"] = argv;
-  const rest = argv.slice(3);
+  const [name = "", mode = "line", ownerText = "0", noticePath = ""] = argv;
+  const rest = argv.slice(4);
   const fallback = rest[0] === "fallback";
   return {
     name,
     mode,
     owner: Number(ownerText),
+    noticePath,
     fallback,
     payload: fallback ? rest.slice(1) : rest,
   };
@@ -182,8 +185,16 @@ function main(): void {
     () => run(args, writeControl),
     () => {
       // The owner already knows when it could not make the job; only a join
-      // failure of a job that exists is news to it.
-      if (args.name !== "") writeControl("fallback");
+      // failure of a job that exists is news to it. A plain-mode launcher must
+      // leave stderr to the program, so it writes the notice to a file the
+      // owner reads when the program ends.
+      if (args.name !== "") {
+        if (args.mode === "plain") {
+          if (args.noticePath !== "") writeFileSync(args.noticePath, "fallback\n");
+        } else {
+          writeControl("fallback");
+        }
+      }
       watchOwner(kernel, args.owner);
     },
   );

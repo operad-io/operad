@@ -15,6 +15,7 @@ import {
   runLine,
   shellCandidates,
   startWindowsLine,
+  startWindowsProgram,
   WINDOWS_NO_JOB_NOTICE,
   trackRoot,
   withStepMarker,
@@ -153,6 +154,14 @@ function lineKernel(options: { readonly createFails?: boolean } = {}): FakeKerne
   return new FakeKernel({ realProcesses: true, ...options });
 }
 
+/** A shell the fake launcher can run on this system too. */
+function testShell(): string {
+  if (process.platform !== "win32") return "/bin/sh";
+  const shell = findGitShell();
+  if (shell === undefined) throw new Error("this test needs Git for Windows' sh");
+  return shell;
+}
+
 describe("a Windows launcher", () => {
   test("does not read the folder's .env or bunfig.toml", async () => {
     const root = await tempRoot();
@@ -170,7 +179,7 @@ describe("a Windows launcher", () => {
       platform: "win32",
       jobKernel: lineKernel(),
       launcherPath: FAKE_LAUNCHER,
-      shell: "/bin/sh",
+      shell: testShell(),
       warn: () => undefined,
     });
     expect(outcome.exitCode).toBe(0);
@@ -179,10 +188,11 @@ describe("a Windows launcher", () => {
   }, 20_000);
 
   test("reads the fallback argument before the payload", () => {
-    expect(parseLauncherArgs(["job", "line", "9", "fallback", "sh", "echo hi"])).toEqual({
+    expect(parseLauncherArgs(["job", "line", "9", "", "fallback", "sh", "echo hi"])).toEqual({
       name: "job",
       mode: "line",
       owner: 9,
+      noticePath: "",
       fallback: true,
       payload: ["sh", "echo hi"],
     });
@@ -247,7 +257,7 @@ describe("a Windows launcher", () => {
       env: { ...process.env },
       kernel,
       launcherPath: FAKE_LAUNCHER,
-      shell: "/bin/sh",
+      shell: testShell(),
       warn: (message) => warnings.push(message),
     });
     const pid = started.child.pid ?? 0;
@@ -270,11 +280,35 @@ describe("a Windows launcher", () => {
       platform: "win32",
       jobKernel: lineKernel(),
       launcherPath: FAKE_LAUNCHER,
-      shell: "/bin/sh",
+      shell: testShell(),
       warn: (message) => warnings.push(message),
     });
     expect(outcome.exitCode).toBe(0);
     expect(warnings).toEqual([WINDOWS_NO_JOB_NOTICE]);
+  }, 20_000);
+  test("says once when a plain launcher cannot join a job, without writing to the server's stderr", async () => {
+    const root = await tempRoot();
+    const kernel = lineKernel();
+    const warnings: string[] = [];
+    let stderr = "";
+    const started = startWindowsProgram({
+      program: process.execPath,
+      args: ["-e", "process.exit(0)"],
+      cwd: root,
+      env: { ...process.env, FAKE_LAUNCHER_FALLBACK: "1" },
+      kernel,
+      launcherPath: FAKE_LAUNCHER,
+      warn: (message) => warnings.push(message),
+    });
+    started.child.stderr?.on("data", (chunk: Buffer) => {
+      stderr += chunk.toString("utf8");
+    });
+    const pid = started.child.pid ?? 0;
+    await new Promise<void>((resolve) => started.child.once("close", () => resolve()));
+    await waitUntil(() => warnings.length > 0, 5_000);
+    expect(warnings).toEqual([WINDOWS_NO_JOB_NOTICE]);
+    expect(stderr).not.toContain("fallback");
+    killWindowsTree(kernel, pid, "SIGKILL");
   }, 20_000);
 });
 
@@ -321,7 +355,7 @@ describe("a Windows tree", () => {
       platform: "win32",
       jobKernel: kernel,
       launcherPath: FAKE_LAUNCHER,
-      shell: "/bin/sh",
+      shell: testShell(),
     });
     expect(outcome.spawnError).toBeUndefined();
     expect(outcome.exitCode).toBe(3);
@@ -456,23 +490,25 @@ describe("Git for Windows' sh", () => {
 });
 
 describe("the console control handler", () => {
-  test("is threadsafe, because Windows calls it off the JS thread", () => {
-    let threadsafe: boolean | undefined;
-    let added = 0;
+  test("calls SetConsoleCtrlHandler with NULL, TRUE and registers the signal listeners", () => {
+    let handler: unknown = "not called";
+    let add: number | undefined;
+    const signals: NodeJS.Signals[] = [];
     ignoreConsoleEvents({
       symbols: {
-        SetConsoleCtrlHandler: () => {
-          added += 1;
+        SetConsoleCtrlHandler: (value, adding) => {
+          handler = value;
+          add = adding;
           return 1;
         },
       },
-      makeHandler: (_callback, definition) => {
-        threadsafe = definition.threadsafe;
-        return { ptr: 7, close: () => undefined };
+      listen: (signal) => {
+        signals.push(signal);
       },
     });
-    expect(threadsafe).toBe(true);
-    expect(added).toBe(1);
+    expect(handler).toBeNull();
+    expect(add).toBe(1);
+    expect(signals).toEqual(["SIGINT", "SIGBREAK", "SIGHUP"]);
   });
 });
 

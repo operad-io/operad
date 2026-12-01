@@ -9,7 +9,7 @@
  * only when Windows code asks for it; nothing on macOS or Linux touches it.
  */
 
-import { dlopen, FFIType, JSCallback, ptr, type Pointer } from "bun:ffi";
+import { dlopen, FFIType, ptr, type Pointer } from "bun:ffi";
 import { randomBytes } from "node:crypto";
 
 const KILL_ON_JOB_CLOSE = 0x2000;
@@ -256,46 +256,33 @@ export function realJobKernel(): JobKernel {
 }
 
 /**
- * Makes the launcher ignore the console's interrupt, break and close events:
- * the program on that console should see them, not the process that started it.
- * Windows calls the handler on a thread of its own, so the callback must be
- * `threadsafe`; a callback bound to the JS thread may crash the launcher.
+ * Makes the launcher ignore the console's interrupt and break events. `NULL,
+ * TRUE` is the system call that ignores Ctrl+C without a callback; a callback
+ * cannot be used here, because a threadsafe one answers its native caller only
+ * later with 0, which is FALSE. The JS listeners let libuv answer Ctrl+Break
+ * and the console's close. Windows still ends the process after a close
+ * handler returns; the shared job's kill-on-close ends what it leaves.
  */
 export interface ConsoleControlSymbols {
   SetConsoleCtrlHandler(handler: unknown, add: number): number;
 }
 
-export interface ConsoleHandler {
-  readonly ptr: unknown;
-  close(): void;
-}
-
-export type ConsoleCallbackDefinition = ConstructorParameters<typeof JSCallback>[1];
-
 export interface IgnoreConsoleOptions {
   readonly symbols?: ConsoleControlSymbols | undefined;
-  readonly makeHandler?:
-    | ((callback: (event: number) => boolean, definition: ConsoleCallbackDefinition) => ConsoleHandler)
-    | undefined;
+  readonly listen?: ((signal: NodeJS.Signals, handler: () => void) => void) | undefined;
 }
 
 export function ignoreConsoleEvents(options: IgnoreConsoleOptions = {}): void {
   const symbols = options.symbols ?? loadSymbols();
-  const make =
-    options.makeHandler ??
-    ((callback, definition) => new JSCallback(callback, definition));
-  // The handler stays for the life of this process; a launcher is short-lived
-  // and the callback must not be collected while Windows may call it.
-  const handler = make((): boolean => true, {
-    args: [FFIType.u32],
-    returns: FFIType.i32,
-    threadsafe: true,
-  });
-  pendingConsoleHandlers.push(handler);
-  symbols.SetConsoleCtrlHandler(handler.ptr, 1);
+  symbols.SetConsoleCtrlHandler(null, 1);
+  const listen =
+    options.listen ?? ((signal: NodeJS.Signals, handler: () => void): void => {
+      process.on(signal, handler);
+    });
+  for (const signal of ["SIGINT", "SIGBREAK", "SIGHUP"] as const) {
+    listen(signal, () => undefined);
+  }
 }
-
-const pendingConsoleHandlers: ConsoleHandler[] = [];
 
 /** A name no other tree shares: another process of this user may open it. */
 export function newJobName(): string {

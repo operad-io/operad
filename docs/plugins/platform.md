@@ -66,7 +66,7 @@ On Windows a process group cannot be ended as one, so the platform gives each co
 | `WINDOWS_LAUNCHER` | string | The path of the Bun launcher that joins the job before it starts anything |
 | `launcherExists(path?)` | function | Whether the launcher file exists |
 | `newJobName()` | function | A random `Global\operad-<token>` job name |
-| `ignoreConsoleEvents()` | function | Makes a launcher ignore the console's interrupt, break and close events with a threadsafe handler |
+| `ignoreConsoleEvents()` | function | Makes a launcher ignore Ctrl+C with `SetConsoleCtrlHandler(NULL, TRUE)` and registers no-op `SIGINT`, `SIGBREAK` and `SIGHUP` listeners; a console close still ends it after the listeners return |
 | `rememberJobTree(tree)` | function | Remembers a tree by its launcher pid for `killProcessGroup` and the step sweep |
 | `jobTreeOf(pid)` | function | The tree this process started, or `undefined` |
 | `forgetJobTree(pid)` | function | Forgets a tree that was ended or that died with its owner |
@@ -82,9 +82,7 @@ On Windows a process group cannot be ended as one, so the platform gives each co
 | `WindowsHarnessOptions` | type | The program, arguments, error file, directory, environment, kernel and launcher of a Windows harness run |
 | `WindowsProgramOptions` | type | The program, arguments, directory, environment, kernel and launcher of a Windows program whose stdio the caller owns |
 | `ConsoleControlSymbols` | type | The one kernel32 call that adds a console control handler |
-| `ConsoleHandler` | type | A console handler's pointer and its `close()` |
-| `ConsoleCallbackDefinition` | type | The arguments, return type and thread safety of the console callback |
-| `IgnoreConsoleOptions` | type | The symbols and handler factory a test injects into `ignoreConsoleEvents` |
+| `IgnoreConsoleOptions` | type | The symbols and listener registration a test injects into `ignoreConsoleEvents` |
 
 ## Pseudo terminals
 

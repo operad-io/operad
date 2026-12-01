@@ -5,10 +5,10 @@
  */
 
 import { spawn, type ChildProcess } from "node:child_process";
-import { closeSync, openSync } from "node:fs";
+import { closeSync, openSync, writeFileSync } from "node:fs";
 
 const argv = process.argv.slice(2);
-const [name = "", mode = "line", , ...rest] = argv;
+const [name = "", mode = "line", , noticePath = "", ...rest] = argv;
 const fallback = rest[0] === "fallback";
 const payload = fallback ? rest.slice(1) : rest;
 
@@ -18,9 +18,12 @@ function stay(): void {
 
 /** A named job that could not be joined says so before the program starts. */
 function joinNotice(): void {
-  if (name !== "" && process.env.FAKE_LAUNCHER_FALLBACK === "1") {
-    process.stderr.write("fallback\n");
+  if (name === "" || process.env.FAKE_LAUNCHER_FALLBACK !== "1") return;
+  if (mode === "plain") {
+    if (noticePath !== "") writeFileSync(noticePath, "fallback\n");
+    return;
   }
+  process.stderr.write("fallback\n");
 }
 
 if (mode === "line") {
@@ -63,6 +66,7 @@ if (mode === "line") {
   });
 } else if (mode === "plain") {
   const [program = "", ...args] = payload;
+  joinNotice();
   const child = spawn(program, args, {
     stdio: ["inherit", "inherit", "inherit"],
     windowsHide: true,

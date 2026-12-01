@@ -12,9 +12,9 @@
  */
 
 import { spawn, type ChildProcess, type StdioOptions } from "node:child_process";
-import { existsSync } from "node:fs";
-import { devNull } from "node:os";
-import { win32 } from "node:path";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { devNull, tmpdir } from "node:os";
+import { join, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   findGit,
@@ -77,6 +77,8 @@ interface LauncherOptions {
   readonly kernel?: JobKernel | undefined;
   readonly launcherPath?: string | undefined;
   readonly warn?: ((message: string) => void) | undefined;
+  /** Where a plain-mode launcher writes that it could not join its job. */
+  readonly noticePath?: string | undefined;
 }
 
 function startLauncher(options: LauncherOptions): WindowsTree {
@@ -98,6 +100,7 @@ function startLauncher(options: LauncherOptions): WindowsTree {
     job === undefined ? "" : name,
     options.mode,
     String(process.pid),
+    options.noticePath ?? "",
     ...(job === undefined ? ["fallback"] : []),
     ...options.payload,
   ];
@@ -185,16 +188,37 @@ export interface WindowsProgramOptions {
 
 /** Starts a program whose stdin, stdout and stderr the caller owns, as an MCP server's. */
 export function startWindowsProgram(options: WindowsProgramOptions): WindowsTree {
-  return startLauncher({
-    mode: "plain",
-    cwd: options.cwd,
-    env: options.env,
-    stdio: ["pipe", "pipe", "pipe"],
-    payload: [options.program, ...options.args],
-    kernel: options.kernel,
-    launcherPath: options.launcherPath,
-    warn: options.warn,
+  const dir = mkdtempSync(join(tmpdir(), "operad-launcher-"));
+  const noticePath = join(dir, "fallback");
+  const warn = options.warn ?? ((message: string): void => console.error(message));
+  let tree: WindowsTree;
+  try {
+    tree = startLauncher({
+      mode: "plain",
+      cwd: options.cwd,
+      env: options.env,
+      stdio: ["pipe", "pipe", "pipe"],
+      payload: [options.program, ...options.args],
+      kernel: options.kernel,
+      launcherPath: options.launcherPath,
+      warn,
+      noticePath,
+    });
+  } catch (error) {
+    rmSync(dir, { recursive: true, force: true });
+    throw error;
+  }
+  tree.child.once("close", () => {
+    try {
+      if (readFileSync(noticePath, "utf8").trim() === "fallback") {
+        warn(WINDOWS_NO_JOB_NOTICE);
+      }
+    } catch {
+      // No notice: the launcher joined its job, or never got that far.
+    }
+    rmSync(dir, { recursive: true, force: true });
   });
+  return tree;
 }
 
 /** True when `path` is a file the launcher can run. Kept for callers that check. */
