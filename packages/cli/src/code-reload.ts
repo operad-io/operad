@@ -21,7 +21,12 @@ import {
   waitForCodeChange,
 } from "@operad-io/engine";
 import type { CodeFingerprint, CodeRoot } from "@operad-io/engine";
-import { systemClock } from "@operad-io/engine/platform";
+import {
+  hiddenWindowOptions,
+  requestNames,
+  systemClock,
+  watchServeStopRequest,
+} from "@operad-io/engine/platform";
 import type { Clock } from "@operad-io/engine/platform";
 import { existsSync } from "node:fs";
 import { basename, extname, join, resolve as resolvePath } from "node:path";
@@ -222,6 +227,7 @@ export async function probeLoad(
         stdin: "ignore",
         stdout: "pipe",
         stderr: "pipe",
+        ...hiddenWindowOptions(),
       });
     } catch (error) {
       if (there && programExists(cmd[0], home)) throw error;
@@ -398,48 +404,92 @@ export const RELOAD_EXIT = 75;
  */
 export const BIND_FAILED_EXIT = 76;
 
+/** The part of a started serve the supervisor uses; a test supplies its own. */
+export interface SupervisedChild {
+  readonly exited: Promise<number>;
+  kill(signal: NodeJS.Signals): void;
+}
+
+export interface SupervisorSignals {
+  on(signal: NodeJS.Signals, listener: () => void): unknown;
+  removeListener(signal: NodeJS.Signals, listener: () => void): unknown;
+}
+
+export interface SuperviseServeOptions {
+  /** The home whose stop request file the supervisor watches. */
+  readonly home?: string | undefined;
+  /** The system this supervisor runs on; a test can ask for the Windows path. */
+  readonly platform?: NodeJS.Platform | undefined;
+  readonly spawn?: ((env: NodeJS.ProcessEnv) => SupervisedChild) | undefined;
+  readonly watchStopRequest?: typeof watchServeStopRequest | undefined;
+  /** The signal handlers; a test supplies its own. */
+  readonly signals?: SupervisorSignals | undefined;
+}
+
 /**
  * Starts the same command line again, in place: the process the user (or a
  * supervisor) started stays, with its terminal and its process group, and runs
  * the serve as a child with the same arguments and environment. It starts the
  * child again each time the child stops for new code, passes a stop signal on,
- * and ends with the child's exit code.
+ * and ends with the child's exit code. On Windows a stop request that names
+ * the supervisor starts no further serve and waits for the one it has (D11).
  */
 export async function superviseServe(
   restore?: () => Promise<"stopped" | "reload">,
   log: (message: string) => void = () => undefined,
+  options: SuperviseServeOptions = {},
 ): Promise<number> {
   let stopping: NodeJS.Signals | undefined;
-  let child: Bun.Subprocess | undefined;
+  let requested = false;
+  let child: SupervisedChild | undefined;
+  const platform = options.platform ?? process.platform;
+  const signals = options.signals ?? process;
   const pass = (signal: NodeJS.Signals) => (): void => {
     stopping = signal;
-    child?.kill(signal);
+    // On Windows the console reaches the child itself, and a kill would end
+    // it at once without its handlers (ADR 0041 D11).
+    if (platform !== "win32") child?.kill(signal);
   };
   const interrupt = pass("SIGINT");
   const terminate = pass("SIGTERM");
   const attach = (): void => {
-    process.on("SIGINT", interrupt);
-    process.on("SIGTERM", terminate);
+    signals.on("SIGINT", interrupt);
+    signals.on("SIGTERM", terminate);
   };
   const detach = (): void => {
-    process.removeListener("SIGINT", interrupt);
-    process.removeListener("SIGTERM", terminate);
+    signals.removeListener("SIGINT", interrupt);
+    signals.removeListener("SIGTERM", terminate);
   };
-  attach();
-  try {
-    for (;;) {
-      child = Bun.spawn({
+  const releaseRequest =
+    platform === "win32" && options.home !== undefined
+      ? (options.watchStopRequest ?? watchServeStopRequest)(options.home, (pids) => {
+          // The child reads the same file and stops itself; the supervisor only
+          // stops starting new ones and waits for the serve it has.
+          if (requestNames(pids, process.pid)) requested = true;
+        })
+      : undefined;
+  const spawnChild =
+    options.spawn ??
+    ((env: NodeJS.ProcessEnv): SupervisedChild =>
+      Bun.spawn({
         cmd: [process.execPath, ...process.argv.slice(1)],
         cwd: process.cwd(),
-        env: { ...process.env, [SUPERVISED_ENV]: "1" },
+        env,
         stdin: "inherit",
         stdout: "inherit",
         stderr: "inherit",
-      });
+        ...hiddenWindowOptions(platform),
+      }));
+  attach();
+  try {
+    for (;;) {
+      if (requested) return 0;
+      child = spawnChild({ ...process.env, [SUPERVISED_ENV]: "1" });
       if (stopping !== undefined) child.kill(stopping);
       const code = await child.exited;
       // A stop that reached the supervisor while the child left for new code is still a stop.
       if (stopping !== undefined) return code === RELOAD_EXIT ? 0 : code;
+      if (requested) return code === RELOAD_EXIT ? 0 : code;
       if (code === BIND_FAILED_EXIT && restore !== undefined) {
         // The new code could not take the addresses. The code this process
         // runs served them before: it serves again, and takes its own signals.
@@ -464,6 +514,7 @@ export async function superviseServe(
       if (code !== RELOAD_EXIT) return code;
     }
   } finally {
+    releaseRequest?.();
     detach();
   }
 }

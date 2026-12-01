@@ -284,6 +284,17 @@ export function ignoreConsoleEvents(options: IgnoreConsoleOptions = {}): void {
   }
 }
 
+/**
+ * Stops ignoring the console's events before a plain launcher starts the
+ * program: Windows passes the ignore attribute to the child, so a terminal's
+ * program would never see Ctrl+C otherwise. The launcher's JS listeners stay,
+ * so Ctrl+C still does not end the launcher before the program.
+ */
+export function restoreConsoleEvents(options: IgnoreConsoleOptions = {}): void {
+  const symbols = options.symbols ?? loadSymbols();
+  symbols.SetConsoleCtrlHandler(null, 0);
+}
+
 /** A name no other tree shares: another process of this user may open it. */
 export function newJobName(): string {
   return `Global\\operad-${randomBytes(16).toString("hex")}`;
@@ -336,7 +347,7 @@ function treeHasLiveProcess(kernel: JobKernel, tree: JobTree): boolean {
   );
 }
 
-function waitForJobEnd(kernel: JobKernel, job: JobHandle, options: EndTreeOptions): void {
+export function waitForJobEnd(kernel: JobKernel, job: JobHandle, options: EndTreeOptions): void {
   const waitMs = options.waitMs ?? TREE_END_WAIT_MS;
   const pause = options.pause ?? sleepSync;
   const now = options.now ?? Date.now;
@@ -352,6 +363,23 @@ export function endJob(kernel: JobKernel, job: JobHandle, options: EndTreeOption
   kernel.terminate(job);
   waitForJobEnd(kernel, job, options);
   kernel.close(job);
+}
+
+export interface EndJobOptions extends EndTreeOptions {
+  readonly kernel?: JobKernel | undefined;
+}
+
+/**
+ * Ends a job another process named, as a folder hold does (ADR 0041 D9): open
+ * it, terminate it, wait until it holds no live process, close it. False when
+ * the name does not open, which means the tree is gone.
+ */
+export function endJobByName(name: string, options: EndJobOptions = {}): boolean {
+  const kernel = options.kernel ?? realJobKernel();
+  const job = kernel.open(name);
+  if (job === undefined) return false;
+  endJob(kernel, job, options);
+  return true;
 }
 
 /**

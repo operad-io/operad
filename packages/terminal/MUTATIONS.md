@@ -105,3 +105,10 @@ the row fields.
 |---|---|---|---|
 | T-0831-M8 | packages/terminal/src/host.ts | the terminal kept the first answer about agents | `starting a terminal > offers an agent installed while it runs` |
 | T-0891-M18 | packages/terminal/src/folders.ts | git was spawned without an environment | `a process a package starts > is given an environment, so it sees PATH as it is now` (`scripts/test/spawn-env.test.ts`) |
+
+## T-0917 — the Windows process layer, part 3
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0917-M1 | packages/terminal/src/session.ts | a Windows terminal's folder hold did not record its job name | `a Windows terminal's folder hold > records the job name, so a release can end the tree by name` (`packages/terminal/test/job-hold.test.ts`) |
+| T-0917-M2 | packages/terminal/src/session.ts | a terminal did not end a tree whose hold was released | `a Windows terminal's folder hold > ends a released tree and drops its hold when the job could not be made` (`packages/terminal/test/job-hold.test.ts`) |

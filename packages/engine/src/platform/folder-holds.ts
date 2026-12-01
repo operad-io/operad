@@ -9,6 +9,8 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { writeJsonAtomicSync } from "./atomic-write.ts";
+import { endJobByName, TREE_END_WAIT_MS, type EndJobOptions } from "./job-object.ts";
+import { systemClock, type Clock } from "./process-group.ts";
 import { markedRows, mergeRows, processTree, signalRows } from "./process-tree.ts";
 import { readProcessTable, type ProcessTable } from "./step-reap.ts";
 
@@ -24,6 +26,8 @@ interface HoldRecord {
   readonly released: boolean;
   /** The terminal marker of what the tree started; it outlives the root. */
   readonly marker?: string | undefined;
+  /** On Windows, the name of the tree's job; a release ends the tree by it. */
+  readonly job?: string | undefined;
 }
 
 export interface FolderHold {
@@ -44,11 +48,19 @@ function canonical(path: string): string {
 function readRecord(file: string): HoldRecord | undefined {
   try {
     const value = JSON.parse(readFileSync(file, "utf8")) as Partial<HoldRecord>;
-    const { pid, owner, folder, released, marker } = value;
+    const { pid, owner, folder, released, marker, job } = value;
     if (typeof pid !== "number" || typeof owner !== "number") return undefined;
     if (typeof folder !== "string" || typeof released !== "boolean") return undefined;
     if (marker !== undefined && typeof marker !== "string") return undefined;
-    return { pid, owner, folder, released, ...(marker === undefined ? {} : { marker }) };
+    if (job !== undefined && typeof job !== "string") return undefined;
+    return {
+      pid,
+      owner,
+      folder,
+      released,
+      ...(marker === undefined ? {} : { marker }),
+      ...(job === undefined ? {} : { job }),
+    };
   } catch {
     return undefined;
   }
@@ -61,6 +73,8 @@ export function holdFolder(options: {
   readonly pid: number;
   /** A `Pty`'s marker, so a release also finds what is left after the root ended. */
   readonly marker?: string | undefined;
+  /** On Windows, the name of the tree's job, so a release ends it by name. */
+  readonly job?: string | undefined;
 }): FolderHold {
   const directory = join(options.home, FOLDER_HOLDS_DIRECTORY);
   mkdirSync(directory, { recursive: true });
@@ -71,6 +85,7 @@ export function holdFolder(options: {
     folder: canonical(options.folder),
     released: false,
     ...(options.marker === undefined ? {} : { marker: options.marker }),
+    ...(options.job === undefined || options.job === "" ? {} : { job: options.job }),
   };
   writeJsonAtomicSync(file, record);
   let released = false;
@@ -90,10 +105,18 @@ export function holdFolder(options: {
  * or inside it. Call it just before removing the folder. It never throws, so a
  * removal cannot fail because of it, and answers how many holds it stopped.
  */
+export interface ReleaseFolderOptions extends EndJobOptions {
+  readonly table?: ProcessTable | undefined;
+  readonly platform?: NodeJS.Platform | undefined;
+  readonly clock?: Clock | undefined;
+  /** The kernel32 calls a job-named hold uses; a test supplies a fake. */
+  readonly jobKernel?: EndJobOptions["kernel"];
+}
+
 export async function releaseFolder(
   home: string,
   folder: string,
-  options: { readonly table?: ProcessTable | undefined } = {},
+  options: ReleaseFolderOptions = {},
 ): Promise<number> {
   try {
     const directory = join(home, FOLDER_HOLDS_DIRECTORY);
@@ -109,9 +132,45 @@ export async function releaseFolder(
       held.push({ file, record });
     }
     if (held.length === 0) return 0;
-    const rows = await (options.table ?? readProcessTable)();
+    const platform = options.platform ?? process.platform;
+    const clock = options.clock ?? systemClock;
+    const waitMs = options.waitMs ?? TREE_END_WAIT_MS;
+    const jobs = held.filter(({ record }) => record.job !== undefined);
+    const rows =
+      jobs.length === held.length ? [] : await (options.table ?? readProcessTable)();
     let stopped = 0;
     for (const { file, record } of held) {
+      if (record.job !== undefined) {
+        const opened = endJobByName(record.job, {
+          kernel: options.jobKernel,
+          ...(options.waitMs === undefined ? {} : { waitMs: options.waitMs }),
+          ...(options.pause === undefined ? {} : { pause: options.pause }),
+          ...(options.now === undefined ? {} : { now: options.now }),
+        });
+        if (opened) {
+          // Written after it ended, so the holder that drops the hold sees why.
+          writeJsonAtomicSync(file, { ...record, released: true });
+        } else {
+          // A name that does not open means the tree is gone.
+          rmSync(file, { force: true });
+        }
+        stopped += 1;
+        continue;
+      }
+      if (platform === "win32") {
+        // A Windows tree with no job cannot be found by pid or command line.
+        // Mark it released and wait, bounded, for its owner to end it and drop
+        // the hold (ADR 0041 D12).
+        writeJsonAtomicSync(file, { ...record, released: true });
+        const deadline = (options.now ?? Date.now)() + waitMs;
+        while (existsSync(file) && (options.now ?? Date.now)() < deadline) {
+          await clock.sleep(2);
+        }
+        // The owner drops it when its tree ended; a release never removes a
+        // hold it could not end itself.
+        stopped += 1;
+        continue;
+      }
       // A hold left by a process that was killed names a pid that may be
       // another's by now: only a child of the holder is taken for the root. The
       // marker names only what that root started.

@@ -425,6 +425,11 @@ export interface ServeOptions extends Omit<ServePassOptions, "shouldStop"> {
   readonly sleep?:
     | ((ms: number, signal?: AbortSignal) => Promise<void>)
     | undefined;
+  /**
+   * Runs in the loop's finally, before the home lock is released: a serve that
+   * is about to become a reload supervisor records itself here (ADR 0041 D11).
+   */
+  readonly beforeRelease?: (() => void) | undefined;
 }
 
 /** Waits `ms`, but a signal abort ends the wait at once. */
@@ -534,7 +539,11 @@ export async function serve(options: ServeOptions): Promise<void> {
   } finally {
     unsubscribe?.();
     options.signal?.removeEventListener("abort", stop);
-    lock.release();
+    try {
+      options.beforeRelease?.();
+    } finally {
+      lock.release();
+    }
   }
 }
 

@@ -502,23 +502,18 @@ test("the active run list and change snapshot read indexes, not every run", asyn
   });
   const writer = await open(directory);
   try {
-    // Ended history makes a full scan visible in the plan and in the cost. One
-    // transaction inserts it: 100 backend round trips timed out under load.
+    // Ended history makes a full scan visible in the plan and in the cost.
+    // Seeded in one transaction: 100 ended runs through the backend are 200
+    // fsyncs, and a slow test host spent the whole test limit on them.
     withDatabase(directory, (database) => {
-      database.exec("BEGIN");
-      try {
+      const insert = database.query(
+        "INSERT INTO runs (run_id, flow, object, started_at, ended_at) VALUES (?, 'flow', ?, ?, ?)",
+      );
+      database.transaction(() => {
         for (let at = 0; at < 100; at += 1) {
-          database.run(
-            "INSERT INTO runs (run_id, flow, object, started_at, ended_at, start_input_id, access) " +
-              "VALUES (?, ?, ?, ?, ?, NULL, NULL)",
-            [`old-${at}`, "flow", `old:${at}`, at, at + 1],
-          );
+          insert.run(`old:${at}`, `old:${at}`, at, at + 1);
         }
-        database.exec("COMMIT");
-      } catch (error) {
-        database.exec("ROLLBACK");
-        throw error;
-      }
+      })();
     });
     const active = await writer.startRun("flow", "active");
 

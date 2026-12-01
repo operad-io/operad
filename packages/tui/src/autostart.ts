@@ -96,6 +96,13 @@ export interface StartedServe {
 /** Starts `operad serve` for a home, appending its output to `log`. */
 export type ServeSpawner = (log: string) => StartedServe;
 
+/** The detached start of a client-started serve; a test checks the flags. */
+export function serveSpawnOptions(
+  platform: NodeJS.Platform = process.platform,
+): { readonly detached: true; readonly windowsHide: boolean } {
+  return { detached: true, windowsHide: platform === "win32" };
+}
+
 /**
  * The real spawner: the runtime and entry of the current process, detached
  * from it so the serve keeps running after the TUI quits.
@@ -107,7 +114,7 @@ export function spawnServe(home: string, entry: string): ServeSpawner {
       const child = spawn(process.execPath, [entry, "serve"], {
         cwd: home,
         env: { ...process.env, OPERAD_HOME: home },
-        detached: true,
+        ...serveSpawnOptions(),
         stdio: ["ignore", fd, fd],
       });
       const exited = new Promise<number | null>((resolve) => {

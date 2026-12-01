@@ -26,8 +26,24 @@ import {
   type Clock,
   type Exit,
 } from "./process-group.ts";
+import {
+  forgetJobTree,
+  newJobName,
+  realJobKernel,
+  rememberJobTree,
+  waitForJobEnd,
+  type JobHandle,
+  type JobKernel,
+} from "./job-object.ts";
 import { markedRows, mergeRows, processTree, PTY_MARKER_ENV, signalRows } from "./process-tree.ts";
 import { markerEnv, readProcessTable, trackRoot, type ProcessTable } from "./step-reap.ts";
+import {
+  findGitShell,
+  LAUNCHER_FLAGS,
+  WINDOWS_LAUNCHER,
+  WINDOWS_NO_JOB_NOTICE,
+  windowsShellArgv,
+} from "./windows-run.ts";
 
 export interface PtyOptions {
   /** The program and its arguments; no shell reads them. */
@@ -42,6 +58,16 @@ export interface PtyOptions {
   readonly clock?: Clock | undefined;
   /** Replaces the process table in a test. */
   readonly table?: ProcessTable | undefined;
+  /** The system this terminal is for; a test can ask for the Windows path. */
+  readonly platform?: NodeJS.Platform | undefined;
+  /** The kernel32 calls a Windows terminal uses; a test supplies a fake. */
+  readonly jobKernel?: JobKernel | undefined;
+  /** The launcher a Windows terminal starts; a test supplies its own. */
+  readonly launcherPath?: string | undefined;
+  /** The Git for Windows shell a POSIX shell name becomes; found when not given. */
+  readonly shell?: string | undefined;
+  /** Where a warning goes when Windows cannot make the terminal's job. */
+  readonly warn?: ((message: string) => void) | undefined;
 }
 
 export interface Pty {
@@ -69,6 +95,8 @@ export interface Pty {
   hangUp(): Promise<void>;
   /** The value every process of this terminal inherits as `OPERAD_PTY`. */
   readonly marker: string;
+  /** On Windows, the job that holds the terminal's tree and outlives its program. */
+  readonly jobName?: string | undefined;
   /** Whether a process this terminal started still runs. */
   alive(): Promise<boolean>;
 }
@@ -110,6 +138,7 @@ interface TerminalRuntime {
  * directory does not exist, or when this Bun has no pseudo terminal.
  */
 export function spawnPty(options: PtyOptions): Pty {
+  if ((options.platform ?? process.platform) === "win32") return spawnWindowsPty(options);
   const clock = options.clock ?? systemClock;
   let endOutput = (): void => {};
   const outputEnded = new Promise<void>((resolve) => {
@@ -212,5 +241,139 @@ export function spawnPty(options: PtyOptions): Pty {
       })),
     marker,
     alive: async () => (await running()).length > 0,
+  };
+}
+
+/**
+ * A terminal on Windows: the program runs through the launcher on the pseudo
+ * console, in a job this process (serve) owns (ADR 0041 D9). The job is not
+ * recorded in the hold by its pid: the hold names the job, so a release opens
+ * it by name. The program's exit ends the terminal but not the job: a process
+ * it left running stays, and the terminal has a live process while its job
+ * does. Closing the terminal closes the pseudo console, waits the grace and
+ * ends the job.
+ */
+function spawnWindowsPty(options: PtyOptions): Pty {
+  const clock = options.clock ?? systemClock;
+  const kernel = options.jobKernel ?? realJobKernel();
+  const warn = options.warn ?? ((message: string): void => console.error(message));
+  const name = newJobName();
+  let job: JobHandle | undefined;
+  try {
+    job = kernel.create(name);
+  } catch {
+    job = undefined;
+    warn(WINDOWS_NO_JOB_NOTICE);
+  }
+
+  let endOutput = (): void => {};
+  const outputEnded = new Promise<void>((resolve) => {
+    endOutput = resolve;
+  });
+
+  const runtime = Bun as unknown as TerminalRuntime;
+  const args = [
+    ...LAUNCHER_FLAGS,
+    options.launcherPath ?? WINDOWS_LAUNCHER,
+    job === undefined ? "" : name,
+    "plain",
+    String(process.pid),
+    "",
+    ...(job === undefined ? ["fallback"] : []),
+    ...windowsShellArgv(options.argv, options.shell ?? findGitShell()),
+  ];
+  const child = runtime.spawn([process.execPath, ...args], {
+    cwd: options.cwd,
+    env: { ...process.env, ...markerEnv(), ...options.env },
+    terminal: {
+      cols: options.cols,
+      rows: options.rows,
+      data: (_terminal, bytes) => options.onData(bytes),
+      exit: () => endOutput(),
+    },
+  });
+  const device = child.terminal;
+  if (device === undefined) {
+    child.kill("SIGKILL");
+    if (job !== undefined) kernel.close(job);
+    throw new Error(`Bun ${Bun.version} has no pseudo terminal`);
+  }
+  trackRoot(child.pid);
+  rememberJobTree({ name: job === undefined ? "" : name, pid: child.pid, job });
+
+  let jobClosed = false;
+  const inJob = (): readonly { readonly pid: number; readonly image: string | undefined }[] =>
+    job === undefined || jobClosed ? [] : kernel.members(job);
+
+  const running = (): readonly number[] => {
+    const members = inJob()
+      .filter((member) => kernel.isProcessLive(member.pid))
+      .map((member) => member.pid);
+    if (kernel.isProcessLive(child.pid) && !members.includes(child.pid)) {
+      return [...members, child.pid];
+    }
+    return members;
+  };
+
+  const closeJob = (): void => {
+    if (job === undefined || jobClosed) return;
+    kernel.terminate(job);
+    waitForJobEnd(kernel, job, {});
+    kernel.close(job);
+    jobClosed = true;
+    forgetJobTree(child.pid);
+  };
+
+  const exited = (async (): Promise<Exit> => {
+    const code = await child.exited;
+    let drainTimer: unknown;
+    const drainLimit = new Promise<void>((resolve) => {
+      drainTimer = clock.setTimeout(resolve, DRAIN_GRACE_MS);
+    });
+    await Promise.race([outputEnded, drainLimit]);
+    clock.clearTimeout(drainTimer);
+    // What the program left running keeps the job, the hold and the console.
+    if (running().length === 0) {
+      closeJob();
+      if (!device.closed) device.close();
+    }
+    return { code, signal: child.signalCode };
+  })();
+
+  let closing: Promise<void> | undefined;
+  const hangUp = async (): Promise<void> => {
+    if (!device.closed) device.close();
+    await clock.sleep(KILL_GRACE_MS);
+    if (job === undefined) {
+      if (kernel.isProcessLive(child.pid)) kernel.taskkillTree(child.pid);
+      forgetJobTree(child.pid);
+    } else {
+      closeJob();
+    }
+    await child.exited;
+  };
+
+  return {
+    pid: child.pid,
+    exited,
+    write: (data) => {
+      if (!device.closed) device.write(data);
+    },
+    resize: (cols, rows) => {
+      if (!device.closed) device.resize(cols, rows);
+    },
+    kill: () =>
+      (closing ??= hangUp().catch((error: unknown) => {
+        closing = undefined;
+        throw error;
+      })),
+    hangUp: () =>
+      (closing ??= hangUp().catch((error: unknown) => {
+        closing = undefined;
+        throw error;
+      })),
+    marker: randomUUID(),
+    ...(job === undefined ? {} : { jobName: name }),
+    alive: async () => running().length > 0,
   };
 }
