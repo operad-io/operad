@@ -5,12 +5,145 @@ import { join } from "node:path";
 import type { StepContext } from "@operad-io/engine";
 import { notCodeTestHooks, runCheckSteadily } from "../src/notcode.ts";
 import { anchoredPattern, rerunCommand, runCheckCommands } from "../src/rerun.ts";
+import { cleanupTempRoots, tempRootSync } from "@operad-io/engine/testing";
+
+afterAll(cleanupTempRoots);
 
 describe("rerun command", () => {
   test("the pattern is anchored and joins describe names with a space, as bun test -t does", () => {
     expect(anchoredPattern("a > b (c)")).toBe("^a b \\(c\\)$");
     expect(rerunCommand("bun test -t {pattern}", "it's")).toBe("bun test -t '^it'\\''s$'");
     expect(rerunCommand("run {name} {name}", "$x")).toBe("run '$x' '$x'");
+  });
+});
+
+describe("a check that leaves entries in its temporary directory", () => {
+  const dir = mkdtempSync(join(tmpdir(), "rerun-leftover-"));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  const logPath = join(dir, "check.log");
+  const command = {
+    run: "bun test",
+    failed: {
+      match: "^\\(fail\\) (.+?) \\[",
+      rerun: "bun test -t {pattern}",
+      max: 3,
+    },
+  };
+  const failedLine = "(fail) a > flaky [1.00ms]";
+  const fileLine =
+    "run-tests: packages/dev/test/leak.test.ts left 1 entries in its temporary directory; a test removes what it makes. By name, without the random end:";
+  const summary =
+    "run-tests: the tests left 1 entries in the temporary directory; a test removes what it makes.";
+
+  test("only a leftover fails with the run-tests line and is not rerun", async () => {
+    const lines: string[] = [];
+    const checked = await runCheckCommands(
+      async (_name, params) => {
+        const line = (params as { lines: string[] }).lines[0] ?? "";
+        lines.push(line);
+        writeFileSync(logPath, `${fileLine}\n${summary}\n`);
+        return {
+          result: "fail",
+          data: { reason: "exit", exitCode: 1, line, log: logPath, logStart: 0 },
+        };
+      },
+      { cwd: dir },
+      [command],
+      {} as never,
+      1,
+    );
+    expect(lines).toEqual(["bun test"]);
+    expect(checked.outcome?.result).toBe("fail");
+    expect(checked.rerun).toBe(false);
+    expect(checked.passedOnRerun).toEqual([]);
+    expect(checked.outcome?.data).toMatchObject({
+      reason: "leftover",
+      message: fileLine,
+    });
+  });
+
+  test("a failed test that passes alone still leaves the check failed for the leftover", async () => {
+    const lines: string[] = [];
+    const checked = await runCheckCommands(
+      async (_name, params) => {
+        const line = (params as { lines: string[] }).lines[0] ?? "";
+        lines.push(line);
+        if (line === "bun test") {
+          writeFileSync(logPath, `${failedLine}\n${fileLine}\n${summary}\n`);
+          return {
+            result: "fail",
+            data: { reason: "exit", exitCode: 1, line, log: logPath, logStart: 0 },
+          };
+        }
+        return { result: "pass", data: { lines: 1, tail: [] } };
+      },
+      { cwd: dir },
+      [command],
+      {} as never,
+      1,
+    );
+    expect(lines).toEqual(["bun test", "bun test -t '^a flaky$'"]);
+    expect(checked.outcome?.result).toBe("fail");
+    expect(checked.rerun).toBe(true);
+    expect(checked.passedOnRerun).toEqual(["a > flaky"]);
+    expect(checked.note).toBeUndefined();
+    expect(checked.outcome?.data).toMatchObject({
+      reason: "leftover",
+      message: fileLine,
+    });
+  });
+
+  test("only a failed test that passes alone is still rerun-passed", async () => {
+    const lines: string[] = [];
+    const checked = await runCheckCommands(
+      async (_name, params) => {
+        const line = (params as { lines: string[] }).lines[0] ?? "";
+        lines.push(line);
+        if (line === "bun test") {
+          writeFileSync(logPath, `${failedLine}\n`);
+          return {
+            result: "fail",
+            data: { reason: "exit", exitCode: 1, line, log: logPath, logStart: 0 },
+          };
+        }
+        return { result: "pass", data: { lines: 1, tail: [] } };
+      },
+      { cwd: dir },
+      [command],
+      {} as never,
+      1,
+    );
+    expect(lines).toEqual(["bun test", "bun test -t '^a flaky$'"]);
+    expect(checked.outcome?.result).toBe("pass");
+    expect(checked.rerun).toBe(true);
+    expect(checked.passedOnRerun).toEqual(["a > flaky"]);
+    expect(checked.note).toBe("passed on rerun: a > flaky");
+  });
+
+  test("a whole-list rerun does not rerun a run that left a leftover", async () => {
+    const lines: string[] = [];
+    const checked = await runCheckCommands(
+      async (_name, params) => {
+        const line = (params as { lines: string[] }).lines[0] ?? "";
+        lines.push(line);
+        writeFileSync(logPath, `${fileLine}\n${summary}\n`);
+        return {
+          result: "fail",
+          data: { reason: "exit", exitCode: 1, line, log: logPath, logStart: 0 },
+        };
+      },
+      { cwd: dir },
+      ["bun test"],
+      {} as never,
+      1,
+    );
+    expect(lines).toEqual(["bun test"]);
+    expect(checked.outcome?.result).toBe("fail");
+    expect(checked.rerun).toBe(false);
+    expect(checked.outcome?.data).toMatchObject({
+      reason: "leftover",
+      message: fileLine,
+    });
   });
 });
 
@@ -86,7 +219,7 @@ describe("a failed test that fails again when run alone", () => {
 
 describe("the log offset a check run reports", () => {
   test("a whole-list rerun keeps where its first command began", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "rerun-first-start-"));
+    const dir = tempRootSync("rerun-first-start-");
     const path = join(dir, "check.log");
     let calls = 0;
     const runStep: NonNullable<StepContext["runStep"]> = async (_name, params) => {

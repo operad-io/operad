@@ -647,3 +647,9 @@ The rows above reused ids that other packages hold for T-0790 (T-0790-M1); they 
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0917-M1 | packages/tui/src/autostart.ts | a serve the TUI starts was detached without hiding its console window on Windows | `a serve the TUI starts > is detached everywhere and has no console window on Windows` (`packages/tui/test/autostart-options.test.ts`) |
+
+## T-0929 — follow-ups of the Windows server review
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0929-M28 | packages/tui/src/autostart.ts | `spawnServe` did not pass the detached, hidden start options to `spawn` | `spawnServe passes those options to the real spawn` (`packages/tui/test/autostart-options.test.ts`) |

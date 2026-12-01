@@ -777,7 +777,12 @@ export async function putTaskKeepingPlanCost(
   cause: string,
 ): Promise<StoredObject> {
   const before = await store.get(TASK_TYPE, id);
-  const written = await store.put(TASK_TYPE, id, markWaiting(data, data.phase === "proposed"), cause);
+  const written = await store.put(
+    TASK_TYPE,
+    id,
+    markWaiting(data, data.phase === "proposed"),
+    cause,
+  );
   const previous = before === undefined ? undefined : taskData(before.data);
   const a = previous === undefined ? undefined : taskCostShare(previous);
   const b = taskCostShare(data);

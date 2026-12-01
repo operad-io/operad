@@ -502,7 +502,7 @@ export class PluginRegistry {
     if (typeof this.store.declare === "function") {
       for (const plugin of kept) {
         for (const object of plugin.objects) {
-          this.store.declare(object.name, object.index ?? []);
+          this.store.declare(object.name, object.index ?? [], object.facts);
         }
       }
     }

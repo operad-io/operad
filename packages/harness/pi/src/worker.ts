@@ -51,7 +51,7 @@ import {
   type WorkerPorts,
 } from "@operad-io/harness-process";
 import { authFileProviders } from "./auth-file.ts";
-import { findPi, loadPi, loadPiDefaultModels, signInCommandFor } from "./pi-install.ts";
+import { findPi, loadPi, loadPiDefaultModels, signInCommandFor, type PiLibrary } from "./pi-install.ts";
 import {
   DEFAULT_CACHE_TTL_MS,
   DEFAULT_KEEP_TURNS,
@@ -109,8 +109,10 @@ export interface SeenResources {
 }
 
 export interface WorkerHooks {
+  /** Replaces the loaded pi library; the tests use it for a fake runtime. */
+  pi?: PiLibrary | undefined;
   /** Registers extra model providers; the tests use it for the fake model. */
-  registerProviders?(runtime: ModelRuntime): void;
+  registerProviders?(runtime: ModelRuntime): void | Promise<void>;
   /** The clock for tool call times, in epoch milliseconds; the tests inject one. */
   now?: () => number;
   /** The clock for the prune decision, apart from `now` so a reading here does not move the tool call times. */
@@ -202,6 +204,20 @@ class Tally {
  * group is the provider; pi says "the selected model" when it knows none.
  */
 const NO_API_KEY = /^No API key found for (?:the selected model|(\S+?))\.(?:\s|$)/;
+
+/** Waits for pi's pending credential writes, such as an OAuth refresh. */
+export async function settleRuntimeCredentials(runtime: object): Promise<void> {
+  const settle = Reflect.get(runtime, "settleCredentialWrites");
+  if (typeof settle === "function") {
+    await settle.call(runtime);
+    return;
+  }
+  const credentials = Reflect.get(runtime, "credentials");
+  if (typeof credentials !== "object" || credentials === null) return;
+  const settled = Reflect.get(credentials, "settled");
+  if (typeof settled !== "function") return;
+  await settled.call(credentials);
+}
 
 /** The command that signs pi in, when `message` says nobody is. */
 function signInOf(message: string, input: WorkerInput): string | undefined {
@@ -314,7 +330,7 @@ export async function runWorker(
       ...(input.piHome === undefined ? {} : { home: input.piHome }),
     });
     io.log(`pi ${install.version} loaded from ${install.dir}`);
-    pi = await loadPi(install);
+    pi = hooks.pi ?? (await loadPi(install));
   } catch (error) {
     const message = messageOf(error);
     io.line(failure("model_error", message));
@@ -338,7 +354,7 @@ export async function runWorker(
     modelsPath: input.modelsPath,
     refreshOnCreate: false,
   });
-  hooks.registerProviders?.(runtime);
+  await hooks.registerProviders?.(runtime);
 
   let model: ReturnType<ModelRuntime["getModel"]>;
   if (input.model !== undefined) {
@@ -963,6 +979,7 @@ export async function runWorker(
   } finally {
     cancel.removeEventListener("abort", onCancel);
     session.dispose();
+    await settleRuntimeCredentials(runtime);
   }
 }
 

@@ -869,3 +869,22 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 | T-0917-M7 | packages/cli/src/main.ts | a replacement serve was started with a plain attached `Bun.spawn` instead of the runtime's detached start | `a process serve starts that must outlive it > a run and a replacement both go through the runtime's detached start` (`packages/cli/test/serve-windows.test.ts`) |
 | T-0917-M8 | packages/cli/src/main.ts | the serve loop was not given the `beforeRelease` hook that records a reload supervisor before the lock is released | `a serve about to become the supervisor records itself before the lock is released` (`packages/cli/test/heavy/reload.test.ts`) |
 | T-0917-M9 | packages/cli/src/main.ts | the `{ home }` option was not passed to the supervisor, so it would not watch `serve-stop.json` | `the supervisor main starts after a reload > is given the home whose stop request it watches` (`packages/cli/test/serve-windows.test.ts`) |
+
+## T-0931 — the first task from a bot chat waits for its row after the merge wait
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0931-M1 | packages/cli/test/heavy/first-task-from-chat.test.ts | the test waited for the task row and then read `pending` once, in the order the announce step does not guarantee; the announce step's gap between the row and the wait was held at 1 s, as load can | `a bot chat that asks for a change > ends with a task waiting for a confirm in that chat, and confirming it there starts it` (seen as `Received: "nothing is waiting"`; a race, so only when the row leads the wait) |
+## T-0929 — follow-ups of the Windows server review
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0929-M27 | packages/cli/src/code-reload.ts | a signal already present when a child serve was spawned killed it on Windows too | `a signal already present when a serve is spawned does not kill it on Windows` (`packages/cli/test/supervise-request.test.ts`) |
+| T-0929-M29 | packages/cli/src/main.ts | `commandServe` returned the raw reload outcome after a stop during its teardown | `a stop request during the reload teardown stops instead of reloading` (`packages/cli/test/serve-windows.test.ts`) |
+| T-0929-M30 | packages/cli/src/main.ts | doctor's ssh probe lost the windowless start on Windows | `its ssh probe opens no console window on Windows` (`packages/cli/test/doctor.test.ts`) |
+| T-0929-M37 | packages/cli/src/main.ts | a stop during the reload teardown no longer set the stopped flag | `a stop request during the reload teardown stops instead of reloading` (`packages/cli/test/serve-windows.test.ts`) |
+| T-0929-M38 | packages/cli/src/main.ts | doctor's ssh start dropped the windowless options before it spawned | `the ssh probe it starts gets those options and this process's environment` (`packages/cli/test/doctor.test.ts`) |
+
+| T-0919-M17 | packages/cli/test/heavy/fresh-home-serve.test.ts | the fresh home's Bun folder was made a separate temporary root outside the home's root | `serve on a new home with nothing set up > the fresh home's Bun folder is inside the root removed after the test` |
+| T-0937-M2 | packages/cli/test/heavy/fresh-home-serve.test.ts | the cleanup no longer ended the processes that carry a home before it removed the roots | `serve on a new home with nothing set up > cleanup ends a process that outlived serve before it removes the root` |
+| T-0937-M4 | packages/cli/test/heavy/fresh-home-serve.test.ts | `serve` was started detached again, outside the process group a stop of the test run signals | `serve on a new home with nothing set up > with no agent but operad's pi and no token, only the bot's login waits` |

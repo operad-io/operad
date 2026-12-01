@@ -449,6 +449,10 @@ function normalizeObjects(
       );
     }
 
+    if (entry.facts !== undefined && typeof entry.facts !== "function") {
+      throw new PluginError(`${at}[${index}]: facts: must be a function`);
+    }
+
     const filters = normalizeFilters(entry.filters, `${at}[${index}]: filters`);
 
     const unlisted = entry.unlistedStates;
@@ -470,6 +474,9 @@ function normalizeObjects(
             >,
           }),
       ...(filters === undefined ? {} : { filters }),
+      ...(entry.facts === undefined
+        ? {}
+        : { facts: entry.facts as NonNullable<ObjectTypeDefinition["facts"]> }),
       ...(entry.schema === undefined ? {} : { schema: entry.schema }),
       ...(entry.resolve === undefined
         ? {}

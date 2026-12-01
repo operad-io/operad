@@ -20,6 +20,7 @@ The kernel adds one section to every object itself, `history` (`HISTORY_SECTION`
 | `filters` | list of filters | none | See [filters](#filters) | At load | `filters: ...` (below) |
 | `resolve` | function | not set | `(ctx, type, id) => string \| undefined`: turns a bare id into the store key, or `undefined` when this type does not claim it. The kernel asks this before its own suffix lookup, so a plugin can scope an id to a repository. `ctx` holds `cwd`, `scope` (a `--repo` the person named) and `store` | At load; each lookup | `resolve: must be a function` |
 | `prepare` | function | not set | `({ store, home, settings }) => void`: brings stored objects up to date (after a rename, say). It runs once per process before the first list or get, and must be safe to run again. A throw is tried again at the next read | At load; once per process | `prepare: must be a function` |
+| `facts` | function | not set | `(previous, data) => PutFact[]` (`ObjectFactsFunction`): the facts every put of this type writes with the object, in the same transaction; see [Facts written with a put](storage.md#facts-written-with-a-put) | At load; each put | `facts: must be a function` |
 | `answeredAutomatically` | function | not set | `(data, { store }) => boolean`: true while the plugin will answer this object's wait for a person itself. It runs each time the pending view is built, so a wait whose automatic answer is refused stops being marked. A wait answered automatically is not announced | Each pending view | `answeredAutomatically: must be a function` |
 
 ### Filters

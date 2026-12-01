@@ -20,7 +20,7 @@ An ADR states a decision that is in force, as if it had always been the decision
 | [0002](0002-kernel-boundary.md) | The Kernel Boundary | The five things in the kernel, the storage backend, the three user words, `dev` as a plugin |
 | [0003](0003-home-and-configuration.md) | The Home Directory and Configuration Files | One home, no repository in the kernel, JSON configuration with schemas |
 | [0004](0004-flow-engine.md) | The Flow Engine | Flows as data plus TS, event sourcing, the four steps, idempotence and tests |
-| [0005](0005-storage-backend-and-change-facts.md) | The Storage Backend and Change Facts | One log interface and backend, object facts record changes only |
+| [0005](0005-storage-backend-and-change-facts.md) | The Storage Backend and Change Facts | One log interface and backend, small change facts, an object type's own facts with its change, `dev` content facts, the schema 3 migration |
 | [0006](0006-plugin-objects-and-facts.md) | Plugin Objects and Facts | `list` with filters and paging, `facts` with subscription |
 | [0007](0007-actions-and-person-input.md) | Actions and Input from a Person | Action `args` with a schema, `actor` on every input |
 | [0008](0008-asking-a-person-inside-a-step.md) | Asking a Person Inside a Step | `ctx.ask`: grace, timeout pause, resume with a one-time grant |

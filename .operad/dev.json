@@ -13,44 +13,12 @@
       "count": 3,
       "stallSecs": 900,
       "wallTimeSecs": 7200
-    },
-    "claude": {
-      "use": "claude/agent",
-      "args": [
-        "--model",
-        "sonnet"
-      ],
-      "count": 1,
-      "stallSecs": 900,
-      "wallTimeSecs": 7200
     }
   },
   "pools": {
     "default": [
       "pi"
-    ],
-    "claude": [
-      "claude"
     ]
-  },
-  "flows": {
-    "claude": {
-      "stages": [
-        {
-          "stage": "code",
-          "pool": "claude"
-        },
-        {
-          "stage": "test"
-        },
-        {
-          "stage": "review"
-        },
-        {
-          "stage": "human"
-        }
-      ]
-    }
   },
   "reviewer": {
     "use": "claude/agent",

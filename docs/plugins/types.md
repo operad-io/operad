@@ -202,6 +202,10 @@ The types a plugin imports, by the page that explains them. The values these ent
 | `PluginStoreLocation` | How a worker reopens the store its run uses. | [storage](storage.md) |
 | `SecretStore` | A plugin's secrets, scoped to that plugin and stored outside the log. | [storage](storage.md) |
 | `SqlitePluginStoreOptions` | A type of the plugin API; its fields are described on the page. | [storage](storage.md) |
+| `PutFact` | A fact a `put` writes with the object: it belongs to that object and has the put's cause. | [storage](storage.md#facts-written-with-a-put) |
+| `ObjectFactsFunction` | `(previous, data) => PutFact[]`: the facts every put of an object type writes with the object. | [storage](storage.md#facts-written-with-a-put) |
+| `InnerChange` | One field's change one level down: its changed keys and removed key names. | [storage](storage.md#reading-changes) |
+| `OmittedName` | A value a change recorded by name only: a field, or `[field, key]`. | [storage](storage.md#reading-changes) |
 | `StoreFactInput` | A fact as a store takes it: the cause is always known by then. | [storage](storage.md) |
 | `EmitOptions` | A type of the plugin API; its fields are described on the page. | [testing](testing.md) |
 | `EmitResult` | A type of the plugin API; its fields are described on the page. | [testing](testing.md) |

@@ -1,7 +1,4 @@
-import { describe, expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { afterAll, describe, expect, test } from "bun:test";
 import { DevError } from "../src/model.ts";
 import {
   DEFAULT_DEV_SETTINGS,
@@ -9,6 +6,9 @@ import {
   settingsValueProblem,
   validateDevSettings,
 } from "../src/settings.ts";
+import { cleanupTempRoots, tempRootSync } from "@operad-io/engine/testing";
+
+afterAll(cleanupTempRoots);
 
 function refusal(value: unknown): string {
   try {
@@ -68,7 +68,7 @@ describe("dev.json workIn", () => {
   });
 
   test("a save that the load would refuse is refused", () => {
-    const repository = mkdtempSync(join(tmpdir(), "work-in-"));
+    const repository = tempRootSync("work-in-");
     expect(settingsValueProblem(repository, { workIn: "branch", concurrency: 2 })).toContain("concurrency");
     expect(settingsValueProblem(repository, { workIn: "branch" })).toBeUndefined();
   });

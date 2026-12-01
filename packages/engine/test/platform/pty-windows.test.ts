@@ -1,12 +1,15 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   findGitShell,
+  reapStep,
+  shellCandidates,
   spawnPty,
   WINDOWS_NO_JOB_NOTICE,
+  withStepMarker,
   type Clock,
   type JobHandle,
   type JobKernel,
@@ -176,6 +179,120 @@ describe("a terminal on Windows", () => {
     expect(kernel.jobs.get(jobName)?.terminated).toBe(true);
     expect(kernel.jobs.get(jobName)?.closed).toBe(true);
     expect(await run.pty.alive()).toBe(false);
+  });
+
+  test("the terminal's environment keeps Git's login shell in its folder", async () => {
+    const kernel = new PtyJobKernel();
+    const run = start(kernel, 'printf %s "$CHERE_INVOKING:$OPERAD_PTY"');
+    expect(await run.pty.exited).toEqual({ code: 0, signal: null });
+    expect(plain(run.output())).toBe(`1:${run.pty.marker}`);
+  });
+
+  test("says once when the launcher cannot join the job, before the program ends", async () => {
+    const kernel = new PtyJobKernel();
+    const warnings: string[] = [];
+    const pty = spawnPty({
+      argv: ["/bin/sh", "-c", "printf joined"],
+      cwd: directory(),
+      env: { FAKE_LAUNCHER_FALLBACK: "1" },
+      cols: 80,
+      rows: 24,
+      platform: "win32",
+      jobKernel: kernel,
+      launcherPath: FAKE_LAUNCHER,
+      clock: instantClock(),
+      warn: (message) => warnings.push(message),
+      onData: () => undefined,
+    });
+    started.push(pty);
+    expect(await pty.exited).toEqual({ code: 0, signal: null });
+    expect(warnings).toEqual([WINDOWS_NO_JOB_NOTICE]);
+  });
+
+  test("a launcher outside its job is found by taskkill when the terminal closes", async () => {
+    const kernel = new PtyJobKernel();
+    const run = start(kernel, "sleep 10");
+    const jobName = run.pty.jobName ?? "";
+    kernel.assign({ name: jobName }, 9999);
+    // The launcher itself never joined: it is outside the job and still live.
+    kernel.live.add(run.pty.pid);
+    await run.pty.hangUp();
+    expect(kernel.taskkills).toContain(run.pty.pid);
+  });
+
+  test("an exited launcher's reused pid is not taskkilled when the terminal closes", async () => {
+    const kernel = new PtyJobKernel();
+    const run = start(kernel, "printf left");
+    const jobName = run.pty.jobName ?? "";
+    kernel.assign({ name: jobName }, 9999);
+    expect(await run.pty.exited).toEqual({ code: 0, signal: null });
+    expect(kernel.jobs.get(jobName)?.terminated).toBe(false);
+    // The launcher is gone, and the pid now belongs to another process.
+    kernel.live.add(run.pty.pid);
+    await run.pty.hangUp();
+    expect(kernel.taskkills).toEqual([]);
+    expect(kernel.jobs.get(jobName)?.terminated).toBe(true);
+  });
+
+  test("a step's terminal tree is swept when the step ends", async () => {
+    const kernel = new PtyJobKernel();
+    const marker = {
+      runId: "pty-windows-step",
+      step: "terminal",
+      home: directory(),
+    };
+    const run = withStepMarker(marker, () => start(kernel, "printf left"));
+    const jobName = run.pty.jobName ?? "";
+    kernel.assign({ name: jobName }, 9999);
+    expect(await run.pty.exited).toEqual({ code: 0, signal: null });
+    expect(kernel.jobs.get(jobName)?.terminated).toBe(false);
+
+    const found = await reapStep(marker, undefined, {
+      platform: "win32",
+      jobKernel: kernel,
+      treeWaitMs: 0,
+    });
+    expect(found.map((one) => one.pid)).toContain(9999);
+    expect(kernel.jobs.get(jobName)?.terminated).toBe(true);
+  });
+
+  test("a POSIX shell name finds Git's shell when none was given", async () => {
+    const cwd = directory();
+    const git = join(cwd, "Git", "cmd", "git.exe");
+    const shell = shellCandidates(git)[0] ?? "";
+    const path = process.platform === "win32" ? shell : join(cwd, shell);
+    mkdirSync(dirname(path), { recursive: true });
+    // The test checks which shell the launcher was given, not what it runs.
+    writeFileSync(path, "");
+    const record = join(cwd, "launcher-argv.json");
+    const kernel = new PtyJobKernel();
+    const pty = spawnPty({
+      argv: ["sh", "-e", 'console.log("from-git-shell")'],
+      cwd,
+      env: { PATH: cwd, FAKE_LAUNCHER_RECORD: record },
+      cols: 80,
+      rows: 24,
+      platform: "win32",
+      jobKernel: kernel,
+      launcherPath: FAKE_LAUNCHER,
+      clock: instantClock(),
+      gitHost: {
+        platform: "win32",
+        env: { PATH: join(cwd, "Git", "cmd") },
+        which: (command) => (command === "git" ? git : null),
+        exists: (candidate) => candidate === shell,
+        run: () => ({ code: 1, out: "" }),
+      },
+      onData: () => undefined,
+    });
+    started.push(pty);
+    // The empty placeholder cannot run, so its exit says nothing here.
+    await pty.exited;
+
+    const launched = JSON.parse(readFileSync(record, "utf8")) as { payload?: unknown };
+    const payload = launched.payload;
+    expect(Array.isArray(payload)).toBe(true);
+    expect((payload as readonly unknown[])[0]).toBe(shell);
   });
 
   test.skipIf(process.platform !== "win32")(

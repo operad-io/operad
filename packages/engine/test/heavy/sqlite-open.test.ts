@@ -7,7 +7,9 @@ import {
   BUSY_TIMEOUT_MS,
   enableWal,
   isBusy,
+  PAGE_CACHE_KIB,
   setBusyTimeout,
+  setPageCache,
 } from "../../src/platform/index.ts";
 
 const HOLD_CHILD = join(import.meta.dir, "..", "fixtures", "sqlite-hold.ts");
@@ -58,6 +60,16 @@ test("the busy timeout is installed on the connection", () => {
     .query<{ timeout: number }, []>("PRAGMA busy_timeout")
     .get();
   expect(row?.timeout).toBe(BUSY_TIMEOUT_MS);
+  database.close();
+});
+
+test("the page cache is 64 MiB", () => {
+  const database = new Database(join(tempDirectory(), "cache.sqlite"));
+  setPageCache(database);
+  const row = database
+    .query<{ cache_size: number }, []>("PRAGMA cache_size")
+    .get();
+  expect(row?.cache_size).toBe(-PAGE_CACHE_KIB);
   database.close();
 });
 

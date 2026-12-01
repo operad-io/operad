@@ -563,7 +563,9 @@ export async function runAgent(
   let skippedLine: (chars: number) => void = () => {};
   const reply = (text: string): boolean => {
     const pipe = child.stdin;
-    if (options.interactive !== true || pipe === null || pipe.destroyed) return false;
+    // A run with no interactive channel ends its stdin after the prompt; a
+    // Windows stop-line run keeps it open, so a question can still be answered.
+    if (pipe === null || pipe.destroyed || pipe.writableEnded) return false;
     pipe.write(`${text}\n`);
     return true;
   };
@@ -1085,11 +1087,16 @@ async function runKeptFresh(
       if (child.stdin !== null && !child.stdin.destroyed && !child.stdin.writableEnded) {
         child.stdin.write("stop\n");
       }
-      await stopKeptWorker(record, {
+      const endedJob = await stopKeptWorker(record, {
         clock,
         platform,
         jobKernel: options.jobKernel,
       });
+      // A worker whose job could not be made has no name to end it by: after
+      // the stop line's grace, end the worker through its own handle.
+      if (!endedJob && child.exitCode === null && child.signalCode === null) {
+        child.kill("SIGKILL");
+      }
       return;
     }
     killProcessGroup(pid, "SIGTERM");

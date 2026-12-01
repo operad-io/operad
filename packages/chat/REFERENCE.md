@@ -7,9 +7,9 @@ the plugin that opens a chat gives every field (`createChat`).
 ## The object
 
 A chat has a parent (a full object id), an agent (the name of a harness plugin,
-fixed once the chat exists), a working directory, an access profile, skills, a
-title, the agent's own session reference (never shown), bound channels, and
-whether it is closed. Its ids are `C-0001` upward. Messages are not fields: each
+changed with `chat:agent`), a working directory, an access profile, skills, a
+title, one session reference per agent it has used (never shown), bound
+channels, and whether it is closed. Its ids are `C-0001` upward. Messages are not fields: each
 is a `chat.message` fact on the chat (who, when, text, attachment paths, the
 source and its reference). An assistant message also names the messages it answers
 (`replyTo`), the run it belongs to (`runId`), the session after it and, when its
@@ -88,9 +88,9 @@ changed. Neither action is a chat command.
 ## Commands in a chat
 
 An action with `command` set to a one-line description can be typed after `/`.
-`chat:model`, `chat:effort`, `chat:access`, `chat:close` and `chat:help`
-declare it, so `/model sonnet`, `/effort high`, `/access full`, `/close` and
-`/help` work in every chat. The
+`chat:agent`, `chat:model`, `chat:effort`, `chat:access`, `chat:close` and
+`chat:help` declare it, so `/agent claude`, `/model sonnet`, `/effort high`,
+`/access full`, `/close` and `/help` work in every chat. The
 name is the action name after the colon. When another plugin gives a chat an
 action with the same short name, `chat` keeps the short name and the other is
 `/<plugin>_<action>`.
@@ -149,7 +149,7 @@ already ended, it says so and changes nothing. Its button word is **Stop**.
 ## `chat:new <chat>`
 
 Starts a new agent session in the chat (`/new`). It records a `chat.new` fact
-and clears the chat's session reference, and ends the chat's kept worker. The
+and clears the session reference of the chat's current agent, and ends the chat's kept worker. The
 reply after it passes no `resumeSession`, so each agent starts a session of its
 own: `pi` creates a new session file, `claude` starts without `resume`, `codex`
 starts a thread (`thread/start`, not `thread/resume`) and `radian` (a package operad does not ship) runs without
@@ -216,6 +216,12 @@ messages wait, the session's cost and token usage, and the last reply's cost,
 token usage and, when its `timings` hold both parts, its time to first output.
 A number an agent did not report is `unknown`, never 0. When some replies
 reported a number and others did not, a session total is marked partial.
+
+## `chat:agent <chat> --agent <name>`
+
+Changes the agent the chat's next reply uses, typed as `/agent <name>`. The value is one of the loaded harness plugins; a repository chat offers only those that can carry its access level. A closed chat does not offer it, and a change to the agent already in force is a no-op. A `chat.agent` fact records who changed it, from what and to what. The model and effort go back to the new agent's defaults.
+
+The next reply starts a new session of the new agent. Its starting text is the transcript of the session in force since the latest `/new`, with each message labelled and the current unanswered messages left to the prompt; the chat's own session starting text comes first. When the transcript is over half the new agent's model window, or the window is unknown, the earlier agent makes the same brief `/new <goal>` makes instead. What the earlier agent read through its tools is not in the transcript. The chat keeps the earlier agent's session reference, one per agent it has used. A reply being written finishes on the agent that started it, and its `chat.run` fact names that agent so its log stays readable.
 
 ## `chat:model <chat> --model <name>`
 

@@ -5,24 +5,43 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { cleanupTempRoots, tempRoot } from "../../../engine/test/plugin/support.ts";
+import { stopAllKeptWorkers } from "@operad-io/engine/platform";
+import { cleanupTempRoots, endEnvCarriers, tempRoot } from "../../../engine/test/plugin/support.ts";
 import { AGENT_DIRS_ENV } from "../../src/agent-path.ts";
 import { AGENT_WATCH_ENV } from "../../src/agent-watch.ts";
 import { SUPERVISED_ENV } from "../../src/code-reload.ts";
 import { testEnv } from "../env.ts";
 import { fakePi } from "../fake-pi.ts";
 
-afterAll(cleanupTempRoots);
+const homes: string[] = [];
+const children: Bun.Subprocess[] = [];
+
+/** Wait for every child this file started, and what those started, before the roots go. */
+async function cleanupRoots(): Promise<void> {
+  // The children stay in the test run's process group, so a stop of the run ends
+  // them too; what they started is found by its home below.
+  for (const child of children) {
+    child.kill("SIGKILL");
+    await child.exited;
+  }
+  // A kept worker leads a group of its own, and has no record to stop it by
+  // while it is starting.
+  for (const home of homes) await endEnvCarriers("OPERAD_HOME", home);
+  await cleanupTempRoots();
+}
+
+afterAll(cleanupRoots);
 
 const CLI = fileURLToPath(new URL("../../bin/operad.ts", import.meta.url));
 const LOGIN_ITEM = 'bot "default" is not logged in to a model';
 
-const started: Bun.Subprocess[] = [];
+const started: { child: Bun.Subprocess; home: string }[] = [];
 
 afterEach(async () => {
-  for (const serve of started.splice(0)) {
-    serve.kill("SIGKILL");
-    await serve.exited;
+  for (const { child, home } of started.splice(0)) {
+    child.kill("SIGKILL");
+    await child.exited;
+    await stopAllKeptWorkers({ home }).catch(() => undefined);
   }
 });
 
@@ -51,12 +70,15 @@ function installClaude(folder: string, loggedIn: boolean): void {
 async function machine() {
   const root = await tempRoot();
   const home = join(root, "home");
+  homes.push(home);
   const bin = join(root, "bin");
   const folder = join(root, ".local", "bin");
   fakePi(root, bin);
   const env = testEnv({
     HOME: root,
     OPERAD_HOME: home,
+    // A worker's temporary plugin is under the test's root, removed with it.
+    TMPDIR: join(root, "tmp"),
     PATH: [bin, "/usr/bin", "/bin"].join(delimiter),
     [AGENT_DIRS_ENV]: folder,
     [AGENT_WATCH_ENV]: "20",
@@ -72,6 +94,7 @@ async function machine() {
       stdout: "pipe",
       stderr: "pipe",
     });
+    children.push(child);
     const [out, err, code] = await Promise.all([
       new Response(child.stdout).text(),
       new Response(child.stderr).text(),
@@ -99,7 +122,8 @@ async function machine() {
       stdout: "pipe",
       stderr: "inherit",
     });
-    started.push(child);
+    started.push({ child, home });
+    children.push(child);
     const reader = child.stdout.getReader();
     const decoder = new TextDecoder();
     let out = "";
@@ -117,6 +141,9 @@ async function machine() {
       end: async () => {
         child.kill("SIGKILL");
         await child.exited;
+        await stopAllKeptWorkers({ home }).catch(() => undefined);
+        const at = started.findIndex((item) => item.child === child);
+        if (at >= 0) started.splice(at, 1);
       },
     };
   };

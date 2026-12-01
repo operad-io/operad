@@ -114,14 +114,26 @@ export function joinBeforeStart(
   start();
 }
 
-function run(args: LauncherArgs, writeControl: (line: string) => void): void {
+/** What `runLauncherProgram` may replace in a test. */
+export interface RunDeps {
+  readonly restoreConsole?: (() => void) | undefined;
+  readonly spawn?: typeof spawn | undefined;
+}
+
+/** Runs what the launcher was told to run; exported so its wiring has a test. */
+export function runLauncherProgram(
+  args: LauncherArgs,
+  writeControl: (line: string) => void,
+  deps: RunDeps = {},
+): void {
   if (args.mode === "plain") {
     const [program, ...rest] = args.payload;
     if (program === undefined) throw new Error("the launcher has no program");
     // The ignore attribute is inherited: restore it for the program, which
     // must see the console's Ctrl+C as it would without a launcher.
-    restoreConsoleEvents();
-    const child = spawn(program, rest, {
+    (deps.restoreConsole ?? restoreConsoleEvents)();
+    const spawnProgram = deps.spawn ?? spawn;
+    const child = spawnProgram(program, rest, {
       stdio: ["inherit", "inherit", "inherit"],
       windowsHide: true,
     });
@@ -191,7 +203,10 @@ export interface LauncherRun {
 export function runLauncher(args: LauncherArgs, kernel: JobKernel, deps: LauncherRun): void {
   const writeControl = deps.writeControl;
   const watch = deps.watch ?? ((jobKernel: JobKernel, owner: number): unknown => watchOwner(jobKernel, owner));
-  const start = deps.run ?? ((value: LauncherArgs, line: (text: string) => void): void => run(value, line));
+  const start =
+    deps.run ??
+    ((value: LauncherArgs, line: (text: string) => void): void =>
+      runLauncherProgram(value, line));
   const notice = deps.writeNotice ?? ((path: string, text: string): void => writeFileSync(path, text));
   joinBeforeStart(
     kernel,
@@ -212,13 +227,27 @@ export function runLauncher(args: LauncherArgs, kernel: JobKernel, deps: Launche
   );
 }
 
-function main(): void {
-  const args = parseLauncherArgs(process.argv.slice(2));
-  const kernel = realJobKernel();
-  ignoreConsoleEvents();
+/** What the launcher's entry point may replace in a test. */
+export interface LauncherMainDeps {
+  readonly argv?: readonly string[] | undefined;
+  readonly kernel?: JobKernel | undefined;
+  readonly ignore?: (() => void) | undefined;
+  readonly run?: LauncherRun["run"] | undefined;
+  readonly watch?: LauncherRun["watch"] | undefined;
+  readonly writeControl?: ((line: string) => void) | undefined;
+  readonly writeNotice?: ((path: string, text: string) => void) | undefined;
+}
+
+/** The launcher's entry point: read the arguments, ignore console events, run. */
+export function main(deps: LauncherMainDeps = {}): void {
+  const args = parseLauncherArgs(deps.argv ?? process.argv.slice(2));
+  const kernel = deps.kernel ?? realJobKernel();
+  (deps.ignore ?? ignoreConsoleEvents)();
   runLauncher(args, kernel, {
-    writeControl: (line) => process.stderr.write(`${line}\n`),
-    writeNotice: (path, text) => writeFileSync(path, text),
+    writeControl: deps.writeControl ?? ((line) => process.stderr.write(`${line}\n`)),
+    writeNotice: deps.writeNotice ?? ((path, text) => writeFileSync(path, text)),
+    ...(deps.run === undefined ? {} : { run: deps.run }),
+    ...(deps.watch === undefined ? {} : { watch: deps.watch }),
   });
 }
 

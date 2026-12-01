@@ -1,6 +1,15 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -187,6 +196,27 @@ describe("remote-check.sh", () => {
     const [packages = "", modules = ""] = result.out.split("---");
     expect(packages).not.toContain("gone");
     expect(modules).toContain("kept");
+  });
+
+  test("before the command it removes a temporary entry an earlier run left a day ago, not a fresh one", async () => {
+    const { local, home, env } = setup();
+    const temp = join(home, "tmp");
+    const oldDir = join(temp, "operad-test-old");
+    const oldStress = join(temp, "stress.ABC123");
+    const freshDir = join(temp, "operad-test-fresh");
+    mkdirSync(oldDir, { recursive: true });
+    writeFileSync(join(oldDir, "file"), "old\n");
+    writeFileSync(oldStress, "old\n");
+    mkdirSync(freshDir);
+    const old = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+    for (const path of [oldDir, oldStress]) utimesSync(path, old, old);
+
+    const result = await run(local, { ...env, TMPDIR: temp }, 'ls -A "$TMPDIR"');
+
+    expect(result.code).toBe(0);
+    expect(result.out).not.toContain("operad-test-old");
+    expect(result.out).not.toContain("stress.ABC123");
+    expect(result.out).toContain("operad-test-fresh");
   });
 
   test("a failed copy exits 1 and names the step", async () => {

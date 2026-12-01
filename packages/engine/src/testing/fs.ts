@@ -1,10 +1,10 @@
 /** Scratch directories, file and process waits, and a free port, for a test only. */
 
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname } from "node:path";
-import { waitForChange } from "../platform/index.ts";
+import { listEnvCarriers, waitForChange } from "../platform/index.ts";
 
 const roots: string[] = [];
 
@@ -25,6 +25,16 @@ export async function tempRoot(
 ): Promise<string> {
   const root = await mkdtemp(`${realpathSync(tmpdir())}/${prefix}`);
   if (options.track !== false) roots.push(root);
+  return root;
+}
+
+/**
+ * `tempRoot` for a test that cannot await: the directory is registered for
+ * `cleanupTempRoots` too, so a file that calls it has `afterAll(cleanupTempRoots)`.
+ */
+export function tempRootSync(prefix = "operad-test-"): string {
+  const root = mkdtempSync(`${realpathSync(tmpdir())}/${prefix}`);
+  roots.push(root);
   return root;
 }
 
@@ -132,6 +142,32 @@ export async function waitForGone(pid: number, timeoutMs = 5000): Promise<void> 
       );
     }
     await new Promise((resolve) => globalThis.setTimeout(resolve, 10));
+  }
+}
+
+/**
+ * Kills every process whose environment holds `name=value` and resolves when
+ * none is left. A test calls it before it removes a folder its children write
+ * in: what a child started in a group of its own, such as a kept worker, is
+ * not reached by that child's group kill. A process started during one round is
+ * found by the next. The value has no space; see `listEnvCarriers`.
+ */
+export async function endEnvCarriers(name: string, value: string, timeoutMs = 4000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const pids = (await listEnvCarriers(name, value)).filter(signalable);
+    if (pids.length === 0) return;
+    if (Date.now() >= deadline) {
+      throw new Error(`processes with ${name}=${value} still run after ${timeoutMs} ms: ${pids.join(", ")}`);
+    }
+    for (const pid of pids) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // It ended after the listing.
+      }
+    }
+    for (const pid of pids) await waitForGone(pid, Math.max(1, deadline - Date.now()));
   }
 }
 

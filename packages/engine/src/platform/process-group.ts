@@ -415,12 +415,15 @@ export function createGroupStop(options: GroupStopOptions): () => Promise<void> 
   let stopping: Promise<void> | undefined;
   return () => {
     stopping ??= (async () => {
-      if (options.sentinelExited()) return;
+      const windows = (options.platform ?? process.platform) === "win32";
+      // On Windows the launcher may have exited while its job still holds what
+      // the program started; ending the job is still what has to happen.
+      if (!windows && options.sentinelExited()) return;
       const pid = options.pid();
       // A spawn that never produced a process has no group to signal or wait
       // for; returning here keeps a failed spawn from paying the grace.
       if (pid === undefined) return;
-      if ((options.platform ?? process.platform) === "win32") {
+      if (windows) {
         // Windows has no signal that asks a tree to stop. Wait only until the
         // launcher has joined its job, then end the job; there is no TERM and
         // no grace.
@@ -430,10 +433,8 @@ export function createGroupStop(options: GroupStopOptions): () => Promise<void> 
             options.clock.sleep(KILL_GRACE_MS).then(() => "grace"),
           ]);
         }
-        if (options.sentinelExited()) return;
         if (options.askStop?.() === true) {
           await options.clock.sleep(KILL_GRACE_MS);
-          if (options.sentinelExited()) return;
         }
         options.killGroup(pid, "SIGKILL");
         return;
@@ -583,16 +584,6 @@ export async function runLine(options: LineRunOptions): Promise<LineOutcome> {
     sentinelExited: () => sentinelExited,
     readySeen: () => readySeen,
     ready: readyGate,
-    ...(windowsKill === undefined
-      ? {}
-      : {
-          askStop: (): boolean => {
-            const stdin = child.stdin;
-            if (stdin === null || stdin.destroyed || stdin.writableEnded) return false;
-            stdin.write("stop\n");
-            return true;
-          },
-        }),
     platform,
   };
   const stop = createGroupStop(group);

@@ -120,6 +120,12 @@ Types (`StepContext`, `ActionTypeDefinition`, `ObjectRow`, ...) are exported too
 | `openConfigLog` | Opens the log backend the home's `config.json` selects; the caller closes it | [Storage](storage.md) |
 | `OBJECT_CHANGE_FACT` | `"object.changed"`: the type of a fact `put` writes | [Storage](storage.md#reading-changes) |
 | `foldObjectFacts` | `foldObjectFacts(facts, start?)`: yields the whole object after each version fact, and returns the final value | [Storage](storage.md#reading-changes) |
+| `OMIT_LIMIT_BYTES` | `1024`: a changed value whose JSON is larger is recorded by name only | [Storage](storage.md#reading-changes) |
+| `OMITTED` | What a folded value holds where a change recorded a large value by name only | [Storage](storage.md#reading-changes) |
+| `isOmitted` | Whether a folded value is `OMITTED` | [Storage](storage.md#reading-changes) |
+| `changeOfPutFact` | The sequence of the change fact a put fact was written with | [Storage](storage.md#facts-written-with-a-put) |
+| `PUT_FACT_PREFIX` | `"object."`: the prefix of a fact type written with a put | [Storage](storage.md#facts-written-with-a-put) |
+| `isPutFact` | Whether a fact was written by a put together with its object's change | [Storage](storage.md#facts-written-with-a-put) |
 | `objectValueAfter` | The whole object after one fact, or `undefined` for an appended fact | [Storage](storage.md#reading-changes) |
 | `diffObject` | The changed fields and removed names from one object value to the next, or `undefined` when nothing changed | [Storage](storage.md#reading-changes) |
 | `applyObjectChange` | The whole object after applying one change | [Storage](storage.md#reading-changes) |

@@ -146,7 +146,7 @@ A program that needs a terminal runs on one from Bun, with no native module. On 
 | `onData` | function | required | Receives the output bytes as they come |
 | `clock` | `Clock` | `systemClock` | Timers; a test injects its own |
 | `table` | `ProcessTable` | `readProcessTable` | How the processes are listed; a test replaces it |
-| `platform`, `jobKernel`, `launcherPath`, `shell`, `warn` | | | The Windows path, its fake kernel, its launcher, the resolved Git shell and where a missing job is reported |
+| `platform`, `jobKernel`, `launcherPath`, `shell`, `gitHost`, `warn` | | | The Windows path, its fake kernel, its launcher, the resolved Git shell or the machine it is found on, and where a missing job is reported |
 
 A `Pty` has `pid` (also the group id), `marker`, `jobName` (Windows only), `write(data)`, `resize(cols, rows)`, `kill()`, `hangUp()`, `alive()` and `exited`. Every process of a terminal inherits `marker` as `OPERAD_PTY`. `hangUp` closes the terminal on everything the child started, whatever group it moved to: SIGHUP to each, the group stop of `kill`, and after one more grace SIGKILL to what is left. It works after the child exited, finding what is left by the marker; a process that leads a session of its own is a daemon and is left alone, and on macOS a process of Apple's own binaries shows no marker. When the processes cannot be listed it still stops the group, rejects, and the next call tries again. `alive` resolves `true` while a process it would stop runs. `write` and `resize` do nothing once the terminal is closed. `exited` resolves with `{ code, signal }` after the child exited, its group was stopped and the output was delivered (waiting at most `DRAIN_GRACE_MS` for the end of the output); a child that a signal ended has the code 128 plus the signal number.
 
@@ -280,10 +280,11 @@ Two processes open the same SQLite file: a long-running runner and a command tha
 
 ```ts
 import { Database } from "bun:sqlite";
-import { enableWal, setBusyTimeout, writeImmediate } from "@operad-io/engine/platform";
+import { enableWal, setBusyTimeout, setPageCache, writeImmediate } from "@operad-io/engine/platform";
 
 const db = new Database(file);
 setBusyTimeout(db);
+setPageCache(db);
 enableWal(db);
 writeImmediate(db, () => db.query("INSERT INTO t VALUES (1)").run());
 ```
@@ -291,7 +292,9 @@ writeImmediate(db, () => db.query("INSERT INTO t VALUES (1)").run());
 | Export | What it does |
 |---|---|
 | `BUSY_TIMEOUT_MS` | `5000`: how long a writer waits for another writer before `SQLITE_BUSY` |
+| `PAGE_CACHE_KIB` | `65536`: the page cache every database opens with, in KiB (64 MiB) |
 | `setBusyTimeout(database)` | Installs the busy handler (`PRAGMA busy_timeout`) so ordinary lock acquisition waits |
+| `setPageCache(database)` | Raises SQLite's page cache to 64 MiB (`PRAGMA cache_size = -65536`), so a list scan keeps its pages instead of reading every row's overflow chain again |
 | `enableWal(database, onBusy?)` | Switches the store to WAL, which lets a reader keep a snapshot while another process appends. Two processes opening a fresh store race for the lock the switch takes: the loser waits for the winner through an immediate transaction and then sees WAL. `onBusy` is told each time the switch met `SQLITE_BUSY`. A database that cannot be WAL (an in-memory one) is an error: `the database could not switch to WAL (journal mode stays <mode>)` |
 | `isBusy(error)` | `true` for an `SQLITE_BUSY` error |
 | `writeImmediate(database, work)` | Runs `work` in an immediate transaction and waits for other writers as long as they make progress. The busy handler gives up after `BUSY_TIMEOUT_MS`, but a writer that commits again the moment it releases can keep another connection waiting longer on a slow disk with nothing stuck; so `SQLITE_BUSY` is final only when no other connection committed while this one waited |
@@ -324,6 +327,7 @@ A bare command is looked up on PATH. On Windows the lookup tries `PATHEXT`, a pa
 | `CommandHost` | type | The platform, PATH, cwd, environment, script runner, file tests and text reader a lookup uses; a test passes its own |
 | `FindProgramOptions` | type | What can replace the real host, PATH, cwd, environment and script runner |
 | `realCommandHost(options?)` | function | The machine this process runs on, as a `CommandHost` |
+| `BUN_SCRIPT_FLAGS` | `--no-env-file`, `--config=<null device>` | The flags a script entry run on Bun gets, so it reads neither the working folder's `.env` nor its `bunfig.toml` |
 | `WINDOWS_PATHEXT_DEFAULT` | `".COM;.EXE;.BAT;.CMD"` | What Windows tries when `PATHEXT` is unset |
 
 ## Programs on PATH
