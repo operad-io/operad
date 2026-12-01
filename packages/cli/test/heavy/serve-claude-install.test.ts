@@ -2,21 +2,21 @@
 // installed into a folder that is not on their PATH (ADR 0012 D8).
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { killProcessGroup, stopAllKeptWorkers } from "@operad-io/engine/platform";
-import { cleanupTempRoots, tempRoot } from "../../../engine/test/plugin/support.ts";
+import { cleanupTempRoots, endEnvCarriers, tempRoot } from "../../../engine/test/plugin/support.ts";
 import { AGENT_DIRS_ENV } from "../../src/agent-path.ts";
 import { AGENT_WATCH_ENV } from "../../src/agent-watch.ts";
 import { SUPERVISED_ENV } from "../../src/code-reload.ts";
 import { testEnv } from "../env.ts";
 import { fakePi } from "../fake-pi.ts";
 
-const madeRoots: string[] = [];
+const homes: string[] = [];
 const children: { child: Bun.Subprocess; group: boolean }[] = [];
 
-/** Wait for every child this file started before its roots go. */
+/** Wait for every child this file started, and what those started, before the roots go. */
 async function cleanupRoots(): Promise<void> {
   for (const { child, group } of children) {
     // A group child may have left a descendant after its leader exited; kill the
@@ -25,8 +25,10 @@ async function cleanupRoots(): Promise<void> {
     else if (child.exitCode === null) child.kill("SIGKILL");
     await child.exited;
   }
+  // A kept worker leads a group of its own, and has no record to stop it by
+  // while it is starting.
+  for (const home of homes) await endEnvCarriers("OPERAD_HOME", home);
   await cleanupTempRoots();
-  for (const root of madeRoots) rmSync(root, { recursive: true, force: true });
 }
 
 afterAll(cleanupRoots);
@@ -68,8 +70,8 @@ function installClaude(folder: string, loggedIn: boolean): void {
 /** A machine with a signed-out `pi` on PATH and an install folder that is not on it. */
 async function machine() {
   const root = await tempRoot();
-  madeRoots.push(root);
   const home = join(root, "home");
+  homes.push(home);
   const bin = join(root, "bin");
   const folder = join(root, ".local", "bin");
   fakePi(root, bin);

@@ -2,8 +2,10 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
+  alive,
   cleanup,
   cleanupTempRoots,
+  endEnvCarriers,
   memoryStore,
   tempRootSync,
   tempRoots,
@@ -35,6 +37,32 @@ describe("the testing helpers' temporary directories", () => {
     await cleanup();
 
     expect(existsSync(store.root)).toBe(false);
+  });
+
+  test("endEnvCarriers ends a process in a group of its own before it returns", async () => {
+    const root = tempRootSync("operad-carrier-");
+    // As a kept worker: detached, and reached only through its environment.
+    const child = Bun.spawn(
+      Object.assign(
+        {
+          cmd: [process.execPath, "-e", "setInterval(() => {}, 1000)"],
+          env: { ...process.env, OPERAD_TEST_CARRIER: root },
+          stdin: "ignore" as const,
+          stdout: "ignore" as const,
+          stderr: "ignore" as const,
+        },
+        { detached: true },
+      ),
+    );
+    try {
+      await endEnvCarriers("OPERAD_TEST_CARRIER", root);
+
+      expect(alive(child.pid)).toBe(false);
+      expect(child.signalCode).toBe("SIGKILL");
+    } finally {
+      child.kill("SIGKILL");
+      await child.exited;
+    }
   });
 
   test("two memory stores do not share a directory", () => {

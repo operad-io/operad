@@ -1,16 +1,16 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { killProcessGroup } from "@operad-io/engine/platform";
-import { cleanupTempRoots, tempRoot } from "../../../engine/test/plugin/support.ts";
+import { alive, cleanupTempRoots, endEnvCarriers, tempRoot } from "../../../engine/test/plugin/support.ts";
 import { testEnv } from "../env.ts";
 import { waitForServeFile } from "../serve-file.ts";
 
-const madeRoots: string[] = [];
+const homes: string[] = [];
 const children: { child: Bun.Subprocess; group: boolean }[] = [];
 
-/** Wait for every child this file started before its roots go. */
+/** Wait for every child this file started, and what those started, before the roots go. */
 async function cleanupRoots(): Promise<void> {
   for (const { child, group } of children) {
     // A group child may have left a descendant after its leader exited; kill the
@@ -19,8 +19,10 @@ async function cleanupRoots(): Promise<void> {
     else if (child.exitCode === null) child.kill("SIGKILL");
     await child.exited;
   }
+  // A kept claude worker leads a group of its own and outlives serve. One that
+  // is still starting writes Bun's cache into the root after the last test.
+  for (const home of homes) await endEnvCarriers("OPERAD_HOME", home);
   await cleanupTempRoots();
-  for (const root of madeRoots) rmSync(root, { recursive: true, force: true });
 }
 
 afterAll(cleanupRoots);
@@ -69,10 +71,10 @@ interface Started {
 /** Runs `init`, then `serve` as a real process on the new home, and asks what waits. */
 async function freshHome(agents: Readonly<Record<string, string>>, prepare: (home: string) => void): Promise<Started> {
   const root = await tempRoot();
-  madeRoots.push(root);
   const bunHome = join(root, "bun-home");
   mkdirSync(bunHome, { recursive: true });
   const home = join(root, "home");
+  homes.push(home);
   const bin = join(root, "bin");
   mkdirSync(bin, { recursive: true });
   mkdirSync(home, { recursive: true });
@@ -164,6 +166,34 @@ describe("serve on a new home with nothing set up", () => {
   test("the fresh home's Bun folder is inside the root removed after the test", async () => {
     const started = await freshHome({}, homePi);
     expect(started.bunHome.startsWith(`${started.root}/`)).toBe(true);
+  });
+
+  test("cleanup ends a process that outlived serve before it removes the root", async () => {
+    const root = await tempRoot();
+    const home = join(root, "home");
+    homes.push(home);
+    // What a kept worker is to this file: its own group, the home in its environment.
+    const straggler = Bun.spawn(
+      Object.assign(
+        {
+          cmd: [process.execPath, "-e", "setInterval(() => {}, 1000)"],
+          env: testEnv({ OPERAD_HOME: home }),
+          stdin: "ignore" as const,
+          stdout: "ignore" as const,
+          stderr: "ignore" as const,
+        },
+        { detached: true },
+      ),
+    );
+    try {
+      await cleanupRoots();
+
+      expect(alive(straggler.pid)).toBe(false);
+      expect(existsSync(root)).toBe(false);
+    } finally {
+      straggler.kill("SIGKILL");
+      await straggler.exited;
+    }
   });
 
   test("with no agent but operad's pi and no token, only the bot's login waits", async () => {
