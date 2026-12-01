@@ -17,7 +17,7 @@ The content is CommonMark with GFM tables and fenced code blocks: a diff is ````
 
 ### D3: What the kernel does
 
-- On a list it adds to each row two marks it knows itself, **waiting** (for a person) and **running**. The two marks override the row's `mark` (ADR 0016): a waiting row is always drawn as waiting, and a running row whose plugin gave no `mark` is drawn as running.
+- On a list it adds to each row two marks it knows itself, **waiting** (for a person) and **running**. The two marks override the row's `mark` (ADR 0016): a waiting row is always drawn as waiting, and a running row whose plugin gave no `mark` is drawn as running. A plugin may also say its object's own work is running although no run is on the object itself, as a routine's run is a run of the record it opened; the kernel draws that row running too, and a run on the object still counts.
 - It adds a **history** section at the end of a detail page automatically.
 - `load` has a timeout and a size limit; when it truncates, it says how to see the whole content (`operad show <id> --section <section> --full`).
 - When an object changes, it pushes "this id changed", and a client fetches `row` again and the open `live` section.

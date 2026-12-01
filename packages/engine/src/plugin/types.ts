@@ -113,6 +113,12 @@ export interface ObjectRow {
    */
   readonly waiting?: boolean | undefined;
   /**
+   * The object's work is running although no run is on the object itself, as a
+   * routine's run is started on the run's record. The kernel draws it running
+   * like an object with a run of its own.
+   */
+  readonly running?: boolean | undefined;
+  /**
    * Structured data the plugin defines for its clients, passed through
    * unchanged. The kernel reads no field of it; a client that does not know
    * a plugin's shape ignores it.
@@ -331,6 +337,18 @@ export interface ObjectViews {
         object: StoredObject,
         path: readonly string[],
       ) => MaybePromise<boolean>)
+    | undefined;
+  /**
+   * The other objects whose pages show this object's live content, so the
+   * kernel announces them too when this object changes or grows. The kernel
+   * announces each once and follows none of them further. Absent: no other
+   * object follows this one.
+   */
+  readonly growthObjects?:
+    | ((
+        ctx: ViewContext,
+        object: StoredObject,
+      ) => MaybePromise<readonly ObjectRef[] | undefined>)
     | undefined;
   /**
    * The changing part of a live section, pushed on the event stream as it
