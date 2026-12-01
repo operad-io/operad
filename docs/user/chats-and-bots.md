@@ -28,7 +28,7 @@ The plugins are deliberately cautious. A chat on a repository is read-only until
 4. While the agent works, the `transcript` section shows the messages, tool calls and the unfinished text of the current reply. When the agent itself needs a decision or a detail from you (`claude`, `pi`), its question is a pending item on the chat too: one or more questions, each answered with a choice, your own words where the question takes them, or skipped. The answer goes back to the agent and is not a chat message; an item you answer late still reaches the agent, which carries on from there.
 5. Each tool call is checked against the chat's access profile with the chat's access level composed into it (see [Access](access.md) and [Access level](#access-level)). For a bot chat the profile is the default profile plus the bot's own `access` settings; the bot's settings are read again at every reply (see [Bots](#bots)).
 6. A chat on a repository starts in the main clone as read-only. A write, or a command that is not known to only read, becomes the worktree question, which offers Allow once, Always allow, Deny and opening a worktree; the worktree offer has `dev` open `work/chat-<id>`, ends the asking reply and answers the same message again there, so the agent continues with write access.
-7. When a bot proposes a skill, a settings change, an MCP server or a routine (`operad bot skill`, `bot setting`, `bot mcp`, `bot schedule`), a `bot-proposal` object waits in Pending. `bot:approve` applies it and `bot:reject` drops it (see [Bot objects and proposals](#bot-objects-and-proposals)).
+7. When a bot proposes a skill, a settings change, an MCP server, a routine or a change to a plugin (`operad bot skill`, `bot setting`, `bot mcp`, `bot schedule`, `bot plugin`), a `bot-proposal` object waits in Pending. `bot:approve` applies it and `bot:reject` drops it (see [Bot objects and proposals](#bot-objects-and-proposals)).
 8. `chat:close` records `chat.closed`; the transcript stays readable and `chat:send` is refused.
 
 ## Chats
@@ -378,7 +378,33 @@ proposal is one of:
 - a routine (`bot schedule`): adding, changing or removing one routine,
   shown with its name, schedule in words and as cron, prompt, model and effort.
 - Set up git here (`bot setup-git`, for the bot's agent): see
-  [Set up git here](#set-up-git-here).
+  [Set up git here](#set-up-git-here);
+- a change to a plugin (`bot plugin`): see
+  [Turn a plugin on or off, or change its setting](#turn-a-plugin-on-or-off-or-change-its-setting).
+
+### Turn a plugin on or off, or change its setting
+
+Ask a bot to turn a plugin on or off, or to change one of its settings, such as
+the `command` of an agent. A setup guide does the same for the steps that need
+it. The bot proposes the change and the chat shows it with the plugin, the
+setting and the value before and after, such as
+`Setting pi.command: "old" → "new"`. Nothing changes until you approve it, in the
+chat or in Pending. Approving writes `config.json`; a running `serve` reloads, as
+after any change of that file. Turning on a plugin also turns on the plugins it
+needs, which the proposal names, and installs its package when it has one. When
+that install fails, the proposal waits again and its review says why. A plugin
+that is on and not set up can be turned on again, which tries the install again.
+
+A value the plugin's settings do not accept is refused when it is proposed, and
+approving is refused when the setting changed in the meantime. A setting of a
+plugin that is off cannot be proposed; turn the plugin on first.
+
+Only you can make these changes, so no bot proposes them: turning off `bot` or
+`chat`; any setting of the `bot` plugin here (a change to a bot's own settings is
+`bot setting`); and a setting that says who or what may be reached or holds a
+secret, such as `telegram.users`, `memory.wikiDir`, `pi.authPath` or a setting
+whose name has a word such as `access`, `allow`, `deny`, `grant`, `secret`,
+`token`, `password` or `auth`.
 
 ### Ask for a change
 
@@ -460,6 +486,14 @@ and its secrets. It prints
 `operad bot setting <bot>` reads a JSON object from stdin and proposes the
 change. It cannot add or change `mcpServers`; that is what `bot mcp` is for. It
 prints `proposed settings for bot <bot>; review it in pending`.
+
+`operad bot plugin <bot> <plugin> on|off` proposes turning a plugin on or off.
+`operad bot plugin <bot> <plugin> set <setting>` reads the new value as JSON from
+stdin (`null` removes the setting, so its default applies) and proposes it. The
+setting is named as in `config.json`, such as `command`, with dots for a deeper
+one. It prints
+`proposed "<title>"; nothing changes until it is approved here or in pending`. A
+chat's agent calls this command through operad's `command` tool.
 
 `operad bot schedule <bot> add|edit|remove <name>` proposes a change to the
 bot's routines. `add` needs `--schedule <cron>`, `--words <schedule in

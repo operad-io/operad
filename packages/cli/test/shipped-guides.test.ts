@@ -56,13 +56,15 @@ const CHECKED = {
   "counts the steps at the start": "Start by saying how many steps are missing",
   "checks after each step": "After each step, check again: call the operad `command` tool with plugin `bot`, verb `setup`",
   "says how many steps are left": "Say how many steps are left.",
+  "proposes a switch or a setting and waits for the approval":
+    'ask me with the form to approve it, with the choices "Done" (I approved it) and "I rejected it". On "Done", check again.',
+  "proposes turning the plugin on": "propose turning `",
 };
 
-/** A harness's guide also has a setting no client can change. */
+/** A harness's guide also has a setting no client can change, which it proposes. */
 const HARNESS = {
   ...CHECKED,
-  "has the person change the command setting in the file": "ask me to open `config.json` in operad's folder",
-  "rechecks the changed setting": 'Then ask with "Done" and "I need help", and check again.',
+  "proposes the right command setting": "`set` and `command`, and as its input",
 };
 
 /** Each setup guide operad ships, with the sentences that carry how it talks. */

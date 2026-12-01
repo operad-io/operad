@@ -193,6 +193,12 @@ Outside a workspace checkout, [`terminal`](terminal.md) needs
 wait for them: `operad serve` installs them once it is serving and reloads.
 `operad plugin enable terminal` installs them at once.
 
+A bot can propose turning a plugin on or off and changing a plugin's setting,
+also one that a client shows read-only, such as an agent's `command`; you approve
+it, and operad writes `config.json`. Settings that say who or what may be reached,
+or hold a secret, are changed only by you; see
+[Turn a plugin on or off, or change its setting](chats-and-bots.md#turn-a-plugin-on-or-off-or-change-its-setting).
+
 ### `store`
 
 | Key | Type | Default | Allowed values | When it takes effect | Wrong value |

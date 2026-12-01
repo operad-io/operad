@@ -20,6 +20,8 @@ import type {
   ActionArgsSchema,
   ObjectStore,
   ProjectSettingsFile,
+  SettingChange,
+  SettingPreview,
   SettingsRepository,
 } from "../plugin/types.ts";
 import { isMissingFile, isRecord } from "../util.ts";
@@ -587,5 +589,189 @@ async function setEntry(
     await runCheck(place, name, valueAt(file.value, place.inside));
     await writeFileAtomic(place.file, render(file), set.hooks);
     return infoOf(place, leaf, valueAt(file.value, place.inside));
+  });
+}
+
+// A change of one plugin's setting that a person approves (ADR 0030 D21): checked
+// against the plugin's schema before it is proposed, and written the way
+// `setSetting` writes. A setting without `editable` can be proposed; one that
+// says who or what may be reached, or holds a secret, cannot.
+
+export interface ProposedSettingOptions {
+  readonly registry: PluginRegistry;
+  readonly home: string;
+}
+
+/**
+ * The words of a setting's name that say who or what may be reached, or hold a
+ * secret. A schema marks the other settings that do with `personOnly`.
+ */
+const PERSON_ONLY_WORDS: ReadonlySet<string> = new Set([
+  "access", "allow", "allows", "allowed", "allowlist", "deny", "denies", "denied", "denylist",
+  "grant", "grants", "permission", "permissions", "secret", "secrets", "token",
+  "password", "passwords", "credential", "credentials", "auth", "apikey",
+]);
+
+function personOnlyName(name: string): boolean {
+  const words = name
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word.length > 0);
+  return words.some((word) => PERSON_ONLY_WORDS.has(word)) || words.join("").includes("apikey");
+}
+
+/** Whether a schema, or anything it declares, is the person's alone. */
+function personOnlySchema(schema: ActionArgSchema): boolean {
+  if (schema.personOnly === true) return true;
+  if (Object.entries(schema.properties ?? {}).some(([name, inner]) => personOnlyName(name) || personOnlySchema(inner))) {
+    return true;
+  }
+  const others = [schema.items, typeof schema.additionalProperties === "object" ? schema.additionalProperties : undefined];
+  return others.some((inner) => inner !== undefined && personOnlySchema(inner));
+}
+
+function personOnlyValue(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(personOnlyValue);
+  if (!isRecord(value)) return false;
+  return Object.entries(value).some(([name, inner]) => personOnlyName(name) || personOnlyValue(inner));
+}
+
+interface Proposable {
+  readonly plugin: string;
+  readonly schema: ActionArgsSchema;
+  readonly file: string;
+  readonly path: readonly string[];
+  /** The schema of the setting itself. */
+  readonly leaf: ActionArgSchema;
+}
+
+/** The setting `<plugin> <key>` names, refused when no proposal may change it. */
+function proposable(options: ProposedSettingOptions, plugin: string, key: string, value: unknown): Proposable {
+  const declaration = options.registry.settingsDeclarations().find((item) => item.plugin === plugin);
+  if (declaration === undefined) {
+    throw new SettingsError(
+      "not-found",
+      `the plugin "${plugin}" is not loaded, so its settings cannot be checked; it has to be on first`,
+    );
+  }
+  const schema = declaration.schema;
+  if (schema === undefined) throw new SettingsError("not-found", `the plugin "${plugin}" has no settings`);
+  const name = `${plugin}.${key}`;
+  const path = key.split(".");
+  const onlyThePerson = (): never => {
+    throw new SettingsError(
+      "not-available",
+      `a proposal cannot change "${name}": it says who or what may be reached, or holds a secret, so only the person changes it`,
+    );
+  };
+  // Refused by name first, so a key no schema declares is not answered as unknown.
+  if (path.some(personOnlyName) || personOnlyValue(value)) onlyThePerson();
+  let leaf: ActionArgSchema = schema;
+  for (let at = 1; at <= path.length; at += 1) {
+    const next = entrySchema(schema, path.slice(0, at));
+    if (next === undefined) {
+      const known = leaves(schema).map((item) => item.path.join("."));
+      throw new SettingsError(
+        "not-found",
+        `no setting "${name}"${known.length === 0 ? "" : `; the settings of "${plugin}": ${known.join(", ")}`}`,
+      );
+    }
+    if (next.personOnly === true) onlyThePerson();
+    leaf = next;
+  }
+  if (personOnlySchema(leaf)) onlyThePerson();
+  return { plugin, schema, file: configPath(options.home), path, leaf };
+}
+
+function settingsPlace(found: Proposable): readonly string[] {
+  return ["plugins", found.plugin, "settings"];
+}
+
+function storedAt(file: JsonFile, found: Proposable): JsonValue | undefined {
+  return valueAt(valueAt(file.value, settingsPlace(found)), found.path) as JsonValue | undefined;
+}
+
+/** Changes the read file to hold `after`; refuses what the schema refuses. */
+function changeFile(file: JsonFile, found: Proposable, name: string, after: JsonValue | undefined): void {
+  const plugins = file.value.plugins;
+  const entry = isRecord(plugins) ? plugins[found.plugin] : undefined;
+  if (!isRecord(plugins) || (typeof entry !== "string" && !isRecord(entry))) {
+    throw new SettingsError("not-found", `${found.file}: plugin "${found.plugin}" is not listed`);
+  }
+  if (typeof entry === "string") plugins[found.plugin] = { module: entry, enabled: true };
+  if (after === undefined) {
+    const holder = valueAt(valueAt(file.value, settingsPlace(found)), found.path.slice(0, -1));
+    const last = found.path[found.path.length - 1];
+    if (isRecord(holder) && last !== undefined) delete holder[last];
+  } else {
+    try {
+      validateSchemaValue(found.leaf, after, name, "value");
+    } catch (error) {
+      refuseArgs(error);
+    }
+    setAt(file.value, [...settingsPlace(found), ...found.path], after);
+  }
+  try {
+    validateSchemaValue(found.schema, valueAt(file.value, settingsPlace(found)) ?? {}, name, "settings");
+  } catch (error) {
+    refuseArgs(error);
+  }
+}
+
+/**
+ * What setting `<plugin> <key>` to `value` (null: remove it) would change.
+ * Writes nothing; throws the reason when the change cannot be made.
+ */
+export async function previewSetting(
+  options: ProposedSettingOptions,
+  plugin: string,
+  key: string,
+  value: JsonValue,
+): Promise<SettingPreview> {
+  const found = proposable(options, plugin, key, value);
+  const name = `${plugin}.${key}`;
+  const file = await readJsonFile(found.file, () => ({}));
+  const stored = storedAt(file, found);
+  // A copy, since the check below changes the file's value in place.
+  const before = stored === undefined ? undefined : structuredClone(stored);
+  const after = value === null ? undefined : value;
+  if (Bun.deepEquals(before, after, true)) {
+    throw new SettingsError(
+      "args",
+      after === undefined ? `"${name}" is not set` : `"${name}" is already ${JSON.stringify(after)}`,
+    );
+  }
+  changeFile(file, found, name, after);
+  const fallback = found.leaf.default as JsonValue | undefined;
+  return {
+    ...(before === undefined ? {} : { before }),
+    ...(after === undefined ? {} : { after }),
+    ...(fallback === undefined ? {} : { default: fallback }),
+  };
+}
+
+/**
+ * Writes an approved change, checked again under the file's lock and keeping
+ * the rest of the file. Refused when the setting is no longer what the person
+ * saw.
+ */
+export async function applySetting(
+  options: ProposedSettingOptions,
+  plugin: string,
+  key: string,
+  change: SettingChange,
+  hooks?: AsyncAtomicWriteOptions,
+): Promise<void> {
+  const found = proposable(options, plugin, key, change.after ?? null);
+  const name = `${plugin}.${key}`;
+  await withLockFile(`${found.file}.lock`, async () => {
+    const file = await readJsonFile(found.file, () => ({}));
+    if (!Bun.deepEquals(storedAt(file, found), change.before, true)) {
+      throw new SettingsError("refused", `"${name}" has changed since this was proposed; reject it and propose again`);
+    }
+    changeFile(file, found, name, change.after);
+    await writeFileAtomic(found.file, render(file), hooks);
   });
 }

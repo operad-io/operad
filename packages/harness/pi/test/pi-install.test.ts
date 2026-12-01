@@ -310,7 +310,7 @@ describe("findPi", () => {
     const empty = join(root, "empty");
     mkdirSync(empty);
     expect(() => findPi("pi", { path: empty, home: join(root, "home") })).toThrow(/home has no pi installed/);
-    expect(() => findPi("pi", { path: empty, home: join(root, "home") })).toThrow(/operad plugin enable pi/);
+    expect(() => findPi("pi", { path: empty, home: join(root, "home") })).toThrow(/turn the `pi` plugin on again/);
   });
 
   test("the home's pi below the floor is refused, naming both versions", async () => {

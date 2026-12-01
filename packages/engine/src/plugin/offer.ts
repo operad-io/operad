@@ -63,3 +63,37 @@ export function sharedStandInPlugins(
 ): Readonly<Record<string, string>> | undefined {
   return parseOptionalPlugins(env[STAND_IN_PLUGINS_ENV]);
 }
+
+/**
+ * The variable that carries the plugins each plugin needs, as a JSON object of
+ * name to names, so a tools server says what turning one on also turns on.
+ */
+export const PLUGIN_NEEDS_ENV = "OPERAD_PLUGIN_NEEDS";
+
+/** Makes this process and the ones it starts hold the needs. */
+export function sharePluginNeeds(
+  needs: Readonly<Record<string, readonly string[]>>,
+  env: Record<string, string | undefined> = process.env,
+): void {
+  env[PLUGIN_NEEDS_ENV] = JSON.stringify(needs);
+}
+
+/** The needs this process was handed; undefined when none were. */
+export function sharedPluginNeeds(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): Readonly<Record<string, readonly string[]>> | undefined {
+  const text = env[PLUGIN_NEEDS_ENV];
+  if (text === undefined) return undefined;
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(value)) return undefined;
+  const found: Record<string, readonly string[]> = {};
+  for (const [name, needs] of Object.entries(value)) {
+    if (Array.isArray(needs)) found[name] = needs.filter((item): item is string => typeof item === "string");
+  }
+  return found;
+}

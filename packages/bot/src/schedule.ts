@@ -41,6 +41,7 @@ import { followUps, removeFollowUp, withBotLock, type FollowUp } from "./follow-
 import { SETUP_DEV_INSTRUCTION } from "./setup-dev.ts";
 import { SETUP_GIT_INSTRUCTION } from "./setup-git.ts";
 import { SETUP_INSTRUCTION } from "./setup.ts";
+import { PLUGIN_INSTRUCTION } from "./plugin-proposals.ts";
 
 /** The source's name for a scheduled message; a message from it is a background run. */
 export const SCHEDULE_SOURCE = "bot";
@@ -486,7 +487,7 @@ export function assistantDescription(name: string): string {
 
 /** The text and place a bot chat starts with. */
 export function scheduledChatContext(chat: string, name: string = ASSISTANT_NAME): { readonly text: string; readonly where: string } {
-  const line = `${assistantDescription(name)} ${SCHEDULE_INSTRUCTION} ${followUpInstruction(chat)} ${TASK_INSTRUCTION} ${SETUP_DEV_INSTRUCTION} ${SETUP_GIT_INSTRUCTION} ${SETUP_INSTRUCTION}`;
+  const line = `${assistantDescription(name)} ${SCHEDULE_INSTRUCTION} ${followUpInstruction(chat)} ${TASK_INSTRUCTION} ${SETUP_DEV_INSTRUCTION} ${SETUP_GIT_INSTRUCTION} ${SETUP_INSTRUCTION} ${PLUGIN_INSTRUCTION}`;
   return { text: line, where: line };
 }
 

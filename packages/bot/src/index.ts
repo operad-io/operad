@@ -48,6 +48,7 @@ import {
   proposalActions,
   proposalItems,
   proposalViews,
+  runPluginCommand,
   runSettingCommand,
   runScheduleCommand,
   runSetupDev,
@@ -922,6 +923,12 @@ export function createBotPlugin() {
         run: runSettingCommand,
       },
       {
+        name: "plugin",
+        args: "<bot> <plugin> on|off, or <bot> <plugin> set <setting> [< value.json]",
+        stdin: (argv) => argv[2] === "set",
+        run: runPluginCommand,
+      },
+      {
         name: "setup-dev",
         args: "<bot> <repository directory> [--work-in branch|worktree] [< dev.json]",
         stdin: true,
@@ -1003,6 +1010,7 @@ export default createBotPlugin();
 export * from "./bot.ts";
 export * from "./create.ts";
 export * from "./login.ts";
+export * from "./plugin-proposals.ts";
 export * from "./proposals.ts";
 export * from "./setup-dev.ts";
 export * from "./setup-git.ts";
