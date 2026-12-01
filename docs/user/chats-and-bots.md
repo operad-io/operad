@@ -338,8 +338,8 @@ MCP servers.
 | `bot.bots.<name>.speaker` | string | `chat.speaker` | Any non-empty string | Every reply: how the transcript labels the model's messages. |
 | `bot.bots.<name>.mcpServers` | object | `{}` | One entry per local MCP server name | At every reply of a chat on an agent that takes MCP servers natively (`claude`); a server is mounted only when its `digest` is set. `pi` does not mount them yet. |
 | `bot.bots.<name>.mcpServers.<name>` | object | none | The keys below | One local server. A name is lowercase letters, digits and `-`, with single `_` between parts; `operad` is reserved. |
-| `bot.bots.<name>.mcpServers.<name>.command` | string | required | The program that starts the server | When the server is proposed and when a chat starts it. |
-| `bot.bots.<name>.mcpServers.<name>.args` | array of strings | `[]` | The server's arguments | When the server is proposed and when a chat starts it. |
+| `bot.bots.<name>.mcpServers.<name>.command` | string | required | The program that starts the server | When the first approval reads its tools and when a chat starts it. |
+| `bot.bots.<name>.mcpServers.<name>.args` | array of strings | `[]` | The server's arguments | When the first approval reads its tools and when a chat starts it. |
 | `bot.bots.<name>.mcpServers.<name>.package` | string | absent | A package name | The package the command runs, when it runs one; recorded from a pinned package command (`npx`, `bunx`, `uvx`, `pipx`). |
 | `bot.bots.<name>.mcpServers.<name>.version` | string | absent | An exact version | The pinned version of that package. A tag or range is refused before the server starts. |
 | `bot.bots.<name>.mcpServers.<name>.secrets` | array of strings | `[]` | Environment variable names | The server receives each value from the bot plugin's secret store, as `<server>.<variable>`, only when it starts. |
@@ -467,15 +467,24 @@ Without `--from`, stdin is a JSON object with `skill_md` and `files`; with it,
 the directory's files are read. The skill needs a `SKILL.md`. It prints
 `proposed skill "<name>" for bot <bot>; review it in pending`.
 
-`operad bot mcp <bot> <name> <command> [args…]` starts a local MCP server once,
-reads its tool list and proposes registering it. With no command, stdin is a
-pasted `mcpServers` entry. Only a local server (a command with arguments) can be
-registered; an address (`url`, `type: "http"`, `type: "sse"`, `headers`) is
-refused. A package command must name an exact version: `npx -y pkg@1.2.3` is
-accepted; `pkg@latest` or a range is refused with the version it needs. The
-server is started in the bot's working directory with the bot's access profile
-and its secrets. It prints
-`proposed MCP server "<name>" for bot <bot> (<n> tools); review it in pending`.
+`operad bot mcp <bot> <name> <command> [args…]` proposes registering a local MCP
+server. It runs nothing. With no command, stdin is a pasted `mcpServers` entry.
+Only a local server (a command with arguments) can be registered; an address
+(`url`, `type: "http"`, `type: "sse"`, `headers`) is refused. A package command
+must name an exact version: `npx -y pkg@1.2.3` is accepted; `pkg@latest` or a
+range is refused with the version it needs. A command the bot's access profile
+refuses or asks about is refused. It prints
+`proposed MCP server "<name>" for bot <bot>; nothing has been started; review it in pending`.
+
+Adding the server takes two approvals:
+
+1. The first item shows the command, the package and version, and the secrets it
+   needs. Store those secrets first (`operad secret set bot <name>.<VARIABLE>`;
+   values in a pasted `env` are not kept). Approving it starts the server once,
+   in the bot's working directory with a bare environment and those secrets, and
+   reads its tool list. If the start fails, the item stays.
+2. A second item shows each tool's name and description. Approving it writes the
+   server to the bot's settings.
 
 `operad bot setting <bot>` reads a JSON object from stdin and proposes the
 change. It cannot add or change `mcpServers`; that is what `bot mcp` is for. It

@@ -694,9 +694,33 @@ changes for bots, in the order they were recorded. The root
 |---|---|---|---|
 | T-0899-M8 | packages/bot/src/schedule.ts | a bot chat's starting text left the docs index out | `the assistant description (ADR 0030 D17) > a chat's first message says where the docs are, which page answers what, and to read before guessing` |
 
+| T-0906-M6 | packages/bot/src/index.ts | every bot's chats were told the folder | `the folder the person started operad in > is not told to another bot's chat` |
+| T-0906-M7 | packages/bot/src/setup-dev.ts | the chat's opening line no longer said what "this folder" is | `the folder the person started operad in > an agent asked about "this folder" starts Setup Dev for that path` |
+## T-0909 — a proposed MCP server runs only after approval
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0909-M7 | packages/bot/src/mcp-proposals.ts | the server was started to read its tools when it was proposed | `registering a local MCP server > registering runs nothing: one pending item lists the command, package, pinned version and secrets, and says approving starts it` |
+| T-0909-M8 | packages/bot/src/proposals.ts | the first approval wrote the server with the tools it had just read | `registering a local MCP server > the first approval starts the server once and shows its tools in a second item; only that approval adds it` |
+| T-0909-M9 | packages/bot/src/mcp-start.ts | the start did not check the bot's access profile again | `registering a local MCP server > a profile tightened after the proposal still keeps the server from starting` |
+
+## T-0909 — which calls need no grant
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0909-M11 | packages/bot/src/index.ts | `follow-up` was open to a lead | `the command tool > lets a lead set or cancel no follow-up the owner did not list, and passes the chat's own agent through` (`packages/mcp/test/command-grant.test.ts`) |
+| T-0909-M12 | packages/bot/src/index.ts | `follow-ups --cancel` was open to a lead | `the command tool > lets a lead set or cancel no follow-up the owner did not list, and passes the chat's own agent through` (`packages/mcp/test/command-grant.test.ts`) |
+| T-0909-M14 | packages/bot/src/index.ts | `bot skill` needed a grant | `the command tool > asks a lead no grant for exactly the shipped calls that are open to agents` (`packages/mcp/test/command-grant.test.ts`) |
+| T-0909-M15 | packages/bot/src/index.ts | `bot mcp` needed a grant | `the command tool > asks a lead no grant for exactly the shipped calls that are open to agents` (`packages/mcp/test/command-grant.test.ts`) |
+| T-0909-M16 | packages/bot/src/index.ts | `bot setting` needed a grant | `the command tool > asks a lead no grant for exactly the shipped calls that are open to agents` (`packages/mcp/test/command-grant.test.ts`) |
+| T-0909-M17 | packages/bot/src/index.ts | `bot setup-dev` needed a grant | `the command tool > asks a lead no grant for exactly the shipped calls that are open to agents` (`packages/mcp/test/command-grant.test.ts`) |
+| T-0909-M18 | packages/bot/src/index.ts | `bot setup-git` needed a grant | `the command tool > asks a lead no grant for exactly the shipped calls that are open to agents` (`packages/mcp/test/command-grant.test.ts`) |
+| T-0909-M19 | packages/bot/src/index.ts | `bot setup` needed a grant | `the command tool > asks a lead no grant for exactly the shipped calls that are open to agents` (`packages/mcp/test/command-grant.test.ts`) |
+| T-0909-M20 | packages/bot/src/index.ts | `bot schedule` needed a grant | `the command tool > asks a lead no grant for exactly the shipped calls that are open to agents` (`packages/mcp/test/command-grant.test.ts`) |
+| T-0909-M21 | packages/bot/src/index.ts | `follow-up` was closed to a chat's own agent | `the command tool > lets a lead set or cancel no follow-up the owner did not list, and passes the chat's own agent through` (`packages/mcp/test/command-grant.test.ts`) |
+| T-0909-M22 | packages/bot/src/index.ts | listing follow-ups needed a grant from a lead | `the command tool > asks a lead no grant for exactly the shipped calls that are open to agents` (`packages/mcp/test/command-grant.test.ts`) |
+
 | T-0887-M13 | packages/bot/src/telegram-user.ts | an id that never wrote to the bot could be proposed | `Setup Telegram > from the hidden field to an allowed account, with no restart and the token nowhere but the secret` (`packages/telegram/test/setup.test.ts`) |
 | T-0887-M14 | packages/bot/src/telegram-user.ts | approving added no account to `telegram.users` | `Setup Telegram > from the hidden field to an allowed account, with no restart and the token nowhere but the secret` (`packages/telegram/test/setup.test.ts`) |
 | T-0887-M15 | packages/bot/src/index.ts | `bot telegram-user` was not declared open to agents | `Setup Telegram > every command the guide has the agent call is declared open to agents` (`packages/telegram/test/setup.test.ts`) |
 | T-0887-M21 | packages/bot/src/telegram-user.ts | an account proposal used the English title and heading on a Chinese computer | `a bot proposes allowing a Telegram account > the item and its review use the Chinese words on a Chinese computer` (`packages/bot/test/proposals.test.ts`) |
-| T-0906-M6 | packages/bot/src/index.ts | every bot's chats were told the folder | `the folder the person started operad in > is not told to another bot's chat` |
-| T-0906-M7 | packages/bot/src/setup-dev.ts | the chat's opening line no longer said what "this folder" is | `the folder the person started operad in > an agent asked about "this folder" starts Setup Dev for that path` |

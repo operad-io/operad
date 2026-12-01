@@ -89,3 +89,10 @@ The rows above reused ids that other packages hold for T-0790 (T-0790-M3, T-0790
 | T-0790-M8 | packages/source-cron/src/schedules.ts | `to-flow` took a name with a path in it | `command routines > to-flow refuses a bad name, a routine that runs no command and a routine that runs no command` |
 | T-0790-M9 | packages/source-cron/src/schedules.ts | `to-flow` left its file when the rules could not be written | `command routines > to-flow leaves no file behind when the rules cannot be written, so a retry works` |
 | T-0895-M8 | packages/source-cron/src/schedules.ts | every use of `routines` was open to agents | `the commands open to an agent > are those of ADR 0013 D7` (`packages/cli/test/heavy/agent-command.test.ts`) |
+
+## T-0909 — which calls need no grant
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0909-M29 | packages/source-cron/src/schedules.ts | `cron routines list` needed a grant | `the command tool > asks a lead no grant for exactly the shipped calls that are open to agents` (`packages/mcp/test/command-grant.test.ts`) |
+| T-0909-M30 | packages/source-cron/src/schedules.ts | every use of `routines` was free of a grant | `the command tool > asks a lead no grant for exactly the shipped calls that are open to agents` (`packages/mcp/test/command-grant.test.ts`) |

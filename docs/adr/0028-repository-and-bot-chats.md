@@ -29,7 +29,7 @@ A repository chat starts at the access level `plan`; a bot chat starts at the le
 
 ### D4: A chat reaches operad through MCP tools, not the shell
 
-A chat calls plugins through operad's MCP tools, not by typing `operad` commands in a shell: the read tools of `operad mcp`, the plugins' verbs, and the actions on the allowed list are attached to the harness (claude over stdio MCP, as radian is when added; pi as `customTools`). A bot chat looks at tasks, opens a task and asks why a task is stuck through them, and never edits a repository's files itself; a repository chat is the same.
+A chat calls plugins through operad's MCP tools, not by typing `operad` commands in a shell: the read tools of `operad mcp`, the plugins' verbs (those a plugin opens to an agent, ADR 0013 D7), and the actions on the allowed list are attached to the harness (claude over stdio MCP, as radian is when added; pi as `customTools`). A bot chat looks at tasks, opens a task and asks why a task is stuck through them, and never edits a repository's files itself; a repository chat is the same.
 
 ### D5: A chat is created by its first message
 

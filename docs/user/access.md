@@ -137,7 +137,7 @@ at `full` only its deny rules and `readOnly` apply.
 |---|---|
 | `denyPaths` | `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.config/gh`, `~/.radian`, `~/Library/Keychains`, `~/Library/Application Support/Google/Chrome`, `~/Library/Application Support/Firefox`, `~/Library/Safari`, `.git/config`, `.git/hooks` |
 | `denyCommands` | `sudo`, `su`, `rm -rf /`, `rm -rf ~`, `mkfs`, `dd`, `diskutil`, `shutdown`, `reboot`, `launchctl`, `crontab -r`, `git push --force*`, `git push --delete`, `curl … \| sh`, `wget … \| sh`, `pkill`, `killall` |
-| `askCommands` | `git push`, `brew install`, `npm install -g`, `pip install`, `osascript`, `open` |
+| `askCommands` | `git push`, `brew install`, `npm install -g`, `pip install`, `osascript`, `open`, `operad *remove`, `operad delete`, `operad cancel`, `operad *:cancel`, `operad plugin disable` |
 | `askPaths` | `~/.zshrc`, `~/.*profile` |
 | `outwardCommands` | `git push`, `gh pr create`, `gh pr comment`, `gh issue create`, `gh issue comment`, `gh release create`, `curl`, `wget`, `mail`, `mailx`, `sendmail` |
 | `outwardAllow` | `owner` |
@@ -172,6 +172,26 @@ matches the same single-dash letters in any order, and `…` adds no condition.
 matcher cannot see what it runs. A chat at `full` runs it instead unless a deny
 plainly matches; `plan`, `ask` and `edits` keep the refusal or question.
 The full rule tables are in `packages/access-match/REFERENCE.md`.
+
+### `operad` commands that remove something
+
+An agent's shell can run the `operad` command like any program. Where the
+profile stops one that removes something (`operad dev repo remove`, `operad
+routines remove`, `operad secret delete`, `operad dev:cancel`, `operad plugin
+disable`):
+
+| Where the agent runs | What happens |
+|---|---|
+| A bot chat or a repository chat, at any level | Refused: these chats deny the `operad` command |
+| A generated step that names no level | It asks first |
+| Any other profile below `full` that keeps the default's ask rules | It asks first |
+| `full` access, without that deny | It runs without a question |
+| A dev task (worker, reviewer, conflict fixer) | It runs without a question |
+
+The rules read the command's text. `bunx operad`, the CLI's source file run with
+`bun`, `timeout 5 operad` and, at `full`, `$(which operad)` are not recognised,
+not by the deny of a chat either. Treat `full` access and a task's worktree as
+able to run any `operad` command.
 
 ## `access-user.json`
 

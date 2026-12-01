@@ -1,6 +1,7 @@
 /**
  * A chat's agent runs through the `command` tool only what a plugin opens to
- * it (ADR 0013 D7); a person's command line and a lead are not affected.
+ * it (ADR 0013 D7); a person's command line is not affected, and a lead runs the
+ * rest only as the owner lists it (D9).
  */
 
 import { afterAll, describe, expect, test } from "bun:test";
@@ -42,6 +43,8 @@ async function devHome() {
     JSON.stringify({
       plugins: [pluginAt("chat"), pluginAt("dev")],
       store: { backend: "sqlite", path: join(root, "store", "log.sqlite") },
+      // What the owner lets a lead do; it opens nothing to a chat's agent.
+      mcp: { actions: ["dev:repo", "dev:task"], confirmActions: [] },
     }),
   );
   const run = async (caller: string | undefined, verb: string, args: readonly string[], input?: string) => {
@@ -97,7 +100,7 @@ describe("the command tool of a chat's agent", () => {
     });
     expect((await s.run("chat:C-0001", "task", ["edit", id], "Do something else.\n")).refused).toBe(true);
     expect((await s.run("chat:C-0001", "start", [id])).refused).toBe(true);
-    // A lead, whose tools serve no object, changes it as before.
+    // A lead, whose tools serve no object, changes it: the owner lists `dev:task`.
     expect((await s.run(undefined, "task", ["update", id, "--title", "Other words"])).refused).toBe(false);
   });
 
@@ -146,7 +149,7 @@ describe("the commands open to an agent", () => {
       "memory score",
       ...["add", "edit", "to-flow", "pause", "resume", "remove"].map((use) => `cron routines ${use}`),
     ];
-    const answer = (line: string) => [line, registry.commandOpenToAgents(line.split(" "))];
+    const answer = (line: string) => [line, registry.commandOpenToAgents(line.split(" "), "chat:C-0001")];
     expect(open.map(answer)).toEqual(open.map((line) => [line, true]));
     expect(closed.map(answer)).toEqual(closed.map((line) => [line, false]));
     // Every command a plugin declares is in one of the two lists.
