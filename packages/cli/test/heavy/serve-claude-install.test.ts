@@ -16,11 +16,15 @@ import { fakePi } from "../fake-pi.ts";
 
 const madeRoots: string[] = [];
 
-/** A child may still write its Bun cache after its command returns; remove until the root stays away. */
+/**
+ * A child may still write its Bun cache after its command returns; remove until
+ * the root stays away. On a loaded check host that took longer than two
+ * seconds, so the quiet window is ten.
+ */
 async function cleanupRoots(): Promise<void> {
   await cleanupTempRoots();
   let quiet = 0;
-  while (quiet < 20) {
+  while (quiet < 100) {
     let present = false;
     for (const root of madeRoots) {
       if (!existsSync(root)) continue;
