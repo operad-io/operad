@@ -561,6 +561,8 @@ describe("the telegram settings", () => {
       "string",
     ]);
     expect(schema).toEqual(strip(TELEGRAM_SETTINGS) as Record<string, unknown>);
+    // Who may write to the bots is a grant, so no proposal changes it (ADR 0030 D24).
+    expect(TELEGRAM_SETTINGS.properties?.users?.personOnly).toBe(true);
   });
 });
 

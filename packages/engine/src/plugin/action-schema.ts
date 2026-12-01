@@ -45,6 +45,7 @@ const KEYWORDS = new Set([
   "info",
   "editable",
   "confirm",
+  "personOnly",
 ]);
 
 const TYPES = new Set([
@@ -146,7 +147,7 @@ function normalizeSchema(
     if (type !== "string") throw new Error(`${at}.format: a file property must have type "string"`);
   }
 
-  for (const key of ["editable", "confirm"] as const) {
+  for (const key of ["editable", "confirm", "personOnly"] as const) {
     if (value[key] !== undefined && typeof value[key] !== "boolean") {
       throw new Error(`${at}.${key}: must be a boolean`);
     }
@@ -325,6 +326,7 @@ function normalizeSchema(
     ...(info === undefined ? {} : { info }),
     ...(value.editable === undefined ? {} : { editable: value.editable as boolean }),
     ...(value.confirm === undefined ? {} : { confirm: value.confirm as boolean }),
+    ...(value.personOnly === undefined ? {} : { personOnly: value.personOnly as boolean }),
   };
 }
 

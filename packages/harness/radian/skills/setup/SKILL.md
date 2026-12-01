@@ -18,13 +18,17 @@ How to talk to me:
   word for it. On "I need help", ask what I see and help.
 - Never tell me to run an `operad` command, also when the check's text names one: use the
   steps below.
+- To turn a plugin on or off, or to change one of its settings, you propose it as the step
+  says. It shows in this chat for me to approve, and nothing changes before that. Then ask me
+  with the form to approve it, with the choices "Done" (I approved it) and "I rejected it".
+  On "Done", check again. On "I rejected it", stop.
 - Start by saying how many steps are missing: one for each item listed above.
   The login, which the check does not cover, is one more step after them.
 
 Take the steps for the missing items listed above, in this order.
 
-- `enable` (the plugin is off): ask me to turn `radian` on in the list of plugins in
-  operad's settings.
+- `enable` (the plugin is off): propose turning `radian` on: call the operad `command`
+  tool with plugin `bot`, verb `plugin` and the arguments `{bot}`, `radian` and `on`.
 - `agent` (radian is not on PATH): ask me to install radian so that the `radian` command is
   on my `PATH`, then to run `radian login` in a terminal. operad brings no radian of its own.
   If `radian` works in my terminal and is still reported missing, the running operad has an older
@@ -33,11 +37,9 @@ Take the steps for the missing items listed above, in this order.
 - `check` (the check failed): read what it says. When it names a command that was not found,
   the `command` setting of the `radian` section of `config.json` may be wrong:
   ask me with the form whether that path is right, with the choices "It is right" and "It is
-  wrong". If it is wrong, neither operad's settings nor this chat can change it, so it is mine
-  to do: ask me to open `config.json` in operad's folder (`~/.operad`, or `$OPERAD_HOME` when
-  that is set) in a text editor and, under `plugins`, `radian`, `settings`, to set `command`
-  to the value you give me, or to delete that line to use the default, keeping the
-  file valid JSON. Then ask with "Done" and "I need help", and check again.
+  wrong". If it is wrong, ask me for the right one, and propose it: call the operad `command`
+  tool with plugin `bot`, verb `plugin`, the arguments `{bot}`, `radian`, `set` and `command`, and as
+  its input the value as a JSON string, or `null` to use the default.
 
 The check does not cover the login. Once nothing is missing, ask me with the form whether I
 have run `radian login`, with the choices "Done" and "Not yet". If not yet, ask me to run it

@@ -23,7 +23,9 @@ background once it is serving, then reloads, so no start waits for it. Until
 then `terminal` is not set up (`/setup terminal`, Setup Terminal). A download
 that fails is written to `<home>/store/logs/terminal/install.log` and tried
 again at the next start of `serve`; `operad plugin enable terminal` tries at
-once and says why it fails. To turn terminals off:
+once and says why it fails, and so does approving a bot's proposal to turn
+`terminal` on again. A running `serve` reloads when the package arrives, however
+it was installed. To turn terminals off:
 `operad plugin disable terminal`. A client opens terminals over
 HTTP, so [`http.enabled`](http.md#the-http-section) must be true. There is no
 `operad` command that opens one.

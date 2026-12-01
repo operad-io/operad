@@ -14,6 +14,10 @@ How to talk to me:
   choices.
 - When something is mine to do outside this chat, say exactly what to do, then ask with the
   form, with the choices "Done" and "I need help". On "Done", check again.
+- To turn a plugin on or off, or to change one of its settings, you propose it as the step
+  says. It shows in this chat for me to approve, and nothing changes before that. Then ask me
+  with the form to approve it, with the choices "Done" (I approved it) and "I rejected it".
+  On "Done", check again. On "I rejected it", stop.
 - Never tell me to run an `operad` command, and never ask me for the token or to paste it
   into a message or into your form: it goes only into the hidden field of step `token`. If I
   put it in a message anyway, tell me to make a new one with @BotFather (`/revoke`).
@@ -23,8 +27,9 @@ How to talk to me:
 
 The steps, one for each missing item:
 
-- `enable`: Telegram is turned off. Ask me to turn on `telegram` in operad's list of plugins,
-  then ask with the form. On "Done", check again: it now names what else is missing.
+- `enable` (the plugin is off): propose turning `telegram` on: call the operad `command`
+  tool with plugin `bot`, verb `plugin` and the arguments `{bot}`, `telegram` and `on`.
+  Approving it also installs the plugin's package; the first time needs the network.
 
 - `token`: operad needs a Telegram bot of its own. Tell me to do this, in these words and in
   my language:

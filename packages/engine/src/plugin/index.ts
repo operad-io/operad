@@ -38,6 +38,10 @@ export {
   STAND_IN_PLUGINS_ENV,
   shareStandInPlugins,
   sharedStandInPlugins,
+  PLUGIN_NEEDS_ENV,
+  sharePluginNeeds,
+  sharedPluginNeeds,
+  parsePluginNeeds,
 } from "./offer.ts";
 export { MAX_QUESTION_ANSWER_TEXT } from "./question-form.ts";
 export { guideBody, PluginRegistry, splitActionName } from "./registry.ts";

@@ -15,7 +15,7 @@ import { createViews, type ClientApi, type Views } from "../views/presentation.t
 import { loadPluginRegistry } from "./load.ts";
 import { openPluginStore } from "./open-store.ts";
 import type { PluginRegistry } from "./registry.ts";
-import type { Actor, MaybePromise, PluginStore } from "./types.ts";
+import type { Actor, MaybePromise, PluginStore, PluginSwitch } from "./types.ts";
 
 /**
  * The verbs the kernel owns. A plugin cannot take one of them as a short
@@ -91,6 +91,8 @@ export interface OpenHomeOptions {
   readonly onRunActive?: ((runId: string) => MaybePromise<boolean | void>) | undefined;
   /** Who asks when a plugin action cancels a run; defaults to `operad`. */
   readonly cancelSource?: string | undefined;
+  /** `PluginRegistryOptions.switchPlugin`. */
+  readonly switchPlugin?: PluginSwitch | undefined;
   /** The client API a source plugin sees; defaults to the opened views. */
   readonly client?: ClientApi | undefined;
 }
@@ -225,6 +227,7 @@ export async function openHome(options: OpenHomeOptions): Promise<OpenedHome> {
       onEvent: event,
       onCancelRun: cancel,
       onRunActive: active,
+      switchPlugin: options.switchPlugin,
     });
   } catch (error: unknown) {
     // A retry opens again: what this attempt opened must not stay open.
