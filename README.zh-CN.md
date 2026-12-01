@@ -60,7 +60,7 @@ agent 需要一个模型。还没登录模型时，`operad doctor` 和 `operad p
 ## 快速上手
 
 1. **打开对话。** 运行 `operad`，或打开桌面应用：你就在和助理对话了。如果它要求，先登录一个模型。
-2. **给项目配置开发流程。** 在桌面应用里点**添加项目**，选文件夹：[配置开发流程](docs/user/setup-prompt.md)（Setup Dev）立即开始。在终端里，对 bot 说“给 ~/code/myrepo 配置开发流程”，说出你的文件夹。批准它提出的内容；如果是 git 仓库，它接着会请你提交新的 `.operad/dev.json`。
+2. **给项目配置开发流程。** 在桌面应用里点**添加项目**，选文件夹：[配置开发流程](docs/user/setup-prompt.md)（Setup Dev）立即开始。在终端里，在项目文件夹运行 `operad`，说“给这个文件夹配置开发流程”（Set up the dev flow for this folder）。批准它提出的内容；如果是 git 仓库，它接着会请你提交新的 `.operad/dev.json`。
 3. **说你要做什么**，比如“给 myrepo 加一句问候语”。bot 会创建任务。确认后任务开始；做好之后，在 pending 里合并。
 
 更想敲命令？见[从命令行走开发流程](docs/user/dev.md#from-the-command-line)。

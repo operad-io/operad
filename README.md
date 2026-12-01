@@ -65,7 +65,7 @@ A new home turns every shipped plugin on, except `claude` when `claude` is not o
 ## Quickstart
 
 1. **Open a chat.** Run `operad`, or open the desktop app: you are in a chat with your assistant. If it asks, sign in to a model first.
-2. **Set up the dev flow for a project.** In the desktop app, click **Add project** and pick the folder: [Setup Dev](docs/user/setup-prompt.md) starts at once. In the terminal, tell the bot "set up the dev flow for ~/code/myrepo", naming your folder. Approve what it proposes; in a git repository it then asks you to commit the new `.operad/dev.json`.
+2. **Set up the dev flow for a project.** In the desktop app, click **Add project** and pick the folder: [Setup Dev](docs/user/setup-prompt.md) starts at once. In the terminal, run `operad` in your project's folder and say "Set up the dev flow for this folder" (给这个文件夹配置开发流程). Approve what it proposes; in a git repository it then asks you to commit the new `.operad/dev.json`.
 3. **Say what you want done**, such as "add a greeting to myrepo". The bot creates the task. Confirm it and it starts; when it is ready, merge it from pending.
 
 Prefer commands? See [the dev flow from the command line](docs/user/dev.md#from-the-command-line).
