@@ -135,15 +135,13 @@ interface RunRow {
 }
 
 interface SnapshotRow {
-  readonly run_id: string;
-  readonly object: string;
-  readonly last_seq: number;
-}
-
-interface NewRunRow {
   readonly row_id: number;
   readonly run_id: string;
   readonly object: string;
+  /** The run's last sequence; null for a row the union only reports as new. */
+  readonly last_seq: number | null;
+  /** 1 for an active run, 0 for a row newer than the last snapshot. */
+  readonly active: number;
 }
 
 interface SnapshotPass {
@@ -964,38 +962,39 @@ class SqliteLogBackend implements LogBackend {
         .get();
       this.#snapshotRowId = row?.row_id ?? 0;
     }
-    const activeSql =
-      "SELECT r.run_id, r.object, " +
-      "COALESCE((SELECT MAX(seq) FROM facts WHERE run_id = r.run_id), 0) AS last_seq " +
-      "FROM runs r WHERE r.ended_at IS NULL ORDER BY r.started_at, r.run_id";
-    this.#onQuery?.(activeSql);
+    // The active runs and the rows newer than the last snapshot are one
+    // statement, so a run inserted while the snapshot is taken cannot land in
+    // one half and be missing from the other.
+    const snapshotSql =
+      "SELECT r.run_id, r.object, r.rowid AS row_id, " +
+      "COALESCE((SELECT MAX(seq) FROM facts WHERE run_id = r.run_id), 0) AS last_seq, " +
+      "1 AS active " +
+      "FROM runs r INDEXED BY runs_active_started WHERE r.ended_at IS NULL " +
+      "UNION ALL " +
+      "SELECT r.run_id, r.object, r.rowid AS row_id, NULL AS last_seq, 0 AS active " +
+      "FROM runs r WHERE r.rowid > ? AND r.ended_at IS NOT NULL";
+    this.#onQuery?.(snapshotSql);
     const rows = this.#database
-      .query<SnapshotRow, []>(activeSql)
-      .all();
-    const runs = new Map<string, RunSnapshot>();
-    for (const row of rows) {
-      runs.set(row.run_id, {
-        object: row.object,
-        lastSeq: row.last_seq,
-        ended: false,
-      });
-    }
-
-    // Only runs inserted since the last pass can be new; their rowid range
-    // finds them without walking the ended history.
-    const newSql =
-      "SELECT rowid AS row_id, run_id, object FROM runs " +
-      "WHERE rowid > ? ORDER BY rowid";
-    this.#onQuery?.(newSql);
-    const newRows = this.#database
-      .query<NewRunRow, [number]>(newSql)
+      .query<SnapshotRow, [number]>(snapshotSql)
       .all(this.#snapshotRowId);
-    const last = newRows[newRows.length - 1];
-    if (last !== undefined) this.#snapshotRowId = last.row_id;
-    return {
-      runs,
-      newRuns: newRows.map((row) => ({ runId: row.run_id, object: row.object })),
-    };
+    const runs = new Map<string, RunSnapshot>();
+    const newRuns: { runId: string; object: string }[] = [];
+    let last = this.#snapshotRowId;
+    for (const row of rows) {
+      if (row.active === 1) {
+        runs.set(row.run_id, {
+          object: row.object,
+          lastSeq: row.last_seq ?? 0,
+          ended: false,
+        });
+      }
+      if (row.row_id > this.#snapshotRowId) {
+        newRuns.push({ runId: row.run_id, object: row.object });
+        if (row.row_id > last) last = row.row_id;
+      }
+    }
+    this.#snapshotRowId = last;
+    return { runs, newRuns };
   }
 
   async *#read(runId: string, after: number): AsyncGenerator<Fact> {

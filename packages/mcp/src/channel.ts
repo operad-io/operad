@@ -114,6 +114,15 @@ export interface ChannelHandle {
   close(): Promise<void>;
 }
 
+/** What one run's facts have said about its last step, kept so a change reads only newer facts. */
+interface RunStepRead {
+  lastSeq: number;
+  step: string | undefined;
+  /** The latest fact time and sequence, which order several runs on one object. */
+  time: number;
+  seq: number;
+}
+
 interface SeenRow {
   readonly state: string;
   readonly waiting: boolean;
@@ -238,6 +247,8 @@ class ClaudeChannel implements ChannelHandle {
   private readonly quiet = new Map<string, ObjectRef>();
   private readonly sentFile: string | undefined;
   private readonly log: LogBackend | undefined;
+  /** The last step read of each active run, so a change reads only newer facts. */
+  private readonly runSteps = new Map<string, RunStepRead>();
   /** Types whose starting rows could not be read: a first sighting is a baseline. */
   private readonly unseeded = new Set<string>();
   private held: Held[] | undefined;
@@ -461,12 +472,17 @@ class ClaudeChannel implements ChannelHandle {
         | undefined;
       for (const run of runs) {
         if (run.object !== key) continue;
-        let runStep: string | undefined;
-        let time = run.startedAt;
-        let seq = 0;
-        for await (const fact of this.log.read(run.runId)) {
-          time = Math.max(time, fact.time);
-          seq = Math.max(seq, fact.seq);
+        let read = this.runSteps.get(run.runId);
+        if (read === undefined) {
+          read = { lastSeq: 0, step: undefined, time: run.startedAt, seq: 0 };
+          this.runSteps.set(run.runId, read);
+        }
+        for await (const fact of this.log.read(run.runId, { after: read.lastSeq })) {
+          // A backend that ignores `after` must not apply the same fact twice.
+          if (fact.seq <= read.lastSeq) continue;
+          read.lastSeq = fact.seq;
+          read.time = Math.max(read.time, fact.time);
+          read.seq = Math.max(read.seq, fact.seq);
           const payload = fact.payload;
           if (
             fact.kind === "step_entered" &&
@@ -476,18 +492,23 @@ class ClaudeChannel implements ChannelHandle {
             payload.kind !== "end" &&
             typeof payload.step === "string"
           ) {
-            runStep = payload.step;
+            read.step = payload.step;
           }
         }
         if (
           latest === undefined ||
           laterRun(
-            { time, started: run.startedAt, seq, runId: run.runId },
+            { time: read.time, started: run.startedAt, seq: read.seq, runId: run.runId },
             latest,
           )
         ) {
-          latest = { time, started: run.startedAt, seq, runId: run.runId };
-          step = runStep;
+          latest = {
+            time: read.time,
+            started: run.startedAt,
+            seq: read.seq,
+            runId: run.runId,
+          };
+          step = read.step;
         }
       }
       return step;
