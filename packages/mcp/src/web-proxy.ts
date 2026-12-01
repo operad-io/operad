@@ -9,10 +9,11 @@
 
 import { request as httpRequest, type IncomingMessage, type OutgoingHttpHeaders, type RequestOptions } from "node:http";
 import { request as httpsRequest } from "node:https";
-import { isIP } from "node:net";
+import { BlockList, isIP } from "node:net";
 import type { Duplex } from "node:stream";
 import { connect as tlsConnect, type TLSSocket } from "node:tls";
 import { WebError } from "./web-error.ts";
+import { socksConnect, type SocksProxy } from "./web-socks.ts";
 
 export type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -20,6 +21,9 @@ const HTTP_PROXY = ["http_proxy", "HTTP_PROXY"];
 const HTTPS_PROXY = ["https_proxy", "HTTPS_PROXY"];
 const ALL_PROXY = ["all_proxy", "ALL_PROXY"];
 const NO_PROXY = ["no_proxy", "NO_PROXY"];
+
+/** The schemes of a SOCKS5 proxy; under each the proxy resolves the host's name. */
+const SOCKS = ["socks5:", "socks5h:", "socks:"];
 
 /** Every variable a web read takes from the environment; whoever starts the tools passes these on. */
 export const PROXY_VARIABLES: readonly string[] = [...HTTP_PROXY, ...HTTPS_PROXY, ...ALL_PROXY, ...NO_PROXY];
@@ -45,7 +49,20 @@ function variable(env: Environment, names: readonly string[]): { readonly name: 
 }
 
 function portOf(url: URL): string {
-  return url.port !== "" ? url.port : url.protocol === "https:" ? "443" : "80";
+  if (url.port !== "") return url.port;
+  if (SOCKS.includes(url.protocol)) return "1080";
+  return url.protocol === "https:" ? "443" : "80";
+}
+
+/** Whether a `NO_PROXY` range such as `10.0.0.0/8` holds this host, an address as written. */
+function inRange(host: string, network: string, prefix: number): boolean {
+  const family = isIP(network);
+  if (family === 0 || prefix > (family === 4 ? 32 : 128)) return false;
+  const kind = family === 4 ? "ipv4" : "ipv6";
+  const range = new BlockList();
+  range.addSubnet(network, prefix, kind);
+  // A name, or an address of the other family, is in no range.
+  return range.check(host, kind);
 }
 
 /** Whether `NO_PROXY` lists this address's host. */
@@ -55,6 +72,8 @@ function bypassed(url: URL, env: Environment): boolean {
   const host = plain(bareHost(url));
   return list.split(/[\s,]+/).some((entry) => {
     if (entry === "*") return true;
+    const range = /^\[?([^\]/]*)\]?\/(\d+)$/.exec(entry);
+    if (range !== null) return inRange(host, range[1] ?? "", Number(range[2]));
     // `[v6]:port` or `host:port`; an IPv6 address without brackets has no port.
     const parts = /^\[(.*)\](?::(\d+))?$/.exec(entry) ?? /^([^:]*):(\d+)$/.exec(entry);
     const name = plain(parts?.[1] ?? entry).replace(/^\*?\./, "");
@@ -76,23 +95,25 @@ export function proxyFor(url: URL, env: Environment): URL | undefined {
   } catch {
     throw new WebError(`the proxy in ${set.name} is not an address`);
   }
-  if (proxy.protocol !== "http:" && proxy.protocol !== "https:") {
-    throw new WebError(
-      `the proxy in ${set.name} is ${proxy.protocol.slice(0, -1)}; a web page is read only through an http or https proxy`,
-    );
+  if (!["http:", "https:", ...SOCKS].includes(proxy.protocol)) {
+    const kind = proxy.protocol.slice(0, -1);
+    throw new WebError(`the proxy in ${set.name} is ${kind}; a web page is read only through an http, https or SOCKS5 proxy`);
   }
+  // A URL of a SOCKS scheme may name no host.
+  if (proxy.hostname === "") throw new WebError(`the proxy in ${set.name} is not an address`);
   return proxy;
+}
+
+function decoded(part: string): string {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
 }
 
 function credentials(proxy: URL): OutgoingHttpHeaders {
   if (proxy.username === "" && proxy.password === "") return {};
-  const decoded = (part: string): string => {
-    try {
-      return decodeURIComponent(part);
-    } catch {
-      return part;
-    }
-  };
   const pair = `${decoded(proxy.username)}:${decoded(proxy.password)}`;
   return { "proxy-authorization": `Basic ${Buffer.from(pair).toString("base64")}` };
 }
@@ -177,9 +198,47 @@ function answered(outgoing: ReturnType<typeof httpRequest>, close: () => void): 
   });
 }
 
+/** What the SOCKS5 client needs of a proxy's address. */
+export function socksProxyOf(proxy: URL): SocksProxy {
+  return {
+    host: bareHost(proxy),
+    port: Number(portOf(proxy)),
+    user: decoded(proxy.username),
+    password: decoded(proxy.password),
+    label: proxy.host,
+  };
+}
+
+/** One GET over a connection that already leads to the address's host. */
+async function sendOver(
+  url: URL,
+  socket: Duplex,
+  headers: OutgoingHttpHeaders,
+  signal: AbortSignal,
+  ca: string | undefined,
+): Promise<Answer> {
+  const connection = url.protocol === "https:" ? await secure(url, socket, signal, ca) : socket;
+  const close = (): void => {
+    connection.destroy();
+    socket.destroy();
+  };
+  const outgoing = httpRequest({
+    method: "GET",
+    host: bareHost(url),
+    port: Number(portOf(url)),
+    path: `${url.pathname}${url.search}`,
+    // Bun leaves a tunnel over a TLS proxy open after `connection: close`; `close` ends it.
+    headers: { ...headers, host: url.host, connection: "keep-alive" },
+    signal,
+    createConnection: () => connection,
+  });
+  return answered(outgoing, close);
+}
+
 /**
- * One GET through a proxy. An `http` address is asked of the proxy whole; an
- * `https` one goes through a tunnel, so the proxy sees only host and port.
+ * One GET through a proxy. A SOCKS5 proxy opens a connection to the address's
+ * host. An HTTP one is asked for an `http` address whole; an `https` one goes
+ * through a tunnel, so the proxy sees only host and port.
  * `ca` is the certificate authority a test's own servers are signed by.
  */
 export async function sendThroughProxy(
@@ -189,6 +248,10 @@ export async function sendThroughProxy(
   signal: AbortSignal,
   ca?: string,
 ): Promise<Answer> {
+  if (SOCKS.includes(proxy.protocol)) {
+    const target = { host: bareHost(url), port: Number(portOf(url)) };
+    return sendOver(url, await socksConnect(socksProxyOf(proxy), target, signal), headers, signal, ca);
+  }
   if (url.protocol === "http:") {
     const outgoing = toProxy(
       proxy,
@@ -207,21 +270,5 @@ export async function sendThroughProxy(
       throw unreachable(proxy, error);
     }
   }
-  const socket = await tunnel(url, proxy, signal, ca);
-  const secured = await secure(url, socket, signal, ca);
-  const close = (): void => {
-    secured.destroy();
-    socket.destroy();
-  };
-  const outgoing = httpRequest({
-    method: "GET",
-    host: bareHost(url),
-    port: Number(portOf(url)),
-    path: `${url.pathname}${url.search}`,
-    // Bun leaves a tunnel over a TLS proxy open after `connection: close`; `close` ends it.
-    headers: { ...headers, host: url.host, connection: "keep-alive" },
-    signal,
-    createConnection: () => secured,
-  });
-  return answered(outgoing, close);
+  return sendOver(url, await tunnel(url, proxy, signal, ca), headers, signal, ca);
 }

@@ -49,6 +49,7 @@ import {
   type Answer,
   type CommandContext,
   type CommandDefinition,
+  type CommandUsage,
   type CommandRun,
   type CommandRunOptions,
   type FactInput,
@@ -1693,6 +1694,7 @@ export class PluginRegistry {
       ...(this.runLookup === undefined ? {} : { runLookup: this.runLookup }),
       stepLoaded: (use) => this.stepIndex.has(use),
       models: this.loadedModels(),
+      harnessModelsReady: (name) => this.loadedModelsReadyFor(name),
       efforts: this.loadedEfforts(),
       capabilities: this.loadedCapabilities(),
       signedIn: (harness) => this.signedInFor(harness),
@@ -1973,6 +1975,13 @@ export class PluginRegistry {
     };
   }
 
+  /** The verbs the loaded plugins declare, in load order. */
+  commandUsages(): readonly CommandUsage[] {
+    return this.plugins.flatMap((plugin) =>
+      plugin.commands.map((command) => ({ plugin: plugin.name, name: command.name, args: command.args })),
+    );
+  }
+
   /** True when the command a CLI verb resolves to takes stdin with these arguments. */
   commandTakesStdin(argv: readonly string[]): boolean {
     const resolved = this.resolveCommand(argv);
@@ -2026,6 +2035,13 @@ export class PluginRegistry {
       ...(options.input === undefined ? {} : { input: options.input }),
       ...(options.caller === undefined ? {} : { caller: options.caller }),
       ...(this.onCancelRun === undefined ? {} : { runs: this.runControl() }),
+      harnesses: this.loadedHarnesses(),
+      missingAgents: this.missingAgentSentences(),
+      harnessCapabilities: (name) => this.loadedCapabilities()[name],
+      harnessModels: (name) => this.loadedModelFor(name),
+      harnessModelsReady: (name) => this.loadedModelsReadyFor(name),
+      harnessEfforts: (name) => this.loadedEfforts()[name],
+      signedIn: (harness) => this.signedInFor(harness),
     };
     const value = await command.run(ctx, resolved.argv);
     return { ...resolved, value };

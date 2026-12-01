@@ -498,8 +498,10 @@ chat's agent calls this command through operad's `command` tool.
 `operad bot schedule <bot> add|edit|remove <name>` proposes a change to the
 bot's routines. `add` needs `--schedule <cron>`, `--words <schedule in
 words>` and `--prompt <text>`; `edit` needs at least one of `--schedule`,
-`--prompt`, `--model` and `--effort`, with `--words`; `remove` takes the name and
-`--words`. Optional `--model` and `--effort` set or clear those fields. It prints
+`--prompt`, `--agent`, `--model` and `--effort`, with `--words`; `remove` takes
+the name and `--words`. Optional `--agent`, `--model` and `--effort` set those
+fields, and an empty value clears one. The agent and the model are checked as
+[below](#a-routines-agent-and-model). It prints
 `proposed routine "<name>" for bot <bot>; review it in pending`. A
 chat's agent calls this command through operad's `command` tool; a schedule it
 writes is a proposal, never an immediate routine.
@@ -508,10 +510,10 @@ writes is a proposal, never an immediate routine.
 
 A bot can hold routines. The user word is **Routine** (Chinese 定时任务). A
 routine has a name, a five-field cron schedule in the machine's local time zone,
-the prompt, an optional model and effort, and whether it is paused. Routines are
+the prompt, an optional agent, model and effort, and whether it is paused. Routines are
 their own list, **Routines**: each row shows the routine's name, its bot's name,
 the next run and the last result (done, nothing to report or failed). A
-routine's page shows the prompt, the schedule and its runs as history; each run
+routine's page shows the prompt, the schedule, the agent and its runs as history; each run
 is a section with its process and result. The bot page lists its routines too.
 
 Each bot also has **Dreaming** (Chinese 梦境整理), a built-in routine for its
@@ -522,14 +524,14 @@ it first shows a pending card and waits for Run or Skip.
 
 To schedule something from a chat, say it in words ("every morning at 8, collect
 the day's news"). The bot writes a proposal with the name, the schedule in words
-and as a five-field cron expression, the prompt, and the model and effort. It
+and as a five-field cron expression, the prompt, and the agent, model and effort. It
 waits in Pending: `bot:approve` adds it, `bot:reject` drops it, and until then no
 routine exists. Editing or removing an existing routine from a chat is a
 proposal too; a change made through the actions below is your own edit and
 applies at once.
 
 On a routine's own page the actions are `bot:edit` (optional `schedule`,
-`prompt`, `model`, `effort`), `bot:pause`, `bot:resume`, `bot:run-now` and
+`prompt`, `agent`, `model`, `effort`), `bot:pause`, `bot:resume`, `bot:run-now` and
 `bot:remove`; they take no name. Add is on the bot. The command line, HTTP and
 MCP also keep the older bot actions, which take the routine's `name` and mean
 the same:
@@ -545,12 +547,36 @@ operad bot:schedule-remove default --name Morning
 
 | Action on the bot | Arguments | What it does |
 |---|---|---|
-| `bot:schedule-add` | `name`, `schedule`, `prompt`, optional `model`, `effort`, `paused` | Adds a routine. The name is unique on that bot; the schedule is a five-field cron expression in local time. |
-| `bot:schedule-edit` | `name`, optional `schedule`, `prompt`, `model`, `effort` | Changes a routine. A changed schedule starts fresh, so no time missed under the old schedule is caught up. |
+| `bot:schedule-add` | `name`, `schedule`, `prompt`, optional `agent`, `model`, `effort`, `paused` | Adds a routine. The name is unique on that bot; the schedule is a five-field cron expression in local time. |
+| `bot:schedule-edit` | `name`, optional `schedule`, `prompt`, `agent`, `model`, `effort` | Changes a routine. A changed schedule starts fresh, so no time missed under the old schedule is caught up. |
 | `bot:schedule-pause` | `name` | Stops it running; a paused routine collects no missed times. |
 | `bot:schedule-resume` | `name` | Lets it run again at its next planned time. |
 | `bot:schedule-run-now` | `name` | Runs it once now, as a timed run would (clients label it "Run now", 立即运行): the prompt with the recent results and the quiet-ending line, a notification unless it ends quietly. The next timed run is unchanged. An unknown name is refused, and so is a routine whose previous run is still replying. |
 | `bot:schedule-remove` | `name` | Removes it. |
+
+#### A routine's agent and model
+
+A routine may name its agent, such as `claude` or `pi`; one that names none uses
+the agent a new chat of the bot would use. So a routine can run `claude` with
+`sonnet` on a bot whose agent is `pi`:
+
+```sh
+operad bot:schedule-edit default --name Morning --agent claude --model sonnet
+```
+
+A run on an agent other than the bot's takes the bot's model and effort only when
+that agent lists them, else the agent's defaults.
+
+Adding or editing a routine, by an action or as a proposal, refuses an agent that
+is not loaded, not on this machine or cannot run at `full`, and a model the
+routine's agent does not list; the refusal says which models it offers. An edit
+that gives no agent and no model is not checked. When the agent's models cannot
+be read at that moment the change is accepted, and the answer says the model was
+not checked.
+
+A run that could not start, for example because the model is no longer offered,
+is a failed run: it is in the history with the reason and the routine's last
+result is failed. A run whose agent is signed out fails the same way.
 
 When a routine runs, the bot starts a run under itself and sends the prompt as
 its first message. A run is not a chat: it has no chat id, is not in the chat
