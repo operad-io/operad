@@ -101,6 +101,8 @@ export interface TuiClientOptions {
   readonly url: string;
   readonly token: string;
   readonly fetch?: FetchLike | undefined;
+  /** The folder the person started this client in; sent with each action (ADR 0029 D5). */
+  readonly startedIn?: string | undefined;
 }
 
 /** Extra fields every TUI error may carry. */
@@ -281,11 +283,13 @@ export class TuiClient {
   private readonly baseUrl: string;
   private readonly token: string;
   private readonly fetchImpl: FetchLike;
+  private readonly startedIn: string | undefined;
 
   constructor(options: TuiClientOptions) {
     this.baseUrl = normalizeBaseUrl(options.url);
     this.token = options.token;
     this.fetchImpl = options.fetch ?? defaultFetch;
+    this.startedIn = options.startedIn;
   }
 
   /** The types the loaded plugins show, with their display names. */
@@ -370,6 +374,7 @@ export class TuiClient {
         ...(input.confirmed === undefined
           ? {}
           : { confirmed: input.confirmed }),
+        ...(this.startedIn === undefined ? {} : { startedIn: this.startedIn }),
       },
     })) as ViewActionRun;
   }

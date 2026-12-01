@@ -311,6 +311,8 @@ export interface ActOptions {
   readonly surface?: "cli" | "http" | undefined;
   /** Who asked; the CLI passes `{ via: "cli", id: <user> }`. */
   readonly actor: Actor;
+  /** The folder the person started their client in (ADR 0029 D5). */
+  readonly startedIn?: string | undefined;
 }
 
 /**
@@ -1976,6 +1978,7 @@ export class Views {
         ...(runId === undefined ? {} : { runId }),
         actor: options.actor,
         cwd: this.cwd,
+        ...(options.startedIn === undefined ? {} : { startedIn: options.startedIn }),
       },
     );
     const opens = await this.existingOpens(target.info.name, result.opens);

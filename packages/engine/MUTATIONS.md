@@ -1820,3 +1820,6 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | T-0891-M21 | packages/engine/src/plugin/registry.ts | a source was not given the efforts of a harness | `Setup Operad Bot in the first chat (ADR 0030 D18) > a bot with no agent and an effort claude lists opens on a signed-in claude, past a signed-out pi` (`packages/bot/test/first-chat.test.ts`) |
 
 | T-0901-M5 | packages/engine/src/plugin/registry.ts | a waiting run's item offered an action declared `offeredOnWaits: false` | `plugin registry > an action declared off waits is left out of a waiting run's item and kept by a standing item that names it` |
+
+| T-0906-M1 | packages/engine/src/http/server.ts | `/v1/act` did not pass `startedIn` to the action | `the folder the person started operad in > rides on a new chat's first message and on a later message of the same session` (`packages/bot/test/started-in.test.ts`) |
+| T-0906-M2 | packages/engine/src/http/server.ts | a relative `startedIn` was accepted | `the folder the person started operad in > must be an absolute path` (`packages/bot/test/started-in.test.ts`) |

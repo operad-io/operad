@@ -806,3 +806,6 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 |---|---|---|---|
 | T-0873-M12 | packages/cli/test/shipped-guides.test.ts | a word after `operad` at the start of a code span was no longer a command | `the guides operad ships > a command is told from the word operad in a sentence` |
 | T-0873-M13 | packages/cli/test/shipped-guides.test.ts | the kernel's verbs were left out of the commands looked for | `the guides operad ships > every verb of the command line is a command outside a code span too` |
+
+| T-0906-M8 | packages/cli/src/main.ts | the home directory was told as the folder | `operad with no command > tells the terminal app the folder it was started in, but not the home directory or the operad home` |
+| T-0906-M9 | packages/cli/src/main.ts | the operad home and its folders were told | `operad with no command > tells the terminal app the folder it was started in, but not the home directory or the operad home` |

@@ -846,3 +846,7 @@ The rows above reused ids that other packages hold for T-0790 (T-0790-M1, T-0790
 | T-0879-M11 | packages/chat/src/model.ts | a hidden message was queued | `serve starts the source, which opens the chat` (`packages/bot/test/first-chat.test.ts`) |
 
 | T-0882-M12 | packages/chat/src/pending.ts | a run of a routine counted as a calling chat | `what a chat's agent asks dev for > what a person or a run of a routine adds shows in no chat and is not announced` |
+
+| T-0906-M3 | packages/chat/src/reply.ts | the folder's line was left out of the prompt | `the folder the person started operad in > rides on a new chat's first message and on a later message of the same session` (`packages/bot/test/started-in.test.ts`) |
+| T-0906-M4 | packages/chat/src/reply.ts | a message taken mid-run carried no line | `the folder the person started operad in > reaches an agent that takes a message while it is replying` (`packages/bot/test/started-in.test.ts`) |
+| T-0906-M5 | packages/chat/src/reply.ts | the path was not quoted | `the folder the person started operad in > is quoted, so a folder's name cannot add a line of its own` (`packages/bot/test/started-in.test.ts`) |

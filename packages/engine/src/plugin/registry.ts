@@ -1672,6 +1672,7 @@ export class PluginRegistry {
       // A targetless action has no object; it runs from its arguments alone.
       object: object ?? { type: "", id: "", data: {} },
       actor,
+      ...(options.startedIn === undefined ? {} : { startedIn: options.startedIn }),
       answer,
       harnesses: this.loadedHarnesses(),
       missingAgents: this.missingAgentSentences(),

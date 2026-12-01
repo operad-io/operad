@@ -17,9 +17,9 @@ import {
 import { awaitedPlugins, installAfterStart } from "./after-start.ts";
 import { handOnEnded, PluginInstalls, takeEnded, type InstallReport } from "./plugin-installs.ts";
 import { pluginDescription } from "./plugin-description.ts";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeSync } from "node:fs";
-import { userInfo } from "node:os";
-import { join, resolve } from "node:path";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, writeSync } from "node:fs";
+import { homedir, userInfo } from "node:os";
+import { join, resolve, sep } from "node:path";
 import { isatty } from "node:tty";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
@@ -300,6 +300,10 @@ export interface MainOptions {
   readonly pluginInstall?: InstallRunner | undefined;
   /** Replaces the timer of `bot login`'s wait for its question in a test. */
   readonly loginTimer?: AskTimer | undefined;
+  /** The folder a bare `operad` was started in; defaults to the process's own. */
+  readonly cwd?: string | undefined;
+  /** The person's home directory; defaults to `$HOME`. */
+  readonly userHome?: string | undefined;
 }
 
 /** What the CLI hands the terminal app. */
@@ -315,6 +319,8 @@ export interface TuiCommand {
   readonly serveEntry?: string | undefined;
   /** The parent whose new chat opens first: `bot:default` for a bare `operad`. */
   readonly startChat?: string | undefined;
+  /** The folder a bare `operad` was started in, told to the server with what the person does. */
+  readonly startedIn?: string | undefined;
   /** Prints a line before the full screen opens. */
   readonly write?: ((line: string) => void) | undefined;
   readonly onError?: ((message: string) => void) | undefined;
@@ -3789,14 +3795,39 @@ export async function loadTui(home: string, options: LoadTuiOptions = {}): Promi
   return loaded.runTui;
 }
 
+/**
+ * The folder the person started operad in, when it says something: not their
+ * home directory, and neither the operad home nor a folder in it.
+ */
+function startedFolder(cwd: string | undefined, userHome: string | undefined, home: string): string | undefined {
+  const real = (path: string): string => {
+    try {
+      return realpathSync(path);
+    } catch {
+      return resolve(path);
+    }
+  };
+  let folder: string;
+  try {
+    folder = real(cwd ?? process.cwd());
+  } catch {
+    // The shell's folder was removed: there is nothing to tell.
+    return undefined;
+  }
+  if (folder === real(userHome ?? process.env.HOME ?? homedir())) return undefined;
+  const own = real(home);
+  return folder === own || folder.startsWith(`${own}${sep}`) ? undefined : folder;
+}
+
 /** `operad tui [--url <url>] [--token <token>] [--no-start] [--theme <name>]`. */
 async function commandTui(
+
   home: string,
   io: CliIo,
   argv: readonly string[],
   tty: boolean,
   injected: TuiRunner | undefined,
-  startChat?: string,
+  bare: Pick<TuiCommand, "startChat" | "startedIn"> = {},
 ): Promise<number> {
   let url: string | undefined;
   let token: string | undefined;
@@ -3838,7 +3869,8 @@ async function commandTui(
     ...(token === undefined ? {} : { token }),
     ...(noStart ? { noStart } : {}),
     ...(theme === undefined ? {} : { theme }),
-    ...(startChat === undefined ? {} : { startChat }),
+    ...(bare.startChat === undefined ? {} : { startChat: bare.startChat }),
+    ...(bare.startedIn === undefined ? {} : { startedIn: bare.startedIn }),
     serveEntry: CLI_ENTRY,
     write: (line) => io.write(`${line}\n`),
     onError: (message) => {
@@ -3908,7 +3940,11 @@ export async function main(
       )
         ? "bot:default"
         : undefined;
-      return await commandTui(home, io, [], tty, options.tui, startChat);
+      const startedIn = startedFolder(options.cwd, options.userHome, home);
+      return await commandTui(home, io, [], tty, options.tui, {
+        ...(startChat === undefined ? {} : { startChat }),
+        ...(startedIn === undefined ? {} : { startedIn }),
+      });
     }
     if (command === "help" || command === "--help") {
       io.write(HELP);

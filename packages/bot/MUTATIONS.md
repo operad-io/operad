@@ -656,3 +656,6 @@ changes for bots, in the order they were recorded. The root
 | T-0901-M7 | packages/bot/src/setup-dev.ts | separate folders asked for a folder without git were no longer refused | `Setup Dev and the way of working > separate folders without git are refused` |
 | T-0901-M8 | packages/bot/src/setup-dev.ts | the check of `--work-in` only counted the arguments, so an unknown flag or value was ignored | `Setup Dev and the way of working > a way that is neither of the two is answered with the usage` |
 | T-0901-M9 | packages/bot/src/setup-dev.ts | a requested `branch` was proposed with workers of a pool adding up to more than 1 | `Setup Dev and the way of working > a requested branch with workers adding up to more than one is refused, and one worker is proposed` |
+
+| T-0906-M6 | packages/bot/src/index.ts | every bot's chats were told the folder | `the folder the person started operad in > is not told to another bot's chat` |
+| T-0906-M7 | packages/bot/src/setup-dev.ts | the chat's opening line no longer said what "this folder" is | `the folder the person started operad in > an agent asked about "this folder" starts Setup Dev for that path` |

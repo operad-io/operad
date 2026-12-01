@@ -929,6 +929,8 @@ interface Live {
   readonly after?: string | undefined;
   /** The directories that are the bot's memory; a stretch that is not remembered reads them and writes none. */
   readonly memoryPaths?: readonly string[] | undefined;
+  /** True when the agent is told the folder the person started their client in (ADR 0030 D21). */
+  readonly startedIn?: boolean | undefined;
 }
 
 function sessionContextOf(value: unknown): SessionContext | undefined {
@@ -1009,7 +1011,16 @@ async function liveSettings(
     ...(context === undefined ? {} : { context }),
     ...(notes === undefined ? {} : { notes }),
     ...(after === undefined ? {} : { after }),
+    ...(data.startedIn === true ? { startedIn: true } : {}),
   };
+}
+
+/**
+ * What the agent is told, beside a message, about where its sender started the
+ * client. The path is quoted, so no name in it can start a line of its own.
+ */
+export function startedInLine(folder: string): string {
+  return `[The person started operad in ${JSON.stringify(folder)}. "This folder" in their message means that path. It is not your working directory and gives you no new access.]`;
 }
 
 /**
@@ -1431,6 +1442,7 @@ function replyInbox(
   runId: string,
   skills: ReturnType<typeof readSkills>,
   loadsSkills: boolean,
+  tellsStartedIn: boolean,
 ): ReplyInbox {
   let listener: ((text: string) => boolean | void) | undefined;
   const waiting: string[] = [];
@@ -1446,7 +1458,9 @@ function replyInbox(
       if (takenIds(read.facts).has(id)) return "left";
       const message = read.messages.find((item) => item.id === id);
       if (message === undefined || message.role !== "user") return "left";
-      if (listener(skillMessage(message.text, skills, loadsSkills)) === false) return "left";
+      const text = skillMessage(message.text, skills, loadsSkills);
+      const folder = tellsStartedIn ? message.startedIn : undefined;
+      if (listener(folder === undefined ? text : `${text}\n\n${startedInLine(folder)}`) === false) return "left";
       await takeLocked(ctx.store, ctx.facts, chat, runId, [id], "step:chat/reply", read);
       return "taken";
     });
@@ -1794,7 +1808,7 @@ async function replyOnce(
   // carries text, and its image or file reaches the agent as a first message does.
   const midRun =
     ctx.harnessCapabilities?.(chat.harness)?.takesMessagesMidRun === true
-      ? replyInbox(ctx, object.id, ctx.runId, skills, loadsSkills)
+      ? replyInbox(ctx, object.id, ctx.runId, skills, loadsSkills, live.startedIn === true)
       : undefined;
   const arrived = new Set<string>();
   let stopMidRun: (() => void) | undefined;
@@ -2005,9 +2019,14 @@ async function replyOnce(
   );
   // The first message after `/new` says the earlier record exists and how to read it.
   const pointer = startsAfterNew(read.facts, messages) ? earlierRecordPointer(object.id) : undefined;
+  // The latest folder among these messages. It follows the messages, so a
+  // command a harness reads at the start of one stays there.
+  const folder =
+    live.startedIn === true ? pending.findLast((message) => message.startedIn !== undefined)?.startedIn : undefined;
+  const folderLine = folder === undefined ? undefined : startedInLine(folder);
   const prompt = compactOnly
     ? "compact"
-    : [context, noteText, pointer, briefText, deliveryText, messagePrompt]
+    : [context, noteText, pointer, briefText, deliveryText, messagePrompt, folderLine]
         .filter((part): part is string => part !== undefined && part.length > 0)
         .join("\n\n");
   if (compactAsked) {
