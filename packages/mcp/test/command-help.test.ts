@@ -23,7 +23,7 @@ async function called(plugin: string, verb: string, args: readonly string[] = []
   const module = join(root, "who.ts");
   writeFileSync(
     module,
-    'const ran = () => { throw new Error("ran"); };\nexport default { operadPlugin: 1, name: "who", kind: "domain", version: "0.0.0", commands: [{ name: "ami", args: "", noGrant: true, run: ran }, { name: "rename", args: "<id> edit [--name <name>]", noGrant: true, run: ran }] };\n',
+    'const ran = () => { throw new Error("ran"); };\nexport default { operadPlugin: 1, name: "who", kind: "domain", version: "0.0.0", commands: [{ name: "ami", args: "", agentMayRun: true, run: ran }, { name: "rename", args: "<id> edit [--name <name>]", agentMayRun: true, run: ran }] };\n',
   );
   writeFileSync(
     join(home, "config.json"),

@@ -1826,4 +1826,7 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | T-0898-M20 | packages/engine/src/plugin/registry.ts | an action was given no reader that waits for a model list | `a model list that is only there after a wait (ADR 0030 D10) > is waited for by the owner's add and edit` (`packages/bot/test/routine-agent.test.ts`) |
 | T-0903-M10 | packages/engine/src/plugin/registry.ts | an action's `signedIn` dropped the request for a fresh answer | `the claude sign-in item > done asks claude again past the kept answer, and the item goes once it is signed in` (`packages/bot/test/claude-sign-in.test.ts`) |
 
+| T-0895-M4 | packages/engine/src/plugin/object-facts.ts | a field set to undefined was not recorded as removed (the old code) | `a flow hold that cleared leaves no waiting note in the rebuilt history` (`packages/dev/test/heavy/replay.test.ts`), `object facts hold changes > a field set to undefined is recorded as removed (sqlite)` |
+| T-0895-M5 | packages/engine/src/plugin/validate.ts | a command's `agentMayRun` of any type was accepted | `plugin registry validation > rejects a command agentMayRun that is not a boolean or a function` |
+
 | T-0909-M5 | packages/engine/src/plugin/registry.ts | a `noGrant` function counted as true whatever the arguments | `the command tool > keeps a repository the owner did not let it remove` |

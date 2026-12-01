@@ -1528,12 +1528,13 @@ export interface CommandDefinition {
    */
   readonly stdin?: boolean | ((argv: readonly string[]) => boolean) | undefined;
   /**
-   * True, or a function of the arguments after the verb that returns true, when
-   * an agent may make the call without the owner's grant: it only reads, or it
-   * only proposes what a person then approves. Every other call needs the grant
-   * (ADR 0013 D8). The kernel carries it and reads no meaning into it.
+   * True, or a function of the arguments after the verb that returns true,
+   * when an agent may run the command through operad's tools: it only reads,
+   * what it makes waits for a person, or what it changes is the agent's own.
+   * Absent closes the command to agents (ADR 0013 D7 and D9). The kernel only
+   * carries it.
    */
-  readonly noGrant?: boolean | ((argv: readonly string[]) => boolean) | undefined;
+  readonly agentMayRun?: boolean | ((argv: readonly string[]) => boolean) | undefined;
   readonly run: (
     ctx: CommandContext,
     argv: readonly string[],

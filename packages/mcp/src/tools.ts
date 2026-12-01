@@ -411,6 +411,14 @@ function structuredValue(value: unknown): object {
   return { value };
 }
 
+/** The refusal of a command that is closed to agents, with the line a person types. */
+function agentRefusal(argv: readonly string[]): string {
+  const line = argv
+    .map((word) => (/^[A-Za-z0-9_.:=@%+,/-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`))
+    .join(" ");
+  return `an agent may not run this command, and nothing was changed; ask the person to run it: operad ${line}`;
+}
+
 /** The verbs that ask which verbs there are. */
 const HELP_WORDS: readonly string[] = ["help", "--help", "-h"];
 
@@ -543,7 +551,7 @@ export async function runTool(
         return toolError(`there is no open question "${waitId}" in run "${runId}"`);
       }
       // An agent answers no question of its own accord: every question waits for
-      // the person (ADR 0013 D7). One whose choices are the object's actions
+      // the person (ADR 0013 D8). One whose choices are the object's actions
       // stands for those actions, so the owner's allow list and the action's own
       // confirmation decide; no other answer is recorded.
       const throughAction =
@@ -693,8 +701,11 @@ export async function runTool(
         return { content: [text(`${help}\n`)], structuredContent: { value: help } };
       }
       try {
-        // A call that is not declared free of a grant is listed like an action.
-        if (!context.registry.commandNeedsNoGrant(argv)) {
+        // A call the plugin does not open to agents is refused to an agent
+        // working on an object (ADR 0013 D7); a lead runs it only when the
+        // owner lists it like an action (D9).
+        if (!context.registry.commandOpenToAgents(argv)) {
+          if (context.caller !== undefined) return toolError(agentRefusal(argv));
           const name = `${plugin}:${verb}`;
           const action = actionInfoNamed(context.registry.actions(), name);
           if (!actionMayRun(mcpPolicy(context.mcp), { name, confirm: action?.confirm === true })) {

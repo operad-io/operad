@@ -9,7 +9,7 @@ export default definePlugin({
     {
       name: "show",
       args: "<text>",
-      noGrant: true,
+      agentMayRun: true,
       run(_ctx, argv) {
         return `plugin show: ${argv.join(" ")}`;
       },

@@ -1,6 +1,7 @@
 /**
- * The `command` tool keeps the owner's allow list: a call that changes something
- * no person approves runs only when `mcp.actions` names `<plugin>:<verb>`.
+ * The `command` tool keeps the owner's allow list for a lead: a call a plugin
+ * does not open to agents runs only when `mcp.actions` names `<plugin>:<verb>`.
+ * A chat's agent is refused such a call whatever the list says.
  */
 
 import { afterAll, describe, expect, test } from "bun:test";
@@ -21,7 +22,7 @@ const MEMORY = plugin("memory/src/index.ts");
 const CRON = plugin("source-cron/src/index.ts");
 
 interface Env {
-  readonly repository: string;
+  readonly home: string;
   readonly tools: McpTools;
   command(plugin: string, verb: string, args: readonly string[]): Promise<{ readonly refused: boolean; readonly text: string }>;
 }
@@ -47,7 +48,7 @@ async function withRepository(actions: readonly string[], run: (env: Env) => Pro
   const tools = await openMcpTools({ home, cwd: root });
   try {
     await run({
-      repository,
+      home,
       tools,
       async command(name, verb, args) {
         const result = await tools.call("command", { plugin: name, verb, args: [...args] });
@@ -74,6 +75,20 @@ describe("the command tool", () => {
   test("runs the call once the owner lists the verb", async () => {
     await withRepository(["dev:repo"], async (env) => {
       expect((await env.command("dev", "repo", ["remove", "mine"])).text).toContain("removed mine");
+    });
+  });
+
+  test("opens no closed call to a chat's agent, whatever the owner lists for the lead", async () => {
+    await withRepository(["dev:repo"], async (env) => {
+      const agent = await openMcpTools({ home: env.home, caller: "chat:C-0001" });
+      try {
+        const refused = await agent.call("command", { plugin: "dev", verb: "repo", args: ["remove", "mine"] });
+        expect(refused.isError).toBe(true);
+        expect(refused.content[0]?.text).toContain("an agent may not run this command");
+      } finally {
+        await agent.close();
+      }
+      expect((await env.command("dev", "repo", ["list"])).text).toContain("mine");
     });
   });
 
@@ -127,7 +142,7 @@ describe("the command tool", () => {
     expect(await call(["wipe:all"], ["wipe:all"], "all")).toBe(true);
   });
 
-  test("asks no grant for exactly the shipped calls that read or only propose", async () => {
+  test("asks a lead no grant for exactly the shipped calls that are open to agents", async () => {
     const root = await tempRoot();
     const { home } = await makeHome({ plugins: [CHAT, DEV, MEMORY, BOT, CRON] });
     const config = (await Bun.file(join(home, "config.json")).json()) as { store: { path: string } };
@@ -145,7 +160,7 @@ describe("the command tool", () => {
       "cron routines add", "cron routines edit", "cron routines remove", "cron routines pause", "cron routines resume", "cron routines to-flow",
     ];
     for (const line of [...free, ...kept]) expect(registry.resolveCommand(line.split(" "))?.plugin).toBe(line.split(" ")[0]);
-    expect(free.filter((line) => !registry.commandNeedsNoGrant(line.split(" ")))).toEqual([]);
-    expect(kept.filter((line) => registry.commandNeedsNoGrant(line.split(" ")))).toEqual([]);
+    expect(free.filter((line) => !registry.commandOpenToAgents(line.split(" ")))).toEqual([]);
+    expect(kept.filter((line) => registry.commandOpenToAgents(line.split(" ")))).toEqual([]);
   });
 });

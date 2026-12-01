@@ -892,74 +892,66 @@ export function createBotPlugin() {
     check: checkBot,
     guide: BOT_SETUP_GUIDE,
     actions: [chatAction, setupDevAction, setupAction, chatSetupAction, createAction, loginAction, claudeSignedInAction, ...proposalActions, ...scheduleActions, ...routineActions, ...followUpActions, ...tidyActions],
+    // Open to agents: each proposes, reads, or handles the agent's own follow-ups (ADR 0013 D7).
     commands: [
       {
         name: "skill",
-        // Only proposes, or only answers with steps.
-        noGrant: true,
         args: "<bot> <name> [--from <dir>]",
         stdin: (argv) => !argv.includes("--from"),
+        agentMayRun: true,
         run: runSkillCommand,
       },
       {
         name: "mcp",
-        // Only proposes, or only answers with steps.
-        noGrant: true,
         args: "<bot> <name> [<command> [args...]]",
         // With no command, the pasted entry is on stdin.
         stdin: (argv) => argv.length === 2,
+        agentMayRun: true,
         run: runMcpCommand,
       },
       {
         name: "setting",
-        // Only proposes, or only answers with steps.
-        noGrant: true,
         args: "<bot>",
         stdin: true,
+        agentMayRun: true,
         run: runSettingCommand,
       },
       {
         name: "setup-dev",
-        // Only proposes, or only answers with steps.
-        noGrant: true,
         args: "<bot> <repository directory> [--work-in branch|worktree] [< dev.json]",
         stdin: true,
+        agentMayRun: true,
         run: runSetupDev,
       },
       {
         name: "setup-git",
-        // Only proposes, or only answers with steps.
-        noGrant: true,
         args: "<bot> <folder> [< {gitignore, identity}]",
         stdin: true,
+        agentMayRun: true,
         run: runSetupGit,
       },
       {
         name: "setup",
-        // Only proposes, or only answers with steps.
-        noGrant: true,
         args: "<bot> <plugin> [target]",
+        agentMayRun: true,
         run: runSetup,
       },
       {
         name: "schedule",
-        // Only proposes, or only answers with steps.
-        noGrant: true,
         args: "<bot> add|edit|remove <name> [--words <text>] [--schedule <cron>] [--prompt <text>] [--agent <agent>] [--model <model>] [--effort <effort>]",
+        agentMayRun: true,
         run: runScheduleCommand,
       },
       {
         name: "follow-up",
-        // The agent's own reminders: setting and canceling are no proposal (ADR 0030).
-        noGrant: true,
         args: "<chat> --at <time> --do <one sentence>",
+        agentMayRun: true,
         run: runFollowUpCommand,
       },
       {
         name: "follow-ups",
-        // The agent's own reminders: setting and canceling are no proposal (ADR 0030).
-        noGrant: true,
         args: "<chat> [--cancel <id>]",
+        agentMayRun: true,
         run: runFollowUpsCommand,
       },
     ],

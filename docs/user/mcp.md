@@ -25,7 +25,7 @@ It is deliberately limited. It never starts a step and never takes an owner deci
 
 1. The client starts `operad mcp` from an entry in `.mcp.json` ([Setting it up](#setting-it-up)). The server reads the home named by `$OPERAD_HOME`, or `~/.operad`, and speaks JSON-RPC on stdio ([Transport](#transport)).
 2. The client sends `initialize`, then calls tools. The read tools (`types`, `list`, `show`, `section`, `pending`, `running`, `history`) return the same data as the matching commands and `/v1` calls ([Tools](#tools)).
-3. `command` runs a plugin verb as `operad <plugin> <verb>` would, with `input` standing in for stdin; a call that changes something no person approves needs [your grant](#command). `act` runs an action through the same path as `POST /v1/act`, recorded with the actor `{ "via": "mcp", "id": "lead" }`.
+3. `command` runs a plugin verb as `operad <plugin> <verb>` would, with `input` standing in for stdin; a call its plugin does not open to agents is refused to a chat's agent and needs [your grant](#command) from a lead. `act` runs an action through the same path as `POST /v1/act`, recorded with the actor `{ "via": "mcp", "id": "lead" }`.
 4. Before `act` runs anything, the server checks [`mcp.actions`](#lead-permissions) from `config.json`. An action not listed is refused with a message that says the owner runs it. An action that asks to confirm also needs `mcp.confirmActions`. `show` lists the refused actions under `ownerActions`, so the lead can tell you what to run.
 5. `answer` never answers a question for you. Only when every choice of a question is also an action on its object does it run that action, under the same allow list and confirmation as `act`; every other question waits for you.
 6. A malformed request gets a JSON-RPC error; a refusal from the data itself comes back as a normal result with `"isError": true` ([Errors](#errors)).
@@ -509,24 +509,33 @@ or, for a plugin that declares none, the plugins that do. The verb `help` (also
 without an error, and `--help` or `-h` as a declared verb's only argument answers
 its line without running it.
 
-A call runs without a grant only when it reads, or only proposes what you then
-approve:
+Which calls run depends on who calls. Each command says which of its uses are
+open to agents: the ones that read, and the ones that make something that waits
+for your approval.
 
-| Plugin | Calls that need no grant |
-|---|---|
-| `dev` | `repo list`, `plan add`, `task add` (a new plan or task waits for you), `reruns` |
-| `memory` | `search`, `read`, `propose` |
-| `cron` | `routines list` |
-| `bot` | `skill`, `mcp`, `setting`, `schedule`, `setup`, `setup-dev`, `setup-git` (each proposes or answers with steps), `follow-up`, `follow-ups` (the agent's own reminders) |
+| Plugin | Open to agents | Closed |
+|---|---|---|
+| `dev` | `repo list`, `plan add`, `task add` (a new plan or task waits for you), `reruns` | `repo add`, `repo remove`, `task edit`, `task update`, `start` |
+| `bot` | `skill`, `mcp`, `setting`, `schedule`, `setup-dev`, `setup-git` (each a proposal), `setup`, `follow-up` and `follow-ups` (a chat's agent sets and cancels in its own chat only) | none |
+| `memory` | `search`, `read`, `propose` | `score` |
+| `cron` | `routines list` | every other use of `routines` |
 
-Every other call, such as `dev repo remove`, `dev repo add`, `dev task update`,
-`dev start`, `memory score` or `cron routines add`, is refused unless
-`mcp.actions` names `<plugin>:<verb>`, such as `dev:repo`. The name grants every
-call of that verb: `dev:repo` allows both `repo add` and `repo remove`. When an
-action of the same name asks to confirm, `mcp.confirmActions` must name it too.
-A plugin of your own declares its free calls with the command's `noGrant`
-field; without it, each of its calls needs the grant. The command line asks no
-grant. These rules hold for a chat agent's tools too.
+An agent that operad gave these tools while it works on a chat or another object
+runs only the open calls, at every [access level](access.md), whatever
+`mcp.actions` lists. Anything else, a command of another plugin that does not
+open itself to agents included, is refused and changes nothing. The tool error
+gives the command line for you to run.
+
+A lead, whose `operad mcp` serves no object, runs the open calls too. Any other
+call is refused unless `mcp.actions` names `<plugin>:<verb>`, such as
+`dev:repo`. The name grants every closed use of that verb: `dev:repo` allows both
+`repo add` and `repo remove`. When an action of the same name asks to confirm,
+`mcp.confirmActions` must name it too.
+
+A plugin of your own opens its calls with the command's `agentMayRun` field;
+without it, agents run none of them and a lead needs the grant. The command line
+asks no grant. None of this covers an agent's own shell: a shell command,
+`operad` among them, follows the access level.
 
 ### `act`
 

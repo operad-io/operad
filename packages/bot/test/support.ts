@@ -171,10 +171,12 @@ export async function rig(
         params: null,
       });
     },
-    async command(plugin: string, verb: string, args: readonly string[], input = ""): Promise<unknown> {
+    /** `caller` is the object whose agent runs the command; without it a person does. */
+    async command(plugin: string, verb: string, args: readonly string[], input = "", caller?: string): Promise<unknown> {
       const run = await registry.runCommand([plugin, verb, ...args], {
         cwd: root,
         input,
+        ...(caller === undefined ? {} : { caller }),
       });
       if (run === undefined) throw new Error(`no command ${plugin} ${verb}`);
       return run.value;

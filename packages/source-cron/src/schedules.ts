@@ -480,8 +480,8 @@ export function scheduledCommand(
   const now = options.now ?? Date.now;
   return {
     name: "routines",
-    noGrant: (argv) => argv[0] === "list",
     args: "list [--json] | add (--flow <flow> [--params <json>] | --command <line> [--cwd <dir>]) --schedule <expression> [--object <id>] [--mode <mode>] | edit <id> [--flow <flow>] [--schedule <expression>] [--params <json>] [--object <id>] [--mode <mode>] | to-flow <id> [--name <name>] | pause <id> | resume <id> | remove <id>",
+    agentMayRun: (argv) => argv[0] === "list",
     async run(ctx, argv) {
       const [sub, ...rest] = argv;
       if (sub === undefined || sub === "help") {

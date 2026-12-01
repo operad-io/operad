@@ -1926,29 +1926,28 @@ export class PluginRegistry {
 
   /** True when the command a CLI verb resolves to takes stdin with these arguments. */
   commandTakesStdin(argv: readonly string[]): boolean {
-    const resolved = this.resolveCommand(argv);
-    if (resolved === undefined) return false;
-    const command = this.byName
-      .get(resolved.plugin)
-      ?.commands.find((item) => item.name === resolved.command);
-    const stdin = command?.stdin;
-    return (typeof stdin === "function" ? stdin(resolved.argv) : stdin) === true;
+    const found = this.declaringCommand(argv);
+    const stdin = found?.command.stdin;
+    return (typeof stdin === "function" ? stdin(found?.argv ?? []) : stdin) === true;
   }
 
-  /**
-   * True when the command a CLI verb resolves to says these arguments need no
-   * grant. A command that says nothing, or whose answer is not `true`, needs
-   * one. What the command's own function throws reaches the caller.
-   */
-  commandNeedsNoGrant(argv: readonly string[]): boolean {
+  /** True when the command a CLI verb resolves to is open to agents with these arguments. */
+  commandOpenToAgents(argv: readonly string[]): boolean {
+    const found = this.declaringCommand(argv);
+    const open = found?.command.agentMayRun;
+    return (typeof open === "function" ? open(found?.argv ?? []) : open) === true;
+  }
+
+  /** The command a CLI verb resolves to and the arguments after the verb. */
+  private declaringCommand(
+    argv: readonly string[],
+  ): { readonly command: CommandDefinition; readonly argv: readonly string[] } | undefined {
     const resolved = this.resolveCommand(argv);
-    if (resolved === undefined) return false;
+    if (resolved === undefined) return undefined;
     const command = this.byName
       .get(resolved.plugin)
       ?.commands.find((item) => item.name === resolved.command);
-    const noGrant = command?.noGrant;
-    if (typeof noGrant !== "function") return noGrant === true;
-    return noGrant(resolved.argv) === true;
+    return command === undefined ? undefined : { command, argv: resolved.argv };
   }
 
   /** Resolves and runs a CLI verb. Returns undefined when none matches. */
