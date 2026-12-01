@@ -80,10 +80,10 @@ async function freshHome(agents: Readonly<Record<string, string>>, prepare: (hom
   prepare(home);
   // pi's install fails here, but a first install still writes in the cache
   // directory: this one is the test's own, not the machine's.
-  const cache = join(root, "bun-cache");
+  const cache = join(bunHome, "cache");
   const env = {
     // A registry that cannot answer: a home with no pi downloads nothing, as offline.
-    ...testEnv({ PATH: `${bin}:/usr/bin:/bin`, HOME: root, BUN_CONFIG_REGISTRY: "http://127.0.0.1:9/" }),
+    ...testEnv({ PATH: `${bin}:/usr/bin:/bin`, HOME: bunHome, BUN_CONFIG_REGISTRY: "http://127.0.0.1:9/" }),
     OPERAD_HOME: home,
     // A worker's temporary files are under the test's root, removed with it.
     TMPDIR: join(root, "tmp"),
