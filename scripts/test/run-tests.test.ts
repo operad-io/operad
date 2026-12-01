@@ -32,6 +32,8 @@ function repository(failing = false): { root: string; times: string } {
     mkdirSync(join(root, "scripts"), { recursive: true });
     copyFileSync(join(import.meta.dir, "..", file), join(root, "scripts", file));
   }
+  mkdirSync(join(root, "scripts", "test"), { recursive: true });
+  copyFileSync(join(import.meta.dir, "per-file-tmpdir.ts"), join(root, "scripts", "test", "per-file-tmpdir.ts"));
   write(root, "packages/a/package.json", JSON.stringify({ name: "@operad-io/a" }));
   write(
     root,
@@ -312,6 +314,7 @@ test("leaves a directory", () => { mkdirSync(join(tmpdir(), "operad-leftover-abc
     expect(code).not.toBe(0);
     expect(out).toContain("the tests left");
     expect(out).toContain("entries in the temporary directory");
+    expect(out).toContain("packages/a/test/leak.test.ts left");
     expect(out).toContain("operad-leftover");
   });
 

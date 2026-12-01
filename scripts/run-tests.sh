@@ -25,8 +25,9 @@
 #
 # The run has a temporary directory of its own (TMPDIR, a new ort.XXXXXX under
 # the caller's), which is removed when the script ends, also after a failure or
-# a stop. A test removes what it makes there: when anything is left after the
-# steps, the run names it and fails. Only a SIGKILL of the script leaves the
+# a stop. Each test file gets a folder there named after the file. A test removes
+# what it makes: when anything is left after the steps, the run names the test
+# file and its entries and fails. Only a SIGKILL of the script leaves the
 # directory behind, as that one entry.
 #
 # Every run ends its output with the ten slowest tests of the run (file, test,
@@ -39,6 +40,7 @@
 # which prints the median, the fastest and the number of runs).
 set -uo pipefail
 cd "$(dirname "$0")/.."
+preload="$PWD/scripts/test/per-file-tmpdir.ts"
 parallel=${OPERAD_TEST_PARALLEL:-2}
 heavy_parallel=${OPERAD_TEST_HEAVY_PARALLEL:-8}
 overlap=${OPERAD_TEST_OVERLAP:-1}
@@ -178,19 +180,24 @@ step() {
   shift
   began=$(date +%s)
   : >"$reports/active-$name"
-  bun test --timeout 30000 --reporter=junit --reporter-outfile="$reports/$name.xml" "$@" || code=1
+  bun test --preload "$preload" --timeout 30000 --reporter=junit --reporter-outfile="$reports/$name.xml" "$@" || code=1
   rm -f "$reports/active-$name"
   steps="$steps $name=$(($(date +%s) - began))"
   count=$(sed -n 's/^<testsuites [^>]*tests="\([0-9]*\)".*/\1/p' "$reports/$name.xml" 2>/dev/null | head -n 1)
   tests=$((tests + ${count:-0}))
 }
 # From here on, what a test makes in the temporary directory is in this one.
+# Each test file gets a folder of its own, named after the file, so a leftover
+# names the test that made it.
 export TMPDIR="$scratch"
+tests_root="$scratch/files"
+mkdir -p "$tests_root"
+export OPERAD_TEST_TMPDIR_ROOT="$tests_root"
 if [ ${#heavy[@]} -gt 0 ] && [ "$overlap" = 1 ]; then
   (
     began=$(date +%s)
     : >"$reports/active-heavy"
-    bun test --timeout 30000 --reporter=junit --reporter-outfile="$reports/heavy.xml" --parallel="$heavy_parallel" "${heavy[@]}" >"$reports/heavy.out" 2>&1
+    bun test --preload "$preload" --timeout 30000 --reporter=junit --reporter-outfile="$reports/heavy.xml" --parallel="$heavy_parallel" "${heavy[@]}" >"$reports/heavy.out" 2>&1
     status=$?
     rm -f "$reports/active-heavy"
     echo "$status" >"$reports/heavy.code"
@@ -218,11 +225,26 @@ fi
 total=$(($(date +%s) - started))
 bun scripts/slowest-tests.ts "$reports"/*.xml || true
 # Checked after the last bun process of the run, so nothing is still to be made.
-left=$(ls -A "$scratch")
-if [ -n "$left" ]; then
+left_total=0
+while IFS= read -r directory; do
+  entries=$(ls -A "$directory" 2>/dev/null)
+  [ -n "$entries" ] || continue
+  count=$(printf '%s\n' "$entries" | wc -l | tr -d ' ')
+  left_total=$((left_total + count))
+  file=${directory#"$tests_root"/}
+  echo "run-tests: $file left $count entries in its temporary directory; a test removes what it makes. By name, without the random end:" >&2
+  printf '%s\n' "$entries" | sed -E 's/[-.][A-Za-z0-9]{6}$//; s/-[0-9]+$//' | sort | uniq -c | sort -rn >&2
+done < <(find "$tests_root" -mindepth 1 -type d -name '*.test.ts' -print)
+others=$(find "$scratch" -mindepth 1 -maxdepth 1 ! -name files -print 2>/dev/null)
+if [ -n "$others" ]; then
+  count=$(printf '%s\n' "$others" | wc -l | tr -d ' ')
+  left_total=$((left_total + count))
+  echo "run-tests: entries outside a test file's temporary directory; a test removes what it makes:" >&2
+  printf '%s\n' "$others" | sed -E 's/[-.][A-Za-z0-9]{6}$//; s/-[0-9]+$//' | sort | uniq -c | sort -rn >&2
+fi
+if [ "$left_total" -gt 0 ]; then
   code=1
-  echo "run-tests: the tests left $(printf '%s\n' "$left" | wc -l | tr -d ' ') entries in the temporary directory; a test removes what it makes. By name, without the random end:" >&2
-  printf '%s\n' "$left" | sed -E 's/[-.][A-Za-z0-9]{6}$//; s/-[0-9]+$//' | sort | uniq -c | sort -rn >&2
+  echo "run-tests: the tests left $left_total entries in the temporary directory; a test removes what it makes." >&2
 fi
 if [ $# -eq 0 ]; then
   commit=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)
