@@ -8,8 +8,8 @@ the plugin that opens a chat gives every field (`createChat`).
 
 A chat has a parent (a full object id), an agent (the name of a harness plugin,
 changed with `chat:agent`), a working directory, an access profile, skills, a
-title, one session reference per agent it has used (never shown), bound
-channels, and whether it is closed. Its ids are `C-0001` upward. Messages are not fields: each
+title, one session reference per agent it has used and the cursor of each of
+those sessions (both never shown), bound channels, and whether it is closed. Its ids are `C-0001` upward. Messages are not fields: each
 is a `chat.message` fact on the chat (who, when, text, attachment paths, the
 source and its reference). An assistant message also names the messages it answers
 (`replyTo`), the run it belongs to (`runId`), the session after it and, when its
@@ -222,6 +222,8 @@ reported a number and others did not, a session total is marked partial.
 Changes the agent the chat's next reply uses, typed as `/agent <name>`. The value is one of the loaded harness plugins; a repository chat offers only those that can carry its access level. A closed chat does not offer it, and a change to the agent already in force is a no-op. A `chat.agent` fact records who changed it, from what and to what. The model and effort go back to the new agent's defaults.
 
 The next reply starts a new session of the new agent. Its starting text is the transcript of the session in force since the latest `/new`, with each message labelled and the current unanswered messages left to the prompt; the chat's own session starting text comes first. When the transcript is over half the new agent's model window, or the window is unknown, the earlier agent makes the same brief `/new <goal>` makes instead. What the earlier agent read through its tools is not in the transcript. The chat keeps the earlier agent's session reference, one per agent it has used. A reply being written finishes on the agent that started it, and its `chat.run` fact names that agent so its log stays readable.
+
+Switching back to an agent the chat used before resumes that agent's own session (`resumeSession`) and sends it only the chat's messages and replies after that session's cursor: the id of the last message it has seen, which follows each of its replies. When that gap is over half of that agent's model window, or the window is unknown, or the harness answers `session_missing`, the change starts a new session as above, and a chat with no cursor for that agent starts a new session too; no chat is migrated. `/new` drops the current agent's cursor with its session reference.
 
 ## `chat:model <chat> --model <name>`
 

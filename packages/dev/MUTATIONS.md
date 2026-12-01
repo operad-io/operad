@@ -1941,3 +1941,12 @@ the row fields.
 | FACTS-M36 | packages/dev/src/content-facts.ts | the Answer section kept an attempt's answer after it was cleared | `folding a task's facts > the answers are each attempt's last, and a cleared one is gone` (`packages/dev/test/content-facts.test.ts`) |
 | FACTS-M37 | packages/dev/src/views.ts | the Review section left out the rounds its review facts recorded | `the sections that read a task's history > a task written now renders as the readers rendered it before content facts` (`packages/dev/test/heavy/content-facts-readers.test.ts`) |
 | FACTS-M38 | packages/dev/src/index.ts | the task type did not declare its content facts | `the task type declares taskContentFacts` (`packages/dev/test/task-puts.test.ts`) |
+
+## T-0935 — a rerun keeps a leftover failure
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0935-M1 | packages/dev/src/rerun.ts | a run with no failed test names dropped the leftover and returned the command's ordinary exit failure | `a check that leaves entries in its temporary directory > only a leftover fails with the run-tests line and is not rerun` (`packages/dev/test/rerun.test.ts`) |
+| T-0935-M2 | packages/dev/src/rerun.ts | a whole-list rerun ignored the leftover and ran the command a second time | `a check that leaves entries in its temporary directory > a whole-list rerun does not rerun a run that left a leftover` (`packages/dev/test/rerun.test.ts`) |
+| T-0935-M3 | packages/dev/src/rerun.ts | a failed test that passed alone replaced the leftover failure with a pass | `a check that leaves entries in its temporary directory > a failed test that passes alone still leaves the check failed for the leftover` (`packages/dev/test/rerun.test.ts`) |
+| T-0935-M4 | packages/dev/src/rerun.ts | a failed test with no leftover was not rerun alone | `a check that leaves entries in its temporary directory > only a failed test that passes alone is still rerun-passed`, and the two `a failed test that fails again when run alone` rerun tests (`packages/dev/test/rerun.test.ts`) |

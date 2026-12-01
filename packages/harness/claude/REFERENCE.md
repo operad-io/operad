@@ -137,7 +137,7 @@ One JSON object per line, flushed per line, each with a `type`:
 | `sessionId` | string or null | claude's `session_id`; its file is in `~/.claude/projects/`, and `claude --resume <id>` continues it |
 | `usage` | `{input, output, cache_read, cache_write}` | the result's four counters (`cache_creation_input_tokens` is `cache_write`); `{}` when there was no result |
 | `context` | `{used, window?}` | the last assistant message's input plus cache read and cache write, and the step's model's window when claude's model list gives one |
-| `cost` | `{micros, quality}` or null | `round(total_cost_usd × 1e6)`; `quality` is `estimated` with a subscription login (an API-price figure, not a charge) and `exact` otherwise |
+| `cost` | `{micros, quality}` or null | the cost of this turn: claude's cumulative `total_cost_usd` (`round(× 1e6)`) minus what the session had spent before it, read from the session transcript's `cost-state` on a resume and from the previous result in a kept session; `quality` is `estimated` with a subscription login (an API-price figure, not a charge) and `exact` otherwise |
 | `finalMessage` | string or null | the result's `result` text |
 | `model` | string or null | the first key of the result's `modelUsage` |
 | `reason` | string | on `failed`: `invalid_input`, `session_missing` (claude has no such session) or `model_error` (also: claude is not installed, or it ended with no result) |
