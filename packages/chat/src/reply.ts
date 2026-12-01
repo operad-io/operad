@@ -240,7 +240,7 @@ async function nameSegment(
             prompt: `${TITLE_PROMPT}\n\nQuestion:\n${due.question.slice(0, TITLE_SOURCE_CHARS)}\n\nAnswer:\n${due.answer.slice(0, TITLE_SOURCE_CHARS)}`,
             cwd: live.cwd,
             ...(model === undefined ? {} : { args: ["--model", model] }),
-            operadTools: { home: ctx.home },
+            operadTools: { home: ctx.home, caller: `${object.type}:${object.id}` },
           },
           {
             runId: `${ctx.runId}.title`,
@@ -332,7 +332,7 @@ async function makeBrief(
                   ],
                 }),
             ...(effort === undefined ? {} : { effort }),
-            operadTools: { home: ctx.home },
+            operadTools: { home: ctx.home, caller: `${object.type}:${object.id}` },
             resumeSession: due.from,
           },
           {
