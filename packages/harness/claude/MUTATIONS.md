@@ -456,3 +456,10 @@ setup it depends on, in the order they were recorded. The root
 | T-0916-M9 | packages/harness/claude/src/worker.ts | claude on Windows started through the `sh` sentinel instead of a job the launcher joins | `claude on Windows starts through the launcher in a job and the job closes when claude exits` (`packages/harness/claude/test/windows-watch.test.ts`) |
 | T-0916-M10 | packages/harness/claude/src/worker.ts | a kill asked of the process claude was handed signalled the launcher instead of ending its job | `a kill asked of the process claude was handed ends its job` (`packages/harness/claude/test/windows-watch.test.ts`) |
 | T-0937-M3 | packages/harness/claude/test/windows-watch.test.ts | the test no longer told its stub claude to leave, which its wait for the stub's exit must catch before the root is removed | `a kill asked of the process claude was handed ends its job` (`packages/harness/claude/test/windows-watch.test.ts`) |
+
+## T-0940 — a chat counts each claude turn once
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0940-M1 | packages/harness/claude/src/worker.ts | the result reported claude's cumulative `total_cost_usd` as the turn's cost | `a resumed claude session reports each turn, so its chat costs $0.25, not $0.35` (`packages/chat/test/claude-cost.test.ts`) and `a resumed session reports this turn's cost, not the session's saved total` (`packages/harness/claude/test/heavy/protocol.test.ts`) |
+| T-0940-M2 | packages/harness/claude/src/worker.ts | a running total that started again after /clear was taken for a crash total, so the turn cost 0 | `a running total that starts again after /clear still adds that turn` (`packages/chat/test/claude-cost.test.ts`) |

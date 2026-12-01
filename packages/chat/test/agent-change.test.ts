@@ -17,7 +17,7 @@ import {
   type Command,
   type Delivery,
 } from "../src/index.ts";
-import { cleanupRoots, fakeHarness, reply, rig, type Call } from "./support.ts";
+import { cleanupRoots, fakeHarness, reply, rig, type Call, type Script } from "./support.ts";
 
 afterAll(cleanupRoots);
 
@@ -38,8 +38,8 @@ const CLAUDE_EFFORTS = { list: ["low", "high"], default: "high", flag: "--effort
 
 type Rig = Awaited<ReturnType<typeof rig>>;
 
-function claude(script: () => PluginStepResult, calls: Call[], models: HarnessModels = CLAUDE_MODELS) {
-  return fakeHarness("claude", () => script(), calls, models, CLAUDE_EFFORTS);
+function claude(script: Script, calls: Call[], models: HarnessModels = CLAUDE_MODELS) {
+  return fakeHarness("claude", script, calls, models, CLAUDE_EFFORTS);
 }
 
 async function act(r: Rig, chat: string, agent: string) {
@@ -585,5 +585,157 @@ describe("chat:agent", () => {
     await r.round(chat);
     expect(r.calls[0]?.params.resumeSession).toBe("old-session");
     expect(chatData((await r.store.get(CHAT_TYPE, chat))?.data ?? {}).session).toEqual({ pi: "new-session" });
+  });
+
+  test("switching back to pi resumes pi's own session with only the messages after its cursor", async () => {
+    const claudeCalls: Call[] = [];
+    const r = await rig(() => reply("pi answer", "p-1"), PI_MODELS, PI_EFFORTS, "pi", [
+      claude(() => reply("claude answer", "c-1"), claudeCalls),
+    ]);
+    const chat = await r.chat({ model: "p", effort: "low", effortDefault: "low" });
+    await r.say(chat, "one");
+    await r.round(chat);
+    const piReply = readChat(r.store, chat).messages.findLast((message) => message.role === "assistant");
+    if (piReply === undefined) throw new Error("no pi reply");
+    expect(chatData((await r.store.get(CHAT_TYPE, chat))?.data ?? {}).cursor).toEqual({ pi: piReply.id });
+
+    await act(r, chat, "claude");
+    await r.say(chat, "two");
+    await r.round(chat);
+    const claudeReply = readChat(r.store, chat).messages.findLast((message) => message.role === "assistant");
+    if (claudeReply === undefined) throw new Error("no claude reply");
+
+    await act(r, chat, "pi");
+    await r.say(chat, "three");
+    expect((await r.round(chat)).result).toBe("done");
+
+    expect(r.calls).toHaveLength(2);
+    expect(r.calls[1]?.params.resumeSession).toBe("p-1");
+    const prompt = String(r.calls[1]?.params.prompt);
+    expect(prompt).toContain("[Earlier conversation in this chat]");
+    expect(prompt).toContain("Person:\ntwo");
+    expect(prompt).toContain("Assistant:\nclaude answer");
+    expect(prompt).toContain("three");
+    expect(prompt).not.toContain("Person:\none");
+    expect(prompt).not.toContain("pi answer");
+
+    const data = chatData((await r.store.get(CHAT_TYPE, chat))?.data ?? {});
+    expect(data.session).toEqual({ pi: "p-1", claude: "c-1" });
+    const secondPiReply = readChat(r.store, chat).messages.findLast(
+      (message) => message.role === "assistant" && message.from.via === "pi",
+    );
+    if (secondPiReply === undefined) throw new Error("no second pi reply");
+    expect(data.cursor).toEqual({ pi: secondPiReply.id, claude: claudeReply.id });
+  });
+
+  test("a cursor gap over half the agent's window starts a new session instead", async () => {
+    const claudeCalls: Call[] = [];
+    const long = "a".repeat(200_001);
+    let piCalls = 0;
+    const r = await rig(
+      () => {
+        piCalls += 1;
+        return reply("pi answer", `p-${piCalls}`);
+      },
+      PI_MODELS,
+      PI_EFFORTS,
+      "pi",
+      [
+        claude(
+          (_ctx, call) =>
+            String(call.params.prompt).includes("Write a short brief")
+              ? { result: "done", data: { finalMessage: "BRIEF", sessionId: "c-1" } }
+              : reply("claude answer", "c-1"),
+          claudeCalls,
+        ),
+      ],
+    );
+    const chat = await r.chat({ model: "p", effort: "low", effortDefault: "low" });
+    await r.say(chat, "one");
+    await r.round(chat);
+    await act(r, chat, "claude");
+    await r.say(chat, long);
+    await r.round(chat);
+
+    await act(r, chat, "pi");
+    await r.say(chat, "back");
+    expect((await r.round(chat)).result).toBe("done");
+
+    // pi does not resume its own session; claude writes the brief the new one starts with.
+    expect(r.calls).toHaveLength(2);
+    expect(r.calls[1]?.params.resumeSession).toBeUndefined();
+    const prompt = String(r.calls[1]?.params.prompt);
+    expect(prompt).toContain("Brief of the earlier session");
+    expect(prompt).toContain("BRIEF");
+    expect(prompt).not.toContain(long);
+    expect(claudeCalls[1]?.params.resumeSession).toBe("c-1");
+    expect(chatData((await r.store.get(CHAT_TYPE, chat))?.data ?? {}).session).toEqual({ pi: "p-2", claude: "c-1" });
+  });
+
+  test("a session the harness cannot resume starts a new one", async () => {
+    const claudeCalls: Call[] = [];
+    let piCalls = 0;
+    const r = await rig(
+      (_ctx, call) => {
+        piCalls += 1;
+        return call.params.resumeSession === "p-1"
+          ? { result: "failed", data: { reason: "session_missing", message: "No conversation found with session ID: p-1" } }
+          : reply("pi answer", piCalls === 1 ? "p-1" : "p-2");
+      },
+      PI_MODELS,
+      PI_EFFORTS,
+      "pi",
+      [claude(() => reply("claude answer", "c-1"), claudeCalls)],
+    );
+    const chat = await r.chat({ model: "p", effort: "low", effortDefault: "low" });
+    await r.say(chat, "one");
+    await r.round(chat);
+    await act(r, chat, "claude");
+    await r.say(chat, "two");
+    await r.round(chat);
+
+    await act(r, chat, "pi");
+    await r.say(chat, "three");
+    expect((await r.round(chat)).result).toBe("more");
+    expect((await r.round(chat)).result).toBe("done");
+
+    expect(piCalls).toBe(3);
+    expect(r.calls[1]?.params.resumeSession).toBe("p-1");
+    expect(r.calls[2]?.params.resumeSession).toBeUndefined();
+    const prompt = String(r.calls[2]?.params.prompt);
+    expect(prompt).toContain("Person:\ntwo");
+    expect(prompt).toContain("Assistant:\nclaude answer");
+    expect(chatData((await r.store.get(CHAT_TYPE, chat))?.data ?? {}).session).toEqual({ pi: "p-2", claude: "c-1" });
+  });
+
+  test("a chat with no cursor starts a new session when the agent changes back", async () => {
+    const claudeCalls: Call[] = [];
+    const r = await rig(() => reply("pi answer", "p-1"), PI_MODELS, PI_EFFORTS, "pi", [
+      claude(() => reply("claude answer", "c-1"), claudeCalls),
+    ]);
+    const chat = await r.chat({ model: "p", effort: "low", effortDefault: "low" });
+    await r.say(chat, "one");
+    await r.round(chat);
+    await act(r, chat, "claude");
+    await r.say(chat, "two");
+    await r.round(chat);
+
+    // A chat switched before cursors existed: its session reference has no cursor.
+    const stored = await r.store.get(CHAT_TYPE, chat);
+    if (stored === undefined) throw new Error("no chat");
+    const { cursor: _cursor, ...withoutCursor } = stored.data;
+    await r.store.put(CHAT_TYPE, chat, withoutCursor, "test");
+
+    await act(r, chat, "pi");
+    await r.say(chat, "three");
+    expect((await r.round(chat)).result).toBe("done");
+
+    expect(r.calls).toHaveLength(2);
+    expect(r.calls[1]?.params.resumeSession).toBeUndefined();
+    const prompt = String(r.calls[1]?.params.prompt);
+    expect(prompt).toContain("Person:\ntwo");
+    expect(prompt).toContain("Assistant:\nclaude answer");
+    expect(prompt).toContain("Person:\none");
+    expect(prompt).toContain("Assistant:\npi answer");
   });
 });
