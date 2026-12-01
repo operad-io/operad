@@ -1,5 +1,15 @@
 # Scripts
 
+## Checking Windows Job Objects
+
+`windows-job-spike.ts` runs on Windows only. It checks that a Job Object made
+through `bun:ffi` holds a spawned tree and ends it (ADR 0041), prints one `ok`
+or `FAIL` line per fact and exits 1 when any fails.
+
+```sh
+bun scripts/windows-job-spike.ts
+```
+
 ## Benchmarking `serve`
 
 `bench-serve.ts` runs one fixed load scenario against a serve built from any
