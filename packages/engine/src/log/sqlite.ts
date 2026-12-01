@@ -38,11 +38,12 @@ import {
   enableWal,
   resolveSubscriptionWatch,
   setBusyTimeout,
+  setPageCache,
   writeImmediate,
   type ImmediateWriter,
   type SubscriptionWatch,
 } from "../platform/index.ts";
-import { hasTable, readSchemaVersion } from "../platform/sqlite-schema.ts";
+import { hasIndex, hasTable, readSchemaVersion } from "../platform/sqlite-schema.ts";
 import type {
   AppendResult,
   Fact,
@@ -237,16 +238,6 @@ function tableColumns(database: Database, table: string): TableColumn[] {
   }
 }
 
-function hasIndex(database: Database, index: string): boolean {
-  return (
-    database
-      .query<{ name: string }, [string]>(
-        "SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?",
-      )
-      .get(index) !== null
-  );
-}
-
 /** True for a store written before trigger inputs could be global. */
 function inputsNeedMigration(database: Database): boolean {
   const column = tableColumns(database, "inputs").find((item) => item.name === "run_id");
@@ -294,6 +285,7 @@ function ensureDirectory(path: string): void {
 
 function configure(database: Database): void {
   setBusyTimeout(database);
+  setPageCache(database);
   database.run("PRAGMA synchronous = FULL");
   database.run("PRAGMA foreign_keys = ON");
   enableWal(database);

@@ -263,7 +263,7 @@ describe("dev:chat", () => {
       channels: [],
     });
     expect((chat.data.access as Record<string, unknown>).readOnly).toBe(true);
-    expect(chat.data.session).toBeNull();
+    expect(chat.data.session).toBeUndefined();
     // It shows under the repository.
     const row = r.registry.viewsFor("chat")?.views.row(chat);
     expect(row?.parent).toBe("repo:repository");

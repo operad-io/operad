@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { commitChanges } from "../src/commit.ts";
-import { ensureRepository, memoryGit } from "../src/memory.ts";
+import { ensureRepository, memoryGit, memoryGitStartOptions } from "../src/memory.ts";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -34,6 +34,10 @@ async function repository() {
 }
 
 describe("operad's git calls in a memory directory", () => {
+  test("a git process opens no console window on Windows", () => {
+    expect(memoryGitStartOptions({}).windowsHide).toBe(true);
+  });
+
   test("a file monitor written into the repository's settings does not run", async () => {
     const r = await repository();
     r.set("core.fsmonitor", r.script("monitor"));

@@ -12,9 +12,9 @@
  */
 
 import { spawn, type ChildProcess, type StdioOptions } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { devNull, tmpdir } from "node:os";
-import { join, posix, win32 } from "node:path";
+import { basename, dirname, join, posix, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   findGit,
@@ -28,6 +28,7 @@ import {
   type JobHandle,
   type JobKernel,
 } from "./job-object.ts";
+import { watchDirectory } from "./watch.ts";
 
 /** The launcher that joins the job before it starts the program. */
 export const WINDOWS_LAUNCHER = fileURLToPath(
@@ -140,7 +141,13 @@ function startLauncher(options: LauncherOptions): WindowsTree {
     if (job !== undefined) kernel.close(job);
     throw new Error("the launcher did not start");
   }
-  rememberJobTree({ name: job === undefined ? "" : name, pid: child.pid, job });
+  rememberJobTree({
+    name: job === undefined ? "" : name,
+    pid: child.pid,
+    job,
+    // A plain launcher exits with its program; its pid may then be another's.
+    launcherLive: () => child.exitCode === null && child.signalCode === null,
+  });
   return { child, name, job };
 }
 
@@ -228,19 +235,14 @@ export function startWindowsProgram(options: WindowsProgramOptions): WindowsTree
     rmSync(dir, { recursive: true, force: true });
     throw error;
   }
+  const stopNotice = watchLauncherNotice(noticePath, warn);
   // An exiting launcher is gone even if the caller keeps its stdio open; clean
   // then too, so the temporary directory does not wait for a later close event.
   let finished = false;
   const finish = (): void => {
     if (finished) return;
     finished = true;
-    try {
-      if (readFileSync(noticePath, "utf8").trim() === "fallback") {
-        warn(WINDOWS_NO_JOB_NOTICE);
-      }
-    } catch {
-      // No notice: the launcher joined its job, or never got that far.
-    }
+    stopNotice();
     rmSync(dir, { recursive: true, force: true });
   };
   tree.child.once("close", finish);
@@ -248,7 +250,36 @@ export function startWindowsProgram(options: WindowsProgramOptions): WindowsTree
   return tree;
 }
 
-/** True when `path` is a file the launcher can run. Kept for callers that check. */
-export function launcherExists(path: string = WINDOWS_LAUNCHER): boolean {
-  return existsSync(path);
+/**
+ * Warns once if a plain launcher could not join its job. The notice is a file
+ * the launcher writes before it starts the program; reading it only when the
+ * program's pipes close would delay the warning for the program's whole life
+ * and lose it if the owner ends first. Returns what stops the watch.
+ */
+export function watchLauncherNotice(
+  noticePath: string,
+  warn: (message: string) => void,
+): () => void {
+  let seen = false;
+  const look = (): void => {
+    if (seen) return;
+    try {
+      if (readFileSync(noticePath, "utf8").trim() !== "fallback") return;
+    } catch {
+      // No notice yet: the launcher may still be joining its job.
+      return;
+    }
+    seen = true;
+    warn(WINDOWS_NO_JOB_NOTICE);
+  };
+  const unwatch = watchDirectory(dirname(noticePath), (name) => {
+    if (name === null || name === basename(noticePath)) look();
+  });
+  look();
+  return () => {
+    // One last look, so a notice written just before the program ended is not
+    // lost to the watch stopping first.
+    look();
+    unwatch();
+  };
 }

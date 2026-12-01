@@ -170,8 +170,14 @@ describe("a bot chat that asks for a change", () => {
         await cli(command.split(" "));
 
         expect((await transcript()).data?.pending).toBeUndefined();
-        await waitFor("the task to reach the merge", async () => (await state()) === "waiting");
-        expect(await cli(["pending"])).toContain("the task is ready to merge");
+        // The announce step marks the task waiting before it asks, so the row
+        // can say waiting a moment before the wait reaches the log; its order
+        // keeps the item's actions right from the start. Wait for the item a
+        // person sees, then for the row that follows it.
+        await waitFor("the task to wait for the merge", async () =>
+          (await cli(["pending"])).includes("the task is ready to merge"),
+        );
+        await waitFor("the task row to say waiting", async () => (await state()) === "waiting");
         expect(git("rev-parse", "main")).toBe(start);
       } finally {
         await client.close();

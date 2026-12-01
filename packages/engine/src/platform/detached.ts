@@ -51,6 +51,12 @@ export interface DetachedProcessOptions {
   readonly env: NodeJS.ProcessEnv;
   readonly stdio: StdioOptions;
   readonly platform?: NodeJS.Platform | undefined;
+  /**
+   * Where a failure that comes after the synchronous checks goes. Without it
+   * the message is written to this process's error output, since nothing the
+   * caller does could be told: a detached start cannot throw into it.
+   */
+  readonly onError?: ((error: Error) => void) | undefined;
 }
 
 /**
@@ -81,7 +87,13 @@ export function startDetachedProcess(options: DetachedProcessOptions): ChildProc
     stdio: options.stdio,
     ...detachedStartOptions(options.platform),
   });
-  child.once("error", () => undefined);
+  child.once("error", (error) => {
+    if (options.onError !== undefined) {
+      options.onError(error);
+      return;
+    }
+    console.error(`operad: a process that outlives this one did not start: ${error.message}`);
+  });
   child.unref();
   return child;
 }

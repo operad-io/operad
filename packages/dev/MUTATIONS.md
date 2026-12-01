@@ -1905,3 +1905,9 @@ the row fields.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0932-M1 | packages/dev/test/heavy/example-repo.test.ts | a prompt's scratch path was read as repository text (the `state.root` normalization was removed) | `a repository that is not JavaScript > a plan and a task go from add through work, check, review and merge without bun or its conventions` |
+## T-0931 — the committed dev.json's separate claude pool
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0931-M2 | packages/dev/test/dogfood-config.test.ts | the check looked only at the default pool, so a worker in its own pool was not counted | `this repository's committed dev.json > validates as it is, with a default pool and every worker in a pool` |
+| T-0931-M3 | packages/dev/test/dogfood-config.test.ts | the single-worker form kept a flow that names a pool the form no longer has | `this repository's dev.json with the pi worker > worker.use pi/agent validates and the dev flow resolves it` |

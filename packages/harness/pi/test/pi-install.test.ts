@@ -2,12 +2,14 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join, win32 } from "node:path";
 import { PluginRegistry, MemoryPluginStore } from "@operad-io/engine";
+import { BUN_SCRIPT_FLAGS } from "@operad-io/engine/platform";
 import { createPiHarnessPlugin } from "../src/index.ts";
 import {
   PI_FLOOR,
   PI_PACKAGE,
   PI_VERSION,
   PiInstallError,
+  commandLine,
   compareVersions,
   entryOf,
   findPi,
@@ -193,7 +195,7 @@ describe("the desktop app's pi wrapper on PATH", () => {
     const wrapper = wrapperBin(root);
     const home = installHomePi(root, "1.4.9");
     const program = join(home.dir, "dist", "bundle", "cli.js");
-    const typed = `${process.execPath} --no-env-file --config=/dev/null ${program}`;
+    const typed = commandLine({ command: process.execPath, args: [...BUN_SCRIPT_FLAGS, program] });
     expect(await typedByPlugin(wrapper, home.home)).toBe(typed);
     expect(signInCommandFor("openai", "pi", { path: wrapper, home: home.home })).toBe(`${typed} auth login openai`);
     expect(await listedByPlugin(wrapper, home.home, program)).toEqual(["from/home"]);
@@ -267,12 +269,49 @@ test("an npm .cmd shim is followed with an injected Windows lookup", async () =>
   expect(found.dir).toBe(dir);
   expect(found.realPath).toBe(realpathSync(script));
   expect(found.command).toBe("C:\\bun\\bun.exe");
-  expect(found.args).toEqual([windowsScript]);
+  expect(found.args).toEqual([...BUN_SCRIPT_FLAGS, windowsScript]);
   expect(unfoundCommand(shim, options)).toEqual({
     command: "C:\\bun\\bun.exe",
-    args: [windowsScript],
+    args: [...BUN_SCRIPT_FLAGS, windowsScript],
   });
-  expect(signInCommandFor(undefined, shim, options)).not.toContain(".cmd");
+  // A person types the shim's name, not the interpreter and script in POSIX
+  // quoting that cmd.exe and PowerShell cannot run.
+  expect(signInCommandFor(undefined, shim, options)).toBe("pi");
+  expect(signInCommandFor("openai", shim, options)).toBe("pi auth login openai");
+});
+
+test("a terminal's command line keeps backslashes inside POSIX quoting", () => {
+  expect(
+    commandLine({
+      command: "C:\\Program Files\\bun\\bun.exe",
+      args: ["--no-env-file", "--config=\\\\.\\nul", "C:\\home\\cli.js"],
+    }),
+  ).toBe(
+    "'C:\\Program Files\\bun\\bun.exe' --no-env-file '--config=\\\\.\\nul' 'C:\\home\\cli.js'",
+  );
+});
+
+test("a Windows sign-in path with a space is quoted the way cmd and PowerShell read it", () => {
+  const path = "C:\\Program Files\\pi\\pi.exe";
+  const commandHost = {
+    platform: "win32" as const,
+    path: "C:\\Program Files\\pi",
+    cwd: "C:\\work",
+    env: {},
+    scriptRunner: "C:\\bun\\bun.exe",
+    exists: (candidate: string) => candidate === path,
+    executable: (candidate: string) => candidate === path,
+    read: () => undefined,
+  };
+  const options = {
+    platform: "win32" as const,
+    commandHost,
+    cwd: "C:\\work",
+    realpath: (candidate: string) => candidate,
+  };
+  expect(signInCommandFor("openai", path, options)).toBe(
+    `"${path}" auth login openai`,
+  );
 });
 
 test.skipIf(process.platform !== "win32")(
@@ -569,7 +608,10 @@ describe("pi's command for a person", () => {
     try {
       process.env.PATH = join(root, "empty");
       expect(await plugin.interactiveCommand?.({}, { home })).toBe(
-        `${process.execPath} --no-env-file --config=/dev/null ${join(homePiPackageDir(home), "dist", "bundle", "cli.js")}`,
+        commandLine({
+          command: process.execPath,
+          args: [...BUN_SCRIPT_FLAGS, join(homePiPackageDir(home), "dist", "bundle", "cli.js")],
+        }),
       );
       expect(await plugin.interactiveCommand?.({ command: "/opt/my tools/pi" }, { home })).toBe("'/opt/my tools/pi'");
       const onPath = join(root, "bin");

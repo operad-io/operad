@@ -782,3 +782,10 @@ changes for bots, in the order they were recorded. The root
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0930-M1 | packages/bot/src/tidy.ts | a bot with no `runWithoutAsking` set counted as off, so the night made the asking card | `Run without asking > a bot that does not set the setting runs the tidy with no pending item` |
+
+## T-0929 — follow-ups of the Windows server review
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0929-M22 | packages/bot/src/mcp-client.ts | `StdioServer`'s default kill used `killProcessGroup`, so the injected kernel's job was never ended | `StdioServer.close ends the tree through its injected kernel, not a pid` (`packages/bot/test/mcp-stop.test.ts`) |
+| T-0929-M24 | packages/bot/src/setup-dev.ts | setup-dev's git call was not windowless on Windows | `a git process opens no console window on Windows` (`packages/bot/test/setup-dev.test.ts`) |

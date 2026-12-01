@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { allMessages, createChat, currentSession, unanswered } from "../src/index.ts";
+import { allMessages, chatData, createChat, currentSession, unanswered } from "../src/index.ts";
 import { cleanupRoots, reply, rig } from "./support.ts";
 
 afterAll(cleanupRoots);
@@ -26,7 +26,7 @@ describe("chat/reply", () => {
       ["assistant", "hello back"],
     ]);
     expect(unanswered(messages)).toEqual([]);
-    expect((await r.store.get("chat", chat))?.data.session).toBe("s-9");
+    expect(chatData((await r.store.get("chat", chat))?.data ?? {}).session).toEqual({ fake: "s-9" });
   });
 
   test("a pi chat asks for pi's retry; another agent is not asked", async () => {

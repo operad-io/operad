@@ -383,3 +383,9 @@ Fails in `packages/harness/codex/test/plugin.test.ts`.
 | T-0916-M13 | packages/harness/process/src/process.ts | every Windows run kept stdin open and was asked with a `stop` line, so a program with no such channel never got EOF | `a Windows program with no stop line gets EOF after its prompt instead of hanging` (`packages/harness/process/test/windows-harness.test.ts`) |
 | T-0916-M14 | packages/harness/process/src/process.ts | a first kept reply on Windows used the pid-based stop instead of a `stop` line and the job named from its token | `a Windows kept worker's first reply is stopped by a stop line and its job opened by token name` (`packages/harness/process/test/windows-harness.test.ts`) |
 
+## T-0929 — follow-ups of the Windows server review
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0929-M20 | packages/harness/process/src/process.ts | a first kept worker with no job was no longer ended through its child handle, so a worker that ignored the stop line hung the reply | `a first kept worker with no job is ended through its child handle` (`packages/harness/process/test/windows-harness.test.ts`) |
+| T-0929-M21 | packages/harness/process/src/process.ts | `reply` refused every non-interactive run again, so a Windows stop-line run dropped a worker's question | `a Windows stop-line run still answers a worker question through stdin` (`packages/harness/process/test/windows-harness.test.ts`) |

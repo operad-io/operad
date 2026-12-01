@@ -26,6 +26,10 @@ const PROCESS_SET_QUOTA = 0x100;
 const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
 const MOST_PATH = 32_768;
 const MOST_PIDS = 256;
+/** The largest count a job's process list may grow to for one query. */
+const MOST_JOB_PIDS = 1_000_000;
+/** `ERROR_MORE_DATA`: the query's buffer was too small for every member. */
+const ERROR_MORE_DATA = 234;
 
 /** How long ending a tree may take to leave no live process. */
 export const TREE_END_WAIT_MS = 2_000;
@@ -133,6 +137,36 @@ function must<T>(value: T | null | 0, what: string, symbols: KernelSymbols): T {
   return value;
 }
 
+/**
+ * Reads a job's members, growing the buffer until Windows lists them all. A
+ * query that fails with `ERROR_MORE_DATA` wrote the full count in the list's
+ * header, so the next call asks for room for every one; a job of more than
+ * 256 processes must not look empty to an end wait.
+ */
+export function readJobMembers(
+  query: (list: Uint8Array) => number,
+  lastError: () => number,
+  image: (pid: number) => string | undefined,
+): readonly JobMember[] {
+  let capacity = MOST_PIDS;
+  for (;;) {
+    const list = new Uint8Array(8 + 8 * capacity);
+    if (query(list) !== 0) {
+      const view = new DataView(list.buffer);
+      const listed = Math.min(view.getUint32(4, true), capacity);
+      return Array.from({ length: listed }, (_, index) => {
+        const pid = Number(view.getBigUint64(8 + 8 * index, true));
+        return { pid, image: image(pid) };
+      });
+    }
+    if (lastError() !== ERROR_MORE_DATA) return [];
+    const assigned = new DataView(list.buffer).getUint32(0, true);
+    const next = Math.max(assigned, capacity * 2);
+    if (next <= capacity || next > MOST_JOB_PIDS) return [];
+    capacity = next;
+  }
+}
+
 function kernel32(): JobKernel {
   const symbols = loadSymbols();
 
@@ -200,24 +234,18 @@ function kernel32(): JobKernel {
     },
     members(job) {
       const handle = real(job);
-      const list = new Uint8Array(8 + 8 * MOST_PIDS);
-      if (
-        symbols.QueryInformationJobObject(
-          handle.pointer,
-          BASIC_PROCESS_ID_LIST,
-          ptr(list),
-          list.byteLength,
-          null,
-        ) === 0
-      ) {
-        return [];
-      }
-      const view = new DataView(list.buffer);
-      const count = Math.min(view.getUint32(4, true), MOST_PIDS);
-      return Array.from({ length: count }, (_, index) => {
-        const pid = Number(view.getBigUint64(8 + 8 * index, true));
-        return { pid, image: image(pid) };
-      });
+      return readJobMembers(
+        (list) =>
+          symbols.QueryInformationJobObject(
+            handle.pointer,
+            BASIC_PROCESS_ID_LIST,
+            ptr(list),
+            list.byteLength,
+            null,
+          ),
+        () => symbols.GetLastError(),
+        image,
+      );
     },
     close(job) {
       symbols.CloseHandle(real(job).pointer);
@@ -259,9 +287,14 @@ export function realJobKernel(): JobKernel {
  * Makes the launcher ignore the console's interrupt and break events. `NULL,
  * TRUE` is the system call that ignores Ctrl+C without a callback; a callback
  * cannot be used here, because a threadsafe one answers its native caller only
- * later with 0, which is FALSE. The JS listeners let libuv answer Ctrl+Break
- * and the console's close. Windows still ends the process after a close
- * handler returns; the shared job's kill-on-close ends what it leaves.
+ * later with 0, which is FALSE. The JS listeners let libuv answer Ctrl+Break,
+ * so it does not end the launcher before the program. A console close is not
+ * listened for: libuv's own handler returns late, which would keep a closing
+ * console alive until Windows' timeout, while the shared job's kill-on-close
+ * already ends what the launcher leaves.
+ *
+ * The ignore attribute is inherited by a child started afterwards, so a plain
+ * launcher clears it with `restoreConsoleEvents` before it starts the program.
  */
 export interface ConsoleControlSymbols {
   SetConsoleCtrlHandler(handler: unknown, add: number): number;
@@ -279,7 +312,7 @@ export function ignoreConsoleEvents(options: IgnoreConsoleOptions = {}): void {
     options.listen ?? ((signal: NodeJS.Signals, handler: () => void): void => {
       process.on(signal, handler);
     });
-  for (const signal of ["SIGINT", "SIGBREAK", "SIGHUP"] as const) {
+  for (const signal of ["SIGINT", "SIGBREAK"] as const) {
     listen(signal, () => undefined);
   }
 }
@@ -306,6 +339,12 @@ export interface JobTree {
   readonly pid: number;
   /** Undefined when the job could not be made and the fallback is used. */
   readonly job: JobHandle | undefined;
+  /**
+   * Whether the launcher process is still the one this tree started. A plain
+   * launcher exits with its program, and Windows may hand its pid to another
+   * process; ending that one would be wrong. Defaults to true.
+   */
+  readonly launcherLive?: (() => boolean) | undefined;
 }
 
 const openTrees = new Map<number, JobTree>();
@@ -338,11 +377,12 @@ function sleepSync(ms: number): void {
 }
 
 function treeHasLiveProcess(kernel: JobKernel, tree: JobTree): boolean {
+  const launcherLive = tree.launcherLive?.() ?? true;
   // The launcher may have failed to join its job: the pid is then outside it,
   // and the fallback still has to end it.
-  if (tree.job === undefined) return kernel.isProcessLive(tree.pid);
+  if (tree.job === undefined) return launcherLive && kernel.isProcessLive(tree.pid);
   return (
-    kernel.isProcessLive(tree.pid) ||
+    (launcherLive && kernel.isProcessLive(tree.pid)) ||
     kernel.members(tree.job).some((member) => kernel.isProcessLive(member.pid))
   );
 }
@@ -398,13 +438,15 @@ export function killWindowsTree(
   if (tree === undefined) return false;
   if (signal !== "SIGKILL") return treeHasLiveProcess(kernel, tree);
   const hadLive = treeHasLiveProcess(kernel, tree);
+  const launcherLive = tree.launcherLive?.() ?? true;
   if (tree.job === undefined) {
-    kernel.taskkillTree(pid);
+    if (launcherLive) kernel.taskkillTree(pid);
   } else {
     endJob(kernel, tree.job, options);
     // A launcher that could not join the job is not in it; taskkill follows
-    // the parent links from the launcher while it lives (ADR 0041 D12).
-    if (kernel.isProcessLive(pid)) kernel.taskkillTree(pid);
+    // the parent links from the launcher while it lives (ADR 0041 D12). A
+    // launcher that already exited may have left its pid to another process.
+    if (launcherLive && kernel.isProcessLive(pid)) kernel.taskkillTree(pid);
   }
   openTrees.delete(pid);
   return hadLive;

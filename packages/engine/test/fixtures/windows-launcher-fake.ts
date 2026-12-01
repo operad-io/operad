@@ -11,6 +11,8 @@ const argv = process.argv.slice(2);
 const [name = "", mode = "line", , noticePath = "", ...rest] = argv;
 const fallback = rest[0] === "fallback";
 const payload = fallback ? rest.slice(1) : rest;
+const record = process.env.FAKE_LAUNCHER_RECORD;
+if (record !== undefined) writeFileSync(record, JSON.stringify({ mode, payload }));
 
 function stay(): void {
   setInterval(() => undefined, 60_000);

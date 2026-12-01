@@ -7,12 +7,14 @@ import {
   jobTreeOf,
   joinKeptWorkerJob,
   keptWorkerJobName,
+  LAUNCHER_FLAGS,
   killWindowsTree,
   reapStale,
   reapStep,
   findGitShell,
   forgetJobTree,
   ignoreConsoleEvents,
+  readJobMembers,
   rememberJobTree,
   restoreConsoleEvents,
   runLine,
@@ -31,10 +33,13 @@ import {
 import type { PluginLogger } from "../../src/plugin/types.ts";
 import {
   joinBeforeStart,
+  main,
   parseLauncherArgs,
   runLauncher,
+  runLauncherProgram,
   watchOwner,
 } from "../../src/platform/windows-launcher.ts";
+import type { spawn } from "node:child_process";
 import {
   alive,
   cleanupTempRoots,
@@ -167,6 +172,30 @@ function testShell(): string {
   if (shell === undefined) throw new Error("this test needs Git for Windows' sh");
   return shell;
 }
+
+test("a job with more members than the first buffer is read whole", () => {
+  const pids = Array.from({ length: 300 }, (_, index) => 1_000 + index);
+  let calls = 0;
+  const members = readJobMembers(
+    (list) => {
+      calls += 1;
+      const view = new DataView(list.buffer);
+      const capacity = (list.byteLength - 8) / 8;
+      const listed = Math.min(capacity, pids.length);
+      view.setUint32(0, pids.length, true);
+      view.setUint32(4, listed, true);
+      for (let index = 0; index < listed; index += 1) {
+        view.setBigUint64(8 + 8 * index, BigInt(pids[index] ?? 0), true);
+      }
+      return capacity >= pids.length ? 1 : 0;
+    },
+    () => 234,
+    (pid) => `p${pid}`,
+  );
+  expect(calls).toBe(2);
+  expect(members).toHaveLength(300);
+  expect(members[299]).toEqual({ pid: 1_299, image: "p1299" });
+});
 
 describe("a Windows launcher", () => {
   test("does not read the folder's .env or bunfig.toml", async () => {
@@ -331,9 +360,13 @@ describe("a Windows launcher", () => {
     const kernel = lineKernel();
     const warnings: string[] = [];
     let stderr = "";
+    const release = join(root, "release");
     const started = startWindowsProgram({
       program: process.execPath,
-      args: ["-e", "process.exit(0)"],
+      args: [
+        "-e",
+        `const { existsSync } = require("node:fs"); while (!existsSync(${JSON.stringify(release)})) await Bun.sleep(10);`,
+      ],
       cwd: root,
       env: { ...process.env, FAKE_LAUNCHER_FALLBACK: "1" },
       kernel,
@@ -343,12 +376,15 @@ describe("a Windows launcher", () => {
     started.child.stderr?.on("data", (chunk: Buffer) => {
       stderr += chunk.toString("utf8");
     });
-    const pid = started.child.pid ?? 0;
-    await new Promise<void>((resolve) => started.child.once("close", () => resolve()));
+    // The warning arrives while the program still runs, not when its pipes close.
     await waitUntil(() => warnings.length > 0, 5_000);
     expect(warnings).toEqual([WINDOWS_NO_JOB_NOTICE]);
     expect(stderr).not.toContain("fallback");
-    killWindowsTree(kernel, pid, "SIGKILL");
+    expect(started.child.exitCode).toBeNull();
+    const closed = new Promise<void>((resolve) => started.child.once("close", () => resolve()));
+    writeFileSync(release, "go\n");
+    await closed;
+    killWindowsTree(kernel, started.child.pid ?? 0, "SIGKILL");
   }, 20_000);
 
   test("removes the launcher's directory when the launcher exits, not only on close", async () => {
@@ -378,6 +414,47 @@ describe("a Windows launcher", () => {
       else process.env.TMPDIR = previous;
     }
   }, 20_000);
+});
+
+test("the launcher's entry point ignores console events and reports a join failure", () => {
+  let ignored = 0;
+  const control: string[] = [];
+  const watched: number[] = [];
+  main({
+    argv: ["gone", "line", "9", "", "sh", "true"],
+    kernel: new FakeKernel(),
+    ignore: () => {
+      ignored += 1;
+    },
+    writeControl: (line) => control.push(line),
+    writeNotice: () => undefined,
+    run: (_args, line) => line("started"),
+    watch: (_kernel, owner) => watched.push(owner),
+  });
+  expect(ignored).toBe(1);
+  expect(control).toContain("fallback");
+  expect(watched).toEqual([9]);
+});
+
+test("a plain launcher restores the console before it starts its program", () => {
+  let restored = 0;
+  const started: string[] = [];
+  const fakeSpawn = ((program: string) => {
+    started.push(program);
+    return { once: () => undefined };
+  }) as unknown as typeof spawn;
+  runLauncherProgram(
+    parseLauncherArgs(["", "plain", "0", "", "program"]),
+    () => undefined,
+    {
+      restoreConsole: () => {
+        restored += 1;
+      },
+      spawn: fakeSpawn,
+    },
+  );
+  expect(restored).toBe(1);
+  expect(started).toEqual(["program"]);
 });
 
 describe("a Windows tree", () => {
@@ -411,6 +488,23 @@ describe("a Windows tree", () => {
     expect(kernel.taskkills).toEqual([500]);
     expect(kernel.live.has(500)).toBe(false);
     expect(jobTreeOf(500)).toBeUndefined();
+  });
+
+  test("an exited launcher's reused pid is not taskkilled", () => {
+    const kernel = new FakeKernel();
+    const job = jobFor(kernel, 840, [840]);
+    rememberJobTree({
+      name: job.name,
+      pid: 840,
+      job,
+      launcherLive: () => false,
+    });
+    // The launcher left the job, and the pid now belongs to another process.
+    kernel.jobs.get(job.name)?.members.delete(840);
+    kernel.live.add(840);
+    expect(killWindowsTree(kernel, 840, "SIGKILL")).toBe(false);
+    expect(kernel.jobs.get(job.name)?.terminated).toBe(true);
+    expect(kernel.taskkills).toEqual([]);
   });
 
   test("runLine's Windows branch starts the launcher and reads its control lines", async () => {
@@ -459,6 +553,23 @@ describe("a Windows stop", () => {
     expect(signals).toEqual(["SIGKILL"]);
     expect(clock.sleeps).toBe(0);
   });
+});
+
+test("a launcher that exited on its own still has its job ended", async () => {
+  const signals: (string | number)[] = [];
+  await createGroupStop({
+    clock: manualClock(),
+    killGroup: (_pid, signal) => {
+      signals.push(signal);
+      return true;
+    },
+    pid: () => 701,
+    sentinelExited: () => true,
+    readySeen: () => true,
+    ready: Promise.resolve(),
+    platform: "win32",
+  })();
+  expect(signals).toEqual(["SIGKILL"]);
 });
 
 describe("a Windows step", () => {
@@ -514,6 +625,27 @@ describe("a Windows step", () => {
       treeWaitMs: 0,
     });
     expect(found).toEqual([]);
+  });
+
+  test("a reused launcher pid does not end another step's tree", async () => {
+    const kernel = new FakeKernel();
+    const first: StepMarker = { runId: "run-first", step: "first", home: "/home-first" };
+    const second: StepMarker = { runId: "run-second", step: "second", home: "/home-second" };
+    jobFor(kernel, 830, [830]);
+    withStepMarker(first, () => trackRoot(830));
+    killWindowsTree(kernel, 830, "SIGKILL");
+    jobFor(kernel, 830, [831]);
+    withStepMarker(second, () => trackRoot(830));
+
+    const found = await reapStep(first, undefined, {
+      platform: "win32",
+      jobKernel: kernel,
+      treeWaitMs: 0,
+    });
+    expect(found).toEqual([]);
+    expect(jobTreeOf(830)).toBeDefined();
+    expect(kernel.live.has(831)).toBe(true);
+    await reapStep(second, undefined, { platform: "win32", jobKernel: kernel, treeWaitMs: 0 });
   });
 
   test("serve start looks for nothing on Windows", async () => {
@@ -664,7 +796,7 @@ describe("the console control handler", () => {
     });
     expect(handler).toBeNull();
     expect(add).toBe(1);
-    expect(signals).toEqual(["SIGINT", "SIGBREAK", "SIGHUP"]);
+    expect(signals).toEqual(["SIGINT", "SIGBREAK"]);
   });
 
   test("a plain launcher stops ignoring the console before it starts its program", () => {
@@ -688,6 +820,19 @@ const windowsOnly = describe.skipIf(process.platform !== "win32");
 
 windowsOnly("on Windows", () => {
   const slash = (path: string): string => path.replaceAll("\\", "/");
+
+  test("Bun accepts the launcher's config path", () => {
+    const result = Bun.spawnSync({
+      cmd: [process.execPath, ...LAUNCHER_FLAGS, "-e", "process.exit(0)"],
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect({ code: result.exitCode, stderr: result.stderr.toString() }).toEqual({
+      code: 0,
+      stderr: "",
+    });
+  });
 
   test("a shell line runs through Git's sh and its background process is ended with the tree", async () => {
     const root = await tempRoot();

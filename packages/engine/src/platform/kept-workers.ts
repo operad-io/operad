@@ -277,11 +277,13 @@ export interface StopKeptWorkerOptions {
 /**
  * Ends one kept worker: ask it over its socket, then end what it started. On
  * Windows that is the job named from its token, never a pid (ADR 0041 D8).
+ * Answers whether a Windows job was found and ended; with no job the caller
+ * has only the worker's own handle left to end it through.
  */
 export async function stopKeptWorker(
   record: KeptWorkerRecord,
   options: StopKeptWorkerOptions = {},
-): Promise<void> {
+): Promise<boolean> {
   const clock = options.clock ?? systemClock;
   const answered = await requestStop(record.socket, KEPT_STOP_GRACE_MS);
   if (answered) {
@@ -297,7 +299,7 @@ export async function stopKeptWorker(
       endJob(kernel, job, { waitMs: options.treeWaitMs ?? TREE_END_WAIT_MS });
     }
     removeKeptWorker(record);
-    return;
+    return job !== undefined;
   }
   // A worker that answered may already be gone; a dead one never is signalled.
   if (await isWorkerProcess(record.pid, record.token)) {
@@ -308,6 +310,7 @@ export async function stopKeptWorker(
     }
   }
   removeKeptWorker(record);
+  return false;
 }
 
 /** Filters a kept worker; every field that is given must match. */

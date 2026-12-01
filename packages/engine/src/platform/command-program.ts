@@ -8,7 +8,15 @@
  */
 
 import { accessSync, constants, readFileSync, statSync } from "node:fs";
+import { devNull } from "node:os";
 import { posix, win32 } from "node:path";
+
+/**
+ * The flags a script run on Bun needs so it reads neither the folder's `.env`
+ * nor its `bunfig.toml`, including a preload there that under node would never
+ * run.
+ */
+export const BUN_SCRIPT_FLAGS: readonly string[] = ["--no-env-file", `--config=${devNull}`];
 
 /** What Windows tries for a name with no extension when `PATHEXT` is unset. */
 export const WINDOWS_PATHEXT_DEFAULT = ".COM;.EXE;.BAT;.CMD";
@@ -48,7 +56,10 @@ export interface FindProgramOptions {
 function environmentEntry(
   env: Readonly<Record<string, string | undefined>>,
   name: string,
+  platform: NodeJS.Platform,
 ): string | undefined {
+  // Windows compares variable names without case; POSIX does not.
+  if (platform !== "win32") return env[name];
   const wanted = name.toUpperCase();
   for (const [key, value] of Object.entries(env)) {
     if (key.toUpperCase() === wanted) return value;
@@ -56,9 +67,18 @@ function environmentEntry(
   return undefined;
 }
 
+/** `%NAME%` in a shim, read from the environment it runs in; unknown is empty. */
+function environmentValue(
+  env: Readonly<Record<string, string | undefined>>,
+  name: string,
+): string {
+  return environmentEntry(env, name, "win32") ?? "";
+}
+
 function extensionsOf(host: CommandHost): readonly string[] {
   if (host.platform !== "win32") return [""];
-  const raw = environmentEntry(host.env, "PATHEXT") ?? WINDOWS_PATHEXT_DEFAULT;
+  const raw =
+    environmentEntry(host.env, "PATHEXT", host.platform) ?? WINDOWS_PATHEXT_DEFAULT;
   const found = raw
     .split(";")
     .map((extension) => extension.trim())
@@ -95,8 +115,12 @@ const SCRIPT = /^\.(js|mjs|cjs)$/i;
 const NATIVE = /^\.(exe|com)$/i;
 const SHIM = /^\.(cmd|bat)$/i;
 
-/** The quoted words of a Windows shim, with its own folder put in. */
-function shimWords(text: string, folder: string): readonly string[] {
+/** The quoted words of a Windows shim, with its own folder and environment put in. */
+function shimWords(
+  text: string,
+  folder: string,
+  env: Readonly<Record<string, string | undefined>>,
+): readonly string[] {
   const words: string[] = [];
   for (const match of text.matchAll(/"([^"\r\n]*)"|'([^'\r\n]*)'/g)) {
     const raw = match[1] ?? match[2] ?? "";
@@ -104,8 +128,11 @@ function shimWords(text: string, folder: string): readonly string[] {
       .replace(/%~dp0%?/gi, folder)
       .replace(/%dp0%/gi, folder)
       .replace(/%~dp0/gi, folder);
-    // A variable the shim sets itself is not known here; it names no file.
-    word = word.replace(/%([^%]+)%/g, "");
+    // A variable the shim sets itself is not known here; one from the
+    // environment is what the shim would read.
+    word = word.replace(/%([^%]+)%/g, (_whole, name: string) =>
+      environmentValue(env, name),
+    );
     if (word.length === 0) continue;
     words.push(win32.normalize(word));
   }
@@ -118,8 +145,14 @@ function shimWords(text: string, folder: string): readonly string[] {
  * keeps the interpreter before it; a shim that names only an executable is
  * that executable.
  */
-export function parseShimProgram(text: string, folder: string): CommandProgram | undefined {
-  const words = shimWords(text, folder).filter((word) => !SHIM.test(win32.extname(word)));
+export function parseShimProgram(
+  text: string,
+  folder: string,
+  env: Readonly<Record<string, string | undefined>> = {},
+): CommandProgram | undefined {
+  const words = shimWords(text, folder, env).filter(
+    (word) => !SHIM.test(win32.extname(word)),
+  );
   const script = words.find((word) => SCRIPT.test(win32.extname(word)));
   if (script !== undefined) {
     const interpreter = words.find((word) => NATIVE.test(win32.extname(word)));
@@ -139,12 +172,25 @@ export function parseShimProgram(text: string, folder: string): CommandProgram |
 export function programBehindShim(shim: string, host: CommandHost): CommandProgram | undefined {
   const text = host.read(shim);
   if (text === undefined) return undefined;
-  const parsed = parseShimProgram(text, pathsOf(host.platform).dirname(shim));
+  const parsed = parseShimProgram(
+    text,
+    pathsOf(host.platform).dirname(shim),
+    host.env,
+  );
   if (parsed === undefined || !host.exists(parsed.path)) return undefined;
   if (hasExtension(parsed.path, SCRIPT, host.platform)) {
     const named = parsed.argv.length > 1 ? parsed.argv[0] : undefined;
-    const interpreter = named !== undefined && host.exists(named) ? named : host.scriptRunner;
-    return { path: parsed.path, argv: [interpreter, parsed.path] };
+    const interpreter =
+      named !== undefined && host.exists(named) ? named : host.scriptRunner;
+    // The fallback runner is Bun, which reads files node does not; so is a
+    // shim that names Bun itself.
+    const onBun =
+      named === undefined ||
+      !host.exists(named) ||
+      named === host.scriptRunner ||
+      named === process.execPath;
+    const flags = onBun ? BUN_SCRIPT_FLAGS : [];
+    return { path: parsed.path, argv: [interpreter, ...flags, parsed.path] };
   }
   return parsed;
 }
@@ -152,7 +198,7 @@ export function programBehindShim(shim: string, host: CommandHost): CommandProgr
 function runnable(path: string, host: CommandHost): CommandProgram | undefined {
   if (hasExtension(path, SHIM, host.platform)) return programBehindShim(path, host);
   if (hasExtension(path, SCRIPT, host.platform)) {
-    return { path, argv: [host.scriptRunner, path] };
+    return { path, argv: [host.scriptRunner, ...BUN_SCRIPT_FLAGS, path] };
   }
   if (!host.executable(path)) return undefined;
   return { path, argv: [path] };
@@ -198,7 +244,10 @@ export function realCommandHost(options: FindProgramOptions = {}): CommandHost {
   };
   return {
     platform,
-    path: options.path ?? environmentEntry(process.env, "PATH") ?? "",
+    path:
+      options.path ??
+      environmentEntry(options.env ?? process.env, "PATH", platform) ??
+      "",
     cwd: options.cwd ?? process.cwd(),
     env: options.env ?? process.env,
     scriptRunner: options.scriptRunner ?? process.execPath,
