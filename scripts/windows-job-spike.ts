@@ -103,7 +103,7 @@ function members(kernel: Kernel, job: Pointer): readonly number[] {
   return Array.from({ length: count }, (_, index) => Number(view.getBigUint64(8 + 8 * index, true)));
 }
 
-function alive(pid: number): boolean {
+function isLive(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;
@@ -201,7 +201,7 @@ function remember(pids: Record<string, number>): number[] {
 }
 
 function gone(pids: readonly number[]): Promise<boolean> {
-  return until(() => pids.every((pid) => !alive(pid)));
+  return until(() => pids.every((pid) => !isLive(pid)));
 }
 
 /** A launcher-started tree in a new job, with every pid it holds. */
@@ -239,7 +239,7 @@ async function findsOrphans(kernel: Kernel): Promise<void> {
   const exited = await gone([middle]);
   check(
     "a detached grandchild whose parent exited is alive and still in the job",
-    exited && alive(detached) && members(kernel, one.job).includes(detached),
+    exited && isLive(detached) && members(kernel, one.job).includes(detached),
   );
   kernel.CloseHandle(one.job);
   check("closing the only handle ends the orphan and the launcher", await gone([detached, one.launcher]));
@@ -310,7 +310,7 @@ async function fallback(): Promise<void> {
   const { parent: middle = 0, detached = 0 } = left;
   await gone([middle]);
   taskkill(["/T", "/F", "/PID", String(middle)]);
-  check("without a job, taskkill misses the orphan of a parent that exited", alive(detached));
+  check("without a job, taskkill misses the orphan of a parent that exited", isLive(detached));
 }
 
 async function host(): Promise<void> {
@@ -328,7 +328,7 @@ async function host(): Promise<void> {
       }
     }
   } finally {
-    for (const pid of started) if (pid > 0 && alive(pid)) taskkill(["/F", "/PID", String(pid)]);
+    for (const pid of started) if (pid > 0 && isLive(pid)) taskkill(["/F", "/PID", String(pid)]);
   }
   process.exit(failures === 0 ? 0 : 1);
 }
