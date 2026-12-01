@@ -1899,3 +1899,9 @@ the row fields.
 | T-0925-M7 | packages/dev/src/gate.ts | the reviewer was not told it cannot ask a person | `dev/review > a reviewer gets a task's profile: the default's denies, not its asks` (`packages/dev/test/heavy/gate.test.ts`) |
 | T-0925-M8 | packages/dev/src/index.ts | `testHost` lost its personOnly mark | `the test host is personOnly` |
 | T-0925-M9 | packages/dev/skills/setup/SKILL.md | the commit check went back to `git status --porcelain .operad/dev.json`, so an ignored, staged-only or uncommitted file passes | `how a setup guide talks to the person > dev/skills/setup/SKILL.md checks the commit` |
+
+## T-0932 — a prompt's scratch path is not repository text
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0932-M1 | packages/dev/test/heavy/example-repo.test.ts | a prompt's scratch path was read as repository text (the `state.root` normalization was removed) | `a repository that is not JavaScript > a plan and a task go from add through work, check, review and merge without bun or its conventions` |
