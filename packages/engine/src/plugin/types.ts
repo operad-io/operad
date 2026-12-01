@@ -612,7 +612,7 @@ export interface SettingPreview extends SettingChange {
 }
 
 /**
- * Checks and applies the changes a person approves (ADR 0030 D22). A preview
+ * Checks and applies the changes a person approves (ADR 0030 D23). A preview
  * changes nothing and throws the reason a change cannot be made.
  */
 export interface ConfigChanges {
@@ -1245,7 +1245,7 @@ export interface ActionArgSchema {
   readonly confirm?: boolean | undefined;
   /**
    * In a settings schema: the setting says who or what may be reached, so only
-   * the person changes it; no proposal can (ADR 0030 D22).
+   * the person changes it; no proposal can (ADR 0030 D23).
    */
   readonly personOnly?: boolean | undefined;
 }

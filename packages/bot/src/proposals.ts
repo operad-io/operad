@@ -1240,7 +1240,7 @@ export async function runSetupGit(ctx: CommandContext, argv: readonly string[]):
   });
 }
 
-/** The `bot plugin` command: proposes turning a plugin on or off, or setting one of its settings (ADR 0030 D22). */
+/** The `bot plugin` command: proposes turning a plugin on or off, or setting one of its settings (ADR 0030 D23). */
 export async function runPluginCommand(ctx: CommandContext, argv: readonly string[]): Promise<string> {
   return runPluginProposal(ctx, argv, async (bot, change) => {
     const data: ProposalData = {

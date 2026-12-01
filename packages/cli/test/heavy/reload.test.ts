@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SUPERVISED_ENV } from "../../src/code-reload.ts";
@@ -8,6 +8,7 @@ import { readHttpToken, readLockPid } from "../../../engine/src/index.ts";
 import { waitForChange } from "../../../engine/src/platform/index.ts";
 import { cleanupTempRoots, tempRoot } from "../../../engine/test/plugin/support.ts";
 import { operad as runCli } from "@operad-io/test-support";
+import { installCli } from "../install-cli.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -17,11 +18,33 @@ const PLATFORM = fileURLToPath(new URL("../../../engine/src/platform/index.ts", 
 const SUPERVISE = fileURLToPath(new URL("../fixtures/supervise-serve.ts", import.meta.url));
 const LSOF = Bun.which("lsof");
 
+/** The files a serve under test and its plugin load. */
+interface Code {
+  readonly cli: string;
+  readonly engine: string;
+  readonly platform: string;
+}
+
+/** The checkout the tests run from. No test writes into it: every serve that runs from it watches it. */
+const CHECKOUT: Code = { cli: CLI_ENTRY, engine: ENGINE, platform: PLATFORM };
+
+/** A copy of the code under `root`, for a test that changes a file of a package. */
+function ownCode(root: string): Code & { readonly engineDirectory: string } {
+  const cli = installCli(root);
+  const engineDirectory = join(root, "node_modules", "@operad-io", "engine");
+  return {
+    cli,
+    engine: join(engineDirectory, "src", "index.ts"),
+    platform: join(engineDirectory, "src", "platform", "index.ts"),
+    engineDirectory,
+  };
+}
+
 /** The plugin of every test: `hold` waits for a file, `stamp` writes the version of its code. */
-function pluginSource(version: string, work: string): string {
+function pluginSource(version: string, work: string, code: Code = CHECKOUT): string {
   return `
-import { defineFlow, definePlugin } from ${JSON.stringify(ENGINE)};
-import { waitForChange } from ${JSON.stringify(PLATFORM)};
+import { defineFlow, definePlugin } from ${JSON.stringify(code.engine)};
+import { waitForChange } from ${JSON.stringify(code.platform)};
 import { existsSync, writeFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
 
@@ -203,6 +226,7 @@ interface Setup {
   readonly work: string;
   readonly plugin: string;
   readonly env: Record<string, string>;
+  readonly code: Code;
 }
 
 interface HttpSetup {
@@ -210,14 +234,14 @@ interface HttpSetup {
   readonly listen: readonly string[];
 }
 
-async function setup(http?: HttpSetup): Promise<Setup> {
+async function setup(http?: HttpSetup, code: Code = CHECKOUT): Promise<Setup> {
   const root = await tempRoot();
   const home = join(root, "home");
   const work = join(root, "work");
   mkdirSync(home, { recursive: true });
   mkdirSync(work, { recursive: true });
   const plugin = join(home, "reloadflow.ts");
-  writeFileSync(plugin, pluginSource("v1", work));
+  writeFileSync(plugin, pluginSource("v1", work, code));
   writeFileSync(
     join(home, "config.json"),
     JSON.stringify({
@@ -236,6 +260,7 @@ async function setup(http?: HttpSetup): Promise<Setup> {
     home,
     work,
     plugin,
+    code,
     env: {
       OPERAD_HOME: home,
       OPERAD_SERVE_INTERVAL_MS: "100",
@@ -254,7 +279,7 @@ function childEnv(extra: Record<string, string>): Record<string, string> {
 
 function spawnOperad(setupValue: Setup, args: readonly string[]): Bun.Subprocess<"ignore", "pipe", "pipe"> {
   return Bun.spawn({
-    cmd: [process.execPath, CLI_ENTRY, ...args],
+    cmd: [process.execPath, setupValue.code.cli, ...args],
     cwd: setupValue.home,
     env: childEnv(setupValue.env),
     stdin: "ignore",
@@ -266,6 +291,7 @@ function spawnOperad(setupValue: Setup, args: readonly string[]): Bun.Subprocess
 async function runOperad(setupValue: Setup, args: readonly string[]): Promise<string> {
   const result = await runCli(setupValue.home, args, {
     env: childEnv(setupValue.env),
+    entry: setupValue.code.cli,
   });
   return result.out;
 }
@@ -708,7 +734,10 @@ describe("a reload with two listen addresses", () => {
   for (const changed of ["plugin", "engine"] as const) {
     test(`a bind that keeps failing after a ${changed} change leaves the old code serving both addresses; the next real change reloads`, async () => {
       const second = secondAddress();
-      const s = await setup({ port: 0, listen: ["127.0.0.1", second] });
+      // The engine change writes into the engine package, so that serve runs
+      // from a copy of the code that this test owns.
+      const own = changed === "engine" ? ownCode(await tempRoot()) : undefined;
+      const s = await setup({ port: 0, listen: ["127.0.0.1", second] }, own);
       // Both the new code and the restored old code retry for this long. The
       // test frees the address only after it reads the new code's give-up
       // line, so the restored code's window must outlast a slow reader: at
@@ -725,16 +754,15 @@ describe("a reload with two listen addresses", () => {
       const blocker = Bun.serve({ hostname: second, port: 0, fetch: () => new Response("") });
       const blocked = blocker.port;
       if (blocked === undefined) throw new Error("the blocker has no port of its own");
-      // A file of the engine package that no module imports: it counts as engine code.
-      const marker = fileURLToPath(new URL("../../../engine/zz-reload-test-marker.txt", import.meta.url));
       try {
         await output.until(/serving /);
         const supervisorPid = serve.pid;
         // The changed settings point the next serve at the port another
         // process holds; the code change is the one that starts the reload.
         setHttpPort(s.home, blocked);
-        if (changed === "plugin") writeFileSync(s.plugin, pluginSource("v2", s.work));
-        else writeFileSync(marker, "changed\n");
+        if (own === undefined) writeFileSync(s.plugin, pluginSource("v2", s.work));
+        // A file of the engine package that no module imports: it counts as engine code.
+        else writeFileSync(join(own.engineDirectory, "zz-reload-test-marker.txt"), "changed\n");
         await output.until(/reloading: /);
         await output.until(/the old code tries every address again/);
         // The new code is gone; free the address for the old code to take back.
@@ -757,7 +785,7 @@ describe("a reload with two listen addresses", () => {
 
         // The next real change leaves the blocked port and goes through the load check.
         setHttpPort(s.home, 0);
-        writeFileSync(s.plugin, pluginSource("v3", s.work));
+        writeFileSync(s.plugin, pluginSource("v3", s.work, s.code));
         await output.until(/reloading: /, 2);
         await output.until(/serving /, 3);
         // The second line is the plugin change.
@@ -770,16 +798,8 @@ describe("a reload with two listen addresses", () => {
         for (const url of urls) expect(await answers(url)).toBe(true);
       } finally {
         await blocker.stop(true);
-        // The marker goes only after serve has ended: serve watches the engine
-        // package, so removing it first is a change that can start another
-        // reload while the stop is in flight, and the supervisor then starts a
-        // serve that nothing stops.
-        try {
-          await stopServe(s);
-          expect(await serve.exited).toBe(0);
-        } finally {
-          rmSync(marker, { force: true });
-        }
+        await stopServe(s);
+        expect(await serve.exited).toBe(0);
       }
     }, 60_000);
   }

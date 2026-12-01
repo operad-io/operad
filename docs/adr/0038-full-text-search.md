@@ -38,7 +38,7 @@ A directory may hold an `_about.md` describing what belongs there. When a hit is
 
 ### D6: A bot reaches search through the operad tools
 
-The MCP server a bot already receives offers `search` and `read`. `search` takes the query text, an optional scope (`wiki`, `memory`, `chats`), frontmatter field filters and a limit; `read` takes a document id and an optional line range. They run the memory plugin's `search` and `read` commands, which are the same verbs the command line uses. Without the memory plugin loaded the tools say so; the kernel gains no search of its own. The tool `read` also takes a web address as its id (ADR 0025 D14); that needs no plugin, and the `read` command does not do it.
+The MCP server a bot already receives offers `search` and `read`. `search` takes the query text, an optional scope (`wiki`, `memory`, `chats`), frontmatter field filters and a limit; `read` takes a document id and an optional line range. They run the memory plugin's `search` and `read` commands, which are the same verbs the command line uses. Without the memory plugin loaded the tools say so; the kernel gains no search of its own. The tool `read` also takes a web address as its id (ADR 0025 D14); that needs no plugin, and the `read` command does not do it. It takes a page of operad's own docs the same way (ADR 0030 D22).
 
 ### D7: The memory skill tells the bot to search first
 

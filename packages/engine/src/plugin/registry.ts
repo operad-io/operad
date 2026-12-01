@@ -1866,7 +1866,7 @@ export class PluginRegistry {
   }
 
   /**
-   * The changes to `config.json` a person approves (ADR 0030 D22). The file is
+   * The changes to `config.json` a person approves (ADR 0030 D23). The file is
    * read at each call, because it changes while this process runs.
    */
   configChanges(): ConfigChanges {

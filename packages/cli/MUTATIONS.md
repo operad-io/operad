@@ -817,6 +817,9 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 | T-0910-M2 | packages/cli/test/watch-serve.ts | a kept change failed the wait although code had changed outside the test | `watching a serve > waits for the next try when code changed outside the test` |
 | T-0910-M3 | packages/cli/test/watch-serve.ts | the test's own settings write counted as a change from outside | `code changed since a snapshot > counts code files, not settings files` |
 
+| T-0913-M1 | packages/cli/test/heavy/reload.test.ts | the engine change wrote its marker into the checkout's engine package again | `no test writes into the checkout > no source of a test does it` |
+| T-0913-M2 | packages/cli/test/heavy/reload.test.ts | the serve of the engine change ran from the checkout, not from the copy the marker is written into | `a reload with two listen addresses > a bind that keeps failing after a engine change leaves the old code serving both addresses; the next real change reloads` |
+
 ## T-0890 — a bot proposes plugin switches and settings
 
 | id | file | mutation | failing test |
