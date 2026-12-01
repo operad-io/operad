@@ -26,6 +26,7 @@ import {
 } from "@operad-io/engine";
 import { machineLoad, type MachineLoad } from "@operad-io/engine/platform";
 import { InvalidToolArguments, validateArguments } from "./arguments.ts";
+import { DocsError, docsText, isDocsAddress, pluginDocs, readDocs } from "./docs.ts";
 import {
   listMarkdown,
   pendingMarkdown,
@@ -273,7 +274,7 @@ export const TOOLS = [
   {
     name: "read",
     description:
-      "Read a web page, or a document a search returned, or a line range of either. Give an http or https address to read a link as text. Lines start at 1.",
+      "Read a web page, a document a search returned, or a page of operad's own docs, or a line range of one. Give an http or https address to read a link as text, or operad-docs:<page>#<heading> (operad-docs: alone is the index) to learn how operad works. Lines start at 1.",
     inputSchema: {
       type: "object",
       required: ["id"],
@@ -282,7 +283,8 @@ export const TOOLS = [
         id: {
           type: "string",
           minLength: 1,
-          description: "A document id from a search result, or the http or https address of a web page.",
+          description:
+            "A document id from a search result, the http or https address of a web page, or an operad-docs: address.",
         },
         from: {
           type: "integer",
@@ -424,17 +426,19 @@ const HELP_WORDS: readonly string[] = ["help", "--help", "-h"];
 
 /**
  * The verbs of one plugin, or one of them, each on a line with its usage; for a
- * plugin that declares none, the plugins that do.
+ * plugin that declares none, the plugins that do. It ends with the plugin's docs
+ * page (ADR 0030 D22).
  */
 function commandHelp(registry: PluginRegistry, plugin: string, verb?: string): string {
   const all = registry.commandUsages();
   const found = all.filter((item) => item.plugin === plugin && (verb === undefined || item.name === verb));
+  const page = `Read ${pluginDocs(plugin)} with the \`read\` tool.`;
   if (found.length === 0) {
     const plugins = [...new Set(all.map((item) => item.plugin))];
-    return `no verbs for plugin "${plugin}"; the plugins that declare verbs are: ${plugins.join(", ") || "none"}`;
+    return `no verbs for plugin "${plugin}"; the plugins that declare verbs are: ${plugins.join(", ") || "none"}\n${page}`;
   }
   const lines = found.map((item) => `- ${item.plugin} ${item.name} ${item.args}`.trimEnd());
-  return [`${verb === undefined ? `the verbs of plugin "${plugin}"` : "usage"}:`, ...lines].join("\n");
+  return [`${verb === undefined ? `the verbs of plugin "${plugin}"` : "usage"}:`, ...lines, page].join("\n");
 }
 
 /** Runs one of the memory plugin's search verbs with JSON arguments. */
@@ -633,6 +637,18 @@ export async function runTool(
     case "read": {
       // An id with a scheme is an address; a document id has none (ADR 0025 D14).
       const id = String(args.id).trim();
+      if (isDocsAddress(id)) {
+        try {
+          const page = readDocs(id, {
+            ...(typeof args.from === "number" ? { from: args.from } : {}),
+            ...(typeof args.to === "number" ? { to: args.to } : {}),
+          });
+          return { content: [text(docsText(page))], structuredContent: page };
+        } catch (error) {
+          if (error instanceof DocsError) return toolError(error.message);
+          throw error;
+        }
+      }
       if (/^[a-z][a-z0-9+.-]*:\/\//i.test(id)) {
         const range = {
           ...(typeof args.from === "number" ? { from: args.from } : {}),
@@ -676,6 +692,8 @@ export async function runTool(
         : [];
       const argv = [plugin, verb, ...commandArgs];
       const resolved = context.registry.resolveCommand(argv);
+      const unknown = (): ToolResult =>
+        toolError(`no loaded plugin "${plugin}" declares the verb "${verb}"\n${commandHelp(context.registry, plugin)}`);
       if (
         resolved === undefined ||
         resolved.plugin !== plugin ||
@@ -687,13 +705,10 @@ export async function runTool(
           return { content: [text(`${help}\n`)], structuredContent: { value: help } };
         }
         if (KERNEL_VERBS.some((name) => name === verb)) {
-          return toolError(
-            `"${verb}" is a kernel verb; it is not reachable through MCP`,
-          );
+          const refused = `"${verb}" is a kernel verb; it is not reachable through MCP`;
+          return toolError(`${refused}\n${commandHelp(context.registry, plugin)}`);
         }
-        return toolError(
-          `no loaded plugin "${plugin}" declares the verb "${verb}"\n${commandHelp(context.registry, plugin)}`,
-        );
+        return unknown();
       }
       const [only, ...more] = commandArgs;
       if (only !== undefined && more.length === 0 && (only === "--help" || only === "-h")) {
@@ -720,11 +735,7 @@ export async function runTool(
             ...(context.caller === undefined ? {} : { caller: context.caller }),
           },
         );
-        if (run === undefined) {
-          return toolError(
-            `no loaded plugin "${plugin}" declares the verb "${verb}"\n${commandHelp(context.registry, plugin)}`,
-          );
-        }
+        if (run === undefined) return unknown();
         return {
           content: [text(valueText(run.value))],
           structuredContent: structuredValue(run.value),

@@ -40,7 +40,8 @@ async function called(plugin: string, verb: string, args: readonly string[] = []
   }
 }
 
-const VERBS = 'the verbs of plugin "who":\n- who ami\n- who rename <id> edit [--name <name>]';
+const PAGE = "Read operad-docs:index.md with the `read` tool.";
+const VERBS = `the verbs of plugin "who":\n- who ami\n- who rename <id> edit [--name <name>]\n${PAGE}`;
 
 describe("the `command` tool and a verb it does not know", () => {
   test("is refused with the plugin's verbs, each with its usage", async () => {
@@ -60,7 +61,7 @@ describe("the `command` tool and a verb it does not know", () => {
   test("`--help` as a declared verb's only argument answers its usage and runs nothing", async () => {
     const result = await called("who", "rename", ["--help"]);
     expect(result.isError).toBeUndefined();
-    expect(result.content[0]?.text).toBe("usage:\n- who rename <id> edit [--name <name>]\n");
+    expect(result.content[0]?.text).toBe(`usage:\n- who rename <id> edit [--name <name>]\n${PAGE}\n`);
     // With another argument the command runs as typed.
     expect((await called("who", "rename", ["x", "--help"])).content[0]?.text).toContain("ran");
   });
