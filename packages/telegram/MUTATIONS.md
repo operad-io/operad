@@ -307,3 +307,4 @@ T-0588 added the `bot-tidy` type, which stores one object per bot under the bot'
 | T-0887-M18 | packages/telegram/src/connect.ts | the token was stored without asking Telegram about it | `Setup Telegram > a token Telegram refuses is asked again and is not stored` (`packages/telegram/test/setup.test.ts`) |
 | T-0887-M19 | packages/telegram/src/connect.ts | the token was asked only once | `Setup Telegram > a token Telegram refuses is asked again and is not stored` (`packages/telegram/test/setup.test.ts`) |
 | T-0887-M20 | packages/telegram/src/connect.ts | the token was stored before Telegram took it | `Setup Telegram > a token Telegram refuses is asked again and is not stored` (`packages/telegram/test/setup.test.ts`) |
+| T-0887-M22 | packages/telegram/skills/setup/SKILL.md | the guide asked the person to turn the plugin on instead of proposing it | `telegram/skills/setup/SKILL.md proposes turning the plugin on` (`packages/cli/test/shipped-guides.test.ts`) |
