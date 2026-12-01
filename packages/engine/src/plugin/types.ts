@@ -441,6 +441,12 @@ export interface ListOptions {
   readonly index?: readonly string[] | undefined;
 }
 
+/**
+ * The value an indexed field gets from an object's data, for a field a plugin
+ * does not store itself (such as whether an object has ended).
+ */
+export type ObjectIndexValue = (data: ObjectData) => unknown;
+
 /** One page of objects, ordered by id, and where to continue. */
 export interface ListPage {
   readonly objects: readonly StoredObject[];
@@ -472,7 +478,12 @@ export interface ObjectStore {
    * facts every put of the type writes with it. A store that still has to
    * migrate the type's history (ADR 0005 D5) does it here.
    */
-  declare?(type: string, index: readonly string[], facts?: ObjectFactsFunction): void;
+  declare?(
+    type: string,
+    index: readonly string[],
+    facts?: ObjectFactsFunction,
+    values?: Readonly<Record<string, ObjectIndexValue>>,
+  ): void;
 
   /**
    * Tells a listener whenever an object gains a fact. Optional: a store that
@@ -1217,6 +1228,11 @@ export interface ObjectTypeDefinition {
     | undefined;
   /** The fields a person may filter on with `list(..., { where })`. */
   readonly index?: readonly string[] | undefined;
+  /**
+   * The fields whose value comes from other fields rather than being stored:
+   * the function returns the value the index holds for that field.
+   */
+  readonly indexValues?: Readonly<Record<string, ObjectIndexValue>> | undefined;
   /** Ordered row filters for lists; see {@link ObjectFilterDefinition}. */
   readonly filters?: readonly ObjectFilterDefinition[] | undefined;
   /**

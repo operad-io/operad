@@ -11,6 +11,7 @@ import {
 } from "../platform/index.ts";
 import {
   assertWhere,
+  canonical,
   CursorError,
   decodeCursor,
   encodeCursor,
@@ -30,6 +31,7 @@ import type {
   PluginStore,
   PluginStoreLocation,
   ObjectFactsFunction,
+  ObjectIndexValue,
   StoredObject,
 } from "./types.ts";
 import { isRecord, requireName } from "../util.ts";
@@ -75,6 +77,13 @@ interface ObjectMetaRow {
   readonly version: number;
   readonly cause: string;
   readonly at: number;
+}
+
+/** The indexed fields a type declared, and which of them come from a function. */
+interface DeclaredIndex {
+  readonly fields: readonly string[];
+  readonly values: Readonly<Record<string, ObjectIndexValue>>;
+  readonly computed: ReadonlySet<string>;
 }
 
 interface ObjectRow {
@@ -137,6 +146,24 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS declared_types (
     type TEXT PRIMARY KEY
   );
+  CREATE TABLE IF NOT EXISTS computed_index (
+    type  TEXT NOT NULL,
+    field TEXT NOT NULL,
+    PRIMARY KEY (type, field)
+  );
+  CREATE TABLE IF NOT EXISTS object_index (
+    object_type TEXT NOT NULL,
+    field       TEXT NOT NULL,
+    value       TEXT NOT NULL,
+    object_id   TEXT NOT NULL,
+    PRIMARY KEY (object_type, field, value, object_id)
+  ) WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS object_index_by_object
+    ON object_index (object_type, object_id);
+  CREATE TABLE IF NOT EXISTS indexed_types (
+    type   TEXT PRIMARY KEY,
+    fields TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS waiting_types (
     type TEXT PRIMARY KEY
   );
@@ -191,7 +218,10 @@ function ensureSchema(database: Database, file: string, onLog: (message: string)
     );
   }
   // Repair a base table or index a store lost; every statement is IF NOT EXISTS.
+  const hadObjectIndex = hasTable(database, "object_index");
   database.exec(SCHEMA);
+  // An object index a store lost has to be built again, from its objects.
+  if (!hadObjectIndex) database.run("DELETE FROM indexed_types");
   if (!hasIndex(database, "objects_meta")) {
     writeImmediate(database, () => database.exec(OBJECTS_META_INDEX));
   }
@@ -216,6 +246,10 @@ function parseData(text: string): ObjectData {
   }
 }
 
+function sameFields(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((field, at) => field === right[at]);
+}
+
 /** A durable object store for a home configured with the sqlite backend. */
 export class SqlitePluginStore implements PluginStore {
   readonly kind = "file" as const;
@@ -236,10 +270,14 @@ export class SqlitePluginStore implements PluginStore {
   /** The last sequence any subscription has been told about. */
   private polledSequence = 0;
   private stopPoll: (() => void) | undefined;
+  /** The indexed fields each declared type has in this process. */
+  private readonly indexByType = new Map<string, DeclaredIndex>();
   /** The objects `list` last read, by type and id; frozen, so sharing is safe. */
   private readonly listed = new Map<string, Map<string, StoredObject>>();
   /** The metadata rows `list` last read, by object type, until a write. */
   private readonly listedMeta = new Map<string, readonly ObjectMetaRow[]>();
+  /** The matching metadata rows `list` last read per type and filter, until a write. */
+  private readonly listedIndex = new Map<string, Map<string, readonly ObjectMetaRow[]>>();
   /** The data version the metadata cache was read at. */
   private listedDataVersion: number | undefined;
 
@@ -259,6 +297,7 @@ export class SqlitePluginStore implements PluginStore {
       setPageCache(this.db);
       enableWal(this.db);
       ensureSchema(this.db, file, this.onLog);
+      this.buildExistingIndexes();
       this.waiting = waitingTypes(this.db);
     } catch (error) {
       this.db.close();
@@ -276,7 +315,12 @@ export class SqlitePluginStore implements PluginStore {
    * history still waits for its migration is migrated here, with the facts it
    * declares (ADR 0005 D5).
    */
-  declare(type: string, index: readonly string[], facts?: ObjectFactsFunction): void {
+  declare(
+    type: string,
+    index: readonly string[],
+    facts?: ObjectFactsFunction,
+    values?: Readonly<Record<string, ObjectIndexValue>>,
+  ): void {
     if (facts === undefined) this.factsByType.delete(type);
     else this.factsByType.set(type, facts);
     if (this.waiting.has(type)) {
@@ -284,23 +328,38 @@ export class SqlitePluginStore implements PluginStore {
       const objects = migrateWaitingType(this.db, type, facts);
       this.waiting.delete(type);
       this.listedMeta.delete(type);
+      this.listedIndex.delete(type);
       if (objects !== undefined) {
         this.onLog(
           `plugin store: migrated ${objects} ${type} object(s) to schema version 3 in ${Date.now() - started} ms`,
         );
       }
     }
-    this.declareIndex(type, index);
+    this.declareIndex(type, index, values);
   }
 
-  private declareIndex(type: string, index: readonly string[]): void {
+  private declareIndex(
+    type: string,
+    index: readonly string[],
+    values: Readonly<Record<string, ObjectIndexValue>> | undefined,
+  ): void {
     const fields = [...new Set(index)].sort();
+    const computed = new Set(
+      Object.keys(values ?? {})
+        .filter((field) => fields.includes(field))
+        .sort(),
+    );
+    const declared: DeclaredIndex = { fields, values: values ?? {}, computed };
     const stored = this.declaredIndex(type);
+    this.indexByType.set(type, declared);
+    this.listedMeta.delete(type);
+    this.listedIndex.delete(type);
     if (
       stored !== undefined &&
-      stored.length === fields.length &&
-      stored.every((field, position) => field === fields[position])
+      sameFields(stored.fields, fields) &&
+      sameFields([...stored.computed].sort(), [...computed].sort())
     ) {
+      this.ensureIndexBuilt(type);
       return;
     }
     writeImmediate(this.db, () => {
@@ -312,7 +371,115 @@ export class SqlitePluginStore implements PluginStore {
         "INSERT OR IGNORE INTO declared_index (type, field) VALUES (?, ?)",
       );
       for (const field of fields) insert.run(type, field);
+      this.db.query("DELETE FROM computed_index WHERE type = ?").run(type);
+      const computedInsert = this.db.query(
+        "INSERT OR IGNORE INTO computed_index (type, field) VALUES (?, ?)",
+      );
+      for (const field of computed) computedInsert.run(type, field);
+      this.rebuildIndex(type, declared);
+      this.setIndexMarker(type, fields);
     });
+  }
+
+  /** Builds the declared indexes of a store this process opened, once. */
+  private buildExistingIndexes(): void {
+    const types = this.db
+      .query<{ type: string }, []>("SELECT type FROM declared_types ORDER BY type")
+      .all();
+    for (const { type } of types) {
+      const declared = this.declaredIndex(type);
+      if (declared === undefined) continue;
+      const shown: DeclaredIndex = { ...declared, values: {} };
+      this.indexByType.set(type, shown);
+      // A field whose value comes from other fields needs the plugin's function.
+      if (declared.computed.size > 0) continue;
+      this.ensureIndexBuilt(type);
+    }
+  }
+
+  /** Builds a type's index when it is missing or not the one its declaration names. */
+  private ensureIndexBuilt(type: string): void {
+    const declared = this.indexByType.get(type);
+    if (declared === undefined) return;
+    const fields = [...declared.fields].sort();
+    if (this.indexMarker(type) === JSON.stringify(fields)) return;
+    const row = this.db
+      .query<{ count: number }, [string]>("SELECT COUNT(*) AS count FROM objects WHERE type = ?")
+      .get(type);
+    // An empty type has nothing to index; the first write keeps it current.
+    if ((row?.count ?? 0) === 0) return;
+    writeImmediate(this.db, () => {
+      this.rebuildIndex(type, declared);
+      this.setIndexMarker(type, fields);
+    });
+  }
+
+  /** Replaces a type's index rows from the objects it holds now. */
+  private rebuildIndex(type: string, declared: DeclaredIndex): void {
+    this.db.query("DELETE FROM object_index WHERE object_type = ?").run(type);
+    const rows = this.db
+      .query<{ id: string; data: string }, [string]>(
+        "SELECT id, data FROM objects WHERE type = ? ORDER BY id",
+      )
+      .all(type);
+    const insert = this.db.query(
+      "INSERT OR IGNORE INTO object_index (object_type, field, value, object_id) VALUES (?, ?, ?, ?)",
+    );
+    try {
+      for (const row of rows) {
+        this.insertIndexValues(insert, type, row.id, parseData(row.data), declared);
+      }
+    } finally {
+      insert.finalize();
+    }
+  }
+
+  /** Replaces one object's index rows in this write's transaction. */
+  private replaceObjectIndex(type: string, id: string, data: ObjectData): void {
+    this.db
+      .query("DELETE FROM object_index WHERE object_type = ? AND object_id = ?")
+      .run(type, id);
+    const declared = this.indexByType.get(type);
+    if (declared === undefined) return;
+    const insert = this.db.query(
+      "INSERT OR IGNORE INTO object_index (object_type, field, value, object_id) VALUES (?, ?, ?, ?)",
+    );
+    try {
+      this.insertIndexValues(insert, type, id, data, declared);
+    } finally {
+      insert.finalize();
+    }
+  }
+
+  private insertIndexValues(
+    insert: { run(...values: readonly unknown[]): unknown },
+    type: string,
+    id: string,
+    data: ObjectData,
+    declared: DeclaredIndex,
+  ): void {
+    for (const field of declared.fields) {
+      const value = declared.values[field];
+      if (value === undefined && declared.computed.has(field)) continue;
+      const indexed = value === undefined ? data[field] : value(data);
+      if (indexed === undefined) continue;
+      insert.run(type, field, canonical(indexed), id);
+    }
+  }
+
+  private indexMarker(type: string): string | undefined {
+    const row = this.db
+      .query<{ fields: string }, [string]>("SELECT fields FROM indexed_types WHERE type = ?")
+      .get(type);
+    return row?.fields;
+  }
+
+  private setIndexMarker(type: string, fields: readonly string[]): void {
+    this.db
+      .query(
+        "INSERT INTO indexed_types (type, fields) VALUES (?, ?) ON CONFLICT (type) DO UPDATE SET fields = excluded.fields",
+      )
+      .run(type, JSON.stringify([...fields].sort()));
   }
 
   put(
@@ -365,6 +532,7 @@ export class SqlitePluginStore implements PluginStore {
           cause,
           object.at,
         );
+      this.replaceObjectIndex(type, id, object.data);
       const written = this.insertFact({ type: OBJECT_CHANGE_FACT, object: { type, id }, data: change, cause });
       for (const fact of extra) this.insertFact(storedPutFact(fact, { type, id }, cause, written.sequence));
       return object;
@@ -380,10 +548,12 @@ export class SqlitePluginStore implements PluginStore {
    */
   private withFreshList<T>(type: string, work: () => T): T {
     this.listedMeta.delete(type);
+    this.listedIndex.delete(type);
     try {
       return work();
     } finally {
       this.listedMeta.delete(type);
+      this.listedIndex.delete(type);
     }
   }
 
@@ -409,6 +579,9 @@ export class SqlitePluginStore implements PluginStore {
     this.withFreshList(type, () => {
       writeImmediate(this.db, () => {
         this.db.query("DELETE FROM objects WHERE type = ? AND id = ?").run(type, id);
+        this.db
+          .query("DELETE FROM object_index WHERE object_type = ? AND object_id = ?")
+          .run(type, id);
       });
     });
     this.listed.get(type)?.delete(id);
@@ -445,7 +618,20 @@ export class SqlitePluginStore implements PluginStore {
     // scan at all. The scan reads each row's version, not its data: an object
     // whose version, time and cause match the remembered copy is not read or
     // parsed again, so a page costs what changed in it, not what it holds.
-    const rows = this.metaRows(type);
+    const where = options.where;
+    const declared =
+      where === undefined || Object.keys(where).length === 0
+        ? undefined
+        : (this.indexByType.get(type) ?? this.declaredIndex(type));
+    const indexed =
+      where !== undefined &&
+      Object.keys(where).length > 0 &&
+      declared !== undefined &&
+      Object.keys(where).every((field) => declared.fields.includes(field));
+    const rows =
+      where === undefined || Object.keys(where).length === 0 || !indexed
+        ? this.metaRows(type)
+        : this.indexRows(type, where, fingerprint);
     const limit = pageLimit(options.limit);
     const objects: StoredObject[] = [];
     const remembered = this.listed.get(type) ?? new Map<string, StoredObject>();
@@ -466,7 +652,7 @@ export class SqlitePluginStore implements PluginStore {
         object = deepFreeze(full);
         remembered.set(row.id, object);
       }
-      if (!matchesWhere(object.data, options.where)) continue;
+      if (!indexed && !matchesWhere(object.data, where)) continue;
       objects.push(object);
       if (objects.length > limit) break;
     }
@@ -761,11 +947,7 @@ export class SqlitePluginStore implements PluginStore {
 
   /** The object metadata rows, read once per type until a write moves them. */
   private metaRows(type: string): readonly ObjectMetaRow[] {
-    const version = this.currentDataVersion();
-    if (this.listedDataVersion !== version) {
-      this.listedDataVersion = version;
-      this.listedMeta.clear();
-    }
+    this.forgetStaleCaches();
     const cached = this.listedMeta.get(type);
     if (cached !== undefined) return cached;
     this.onQuery?.(LIST_META_SQL);
@@ -777,6 +959,55 @@ export class SqlitePluginStore implements PluginStore {
     } finally {
       statement.finalize();
     }
+  }
+
+  /** The metadata rows matching `where`, read from the index once until a write. */
+  private indexRows(
+    type: string,
+    where: Readonly<Record<string, unknown>>,
+    fingerprint: string,
+  ): readonly ObjectMetaRow[] {
+    this.forgetStaleCaches();
+    let byFilter = this.listedIndex.get(type);
+    if (byFilter === undefined) {
+      byFilter = new Map();
+      this.listedIndex.set(type, byFilter);
+    }
+    const cached = byFilter.get(fingerprint);
+    if (cached !== undefined) return cached;
+    const entries = Object.entries(where);
+    const driver = entries[0];
+    if (driver === undefined) return [];
+    const params: (string | number)[] = [type, driver[0], canonical(driver[1])];
+    let sql =
+      "SELECT o.type, o.id, o.version, o.cause, o.at FROM object_index i " +
+      "JOIN objects o ON o.type = i.object_type AND o.id = i.object_id " +
+      "WHERE i.object_type = ? AND i.field = ? AND i.value = ?";
+    for (const [field, value] of entries.slice(1)) {
+      sql +=
+        " AND EXISTS (SELECT 1 FROM object_index x WHERE x.object_type = i.object_type " +
+        "AND x.field = ? AND x.value = ? AND x.object_id = i.object_id)";
+      params.push(field, canonical(value));
+    }
+    sql += " ORDER BY i.object_id";
+    this.onQuery?.(sql);
+    const statement = this.db.prepare(sql);
+    try {
+      const rows = statement.all(...params) as ObjectMetaRow[];
+      byFilter.set(fingerprint, rows);
+      return rows;
+    } finally {
+      statement.finalize();
+    }
+  }
+
+  /** Forgets list scans after another connection commits. */
+  private forgetStaleCaches(): void {
+    const version = this.currentDataVersion();
+    if (this.listedDataVersion === version) return;
+    this.listedDataVersion = version;
+    this.listedMeta.clear();
+    this.listedIndex.clear();
   }
 
   /** Moves when another connection commits; this connection's writes do not move it. */
@@ -828,15 +1059,19 @@ export class SqlitePluginStore implements PluginStore {
 
   private assertWhere(type: string, options: ListOptions): void {
     if (options.where === undefined) return;
-    const declared = options.index ?? this.declaredIndex(type);
+    if (options.index !== undefined) {
+      assertWhere(options.index, options.where, `list "${type}"`);
+      return;
+    }
+    const declared = this.indexByType.get(type) ?? this.declaredIndex(type);
     if (declared === undefined) {
       assertWhere(Object.keys(options.where), options.where, `list "${type}"`);
       return;
     }
-    assertWhere(declared, options.where, `list "${type}"`);
+    assertWhere(declared.fields, options.where, `list "${type}"`);
   }
 
-  private declaredIndex(type: string): readonly string[] | undefined {
+  private declaredIndex(type: string): DeclaredIndex | undefined {
     const declared = this.db
       .query("SELECT 1 AS present FROM declared_types WHERE type = ?")
       .get(type);
@@ -844,7 +1079,14 @@ export class SqlitePluginStore implements PluginStore {
     const rows = this.db
       .query("SELECT field FROM declared_index WHERE type = ? ORDER BY field")
       .all(type) as { field: string }[];
-    return rows.map((row) => row.field);
+    const computed = this.db
+      .query("SELECT field FROM computed_index WHERE type = ? ORDER BY field")
+      .all(type) as { field: string }[];
+    return {
+      fields: rows.map((row) => row.field),
+      values: {},
+      computed: new Set(computed.map((row) => row.field)),
+    };
   }
 
   private factCursor(object: ObjectRef, cursor: string | undefined): number {
