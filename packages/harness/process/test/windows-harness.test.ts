@@ -1,9 +1,11 @@
-import { expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { JobHandle, JobKernel } from "@operad-io/engine/platform";
 import { runAgent } from "../src/index.ts";
-import { alive, tempRoot, waitForPid, waitUntil } from "@operad-io/engine/testing";
+import { alive, cleanupTempRoots, tempRoot, waitForPid, waitUntil } from "@operad-io/engine/testing";
+
+afterAll(cleanupTempRoots);
 
 const FAKE_LAUNCHER = fileURLToPath(
   new URL("../../../engine/test/fixtures/windows-launcher-fake.ts", import.meta.url),

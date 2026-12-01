@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -21,11 +21,14 @@ import {
 import type { PluginLogger } from "../../src/plugin/types.ts";
 import {
   alive,
+  cleanupTempRoots,
   manualClock,
   tempRoot,
   waitForPid,
   waitUntil,
 } from "../../src/testing/index.ts";
+
+afterAll(cleanupTempRoots);
 
 const used = new Set<number>();
 
