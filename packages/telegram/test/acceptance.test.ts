@@ -363,7 +363,8 @@ test("a form the agent asks is answered by a tap and a reply, and the agent gets
   const [where, tag] = api.sent;
   const button = where?.keyboard?.flat()[0];
   if (where === undefined || tag === undefined || button === undefined) throw new Error("no questions");
-  expect(tag.keyboard).toBeUndefined();
+  // A question of a form can be skipped, even when it takes the person's own words.
+  expect(tag.keyboard?.flat().map((entry) => entry.text)).toEqual(["Skip"]);
 
   api.deliver(tap(101, 42, 555, where.messageId, button.data), replyUpdate(102, 42, 555, "v1.2", tag.messageId));
   await api.until(() => api.sent.length === 3);
