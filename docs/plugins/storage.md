@@ -20,7 +20,7 @@ A worker that runs a step reopens the same store from `store.location`, so the s
 | `facts()` | every fact | In append order, when the store keeps them in memory |
 | `subscribe(listener)` | an unsubscribe function | Tells the listener whenever an object gains a fact. A store that cannot watch returns a no-op |
 | `subscribe(object, { cursor? }, listener)` | an unsubscribe function | The same call subscribed to one object's facts: facts after `cursor`, or only those appended after the subscription starts |
-| `declare(type, index, facts?)` | | Tells the store which fields `where` may filter on and which facts a put of the type writes. The registry calls it from each object type's `index` and `facts` |
+| `declare(type, index, facts?, values?)` | | Tells the store which fields `where` may filter on, which facts a put of the type writes, and the function that gives an indexed field its value when it comes from other fields. The registry calls it from each object type's `index`, `facts` and `indexValues` |
 | `root` | string | The directory that holds this store's files, such as logs |
 
 The plugin's own store (`PluginStore`) also has `append(input)` for a fact that is not an object change; a plugin writes those through `ctx.facts.append({ type, data, object?, cause? })`. A fact holds data and paths, **never process output**: write output to `ctx.logger` and put the path in the fact.
@@ -59,6 +59,8 @@ A put fact's type begins with `PUT_FACT_PREFIX` (`"object."`), for example `obje
 
 `pageLimit(value)`, `assertWhere(index, where, label)`, `whereFingerprint(where)`, `canonical(value)` (a stable text form used to compare values), `encodeCursor(payload)` and `decodeCursor(text, label)` are the helpers the two stores share; a plugin that pages something of its own (a section's `next`) may use them.
 A plugin that lists everything loops until `next` is absent.
+
+A filter is answered from the store's index for the declared field, so objects that do not match are not read. An indexed field normally names a field in the object's data. When its value comes from other fields, the type's `indexValues` gives it a function: `indexValues: { finished: (data) => data.state === "done" }`. The store computes that field again on every put and indexes it like any other, so the object need not store it. A store opened with objects already in it builds the declared indexes from those objects.
 
 ## The logger
 

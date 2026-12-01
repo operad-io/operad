@@ -2051,3 +2051,13 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | T-0941-M3 | packages/engine/src/plugin/sqlite-store.ts | `put` no longer cleared its type's list scan, so a list after a write through the store read the old rows | `object metadata > a write through this store invalidates that type's list cache` (`packages/engine/test/plugin/sqlite-list-reads.test.ts`) |
 | T-0941-M4 | packages/engine/src/plugin/sqlite-store.ts | `list` no longer compared `PRAGMA data_version`, so another connection's commit left its cached scan in place | `object metadata > another connection's commit invalidates the list cache` (`packages/engine/test/plugin/sqlite-list-reads.test.ts`) |
 | T-0941-M5 | packages/engine/src/log/sqlite.ts | the log's `configure` no longer called `setPageCache`, leaving its connection at SQLite's default 2 MiB | `the store's own connection has the platform page cache` (`packages/engine/test/heavy/sqlite.test.ts`) |
+
+## T-0944 — a serve pass reads only the open tasks and plans
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0944-M1 | packages/engine/src/plugin/sqlite-store.ts | `list` matched the filter in JS over every object instead of reading the declared index | `listing through an index > a filter reads only the objects that match, however many others exist` (`packages/engine/test/plugin/sqlite-list-reads.test.ts`) |
+| T-0944-M2 | packages/engine/src/plugin/sqlite-store.ts | an object's computed index value was read from its data instead of the declared `indexValues` function | `listing through an index > a declared value computed from other fields is indexed and moves with the object` (`packages/engine/test/plugin/sqlite-list-reads.test.ts`) |
+| T-0944-M3 | packages/engine/src/plugin/sqlite-store.ts | opening a store without its object index kept the "built" marker, so the index was not built from its objects | `listing through an index > a store opened without its object index builds it from the objects once` (`packages/engine/test/plugin/sqlite-list-reads.test.ts`) |
+| T-0944-M4 | packages/engine/src/plugin/sqlite-store.ts | a put no longer replaced the object's index rows | `object list > filters on an indexed field (sqlite)`, `> an indexed field change moves an object between filters (sqlite)` (`packages/engine/test/heavy/object-store.test.ts`) |
+| T-0944-M12 | packages/engine/src/plugin/sqlite-store.ts | a put in a store that did not declare removed every computed index row the declaring process had written | `listing through an index > a store without a declaration keeps a computed index row on put` (`packages/engine/test/plugin/sqlite-list-reads.test.ts`) |

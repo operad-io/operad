@@ -6,7 +6,7 @@
 
 import { referInChat } from "@operad-io/chat";
 import type { ActionContext, FactWriter, StoredObject } from "@operad-io/engine";
-import { listAll, planData, storeKey, taskData } from "./model.ts";
+import { idOfKey, listAll, planData, taskData } from "./model.ts";
 
 /** The actions a person answers a draft plan or a proposed task with where a chat shows it. */
 export const ANSWERS: readonly string[] = ["dev:confirm", "dev:cancel"];
@@ -22,11 +22,13 @@ export async function rereadChats(ctx: ActionContext, object: StoredObject): Pro
   if (object.type === "plan") {
     const plan = planData(object.data);
     if (plan.originChat !== undefined) chats.add(plan.originChat);
-    for (const task of await listAll(ctx.store, "task")) {
+    const tasks = await listAll(ctx.store, "task", {
+      plan: idOfKey(object.id),
+      repository: plan.repository,
+    });
+    for (const task of tasks) {
       const data = taskData(task.data);
-      if (data.originChat !== undefined && storeKey(data.repository, data.plan) === object.id) {
-        chats.add(data.originChat);
-      }
+      if (data.originChat !== undefined) chats.add(data.originChat);
     }
   } else {
     const chat = taskData(object.data).originChat;

@@ -1730,9 +1730,10 @@ describe("a scheduler line prints once", () => {
     release();
     await Promise.all([first, ...others]);
     expect(deepest).toBe(1);
-    // The first pass, and one shared pass for the two asked meanwhile.
+    // The first pass, and one shared pass for the two asked meanwhile. Each
+    // pass reads the active runs for its cancelled-run check and its run check.
     expect(entered).toBeGreaterThanOrEqual(2);
-    expect(entered).toBeLessThanOrEqual(4);
+    expect(entered).toBeLessThanOrEqual(6);
   });
 
   test("the merge mark goes to one claimant, as when another process races a pass", async () => {

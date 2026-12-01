@@ -50,11 +50,14 @@ function tasksOfPlanNow(
   const found: StoredObject[] = [];
   let cursor: string | undefined;
   for (;;) {
-    const page = store.list("task", cursor === undefined ? {} : { cursor });
+    const page = store.list("task", {
+      where: { finished: false, plan, repository },
+      ...(cursor === undefined ? {} : { cursor }),
+    });
     if (page instanceof Promise) return found;
     for (const object of page.objects) {
-      const task = taskData(object.data);
-      if (task.repository === repository && task.plan === plan) found.push(object);
+      if (TASK_FINAL_STATES.includes(taskData(object.data).phase)) continue;
+      found.push(object);
     }
     if (page.next === undefined) return found;
     cursor = page.next;

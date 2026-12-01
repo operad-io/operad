@@ -366,9 +366,9 @@ async function newestConfirmedPlan(
   repository: string,
 ): Promise<StoredObject | undefined> {
   let best: { readonly object: StoredObject; readonly number: number } | undefined;
-  for (const object of await listAll(store, "plan")) {
+  for (const object of await listAll(store, "plan", { repository })) {
     const plan = planData(object.data);
-    if (plan.repository !== repository || plan.status !== "confirmed") continue;
+    if (plan.status !== "confirmed") continue;
     const number = parseId(idOfKey(object.id), "plan")?.number ?? -1;
     if (best === undefined || number > best.number) best = { object, number };
   }
@@ -406,11 +406,13 @@ async function flakyPlanFor(
     }
     missing = configured;
   }
-  const own = (await listAll(store, "plan"))
+  const own = (await listAll(store, "plan", {
+    finished: false,
+    repository: repository.name,
+  }))
     .filter((object) => {
       const data = planData(object.data);
       return (
-        data.repository === repository.name &&
         parseId(idOfKey(object.id), "plan")?.slug === FLAKY_PLAN_SLUG &&
         !isEnded(data)
       );
@@ -462,10 +464,12 @@ async function namingTask(
   repository: string,
   name: string,
 ): Promise<StoredObject | undefined> {
-  return (await listAll(store, "task")).find((object) => {
+  return (await listAll(store, "task", {
+    finished: false,
+    repository,
+  })).find((object) => {
     const task = taskData(object.data);
     return (
-      task.repository === repository &&
       isOpenTask(task) &&
       namesTest(task.title, splitBrief(task.brief).body, name)
     );

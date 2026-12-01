@@ -206,3 +206,152 @@ describe("object metadata", () => {
     }
   });
 });
+
+describe("listing through an index", () => {
+  test("a filter reads only the objects that match, however many others exist", async () => {
+    const root = await tempRoot();
+    const queries: string[] = [];
+    const store = new SqlitePluginStore({
+      root: join(root, "plugins"),
+      follow: false,
+      onQuery: (sql) => queries.push(sql),
+    });
+    try {
+      store.declare("task", ["open", "phase"]);
+      for (let index = 0; index < 2_000; index += 1) {
+        store.put(
+          "task",
+          `done-${String(index).padStart(4, "0")}`,
+          { open: false, phase: "merged", title: `Done ${index}` },
+          "seed",
+        );
+      }
+      for (let index = 0; index < 5; index += 1) {
+        store.put(
+          "task",
+          `open-${String(index)}`,
+          { open: true, phase: "ready", title: `Open ${index}` },
+          "seed",
+        );
+      }
+
+      queries.length = 0;
+      const first = store.list("task", { where: { open: true }, limit: 100 });
+      expect(first.objects.map((object) => object.id)).toEqual([
+        "open-0", "open-1", "open-2", "open-3", "open-4",
+      ]);
+      expect(
+        queries.filter((sql) => sql.startsWith("SELECT type, id, data")).length,
+      ).toBeLessThanOrEqual(5);
+      expect(
+        queries.filter((sql) => sql.includes("JOIN objects o")),
+      ).toHaveLength(1);
+
+      queries.length = 0;
+      const second = store.list("task", { where: { open: true }, limit: 100 });
+      expect(second.objects).toHaveLength(5);
+      expect(second.objects.every((object, index) => object === first.objects[index])).toBe(true);
+      expect(queries).toEqual([]);
+
+      store.put(
+        "task",
+        "open-2",
+        { open: true, phase: "ready", title: "Changed" },
+        "edit",
+      );
+      queries.length = 0;
+      const third = store.list("task", { where: { open: true }, limit: 100 });
+      expect(third.objects).toHaveLength(5);
+      expect(
+        queries.filter((sql) => sql.startsWith("SELECT type, id, data")).length,
+      ).toBeLessThanOrEqual(1);
+      expect(third.objects.find((object) => object.id === "open-2")?.data.title).toBe("Changed");
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a declared value computed from other fields is indexed and moves with the object", async () => {
+    const root = await tempRoot();
+    const store = new SqlitePluginStore({ root: join(root, "plugins"), follow: false });
+    try {
+      store.declare("task", ["finished"], undefined, {
+        finished: (data) => data.phase === "merged" || data.phase === "cancelled",
+      });
+      store.put("task", "a", { phase: "merged" }, "seed");
+      store.put("task", "b", { phase: "ready" }, "seed");
+      expect(store.list("task", { where: { finished: true } }).objects.map((object) => object.id)).toEqual(["a"]);
+      expect(store.list("task", { where: { finished: false } }).objects.map((object) => object.id)).toEqual(["b"]);
+
+      store.put("task", "b", { phase: "cancelled" }, "cancel");
+      expect(store.list("task", { where: { finished: false } }).objects).toEqual([]);
+      expect(store.list("task", { where: { finished: true } }).objects.map((object) => object.id)).toEqual(["a", "b"]);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a store without a declaration keeps a computed index row on put", async () => {
+    const root = await tempRoot();
+    const directory = join(root, "plugins");
+    const values = {
+      finished: (data: Record<string, unknown>) => data.phase === "merged" || data.phase === "cancelled",
+    };
+    const first = new SqlitePluginStore({ root: directory, follow: false });
+    first.declare("task", ["finished", "phase"], undefined, values);
+    first.put("task", "a", { phase: "ready", title: "One" }, "seed");
+    first.put("task", "b", { phase: "merged", title: "Two" }, "seed");
+    first.close();
+
+    // A step worker opens the store without the plugin declaration.
+    const bare = new SqlitePluginStore({ root: directory, follow: false });
+    try {
+      bare.put("task", "a", { phase: "waiting", title: "Changed" }, "step");
+      expect(
+        bare.list("task", { where: { finished: false } }).objects.map((object) => object.id),
+      ).toEqual(["a"]);
+    } finally {
+      bare.close();
+    }
+
+    // The next process that declares the type builds the rows it could not compute.
+    const declared = new SqlitePluginStore({ root: directory, follow: false });
+    try {
+      declared.declare("task", ["finished", "phase"], undefined, values);
+      expect(
+        declared.list("task", { where: { finished: false } }).objects.map((object) => object.id),
+      ).toEqual(["a"]);
+      expect(
+        declared.list("task", { where: { finished: true } }).objects.map((object) => object.id),
+      ).toEqual(["b"]);
+    } finally {
+      declared.close();
+    }
+  });
+
+  test("a store opened without its object index builds it from the objects once", async () => {
+    const root = await tempRoot();
+    const directory = join(root, "plugins");
+    const file = join(directory, "plugins.sqlite");
+    const first = new SqlitePluginStore({ root: directory, follow: false });
+    first.declare("task", ["state"]);
+    first.put("task", "a", { state: "open" }, "seed");
+    first.put("task", "b", { state: "done" }, "seed");
+    first.close();
+
+    const old = new Database(file);
+    try {
+      old.exec("DROP TABLE object_index");
+    } finally {
+      old.close();
+    }
+
+    const reopened = new SqlitePluginStore({ root: directory, follow: false });
+    try {
+      expect(reopened.list("task", { where: { state: "open" } }).objects.map((object) => object.id)).toEqual(["a"]);
+      expect(reopened.list("task", { where: { state: "done" } }).objects.map((object) => object.id)).toEqual(["b"]);
+    } finally {
+      reopened.close();
+    }
+  });
+});

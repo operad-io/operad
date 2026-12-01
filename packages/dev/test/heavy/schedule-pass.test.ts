@@ -169,7 +169,7 @@ function olderGraph(name: string): ReturnType<typeof compileDevFlow> {
 }
 
 describe("the dev scheduler's repeated pass", () => {
-  test("a second pass with nothing changed writes no plan, gets no task and lists tasks once", async () => {
+  test("a second pass with nothing changed writes no plan, gets no task and lists open tasks and pending merge reports only", async () => {
     const fixture = await setup();
     const plan = await addPlan(fixture.store, {
       repository: fixture.repository,
@@ -210,7 +210,7 @@ describe("the dev scheduler's repeated pass", () => {
     fixture.store.reset();
     await tick(fixture);
 
-    expect(fixture.store.calls.list.filter((type) => type === "task")).toHaveLength(1);
+    expect(fixture.store.calls.list.filter((type) => type === "task")).toHaveLength(2);
     expect(fixture.store.calls.get.filter((type) => type === "task")).toEqual([]);
     expect(fixture.store.calls.put.filter((type) => type === "plan")).toEqual([]);
     expect(planData((await getPlan(fixture.store, plan.id)).data).costTotals?.exactTasks).toBe(99);
@@ -306,12 +306,20 @@ describe("the dev scheduler's repeated pass", () => {
     await tick(fixture);
     expect(planData((await getPlan(fixture.store, plan.id)).data).costTotals?.exactTasks).toBe(0);
 
-    await putTask(fixture, task.id, { cost: 2, costQuality: "exact" });
+    // The plan is no longer reported finished, and the task moves back to an
+    // open phase with its cost: the pass recounts it from the plan's tasks.
+    const counted = planData((await getPlan(fixture.store, plan.id)).data);
+    fixture.store.put("plan", plan.id, { ...counted, finishedReported: false }, "test");
+    await putTask(fixture, task.id, {
+      phase: "ready",
+      cost: 2,
+      costQuality: "exact",
+    });
     fixture.store.reset();
     await tick(fixture);
 
-    const counted = planData((await getPlan(fixture.store, plan.id)).data);
-    expect(counted.costTotals).toMatchObject({
+    const recounted = planData((await getPlan(fixture.store, plan.id)).data);
+    expect(recounted.costTotals).toMatchObject({
       exactMicros: 2_000_000,
       exactTasks: 1,
     });

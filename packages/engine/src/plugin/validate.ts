@@ -440,6 +440,28 @@ function normalizeObjects(
       });
     }
 
+    let indexValues: Readonly<Record<string, (data: Record<string, unknown>) => unknown>> | undefined;
+    if (entry.indexValues !== undefined) {
+      if (!isRecord(entry.indexValues)) {
+        throw new PluginError(`${at}[${index}]: indexValues: must be an object of field functions`);
+      }
+      const values: Record<string, (data: Record<string, unknown>) => unknown> = {};
+      for (const [field, value] of Object.entries(entry.indexValues)) {
+        if (fields?.includes(field) !== true) {
+          throw new PluginError(
+            `${at}[${index}]: indexValues.${field}: must name a field in index`,
+          );
+        }
+        if (typeof value !== "function") {
+          throw new PluginError(
+            `${at}[${index}]: indexValues.${field}: must be a function`,
+          );
+        }
+        values[field] = value as (data: Record<string, unknown>) => unknown;
+      }
+      indexValues = values;
+    }
+
     if (
       entry.answeredAutomatically !== undefined &&
       typeof entry.answeredAutomatically !== "function"
@@ -489,6 +511,7 @@ function normalizeObjects(
         ? {}
         : { prepare: entry.prepare as NonNullable<ObjectTypeDefinition["prepare"]> }),
       ...(fields === undefined ? {} : { index: fields }),
+      ...(indexValues === undefined ? {} : { indexValues }),
     });
   });
   return objects;

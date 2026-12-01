@@ -1,9 +1,9 @@
 import {
   assertWhere,
+  canonical,
   CursorError,
   decodeCursor,
   encodeCursor,
-  matchesWhere,
   pageLimit,
   whereFingerprint,
 } from "./paging.ts";
@@ -18,6 +18,7 @@ import type {
   PluginFact,
   PluginStore,
   ObjectFactsFunction,
+  ObjectIndexValue,
   StoredObject,
 } from "./types.ts";
 import { requireName } from "../util.ts";
@@ -49,6 +50,8 @@ export class MemoryPluginStore implements PluginStore {
   private readonly clock: () => number;
   private readonly objects = new Map<string, Map<string, StoredObject>>();
   private readonly indexes = new Map<string, readonly string[]>();
+  /** The fields whose index value a function returns. */
+  private readonly indexValues = new Map<string, Readonly<Record<string, ObjectIndexValue>>>();
   /** The facts each declared type writes with a put. */
   private readonly factsByType = new Map<string, ObjectFactsFunction>();
   private readonly entries: PluginFact[] = [];
@@ -63,8 +66,15 @@ export class MemoryPluginStore implements PluginStore {
     this.clock = options.clock ?? (() => Date.now());
   }
 
-  declare(type: string, index: readonly string[], facts?: ObjectFactsFunction): void {
+  declare(
+    type: string,
+    index: readonly string[],
+    facts?: ObjectFactsFunction,
+    values?: Readonly<Record<string, ObjectIndexValue>>,
+  ): void {
     this.indexes.set(type, [...index]);
+    if (values === undefined) this.indexValues.delete(type);
+    else this.indexValues.set(type, values);
     if (facts === undefined) this.factsByType.delete(type);
     else this.factsByType.set(type, facts);
   }
@@ -147,7 +157,7 @@ export class MemoryPluginStore implements PluginStore {
     for (const id of start < 0 ? [] : ids.slice(start)) {
       const object = byId?.get(id);
       if (object === undefined) continue;
-      if (!matchesWhere(object.data, options.where)) continue;
+      if (!this.matches(type, object.data, options.where)) continue;
       objects.push(object);
       if (objects.length > limit) break;
     }
@@ -279,6 +289,21 @@ export class MemoryPluginStore implements PluginStore {
       this.notify(fact.object);
     }
     return fact;
+  }
+
+  private matches(
+    type: string,
+    data: ObjectData,
+    where: Readonly<Record<string, unknown>> | undefined,
+  ): boolean {
+    if (where === undefined) return true;
+    const values = this.indexValues.get(type);
+    for (const [field, value] of Object.entries(where)) {
+      const compute = values?.[field];
+      const actual = compute === undefined ? data[field] : compute(data);
+      if (canonical(actual) !== canonical(value)) return false;
+    }
+    return true;
   }
 
   private assertWhere(type: string, options: ListOptions): void {
