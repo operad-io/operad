@@ -325,7 +325,7 @@ export class SqlitePluginStore implements PluginStore {
     requireName(id, "object id");
     requireName(cause, "cause");
     const at = this.clock();
-    const written = writeImmediate(this.db, () => {
+    const write = (): StoredObject => {
       // Read the previous version under the write lock, so a put another
       // process committed since this call began is the base of this change.
       const previous = this.get(type, id);
@@ -368,9 +368,23 @@ export class SqlitePluginStore implements PluginStore {
       const written = this.insertFact({ type: OBJECT_CHANGE_FACT, object: { type, id }, data: change, cause });
       for (const fact of extra) this.insertFact(storedPutFact(fact, { type, id }, cause, written.sequence));
       return object;
-    });
+    };
+    return this.withFreshList(type, () => writeImmediate(this.db, write));
+  }
+
+  /**
+   * Run a write that changes a type's rows with that type's list scan
+   * forgotten on both sides of it. Listeners run inside the write, so a list
+   * they make must see the write; a write that rolls back must not leave the
+   * rows it cached behind.
+   */
+  private withFreshList<T>(type: string, work: () => T): T {
     this.listedMeta.delete(type);
-    return written;
+    try {
+      return work();
+    } finally {
+      this.listedMeta.delete(type);
+    }
   }
 
   /** Whether a type's history still waits for its migration; read again under the write lock. */
@@ -392,10 +406,11 @@ export class SqlitePluginStore implements PluginStore {
   }
 
   remove(type: string, id: string): void {
-    writeImmediate(this.db, () => {
-      this.db.query("DELETE FROM objects WHERE type = ? AND id = ?").run(type, id);
+    this.withFreshList(type, () => {
+      writeImmediate(this.db, () => {
+        this.db.query("DELETE FROM objects WHERE type = ? AND id = ?").run(type, id);
+      });
     });
-    this.listedMeta.delete(type);
     this.listed.get(type)?.delete(id);
   }
 

@@ -46,16 +46,26 @@ describe("object metadata", () => {
   test("the list query is planned from the covering index", async () => {
     const root = await tempRoot();
     const file = join(root, "plugins", "plugins.sqlite");
-    const store = new SqlitePluginStore({ root: join(root, "plugins"), follow: false });
+    const queries: string[] = [];
+    const store = new SqlitePluginStore({
+      root: join(root, "plugins"),
+      follow: false,
+      onQuery: (sql) => queries.push(sql),
+    });
     store.put("task", "t-0001", { n: 1 }, "test");
+    queries.length = 0;
+    store.list("task", { limit: 10 });
     store.close();
 
+    // The plan is made for the statement list() ran, not for a copy of it the
+    // test keeps, so a change to that statement cannot leave the test
+    // explaining the query it used to run.
+    const sql = queries[0];
+    if (sql === undefined) throw new Error("list ran no query");
     const database = new Database(file);
     try {
       const plan = database
-        .query<{ readonly detail: string }, []>(
-          "EXPLAIN QUERY PLAN SELECT type, id, version, cause, at FROM objects WHERE type = ? ORDER BY id",
-        )
+        .query<{ readonly detail: string }, []>(`EXPLAIN QUERY PLAN ${sql}`)
         .all()
         .map((row) => row.detail)
         .join("\n");
@@ -130,6 +140,49 @@ describe("object metadata", () => {
       queries.filter((sql) => sql.includes("SELECT type, id, version, cause, at FROM objects")),
     ).toHaveLength(1);
     expect(queries.filter((sql) => sql.includes("WHERE type = ? AND id = ?"))).toHaveLength(1);
+  });
+
+  test("a listener that lists during a put sees that put", async () => {
+    const root = await tempRoot();
+    const store = new SqlitePluginStore({ root: join(root, "plugins"), follow: false });
+    try {
+      store.put("task", "t-1", { n: 1 }, "test");
+      expect(store.list("task", { limit: 100 }).objects).toHaveLength(1);
+      const seen: string[][] = [];
+      const stop = store.subscribe(() => {
+        seen.push(store.list("task", { limit: 100 }).objects.map((object) => object.id));
+      });
+      store.put("task", "t-2", { n: 2 }, "test");
+      stop();
+      expect(seen).toEqual([["t-1", "t-2"]]);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a put that rolls back leaves no cached list behind", async () => {
+    const root = await tempRoot();
+    const store = new SqlitePluginStore({ root: join(root, "plugins"), follow: false });
+    try {
+      store.put("task", "t-1", { n: 1 }, "test");
+      expect(store.list("task", { limit: 100 }).objects.map((object) => object.id)).toEqual([
+        "t-1",
+      ]);
+      const stop = store.subscribe(() => {
+        // The listener caches the list in the middle of the transaction, then
+        // fails it: those rows must not outlive the rollback.
+        store.list("task", { limit: 100 });
+        throw new Error("the listener failed");
+      });
+      expect(() => store.put("task", "t-2", { n: 2 }, "test")).toThrow("the listener failed");
+      stop();
+      expect(store.get("task", "t-2")).toBeUndefined();
+      expect(store.list("task", { limit: 100 }).objects.map((object) => object.id)).toEqual([
+        "t-1",
+      ]);
+    } finally {
+      store.close();
+    }
   });
 
   test("another connection's commit invalidates the list cache", async () => {
