@@ -25,7 +25,7 @@ operad 只在 macOS 和 Linux 上跑过。在 Windows 11 x64 上不改任何代�
 2. **Windows 的 CI。** GitHub Actions `windows-latest` 跑测试，已知失败的文件列成清单，清单只许变短。仓库现在没有任何 CI，这一条要先定 macOS 和 Linux 是否一起加。
 3. **进程层一：进程树、命令行和步骤收尾**（原第 3、4 条的一部分）。设计见 ADR 0041 D1 到 D5、D7、D12。开工先在 Windows 上跑 `bun scripts/windows-job-spike.ts`，有 `FAIL` 先改 ADR。范围：`platform` 里的 Job Object（`bun:ffi`）和启动器；`runLine`、`createGroupStop`、`killProcessGroup` 的 Windows 实现；`taskkill` 退路；`step-reap`、`reapStale`、`StepTracker` 在 Windows 上改走进程树；`bot` 的 MCP 客户端。
 4. **进程层二：harness、保留的 worker 和 `claude`**。ADR 0041 D3、D5、D6、D8。范围：`runAgent` 经启动器运行；worker 的 `stop` 行（宿主在整次运行里不关 stdin）；保留的 worker 自己建 job、按名字停止、脱离启动者；Claude worker 的 `spawnWatched`。依赖 3。测试要在 Windows 上起得来，先做第 7 条里 `findCommand` 认 `\` 的那一小块。
-5. **进程层三：`serve stop`、监督进程和终端**（原第 5 条和第 4 条的其余部分）。ADR 0041 D9 到 D11。范围：`serve-stop.json` 请求文件和监督进程；run 进程、替换的 serve、客户端起的 serve 脱离启动者（`detached`、不开窗口）；终端经启动器上 ConPTY、挂断、`folder-holds` 记 job 名；`serve stop` 里读命令行和父进程的 `ps` 在 Windows 上不再用。依赖 3；与 4 可并行。
+5. **进程层三：`serve stop`、监督进程和终端**（原第 5 条和第 4 条的其余部分）。ADR 0041 D9 到 D11。范围：`serve-stop.json` 请求文件和监督进程；`serve` 和监督进程按 home 和 pid 命名的管道，用来认出还活着的目标（D11）；run 进程、替换的 serve、客户端起的 serve 脱离启动者（`detached`、不开窗口）；终端经启动器上 ConPTY、挂断、`folder-holds` 记 job 名；`serve stop` 里读命令行和父进程的 `ps` 在 Windows 上不再用。依赖 3；与 4 可并行。
 6. **文件锁。** `flock` 的 Windows 实现（`LockFileEx`），进程启动时间的 Windows 读法，覆盖写入和删除遇到 `EPERM`、`EBUSY` 时重试。
 7. **找命令和默认 shell。** `findCommand` 认 `PATHEXT` 和 `\`；agent 从真实的 exe 或脚本入口启动，不走 npm 的 `.cmd`；终端的默认 shell。
 8. **`access-match` 认 Windows 路径。** 盘符、`\`、不分大小写、Windows 的禁止目录。涉及 worker 的访问边界，在它之前 Windows 上的 agent 不应以受限权限运行。

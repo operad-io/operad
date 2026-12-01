@@ -75,9 +75,13 @@ The runtime ties an ordinary child's life to its parent's on Windows. So a proce
 
 ### D11: Stopping `serve` and reloading
 
-`operad serve stop` signals and ends no process. It writes a stop request in the home, `serve-stop.json`, naming the pid of the supervisor when one is recorded, else of the lock's holder, and waits as on other systems.
+`operad serve stop` signals and ends no process. It finds who is there, writes a stop request in the home, and waits.
 
-`serve` and its supervisor watch for the file, also looking once when they start. A request that names a `serve` or a supervisor, or the supervisor of a supervised `serve`, stops it the way a stop signal does elsewhere. A supervisor that sees its request starts no further serve and waits for the one it has. The supervisor, or an unsupervised serve, removes the file when its stop is done; `serve stop` removes it when it gives up, and a starting serve removes one that names neither itself nor its supervisor. A process that is not a serve never acts on the file, so a reused pid is in no danger.
+A pid in the lock or in the supervisor's record proves nothing: the process may be gone, with the record left behind, and the pid may be another program's. So each `serve` and each supervisor listens, for as long as it lives, on a named pipe whose name is made from the home's real path and its own pid, and it listens before it takes the lock or is recorded as a supervisor. A process that cannot listen does not start. A pid is a live `serve` or supervisor of this home exactly when the pipe for it exists. No command line and no parent is read.
+
+`serve stop` tries the pipe of the lock's holder and of the recorded supervisor, each on its own: neither has to be the other's parent. The request, `serve-stop.json`, names every one of the two that answers. A record whose pid does not answer is left out, and the supervisor's record is removed. When neither answers, no `serve` runs and no request is written. The command is done when neither a supervisor it named nor the lock's holder, whichever process that is by then, answers.
+
+`serve` and its supervisor watch for the file, also looking once when they start. A request that names a `serve` or a supervisor, or the supervisor of a supervised `serve`, stops it the way a stop signal does elsewhere. A supervisor that sees its request starts no further serve and waits for the one it has. `serve stop` removes the file when it is done and when it gives up at its timeout, and a starting serve removes one that names neither itself nor its supervisor.
 
 A supervisor passes nothing to the serve it started: Ctrl+C and the closing of the console reach both, and the request file is read by both. A reload needs no request, since the serve that reloads exits by itself.
 
