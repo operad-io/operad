@@ -13,7 +13,7 @@
 import { evolve, initialState } from "../kernel/index.ts";
 import type { KernelState } from "../kernel/types.ts";
 import { SeqConflictError } from "../log/errors.ts";
-import type { JsonValue, LogBackend } from "../log/types.ts";
+import type { JsonValue, LogBackend, RunInfo } from "../log/types.ts";
 import type { StepLimiter, StepLimitRequest } from "../plugin/types.ts";
 import { withLockFile } from "../platform/index.ts";
 import { join } from "node:path";
@@ -192,9 +192,13 @@ async function scanRun(
 }
 
 /** Every live entry of every active run. */
-export async function scanLimits(log: LogBackend): Promise<LimitEntry[]> {
+export async function scanLimits(
+  log: LogBackend,
+  /** The log's active runs, when the caller already read them. */
+  known?: readonly RunInfo[],
+): Promise<LimitEntry[]> {
   const all: LimitEntry[] = [];
-  const runs = await log.runs({ active: true });
+  const runs = known ?? (await log.runs({ active: true }));
   // A run that is no longer active needs no kept scan.
   const keptScans = runScans.get(log);
   if (keptScans !== undefined) {
@@ -232,8 +236,10 @@ export function queueOf(
 /** For each run with a queued step: its key and how many are ahead of it. */
 export async function queuedSteps(
   log: LogBackend,
+  /** The log's active runs, when the caller already read them. */
+  known?: readonly RunInfo[],
 ): Promise<Map<string, { readonly key: string; readonly ahead: number }>> {
-  const entries = await scanLimits(log);
+  const entries = await scanLimits(log, known);
   const result = new Map<string, { readonly key: string; readonly ahead: number }>();
   for (const key of new Set(entries.map((entry) => entry.key))) {
     queueOf(entries, key).forEach((entry, ahead) => {

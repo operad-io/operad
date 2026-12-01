@@ -246,6 +246,18 @@ export async function scanAsks(
   return { asks: scan.asks, lastSeq: scan.lastSeq };
 }
 
+/** Drops the kept questions of runs that are no longer active. */
+export function forgetInactiveAskScans(
+  log: LogBackend,
+  activeRunIds: ReadonlySet<string>,
+): void {
+  const kept = askScans.get(log);
+  if (kept === undefined) return;
+  for (const runId of kept.keys()) {
+    if (!activeRunIds.has(runId)) kept.delete(runId);
+  }
+}
+
 interface FactSpec {
   readonly kind: "ask_opened" | "ask_answered" | "ask_timed_out" | "ask_refused";
   readonly payload: Record<string, JsonValue>;

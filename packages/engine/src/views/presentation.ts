@@ -2697,8 +2697,9 @@ export class Views {
 
   private viewContext(plugin: string, signal: AbortSignal): ViewContext {
     const log = this.log;
-    // One read of the log's runs serves every run this view asks about.
-    let runs: ReturnType<LogBackend["runs"]> | undefined;
+    // A view that asks about the same run twice reads its times once; the
+    // runs it does not name are never looked at.
+    const times = new Map<string, ReturnType<typeof runTimes>>();
     return {
       plugin,
       home: this.registry.home,
@@ -2717,8 +2718,11 @@ export class Views {
         ? {}
         : {
             runTimes: (runId: string) => {
-              runs ??= log.runs();
-              return runTimes(log, runId, runs);
+              const found = times.get(runId);
+              if (found !== undefined) return found;
+              const asked = runTimes(log, runId);
+              times.set(runId, asked);
+              return asked;
             },
           }),
     };

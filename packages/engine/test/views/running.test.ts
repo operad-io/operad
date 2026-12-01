@@ -124,6 +124,34 @@ function countingReads(log: LogBackend): {
   return { log: counted, facts: () => facts, reads: () => reads };
 }
 
+/** A log whose active run list can leave a run out, as a stale read would. */
+function hidableRuns(log: LogBackend): {
+  readonly log: LogBackend;
+  hide(runId: string): void;
+  show(runId: string): void;
+} {
+  const hidden = new Set<string>();
+  const proxy = new Proxy(log, {
+    get(target, key, receiver) {
+      if (key === "runs") {
+        return async (options?: Parameters<LogBackend["runs"]>[0]) => {
+          const runs = await target.runs(options);
+          return options?.active === true
+            ? runs.filter((run) => !hidden.has(run.runId))
+            : runs;
+        };
+      }
+      const value: unknown = Reflect.get(target, key, receiver);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  }) as LogBackend;
+  return {
+    log: proxy,
+    hide: (runId) => hidden.add(runId),
+    show: (runId) => hidden.delete(runId),
+  };
+}
+
 const enter = (step: string, visit = 1) => ({
   kind: "step_entered",
   payload: { step, visit, kind: "plugin" },
@@ -425,5 +453,224 @@ describe("a view of an active run reads its history once", () => {
     const scanned = await scanAsks(counted.log, run.runId, fresh.lastSeq);
     expect(scanned.asks.size).toBe(1);
     expect(counted.facts() - beforeAppend).toBe(1);
+  });
+
+  test("a kept read is dropped when its run leaves the active list", async () => {
+    seq = new Map();
+    const e = await env();
+    const run = await e.log.startRun("flow", "item:one");
+    await add(
+      e.log,
+      run.runId,
+      Array.from({ length: 1000 }, (_, at) => ({
+        kind: "trigger_received",
+        payload: { at },
+      })),
+    );
+    const hidable = hidableRuns(e.log);
+    const counted = countingReads(hidable.log);
+    expect(await listRunning(counted.log, () => now)).toHaveLength(1);
+    const first = counted.facts();
+    expect(first).toBeGreaterThanOrEqual(1000);
+
+    // The run is active still, but an active list does not name it: its
+    // kept read is dropped, so naming it again reads the history again.
+    hidable.hide(run.runId);
+    expect(await listRunning(counted.log, () => now)).toEqual([]);
+    hidable.show(run.runId);
+    // Warm the limit scan, so only the running view's kept read can read now.
+    await scanLimits(counted.log);
+    const second = counted.facts();
+    expect(await listRunning(counted.log, () => now)).toHaveLength(1);
+    expect(counted.facts() - second).toBeGreaterThanOrEqual(1000);
+  });
+
+  test("a kept limit scan is dropped when its run leaves the active list", async () => {
+    seq = new Map();
+    const e = await env();
+    const run = await e.log.startRun("flow", "item:one");
+    await add(
+      e.log,
+      run.runId,
+      Array.from({ length: 1000 }, (_, at) => ({
+        kind: "trigger_received",
+        payload: { at },
+      })),
+    );
+    const hidable = hidableRuns(e.log);
+    const counted = countingReads(hidable.log);
+    expect(await scanLimits(counted.log)).toEqual([]);
+    const first = counted.facts();
+    expect(first).toBeGreaterThanOrEqual(1000);
+
+    hidable.hide(run.runId);
+    expect(await scanLimits(counted.log)).toEqual([]);
+    hidable.show(run.runId);
+    expect(await scanLimits(counted.log)).toEqual([]);
+    expect(counted.facts() - first).toBeGreaterThanOrEqual(1000);
+  });
+
+  test("two views that start together read the history once", async () => {
+    seq = new Map();
+    const e = await env();
+    const run = await e.log.startRun("flow", "item:one");
+    await add(
+      e.log,
+      run.runId,
+      Array.from({ length: 1000 }, (_, at) => ({
+        kind: "trigger_received",
+        payload: { at },
+      })),
+    );
+    const alone = countingReads(e.log);
+    await listRunning(alone.log, () => now);
+    const one = alone.facts();
+
+    const together = countingReads(e.log);
+    await Promise.all([
+      listRunning(together.log, () => now),
+      listRunning(together.log, () => now),
+    ]);
+    expect(together.facts()).toBe(one);
+  });
+
+  test("two limit scans that start together read the history once", async () => {
+    seq = new Map();
+    const e = await env();
+    const run = await e.log.startRun("flow", "item:one");
+    await add(
+      e.log,
+      run.runId,
+      Array.from({ length: 1000 }, (_, at) => ({
+        kind: "trigger_received",
+        payload: { at },
+      })),
+    );
+    const alone = countingReads(e.log);
+    await scanLimits(alone.log);
+    const one = alone.facts();
+
+    const together = countingReads(e.log);
+    await Promise.all([scanLimits(together.log), scanLimits(together.log)]);
+    expect(together.facts()).toBe(one);
+  });
+
+  test("two question scans that start together read the history once", async () => {
+    seq = new Map();
+    const e = await env();
+    const run = await e.log.startRun("flow", "item:one");
+    await add(
+      e.log,
+      run.runId,
+      Array.from({ length: 1000 }, (_, at) => ({
+        kind: "trigger_received",
+        payload: { at },
+      })),
+    );
+    const alone = countingReads(e.log);
+    await scanAsks(alone.log, run.runId);
+    const one = alone.facts();
+
+    const together = countingReads(e.log);
+    await Promise.all([
+      scanAsks(together.log, run.runId),
+      scanAsks(together.log, run.runId),
+    ]);
+    expect(together.facts()).toBe(one);
+  });
+
+  test("one run snapshot names both the step and the queued place", async () => {
+    seq = new Map();
+    const e = await env();
+    const run = await e.log.startRun("flow", "item:one");
+    await add(e.log, run.runId, [enter("a"), request("a", "a:1")]);
+    const stale = await e.log.runs({ active: true });
+    let calls = 0;
+    const oneSnapshot = new Proxy(e.log, {
+      get(target, key, receiver) {
+        if (key === "runs") {
+          return async (options?: Parameters<LogBackend["runs"]>[0]) => {
+            calls += 1;
+            return options?.active === true ? stale : target.runs(options);
+          };
+        }
+        const value: unknown = Reflect.get(target, key, receiver);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    }) as LogBackend;
+    // A warm read covers the snapshot the run list names.
+    await listRunning(oneSnapshot, () => now);
+
+    // A newer step was queued after the snapshot was read.
+    await add(e.log, run.runId, [
+      { kind: "step_queued", payload: { step: "b", effectId: "b:1", key: "k", concurrent: 1 } },
+      request("b", "b:1"),
+    ]);
+    calls = 0;
+    const [item] = await listRunning(oneSnapshot, () => now);
+    expect(calls).toBe(1);
+    expect(item?.step).toBe("a");
+    expect(item?.queued).toBeNull();
+  });
+});
+
+describe("a view's run times read only the run it names", () => {
+  test("the run times do not list every run", async () => {
+    seq = new Map();
+    const root = await tempRoot();
+    const store = new MemoryPluginStore({ root: join(root, "plugins") });
+    const timing = definePlugin({
+      name: "timing",
+      kind: "domain",
+      version: "0.0.1",
+      objects: [{ name: "job" }],
+      views: {
+        job: {
+          row(object) {
+            return { id: object.id, title: String(object.data.title ?? ""), state: "open" };
+          },
+          sections() {
+            return [{ id: "main", title: "Main" }];
+          },
+          async load(ctx, object) {
+            const runId = object.data.runId;
+            const times =
+              typeof runId === "string" && ctx.runTimes !== undefined
+                ? await ctx.runTimes(runId)
+                : undefined;
+            return { markdown: (times?.segments ?? []).map((item) => item.step).join(",") };
+          },
+        },
+      },
+    });
+    const registry = new PluginRegistry([timing], { store });
+    const log = openLog({ path: join(root, "store", "log.sqlite") });
+    const run = await log.startRun("flow", "job:one");
+    await add(log, run.runId, [enter("work"), request("work", "work:1")]);
+    store.put("job", "one", { title: "One", runId: run.runId }, "seed");
+
+    let unfiltered = 0;
+    const counted = new Proxy(log, {
+      get(target, key, receiver) {
+        if (key === "runs") {
+          return async (options?: Parameters<LogBackend["runs"]>[0]) => {
+            if (options === undefined) unfiltered += 1;
+            return target.runs(options);
+          };
+        }
+        const value: unknown = Reflect.get(target, key, receiver);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    }) as LogBackend;
+    const views = createViews({ registry, store, log: counted });
+    opened.push(views);
+    try {
+      const section = await views.section("job:one", "main");
+      expect(section.markdown).toBe("work");
+      expect(unfiltered).toBe(0);
+    } finally {
+      views.close();
+      opened.splice(opened.indexOf(views), 1);
+    }
   });
 });

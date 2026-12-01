@@ -86,4 +86,39 @@ bun scripts/bench-serve.ts --repo /tmp/operad-after --label after \
   --repeat 3 --duration 20000 --store-from ~/.operad/store --out /tmp/after.json
 ```
 
+### A measured comparison (T-0921 and its follow-ups)
+
+The comparison below used the synthetic home (no `--store-from`), `--repeat 3`
+and `--duration 10000`, against the commit before T-0921 (`2f4f4c3f`) and the
+tree that keeps the view, limit and question reads incremental:
+
+```sh
+bun scripts/bench-serve.ts --repo /tmp/operad-before --label before --repeat 3 \
+  --duration 10000 --profile-dir /tmp/prof-before --out /tmp/serve-before.json
+bun scripts/bench-serve.ts --repo . --label after --repeat 3 \
+  --duration 10000 --profile-dir /tmp/prof-after --out /tmp/serve-after.json
+```
+
+| Measurement | Before | After |
+|---|---|---|
+| serve CPU seconds (median) | 0.50 | 0.41 |
+| CPU median / peak | 4.0% / 11.8% | 3.9% / 11.8% |
+| peak RSS | 92.1 MiB | 91.1 MiB |
+| pending p95 | 2.7 ms | 2.0 ms |
+| running p95 | 1.8 ms | 1.0 ms |
+
+The machine load was high (11.82 / 8.54 before starting the two runs), so read
+these as directional rather than as a clean baseline. The top self-time frame
+of both profiles was SQLite's `query`; before it took 1.7%, after 2.9%, with
+`running.isRunning` and `presentation.viewContext` next.
+
+The queries the change keeps cheap are:
+
+- the active run list, `SELECT ... FROM runs r WHERE r.ended_at IS NULL
+  ORDER BY r.started_at, r.run_id`, which now uses `runs_active_started`;
+- the change snapshot, one `UNION ALL` of the active runs and the rows newer
+  than the last snapshot, instead of two reads;
+- each run's history, `SELECT ... FROM facts WHERE run_id = ? AND seq > ?`,
+  instead of reading it from sequence 0 on every view or change.
+
 `--keep` leaves the temp home; otherwise it is removed after serve stops.

@@ -240,7 +240,9 @@ export async function listRunning(
       if (!activeIds.has(runId)) keptReads.delete(runId);
     }
   }
-  const queued = await queuedSteps(log);
+  // The same run snapshot orders the steps and the queued places, so one
+  // item never shows a step from before the queue it reports.
+  const queued = await queuedSteps(log, runs);
   const live: {
     run: (typeof runs)[number];
     state: KernelState;
