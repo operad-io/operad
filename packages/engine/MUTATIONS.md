@@ -2041,3 +2041,13 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | FACTS-M30 | packages/engine/src/plugin/store-migration.ts | the move to schema version 3 ran outside one transaction | `migrating a version 2 store > a failure while migrating the store leaves version 2 as it was` (`packages/engine/test/heavy/store-migration.test.ts`) |
 | FACTS-M31 | packages/engine/src/plugin/registry.ts | the registry declared an object type without its `facts` | `facts written with a put > the registry gives the store each object type's declared facts` (`packages/engine/test/plugin/put-facts.test.ts`) |
 | FACTS-M32 | packages/engine/src/plugin/validate.ts | an object type's `facts` was not checked to be a function | `facts written with a put > an object type's facts must be a function` (`packages/engine/test/plugin/put-facts.test.ts`) |
+
+## T-0941 — follow-ups of the idle serve startup review
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0941-M1 | packages/engine/src/plugin/sqlite-store.ts | `put` cleared its type's list cache only after the transaction, so a listener that listed inside it read the rows before the put | `object metadata > a listener that lists during a put sees that put` (`packages/engine/test/plugin/sqlite-list-reads.test.ts`) |
+| T-0941-M2 | packages/engine/src/plugin/sqlite-store.ts | `put` did not clear the list cache after a transaction that rolled back, so rows cached inside it survived the rollback | `object metadata > a put that rolls back leaves no cached list behind` (`packages/engine/test/plugin/sqlite-list-reads.test.ts`) |
+| T-0941-M3 | packages/engine/src/plugin/sqlite-store.ts | `put` no longer cleared its type's list scan, so a list after a write through the store read the old rows | `object metadata > a write through this store invalidates that type's list cache` (`packages/engine/test/plugin/sqlite-list-reads.test.ts`) |
+| T-0941-M4 | packages/engine/src/plugin/sqlite-store.ts | `list` no longer compared `PRAGMA data_version`, so another connection's commit left its cached scan in place | `object metadata > another connection's commit invalidates the list cache` (`packages/engine/test/plugin/sqlite-list-reads.test.ts`) |
+| T-0941-M5 | packages/engine/src/log/sqlite.ts | the log's `configure` no longer called `setPageCache`, leaving its connection at SQLite's default 2 MiB | `the store's own connection has the platform page cache` (`packages/engine/test/heavy/sqlite.test.ts`) |

@@ -7,7 +7,8 @@
  * fixture is built with the code of `--repo` too, so a base checkout's store
  * does not already hold an index its serve does not create. Nothing in the
  * fixture changes while it runs. The script reports the serve CPU during a
- * measured window and the time `operad pending` takes.
+ * measured window and the time `operad pending` takes, and fails instead of
+ * reporting a number when either measurement cannot be read.
  *
  * Example:
  *   bun scripts/bench-idle-serve.ts --repo /path/to/base --label before
@@ -109,7 +110,7 @@ function parseArgs(argv: readonly string[]): Options {
 }
 
 /** The engine and dev modules of the checkout the fixture and serve use. */
-async function repoCode(repo: string): Promise<{ engine: EngineModule; dev: DevModule }> {
+export async function repoCode(repo: string): Promise<{ engine: EngineModule; dev: DevModule }> {
   const load = async <T>(path: string): Promise<T> =>
     (await import(pathToFileURL(path).href)) as T;
   return {
@@ -142,13 +143,13 @@ function briefFor(index: number): string {
   return `# Task ${index}\n\n${"idle fixture line\n".repeat(Math.ceil(size / 18)).slice(0, size)}`;
 }
 
-interface Fixture {
+export interface Fixture {
   readonly root: string;
   readonly home: string;
 }
 
-async function makeFixture(
-  options: Options,
+export async function makeFixture(
+  options: { readonly count: number },
   code: { readonly engine: EngineModule; readonly dev: DevModule },
 ): Promise<Fixture> {
   const root = await mkdtemp(join(tmpdir(), "operad-idle-serve-"));
@@ -204,6 +205,26 @@ async function makeFixture(
   return { root, home };
 }
 
+/** The CPU time `ps -o time=` prints, as seconds; undefined when it is not a time. */
+export function parseCpuTime(text: string): number | undefined {
+  const value = text.trim().split("\n").at(-1) ?? "";
+  const parts = value.split(":");
+  if (parts.length < 2 || parts.length > 3) return undefined;
+  const seconds = Number(parts.at(-1));
+  const minutes = Number(parts.at(-2));
+  const hours = parts.length === 3 ? Number(parts[0]) : 0;
+  if (![seconds, minutes, hours].every(Number.isFinite)) return undefined;
+  return hours * 3600 + minutes * 60 + seconds;
+}
+
+/** The serve CPU time between two `ps` reads; a read that failed is an error, not zero. */
+export function cpuSecondsBetween(before: number | undefined, after: number | undefined): number {
+  if (before === undefined || after === undefined) {
+    throw new Error("cannot read the serve CPU time from ps; the measurement is not valid");
+  }
+  return Math.max(0, after - before);
+}
+
 function readCpuSeconds(pid: number): number | undefined {
   const result = Bun.spawnSync({
     cmd: ["ps", "-p", String(pid), "-o", "time="],
@@ -211,14 +232,7 @@ function readCpuSeconds(pid: number): number | undefined {
     stderr: "ignore",
   });
   if (result.exitCode !== 0) return undefined;
-  const text = result.stdout.toString().trim().split("\n").at(-1) ?? "";
-  const parts = text.split(":");
-  if (parts.length < 2 || parts.length > 3) return undefined;
-  const seconds = Number(parts.at(-1));
-  const minutes = Number(parts.at(-2));
-  const hours = parts.length === 3 ? Number(parts[0]) : 0;
-  if (![seconds, minutes, hours].every(Number.isFinite)) return undefined;
-  return hours * 3600 + minutes * 60 + seconds;
+  return parseCpuTime(result.stdout.toString());
 }
 
 function sleep(ms: number): Promise<void> {
@@ -260,7 +274,26 @@ class Output {
   }
 }
 
-async function pendingMs(repo: string, home: string): Promise<number> {
+/** A started `operad pending`, and what it printed when it ended. */
+export interface PendingRun {
+  readonly exited: Promise<number>;
+  readonly stderr: Promise<string>;
+}
+
+/** How long a started `operad pending` took; a non-zero exit is an error, not a time. */
+export async function pendingMs(
+  run: PendingRun,
+  started: number,
+  clock: () => number = () => performance.now(),
+): Promise<number> {
+  const [code, stderr] = await Promise.all([run.exited, run.stderr]);
+  if (code !== 0) {
+    throw new Error(`operad pending exited with code ${code}: ${stderr.trim()}`);
+  }
+  return clock() - started;
+}
+
+async function runPending(repo: string, home: string): Promise<number> {
   const entry = join(repo, "packages/cli/bin/operad.ts");
   const started = performance.now();
   const child = Bun.spawn({
@@ -268,11 +301,10 @@ async function pendingMs(repo: string, home: string): Promise<number> {
     cwd: home,
     env: { ...process.env, OPERAD_HOME: home },
     stdin: "ignore",
-    stdout: "pipe",
+    stdout: "ignore",
     stderr: "pipe",
   });
-  await child.exited;
-  return performance.now() - started;
+  return pendingMs({ exited: child.exited, stderr: new Response(child.stderr).text() }, started);
 }
 
 async function stop(child: Bun.Subprocess<"ignore", "pipe", "pipe">): Promise<void> {
@@ -310,9 +342,9 @@ async function main(): Promise<void> {
     await sleep(options.durationMs);
     const after = readCpuSeconds(child.pid);
     const elapsed = (performance.now() - started) / 1000;
-    const cpuSeconds = before === undefined || after === undefined ? 0 : Math.max(0, after - before);
+    const cpuSeconds = cpuSecondsBetween(before, after);
     const pendings: number[] = [];
-    for (let index = 0; index < 5; index += 1) pendings.push(await pendingMs(options.repo, fixture.home));
+    for (let index = 0; index < 5; index += 1) pendings.push(await runPending(options.repo, fixture.home));
     pendings.sort((left, right) => left - right);
     const result = {
       kind: "operad-idle-serve-bench",
