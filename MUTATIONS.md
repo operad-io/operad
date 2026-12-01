@@ -272,6 +272,12 @@ passing after it.
 | T-0920-M7 | scripts/test/repo-writes.test.ts | a rename looked only at its first argument, so a checkout destination after a temporary source passed | `no test writes into the checkout > a write to a path of the checkout is found` |
 | T-0920-M8 | scripts/test/repo-writes.test.ts | `new URL` followed only its first argument, so a dynamic relative name lost the `import.meta.url` base | `no test writes into the checkout > a write to a path of the checkout is found` |
 
+## T-0928 — the docs coverage walk leaves a packed page's temporary name alone
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0928-M1 | scripts/test/docs-coverage.test.ts | `walk` read a hidden `.page.md.<pid>` beside a page, so a pack renaming it made the walk's `stat` fail | `the user docs > the walk leaves a hidden temporary page alone` |
+
 ## T-0919 — tests remove the temporary folders they make
 
 | id | file | mutation | failing test |
