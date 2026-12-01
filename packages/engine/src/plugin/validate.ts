@@ -43,6 +43,7 @@ import {
   type SourceHandle,
   type PluginDefinition,
   type StandingContext,
+  type SignInAsk,
   type StandingItem,
   type StepLimitDefinition,
   type StepTypeDefinition,
@@ -98,7 +99,7 @@ export interface NormalizedPlugin {
   readonly efforts: HarnessEffortsSource | undefined;
   readonly capabilities: HarnessCapabilities;
   readonly signedIn:
-    | ((settings: Readonly<Record<string, JsonValue>>) => MaybePromise<boolean | undefined>)
+    | ((settings: Readonly<Record<string, JsonValue>>, ask?: SignInAsk) => MaybePromise<boolean | undefined>)
     | undefined;
   readonly agentMissing: AgentMissing | undefined;
   readonly requires: PluginRequires | undefined;
@@ -1203,13 +1204,13 @@ function normalizeSignedIn(
   value: unknown,
   kind: string,
   at: string,
-): ((settings: Readonly<Record<string, JsonValue>>) => MaybePromise<boolean | undefined>) | undefined {
+): ((settings: Readonly<Record<string, JsonValue>>, ask?: SignInAsk) => MaybePromise<boolean | undefined>) | undefined {
   if (value === undefined) return undefined;
   if (kind !== "harness") throw new PluginError(`${at}: signedIn: only a harness plugin declares signedIn`);
   if (typeof value !== "function") throw new PluginError(`${at}: signedIn: must be a function`);
-  const source = value as (settings: Readonly<Record<string, JsonValue>>) => unknown;
-  return async (settings) => {
-    const answer = await source(settings);
+  const source = value as (settings: Readonly<Record<string, JsonValue>>, ask?: SignInAsk) => unknown;
+  return async (settings, ask) => {
+    const answer = await source(settings, ask);
     if (answer === undefined || answer === true || answer === false) return answer;
     throw new PluginError(`${at}: signedIn: must return true, false or undefined`);
   };

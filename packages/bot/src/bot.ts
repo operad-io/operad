@@ -959,7 +959,7 @@ export function agentRefusal(
 }
 
 /** The agent a bot with none set prefers while it is signed in (ADR 0030 D20). */
-const PREFERRED_AGENT = "claude";
+export const PREFERRED_AGENT = "claude";
 
 /** What choosing the agent of a new chat reads. */
 export interface NewChatChoice {
@@ -982,7 +982,8 @@ export interface NewChatChoice {
  * can take the chat's level, model and effort; else the first loaded agent that
  * can carry the level, else the first loaded one (a refusal then names the
  * levels). A model claude does not list keeps the chat off claude, on pi unless
- * only another agent lists it.
+ * only another agent lists it. When that first agent is a signed-out claude,
+ * another agent that is signed in and can take the chat comes before it.
  */
 export async function newChatAgent(choice: NewChatChoice): Promise<string | undefined> {
   const { harnesses, level, model, effort, capabilities } = choice;
@@ -996,7 +997,20 @@ export async function newChatAgent(choice: NewChatChoice): Promise<string | unde
     const pi = others.find((name) => name === "pi");
     return (pi !== undefined && lists(pi) ? pi : others.find(lists)) ?? pi ?? first;
   }
-  const takesEffort = effort === undefined || (choice.efforts?.(PREFERRED_AGENT)?.list.includes(effort) ?? false);
-  if (!carries(PREFERRED_AGENT) || !takesEffort) return first;
-  return (await choice.signedIn?.(PREFERRED_AGENT)) === true ? PREFERRED_AGENT : first;
+  const takesEffort = (name: string): boolean =>
+    effort === undefined || (choice.efforts?.(name)?.list.includes(effort) ?? false);
+  if (!carries(PREFERRED_AGENT) || !takesEffort(PREFERRED_AGENT)) return first;
+  const answer = await choice.signedIn?.(PREFERRED_AGENT);
+  if (answer === true) return PREFERRED_AGENT;
+  // Only a claude that says it is signed out gives way: one failed check moves no chat.
+  if (answer !== false || first !== PREFERRED_AGENT) return first;
+  // pi before the others, then the home's order.
+  const others = harnesses
+    .filter((name) => name !== PREFERRED_AGENT)
+    .sort((a, b) => Number(b === "pi") - Number(a === "pi"));
+  for (const name of others) {
+    if (!carries(name) || !takesEffort(name) || (model !== undefined && !lists(name))) continue;
+    if ((await choice.signedIn?.(name)) === true) return name;
+  }
+  return first;
 }

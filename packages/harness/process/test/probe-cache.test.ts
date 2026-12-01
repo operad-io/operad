@@ -49,4 +49,32 @@ describe("a cached probe", () => {
     expect(await cached("one", probe)).toBe(1);
     expect(await cached("two", probe)).toBe(2);
   });
+
+  test("asked again, takes neither the kept answer nor a running probe, and keeps the newer one", async () => {
+    let probes = 0;
+    const releases: (() => void)[] = [];
+    const cached = createCachedProbe<number>({ now: () => 1_000, ttlMs: 30_000 });
+    const probe = async (): Promise<number> => {
+      const mine = ++probes;
+      await new Promise<void>((resolve) => releases.push(resolve));
+      return mine;
+    };
+    // A probe starts within a few turns; one that never does fails here, not by a hang.
+    const started = async (count: number): Promise<void> => {
+      for (let turn = 0; turn < 100 && releases.length < count; turn += 1) await Promise.resolve();
+      expect(releases.length).toBe(count);
+    };
+    const older = cached("one", probe);
+    const newer = cached("one", probe, true);
+    await started(2);
+    releases[1]?.();
+    expect(await newer).toBe(2);
+    releases[0]?.();
+    expect(await older).toBe(1);
+    expect(await cached("one", probe)).toBe(2);
+    const again = cached("one", probe, true);
+    await started(3);
+    releases[2]?.();
+    expect(await again).toBe(3);
+  });
 });
