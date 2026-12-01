@@ -19,6 +19,7 @@ import { connect, createServer, type Server, type Socket } from "node:net";
 import { join, resolve } from "node:path";
 import { writeJsonAtomicSync } from "./atomic-write.ts";
 import { watchDirectory } from "./watch.ts";
+import { repeatEvery } from "../util.ts";
 
 /** The request file's name in a home. */
 export const SERVE_STOP_FILE = "serve-stop.json";
@@ -213,7 +214,14 @@ export interface RequestWatchOptions {
   readonly watch?:
     | ((directory: string, onChange: (name: string | null) => void) => () => void)
     | undefined;
+  /** Replaces the fallback timer in a test. */
+  readonly repeat?: ((ms: number, callback: () => void) => () => void) | undefined;
+  /** How often the request is read without a directory event. */
+  readonly pollMs?: number | undefined;
 }
+
+/** How often a watch that lost its event still re-reads the request. */
+export const REQUEST_POLL_MS = 500;
 
 /**
  * Calls `onRequest` for the request present now and for each later one.
@@ -230,7 +238,12 @@ export function watchServeStopRequest(
   const look = (): void => {
     if (stopped) return;
     const pids = readServeStopRequest(home);
-    if (pids === undefined) return;
+    if (pids === undefined) {
+      // A request that was removed and written again with the same pids is a
+      // new stop, not the one already seen.
+      last = "";
+      return;
+    }
     const signature = pids.join(",");
     if (signature === last) return;
     last = signature;
@@ -240,9 +253,16 @@ export function watchServeStopRequest(
   const unwatch = watch(home, (name) => {
     if (name === null || name === SERVE_STOP_FILE) look();
   });
+  // The watch is the fast path: an event it misses must not leave a stop
+  // unseen, so the file is read once a period too.
+  const stopTimer = (options.repeat ?? repeatEvery)(
+    options.pollMs ?? REQUEST_POLL_MS,
+    look,
+  );
   look();
   return () => {
     stopped = true;
     unwatch();
+    stopTimer();
   };
 }

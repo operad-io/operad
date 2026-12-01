@@ -9,6 +9,7 @@ import {
   readProcessTable,
   releaseFolder,
   spawnPty,
+  type FolderHold,
   type JobHandle,
   type JobKernel,
   type Pty,
@@ -230,6 +231,32 @@ describe("a hold on Windows names the tree's job", () => {
     expect(kernel.terminated).toEqual([]);
     expect(readdirSync(join(home, FOLDER_HOLDS_DIRECTORY))).toEqual([]);
     expect(hold.released()).toBe(false);
+  });
+
+  test("the hold is released before the job ends, so the owner's drop is not undone", async () => {
+    const home = directory();
+    const folder = directory();
+    let releasedDuringTerminate: boolean | undefined;
+    let hold: FolderHold | undefined;
+    const kernel: JobKernel = {
+      create: (name) => ({ name }),
+      open: (name) => ({ name }),
+      assign: () => undefined,
+      terminate: () => {
+        releasedDuringTerminate = hold?.released();
+        hold?.drop();
+        return true;
+      },
+      members: () => [],
+      close: () => undefined,
+      isProcessLive: () => false,
+      taskkillTree: () => false,
+    };
+    hold = holdFolder({ home, folder, pid: 4321, job: "Global\\operad-race" });
+    expect(await releaseFolder(home, folder, { jobKernel: kernel, platform: "win32" })).toBe(1);
+    expect(releasedDuringTerminate).toBe(true);
+    expect(hold.released()).toBe(true);
+    expect(readdirSync(join(home, FOLDER_HOLDS_DIRECTORY))).toEqual([]);
   });
 
   test("a Windows hold with no job is released and waits for its owner to drop it", async () => {

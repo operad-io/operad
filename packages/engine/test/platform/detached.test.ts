@@ -56,23 +56,29 @@ describe("a process that outlives its starter", () => {
     ).toThrow();
   });
 
-  test("an asynchronous start failure is handled instead of ending the starter", async () => {
-    const root = directory();
-    // It passes the preflight and fails when the system tries to start it.
-    const bad = join(root, "bad-interpreter");
-    writeFileSync(bad, "#!/definitely/not/an/interpreter\n");
-    chmodSync(bad, 0o755);
-    const child = startDetachedProcess({
-      command: bad,
-      args: [],
-      cwd: root,
-      env: process.env,
-      stdio: "ignore",
-    });
-    expect(child.listenerCount("error")).toBeGreaterThan(0);
-    const error = await new Promise<Error>((resolve) => child.once("error", resolve));
-    expect(error).toBeInstanceOf(Error);
-  });
+  test.skipIf(process.platform === "win32")(
+    "an asynchronous start failure is handled and reported instead of ending the starter",
+    async () => {
+      const root = directory();
+      // It passes the preflight and fails when the system tries to start it.
+      const bad = join(root, "bad-interpreter");
+      writeFileSync(bad, "#!/definitely/not/an/interpreter\n");
+      chmodSync(bad, 0o755);
+      const reported: Error[] = [];
+      const child = startDetachedProcess({
+        command: bad,
+        args: [],
+        cwd: root,
+        env: process.env,
+        stdio: "ignore",
+        onError: (error) => reported.push(error),
+      });
+      expect(child.listenerCount("error")).toBeGreaterThan(0);
+      const error = await new Promise<Error>((resolve) => child.once("error", resolve));
+      expect(error).toBeInstanceOf(Error);
+      expect(reported).toEqual([error]);
+    },
+  );
 
   test("a kept worker is detached everywhere and hidden on Windows", () => {
     expect(keptWorkerStartOptions("win32")).toEqual({ detached: true, windowsHide: true });

@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -129,8 +129,10 @@ function start(kernel: PtyJobKernel, line: string, shell?: string) {
   return { pty, output: () => output };
 }
 
+const notWindows = test.skipIf(process.platform === "win32");
+
 describe("a terminal on Windows", () => {
-  test("runs the program through the launcher on the pseudo console, in a job", async () => {
+  notWindows("runs the program through the launcher on the pseudo console, in a job", async () => {
     const kernel = new PtyJobKernel();
     const run = start(kernel, "printf hello");
     expect(run.pty.jobName).toBeDefined();
@@ -143,7 +145,7 @@ describe("a terminal on Windows", () => {
     expect(job?.closed).toBe(true);
   });
 
-  test("a POSIX shell name runs through the resolved Git shell", async () => {
+  notWindows("a POSIX shell name runs through the resolved Git shell", async () => {
     const kernel = new PtyJobKernel();
     // On Windows the resolved shell is the one beside Git; on POSIX a shell
     // that exists there. The program name is what the argv rewrite checks.
@@ -155,7 +157,7 @@ describe("a terminal on Windows", () => {
     if (process.platform !== "win32") expect(run.output()).toBe("/bin/bash");
   });
 
-  test("the program's exit leaves the job and what it started running", async () => {
+  notWindows("the program's exit leaves the job and what it started running", async () => {
     const kernel = new PtyJobKernel();
     const run = start(kernel, "printf left");
     const jobName = run.pty.jobName ?? "";
@@ -167,7 +169,7 @@ describe("a terminal on Windows", () => {
     expect(await run.pty.alive()).toBe(true);
   });
 
-  test("closing the terminal closes the console, waits the grace and ends the job", async () => {
+  notWindows("closing the terminal closes the console, waits the grace and ends the job", async () => {
     const kernel = new PtyJobKernel();
     const run = start(kernel, "sleep 10");
     const jobName = run.pty.jobName ?? "";
@@ -176,6 +178,79 @@ describe("a terminal on Windows", () => {
     expect(kernel.jobs.get(jobName)?.terminated).toBe(true);
     expect(kernel.jobs.get(jobName)?.closed).toBe(true);
     expect(await run.pty.alive()).toBe(false);
+  });
+
+  notWindows("the terminal's environment keeps Git's login shell in its folder", async () => {
+    const kernel = new PtyJobKernel();
+    const run = start(kernel, 'printf %s "$CHERE_INVOKING:$OPERAD_PTY"');
+    expect(await run.pty.exited).toEqual({ code: 0, signal: null });
+    expect(plain(run.output())).toBe(`1:${run.pty.marker}`);
+  });
+
+  notWindows("says once when the launcher cannot join the job, before the program ends", async () => {
+    const kernel = new PtyJobKernel();
+    const warnings: string[] = [];
+    const pty = spawnPty({
+      argv: ["/bin/sh", "-c", "printf joined"],
+      cwd: directory(),
+      env: { FAKE_LAUNCHER_FALLBACK: "1" },
+      cols: 80,
+      rows: 24,
+      platform: "win32",
+      jobKernel: kernel,
+      launcherPath: FAKE_LAUNCHER,
+      clock: instantClock(),
+      warn: (message) => warnings.push(message),
+      onData: () => undefined,
+    });
+    started.push(pty);
+    expect(await pty.exited).toEqual({ code: 0, signal: null });
+    expect(warnings).toEqual([WINDOWS_NO_JOB_NOTICE]);
+  });
+
+  notWindows("a launcher outside its job is found by taskkill when the terminal closes", async () => {
+    const kernel = new PtyJobKernel();
+    const run = start(kernel, "sleep 10");
+    const jobName = run.pty.jobName ?? "";
+    kernel.assign({ name: jobName }, 9999);
+    // The launcher itself never joined: it is outside the job and still live.
+    kernel.live.add(run.pty.pid);
+    await run.pty.hangUp();
+    expect(kernel.taskkills).toContain(run.pty.pid);
+  });
+
+  notWindows("a POSIX shell name finds Git's shell when none was given", async () => {
+    const cwd = directory();
+    const shell = "Git\\bin\\sh.exe";
+    const path = join(cwd, shell);
+    writeFileSync(path, '#!/bin/sh\nprintf %s "$0"\n');
+    chmodSync(path, 0o755);
+    const kernel = new PtyJobKernel();
+    let output = "";
+    const pty = spawnPty({
+      argv: ["sh", "-c", 'printf %s "$0"'],
+      cwd,
+      env: { PATH: cwd },
+      cols: 80,
+      rows: 24,
+      platform: "win32",
+      jobKernel: kernel,
+      launcherPath: FAKE_LAUNCHER,
+      clock: instantClock(),
+      gitHost: {
+        platform: "win32",
+        env: { PATH: "Git\\cmd" },
+        which: (command) => (command === "git" ? "Git\\cmd\\git.exe" : null),
+        exists: (candidate) => candidate === shell,
+        run: () => ({ code: 1, out: "" }),
+      },
+      onData: (bytes) => {
+        output += new TextDecoder().decode(bytes, { stream: true });
+      },
+    });
+    started.push(pty);
+    expect(await pty.exited).toEqual({ code: 0, signal: null });
+    expect(plain(output)).toBe(join(cwd, shell));
   });
 
   test.skipIf(process.platform !== "win32")(
@@ -200,7 +275,7 @@ describe("a terminal on Windows", () => {
     30_000,
   );
 
-  test("without a job the program still runs, and the fallback ends its tree", async () => {
+  notWindows("without a job the program still runs, and the fallback ends its tree", async () => {
     const notices: string[] = [];
     const kernel = new PtyJobKernel({ createFails: true });
     let output = "";

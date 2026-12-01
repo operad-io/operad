@@ -1,5 +1,9 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
+  environmentEntry,
   findProgram,
   findProgramPath,
   isCommandPath,
@@ -37,6 +41,18 @@ function host(options: {
     executable: (path) => files.has(key(path)),
     read: (path) => texts.get(key(path)),
   };
+}
+
+const directories: string[] = [];
+
+afterAll(() => {
+  for (const path of directories.splice(0)) rmSync(path, { recursive: true, force: true });
+});
+
+function directory(): string {
+  const path = mkdtempSync(join(tmpdir(), "operad-command-program-"));
+  directories.push(path);
+  return path;
 }
 
 describe("finding a command", () => {
@@ -145,7 +161,25 @@ describe("finding a command", () => {
     });
     expect(found).toEqual({
       path: script,
-      argv: ["C:\\bun\\bun.exe", script],
+      argv: ["C:\\bun\\bun.exe", "--no-env-file", "--config=/dev/null", script],
+    });
+  });
+
+  test("a shim that names Bun itself gets the flags node files need", () => {
+    const shim = "C:\\bin\\agent.cmd";
+    const script = "C:\\bin\\agent.js";
+    const found = findProgram("agent", {
+      host: host({
+        platform: "win32",
+        path: "C:\\bin",
+        files: [shim, script, "C:\\bun\\bun.exe"],
+        text: { [shim]: '"C:\\bun\\bun.exe" "%~dp0\\agent.js" %*' },
+        env: { PATHEXT: ".CMD" },
+      }),
+    });
+    expect(found).toEqual({
+      path: script,
+      argv: ["C:\\bun\\bun.exe", "--no-env-file", "--config=/dev/null", script],
     });
   });
 
@@ -180,8 +214,67 @@ describe("finding a command", () => {
     const found = findProgram(script, {
       host: host({ platform: "win32", files: [script] }),
     });
-    expect(found).toEqual({ path: script, argv: ["C:\\bun\\bun.exe", script] });
+    expect(found).toEqual({
+      path: script,
+      argv: ["C:\\bun\\bun.exe", "--no-env-file", "--config=/dev/null", script],
+    });
     expect(findProgramPath(script, { host: host({ platform: "win32", files: [script] }) })).toBe(script);
+  });
+
+  test("a shim's variables come from the environment it runs in", () => {
+    expect(
+      parseShimProgram('"%TOOLS%\\agent.exe" %*', "C:\\dir", {
+        TOOLS: "C:\\tools",
+      }),
+    ).toEqual({
+      path: "C:\\tools\\agent.exe",
+      argv: ["C:\\tools\\agent.exe"],
+    });
+    // A variable that is not in the environment names no file.
+    expect(parseShimProgram('"%MISSING%\\agent.exe" %*', "C:\\dir")).toEqual({
+      path: "\\agent.exe",
+      argv: ["\\agent.exe"],
+    });
+  });
+
+  test("a shim whose script target is missing does not fall back to node.exe", () => {
+    const shim = "C:\\bin\\agent.cmd";
+    const text = '@ECHO off\r\n"%dp0%\\node.exe" "%~dp0%\\missing.js" %*\r\n';
+    const found = findProgram("agent", {
+      host: host({
+        platform: "win32",
+        path: "C:\\bin",
+        files: [shim, "C:\\bin\\node.exe"],
+        text: { [shim]: text },
+        env: { PATHEXT: ".CMD" },
+      }),
+    });
+    expect(found).toBeUndefined();
+  });
+
+  test("PATH is case-sensitive off Windows", () => {
+    const root = directory();
+    const program = join(root, "tool");
+    writeFileSync(program, "#!/bin/sh\n");
+    chmodSync(program, 0o755);
+    expect(
+      findProgram("tool", {
+        platform: "darwin",
+        env: { Path: root, PATH: "" },
+      }),
+    ).toBeUndefined();
+    expect(
+      findProgram("tool", {
+        platform: "darwin",
+        env: { PATH: root },
+      })?.path,
+    ).toBe(program);
+  });
+
+  test("a variable name is matched without case on Windows only", () => {
+    expect(environmentEntry({ Path: "C:\\bin" }, "PATH", "win32")).toBe("C:\\bin");
+    expect(environmentEntry({ Path: "C:\\bin" }, "PATH", "darwin")).toBeUndefined();
+    expect(environmentEntry({ PATH: "C:\\bin" }, "PATH", "win32")).toBe("C:\\bin");
   });
 
   test("a POSIX name and path are found as before", () => {

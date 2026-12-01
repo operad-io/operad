@@ -1,9 +1,11 @@
 /**
  * A command on a pseudo terminal, from Bun's own `terminal` spawn option; there
- * is no native module. POSIX only.
+ * is no native module. On macOS and Linux the terminal's child leads a process
+ * group of its own; on Windows it runs through the launcher on a pseudo console
+ * in a job (ADR 0041 D9).
  *
- * Bun starts the child as the leader of a new session, so it also leads a
- * process group of its own, and the terminal is its controlling terminal. Its
+ * On POSIX Bun starts the child as the leader of a new session, so it also leads
+ * a process group of its own, and the terminal is its controlling terminal. Its
  * three stdio entries are that terminal: there is no fourth entry.
  *
  * `runLine`'s sentinel cannot lead this group, since it reports on a pipe of
@@ -12,10 +14,15 @@
  * one, and it is stopped as soon as the leader exits. A process that moved to
  * another group (a job of an interactive shell) is not part of that stop;
  * `hangUp` stops those too, also after the leader exited, by the marker each
- * process inherits in its environment.
+ * process inherits in its environment. On Windows the marker is inherited too,
+ * but the job is what ends the tree.
  */
 
 import { randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { GitFinderHost } from "./git-program.ts";
 
 import {
   createGroupStop,
@@ -42,6 +49,7 @@ import {
   LAUNCHER_FLAGS,
   WINDOWS_LAUNCHER,
   WINDOWS_NO_JOB_NOTICE,
+  watchLauncherNotice,
   windowsShellArgv,
 } from "./windows-run.ts";
 
@@ -66,6 +74,8 @@ export interface PtyOptions {
   readonly launcherPath?: string | undefined;
   /** The Git for Windows shell a POSIX shell name becomes; found when not given. */
   readonly shell?: string | undefined;
+  /** The machine the Git shell is found on; a test supplies its own. */
+  readonly gitHost?: GitFinderHost | undefined;
   /** Where a warning goes when Windows cannot make the terminal's job. */
   readonly warn?: ((message: string) => void) | undefined;
 }
@@ -258,6 +268,9 @@ function spawnWindowsPty(options: PtyOptions): Pty {
   const kernel = options.jobKernel ?? realJobKernel();
   const warn = options.warn ?? ((message: string): void => console.error(message));
   const name = newJobName();
+  const marker = randomUUID();
+  const noticeDirectory = mkdtempSync(join(tmpdir(), "operad-pty-notice-"));
+  const noticePath = join(noticeDirectory, "fallback");
   let job: JobHandle | undefined;
   try {
     job = kernel.create(name);
@@ -278,13 +291,23 @@ function spawnWindowsPty(options: PtyOptions): Pty {
     job === undefined ? "" : name,
     "plain",
     String(process.pid),
-    "",
+    noticePath,
     ...(job === undefined ? ["fallback"] : []),
-    ...windowsShellArgv(options.argv, options.shell ?? findGitShell()),
+    ...windowsShellArgv(
+      options.argv,
+      options.shell ?? findGitShell(options.gitHost),
+    ),
   ];
   const child = runtime.spawn([process.execPath, ...args], {
     cwd: options.cwd,
-    env: { ...process.env, ...markerEnv(), ...options.env },
+    env: {
+      ...process.env,
+      ...markerEnv(),
+      ...options.env,
+      [PTY_MARKER_ENV]: marker,
+      // Git's login shell stays in the terminal's folder instead of HOME.
+      CHERE_INVOKING: "1",
+    },
     terminal: {
       cols: options.cols,
       rows: options.rows,
@@ -296,10 +319,18 @@ function spawnWindowsPty(options: PtyOptions): Pty {
   if (device === undefined) {
     child.kill("SIGKILL");
     if (job !== undefined) kernel.close(job);
+    rmSync(noticeDirectory, { recursive: true, force: true });
     throw new Error(`Bun ${Bun.version} has no pseudo terminal`);
   }
   trackRoot(child.pid);
-  rememberJobTree({ name: job === undefined ? "" : name, pid: child.pid, job });
+  let launcherExited = false;
+  rememberJobTree({
+    name: job === undefined ? "" : name,
+    pid: child.pid,
+    job,
+    launcherLive: () => !launcherExited && child.signalCode === null,
+  });
+  const stopNotice = watchLauncherNotice(noticePath, warn);
 
   let jobClosed = false;
   const inJob = (): readonly { readonly pid: number; readonly image: string | undefined }[] =>
@@ -317,15 +348,24 @@ function spawnWindowsPty(options: PtyOptions): Pty {
 
   const closeJob = (): void => {
     if (job === undefined || jobClosed) return;
+    // A launcher that could not join the job is outside it; taskkill follows
+    // its parent links while it lives (ADR 0041 D12).
+    const launcherInJob = kernel
+      .members(job)
+      .some((member) => member.pid === child.pid);
     kernel.terminate(job);
     waitForJobEnd(kernel, job, {});
     kernel.close(job);
     jobClosed = true;
     forgetJobTree(child.pid);
+    if (!launcherInJob && kernel.isProcessLive(child.pid)) {
+      kernel.taskkillTree(child.pid);
+    }
   };
 
   const exited = (async (): Promise<Exit> => {
     const code = await child.exited;
+    launcherExited = true;
     let drainTimer: unknown;
     const drainLimit = new Promise<void>((resolve) => {
       drainTimer = clock.setTimeout(resolve, DRAIN_GRACE_MS);
@@ -337,6 +377,8 @@ function spawnWindowsPty(options: PtyOptions): Pty {
       closeJob();
       if (!device.closed) device.close();
     }
+    stopNotice();
+    rmSync(noticeDirectory, { recursive: true, force: true });
     return { code, signal: child.signalCode };
   })();
 
@@ -372,7 +414,7 @@ function spawnWindowsPty(options: PtyOptions): Pty {
         closing = undefined;
         throw error;
       })),
-    marker: randomUUID(),
+    marker,
     ...(job === undefined ? {} : { jobName: name }),
     alive: async () => running().length > 0,
   };
