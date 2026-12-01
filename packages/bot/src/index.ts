@@ -40,6 +40,7 @@ import {
 } from "./bot.ts";
 import { MEMORY_COMMIT_STEP, memoryNotes, wikiDirectoryOfHome } from "@operad-io/memory";
 import { createBot, knownMcpServers, knownSkills } from "./create.ts";
+import { claudeSignedInAction, claudeSignInItems } from "./claude-sign-in.ts";
 import { LOGIN_EVENT, LOGIN_SOURCE, loginAction, loginFlow, loginItems, loginWaitCovers, runLogin as runLoginStep, runLoginTarget } from "./login.ts";
 import { chatSetupAction, runSetup, setupDevPrompt, setupPrompt, setupTitle } from "./setup.ts";
 import { BOT_SETUP_GUIDE, checkBot, startGuide } from "./guide.ts";
@@ -891,7 +892,7 @@ export function createBotPlugin() {
     // Setup Operad Bot (ADR 0030 D18): what the default bot still misses, and the steps.
     check: checkBot,
     guide: BOT_SETUP_GUIDE,
-    actions: [chatAction, setupDevAction, setupAction, chatSetupAction, createAction, loginAction, ...proposalActions, ...scheduleActions, ...routineActions, ...followUpActions, ...tidyActions],
+    actions: [chatAction, setupDevAction, setupAction, chatSetupAction, createAction, loginAction, claudeSignedInAction, ...proposalActions, ...scheduleActions, ...routineActions, ...followUpActions, ...tidyActions],
     commands: [
       {
         name: "skill",
@@ -955,7 +956,7 @@ export function createBotPlugin() {
     standing: async (ctx) => {
       await ingestReports(ctx.store, ctx.home);
       await syncBots(ctx.store, ctx.home, ctx.settings);
-      return [...(await proposalItems(ctx.store)), ...(await tidyItems(ctx.store)), ...(await loginItems(ctx))];
+      return [...(await proposalItems(ctx.store)), ...(await tidyItems(ctx.store)), ...(await loginItems(ctx)), ...(await claudeSignInItems(ctx))];
     },
     waitCovers: loginWaitCovers,
     // The bot is its own source for its scheduled prompts and its nightly
@@ -1000,6 +1001,7 @@ export default createBotPlugin();
 export * from "./bot.ts";
 export * from "./create.ts";
 export * from "./login.ts";
+export * from "./claude-sign-in.ts";
 export * from "./plugin-proposals.ts";
 export * from "./proposals.ts";
 export * from "./setup-dev.ts";

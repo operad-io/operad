@@ -1,5 +1,5 @@
 /**
- * A proposal to change a plugin's entry in `config.json` (ADR 0030 D21): turn
+ * A proposal to change a plugin's entry in `config.json` (ADR 0030 D22): turn
  * the plugin on or off, or set one of its settings. The engine checks the
  * change before it is proposed and again when a person approves it; this file
  * says what a bot may not propose and what the person reads.

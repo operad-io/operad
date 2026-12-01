@@ -1,5 +1,5 @@
 // A bot's agent proposes a plugin change through operad's tools and the person
-// approves it in a client (ADR 0030 D21): the real `serve` switches the plugin
+// approves it in a client (ADR 0030 D22): the real `serve` switches the plugin
 // or writes the setting, reloads, and the harness reads its new setting.
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";

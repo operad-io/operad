@@ -592,7 +592,7 @@ interface Context extends OpenedHome {
 }
 
 /**
- * An approved plugin switch (ADR 0030 D21) through the switch a client of
+ * An approved plugin switch (ADR 0030 D22) through the switch a client of
  * `serve` uses: an install goes on after the answer, and one that fails is told.
  */
 export function switchThroughAdmin(admin: Pick<PluginAdmin, "set">): PluginSwitch {

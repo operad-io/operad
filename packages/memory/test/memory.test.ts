@@ -43,7 +43,7 @@ describe("the memory settings", () => {
     expect(declared.settings).toEqual(MEMORY_SETTINGS);
     const wiki = MEMORY_SETTINGS.properties?.["wikiDir"];
     expect(wiki).toMatchObject({ type: "string", editable: true, title: "Wiki directory", default: "wiki" });
-    // Naming the directory grants every bot access to it, so no proposal does (ADR 0030 D21).
+    // Naming the directory grants every bot access to it, so no proposal does (ADR 0030 D22).
     expect(wiki?.personOnly).toBe(true);
   });
 

@@ -809,6 +809,14 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 | T-0902-M1 | packages/cli/src/code-reload.ts | the load check reported a problem, so the serve kept its old code | `operad settings > a running serve answers GET and POST /v1/settings and sees what the CLI wrote` (`serve did not reload`, with the serve's reason, in 0.8 s; the earlier test timed out after 30 s with no output) |
 | T-0902-M2 | packages/cli/src/code-reload.ts | the supervisor waited 45 s before it started the new serve | `operad settings > a running serve answers GET and POST /v1/settings and sees what the CLI wrote` (timed out, and printed `stopped at the reload` with the serve's output) |
 
+## T-0910 — follow-ups of the settings serve test
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0910-M1 | packages/cli/test/watch-serve.ts | the reload matched only when `settings` was the first changed label | `the address after a settings reload > is found wherever settings stands among the changed labels` |
+| T-0910-M2 | packages/cli/test/watch-serve.ts | a kept change failed the wait although code had changed outside the test | `watching a serve > waits for the next try when code changed outside the test` |
+| T-0910-M3 | packages/cli/test/watch-serve.ts | the test's own settings write counted as a change from outside | `code changed since a snapshot > counts code files, not settings files` |
+
 ## T-0890 — a bot proposes plugin switches and settings
 
 | id | file | mutation | failing test |
