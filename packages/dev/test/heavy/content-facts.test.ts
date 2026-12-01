@@ -96,10 +96,10 @@ describe("content facts of a task's writes", () => {
 
     const content = expectContentFacts(store, task.id);
     expect(content.filter((fact) => fact.type === ANSWER_FACT).map((fact) => [fact.cause, fact.data])).toEqual([
-      ["dev:work", { attempt: 1, finalMessage: "All done." }],
+      ["dev:work", { attempt: 1, finalMessage: "All done.", change: expect.any(Number) }],
     ]);
     expect(content.filter((fact) => fact.type === REVIEW_FACT).map((fact) => [fact.cause, fact.data])).toEqual([
-      ["dev:review", { attempt: 1, round: 1, record: review }],
+      ["dev:review", { attempt: 1, round: 1, record: review, change: expect.any(Number) }],
     ]);
   });
 

@@ -17,12 +17,12 @@ import type {
   ObjectRef,
   PluginFact,
   PluginStore,
-  PutOptions,
+  ObjectFactsFunction,
   StoredObject,
 } from "./types.ts";
 import { requireName } from "../util.ts";
 import { diffObject, OBJECT_CHANGE_FACT, type ObjectChange } from "./object-facts.ts";
-import { assertAppendableType, putFactsOf } from "./put-facts.ts";
+import { assertAppendableType, putFactsOf, storedPutFact } from "./put-facts.ts";
 
 /** Options for the in-process plugin store: nothing it keeps survives the process. */
 export interface MemoryPluginStoreOptions {
@@ -49,6 +49,8 @@ export class MemoryPluginStore implements PluginStore {
   private readonly clock: () => number;
   private readonly objects = new Map<string, Map<string, StoredObject>>();
   private readonly indexes = new Map<string, readonly string[]>();
+  /** The facts each declared type writes with a put. */
+  private readonly factsByType = new Map<string, ObjectFactsFunction>();
   private readonly entries: PluginFact[] = [];
   private readonly byObject = new Map<string, PluginFact[]>();
   /** The object types that have facts, by object id. */
@@ -61,8 +63,10 @@ export class MemoryPluginStore implements PluginStore {
     this.clock = options.clock ?? (() => Date.now());
   }
 
-  declare(type: string, index: readonly string[]): void {
+  declare(type: string, index: readonly string[], facts?: ObjectFactsFunction): void {
     this.indexes.set(type, [...index]);
+    if (facts === undefined) this.factsByType.delete(type);
+    else this.factsByType.set(type, facts);
   }
 
   put(
@@ -70,7 +74,6 @@ export class MemoryPluginStore implements PluginStore {
     id: string,
     data: ObjectData,
     cause: string,
-    options: PutOptions = {},
   ): StoredObject {
     requireName(type, "object type");
     requireName(id, "object id");
@@ -78,15 +81,10 @@ export class MemoryPluginStore implements PluginStore {
 
     const previous = this.get(type, id);
     // Made and checked before anything is stored, so a throw writes nothing.
-    const extra = putFactsOf(options, previous?.data, data);
-    let change: ObjectChange;
-    if (previous === undefined) {
-      change = { changed: { ...data }, removed: [] };
-    } else {
-      // An unchanged put still records its cause: dev's attempts table reads
-      // the cause of a step's put even when the step changed no field.
-      change = diffObject(previous.data, data) ?? { changed: {}, removed: [] };
-    }
+    const extra = putFactsOf(this.factsByType.get(type), previous?.data, data);
+    // An unchanged put still records its cause: dev's attempts table reads
+    // the cause of a step's put even when the step changed no field.
+    const change: ObjectChange = diffObject(previous?.data ?? {}, data) ?? { changed: {}, removed: [] };
     const object: StoredObject = {
       type,
       id,
@@ -101,8 +99,8 @@ export class MemoryPluginStore implements PluginStore {
       this.objects.set(type, byId);
     }
     byId.set(id, object);
-    this.record({ type: OBJECT_CHANGE_FACT, object: { type, id }, data: change, cause });
-    for (const fact of extra) this.record({ ...fact, object: { type, id }, cause });
+    const written = this.record({ type: OBJECT_CHANGE_FACT, object: { type, id }, data: change, cause });
+    for (const fact of extra) this.record(storedPutFact(fact, { type, id }, cause, written.sequence));
     return object;
   }
 

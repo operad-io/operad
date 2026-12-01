@@ -1810,7 +1810,7 @@ describe("dev/review fallback and retry", () => {
     expect(task.attempt?.review?.runs?.[1]?.outcome).toBe("report");
     // The round's record is also a fact written with the task, the last one its final record (ADR 0005 D3).
     const reviews = expectContentFacts(state.store, state.taskKey).filter((fact) => fact.type === REVIEW_FACT);
-    expect(reviews.at(-1)?.data).toEqual({ attempt: task.attempt?.number, round: 1, record: task.attempt?.review });
+    expect(reviews.at(-1)?.data).toEqual({ attempt: task.attempt?.number, round: 1, record: task.attempt?.review, change: expect.any(Number) });
     expect(reviews.at(-1)?.cause).toBe("dev:review");
     expect(task.reworkStreak).toBe(0);
     expect(task.phase).toBe("waiting");

@@ -1,12 +1,21 @@
 import { describe, expect, test } from "bun:test";
-import { foldObjectFacts, MemoryPluginStore, type ObjectData } from "@operad-io/engine";
+import {
+  isPutFact,
+  MemoryPluginStore,
+  OMIT_LIMIT_BYTES,
+  type ObjectData,
+  type ObjectFactsFunction,
+  type PluginFact,
+} from "@operad-io/engine";
 import {
   ANSWER_FACT,
   applyBriefSplice,
   BRIEF_FACT,
   briefSplice,
   foldTaskFacts,
+  OUTCOME_FACT,
   REVIEW_FACT,
+  taskAnswers,
   taskContentFacts,
 } from "../src/content-facts.ts";
 import { appendChange, appendRework, editBrief } from "../src/model.ts";
@@ -135,78 +144,139 @@ describe("task content facts", () => {
     expect(taskContentFacts(done, task({ attempt: { number: 1, review: null } }))).toEqual([]);
   });
 
-  test("one write that changes the brief, the answer and the review records all three, in that order", () => {
+  test("an attempt's verify and integration results are recorded when they change", () => {
+    const base = task({ attempt: { number: 1 } });
+    const verified = task({ attempt: { number: 1, verify: { result: "pass", command: "bun test" } } });
+    const again = task({ attempt: { number: 1, verify: { result: "pass", command: "other" } } });
+    const merged = task({ attempt: { number: 1, verify: { result: "pass" }, integration: { result: "merged", candidate: "c" } } });
+    const next = task({ attempt: { number: 2 } });
+    expect(taskContentFacts(base, verified)).toEqual([
+      { type: OUTCOME_FACT, data: { attempt: 1, verify: "pass", integration: null } },
+    ]);
+    expect(taskContentFacts(verified, again)).toEqual([]);
+    expect(taskContentFacts(again, merged)).toEqual([
+      { type: OUTCOME_FACT, data: { attempt: 1, verify: "pass", integration: "merged" } },
+    ]);
+    expect(taskContentFacts(merged, next)).toEqual([]);
+  });
+
+  test("one write that changes the brief, the answer, the review and a result records all four, in that order", () => {
     const before = task({ attempt: { number: 1 } });
     const after = task({
       brief: "Do it.\n- more",
-      attempt: { number: 1, finalMessage: "ok", review: { result: "passed", round: 1 } },
+      attempt: { number: 1, finalMessage: "ok", review: { result: "passed", round: 1 }, verify: { result: "pass" } },
     });
     expect(taskContentFacts(before, after).map((fact) => fact.type)).toEqual([
       BRIEF_FACT,
       ANSWER_FACT,
       REVIEW_FACT,
+      OUTCOME_FACT,
     ]);
   });
 });
 
 describe("folding a task's facts", () => {
-  function store(): MemoryPluginStore {
-    return new MemoryPluginStore({ root: "unused" });
+  function store(facts: ObjectFactsFunction = taskContentFacts): MemoryPluginStore {
+    const target = new MemoryPluginStore({ root: "unused" });
+    target.declare("task", [], facts);
+    return target;
   }
 
-  function attempts(target: MemoryPluginStore): readonly unknown[] {
-    const facts = target.facts({ type: "task", id: "t" }).facts;
+  function attempts(facts: readonly PluginFact[]): readonly unknown[] {
     return [...foldTaskFacts(facts)].map((version) => version.data.attempt);
   }
 
-  test("a task without content facts folds as its changes say", () => {
-    const target = store();
-    target.put("task", "t", task({ attempt: { number: 1, finalMessage: "a" } }), "dev:work");
-    target.put("task", "t", task({ attempt: { number: 1, finalMessage: null } }), "dev:worktree");
-    const facts = target.facts({ type: "task", id: "t" }).facts;
-    expect([...foldTaskFacts(facts)]).toEqual([...foldObjectFacts(facts)]);
+  function factsOf(target: MemoryPluginStore): readonly PluginFact[] {
+    return target.facts({ type: "task", id: "t" }).facts;
+  }
+
+  test("a version takes its attempt's answer, review and results from the facts placed at its change", () => {
+    const target = store(() => [
+      { type: ANSWER_FACT, data: { attempt: 1, finalMessage: "fact" } },
+      { type: REVIEW_FACT, data: { attempt: 1, round: 1, record: { result: "findings", round: 1 } } },
+      { type: OUTCOME_FACT, data: { attempt: 1, verify: "fail", integration: "merged" } },
+    ]);
+    const attempt = { number: 1, finalMessage: "change", review: { result: "passed", round: 1 }, verify: { result: "pass", command: "c" }, integration: { result: "conflict" } };
+    target.put("task", "t", task({ attempt }), "dev:work");
+    // A later version that does not write them again keeps them.
+    target.declare("task", [], () => []);
+    target.put("task", "t", task({ phase: "waiting", attempt }), "dev:note");
+    const laid = { number: 1, finalMessage: "fact", review: { result: "findings", round: 1 }, verify: { result: "fail", command: "c" }, integration: { result: "merged" } };
+    expect(attempts(factsOf(target))).toEqual([laid, laid]);
   });
 
-  test("a version takes its attempt's answer and review from the facts written with it", () => {
-    const target = store();
-    target.put("task", "t", task({ attempt: { number: 1, finalMessage: "change", review: { result: "passed", round: 1 } } }), "dev:work", {
-      facts: () => [
-        { type: ANSWER_FACT, data: { attempt: 1, finalMessage: "fact" } },
-        { type: REVIEW_FACT, data: { attempt: 1, round: 1, record: { result: "findings", round: 1 } } },
-      ],
+  test("a content fact is placed by its change, wherever it sits in the history", () => {
+    // Facts that differ from the change, so the version shows where each was placed.
+    const target = store((_previous, data) => {
+      const attempt = data.attempt as { finalMessage?: string };
+      return [{ type: ANSWER_FACT, data: { attempt: 1, finalMessage: `fact ${attempt.finalMessage ?? ""}` } }];
     });
-    // A later version that does not write them again keeps them.
-    target.put("task", "t", task({ phase: "waiting", attempt: { number: 1, finalMessage: "change", review: { result: "passed", round: 1 } } }), "dev:note");
-    expect(attempts(target)).toEqual([
-      { number: 1, finalMessage: "fact", review: { result: "findings", round: 1 } },
-      { number: 1, finalMessage: "fact", review: { result: "findings", round: 1 } },
+    target.put("task", "t", task({ attempt: { number: 1, finalMessage: "one" } }), "dev:work");
+    target.put("task", "t", task({ attempt: { number: 1, finalMessage: "two" } }), "dev:work");
+    const facts = factsOf(target);
+    const changes = facts.filter((fact) => !isPutFact(fact));
+    const content = facts.filter(isPutFact);
+    // As a migration writes them: after every change.
+    expect(attempts([...changes, ...content])).toEqual(attempts(facts));
+    expect(attempts(facts)).toEqual([
+      { number: 1, finalMessage: "fact one" },
+      { number: 1, finalMessage: "fact two" },
     ]);
+  });
+
+  test("the answers are each attempt's last, and a cleared one is gone", () => {
+    const target = store();
+    target.put("task", "t", task({ attempt: { number: 1, finalMessage: "one" } }), "dev:work");
+    target.put("task", "t", task({ attempt: { number: 2, finalMessage: "two" } }), "dev:work");
+    target.put("task", "t", task({ attempt: { number: 2, finalMessage: "two again" } }), "dev:work");
+    target.put("task", "t", task({ attempt: { number: 3, finalMessage: "three" } }), "dev:work");
+    target.put("task", "t", task({ attempt: { number: 3, finalMessage: null } }), "dev:worktree");
+    expect([...taskAnswers(factsOf(target))]).toEqual([
+      [1, "one"],
+      [2, "two again"],
+    ]);
+  });
+
+  test("a content fact without its change is placed at the change before it", () => {
+    const target = store(() => []);
+    target.put("task", "t", task({ attempt: { number: 1, finalMessage: "change" } }), "dev:work");
+    const [change] = factsOf(target);
+    if (change === undefined) throw new Error("no change");
+    const old: PluginFact = { ...change, sequence: change.sequence + 1, type: ANSWER_FACT, data: { attempt: 1, finalMessage: "old fact" } };
+    expect(attempts([change, old])).toEqual([{ number: 1, finalMessage: "old fact" }]);
   });
 
   test("an attempt with no answer or review keeps none, and another attempt's facts do not apply", () => {
     const target = store();
-    target.put("task", "t", task({ attempt: { number: 1, finalMessage: "one" } }), "dev:work", {
-      facts: () => [{ type: ANSWER_FACT, data: { attempt: 1, finalMessage: "one" } }],
-    });
+    target.put("task", "t", task({ attempt: { number: 1, finalMessage: "one" } }), "dev:work");
     target.put("task", "t", task({ attempt: { number: 1, finalMessage: null } }), "dev:worktree");
-    target.put("task", "t", task({ attempt: { number: 2, finalMessage: "two by change" } }), "dev:work");
+    target.put("task", "t", task({ attempt: { number: 2, finalMessage: "two" } }), "dev:work");
     target.put("task", "t", task({ attempt: { number: 2 } }), "dev:worktree");
-    expect(attempts(target)).toEqual([
+    expect(attempts(factsOf(target))).toEqual([
       { number: 1, finalMessage: "one" },
       { number: 1, finalMessage: null },
-      { number: 2, finalMessage: "two by change" },
+      { number: 2, finalMessage: "two" },
       { number: 2 },
     ]);
   });
 
-  test("a content fact that cannot be read is passed over", () => {
+  test("an answer recorded by name only in the change is read whole from its fact", () => {
+    const long = "y".repeat(OMIT_LIMIT_BYTES + 10);
     const target = store();
-    target.put("task", "t", task({ attempt: { number: 1, finalMessage: "change", review: { result: "passed" } } }), "dev:work", {
-      facts: () => [
-        { type: ANSWER_FACT, data: { attempt: "1", finalMessage: "bad" } },
-        { type: REVIEW_FACT, data: { attempt: 1, round: 1, record: { result: 3 } } },
-      ],
-    });
-    expect(attempts(target)).toEqual([{ number: 1, finalMessage: "change", review: { result: "passed" } }]);
+    target.put("task", "t", task({ attempt: { number: 1, finalMessage: null } }), "dev:worktree");
+    target.put("task", "t", task({ attempt: { number: 1, finalMessage: long } }), "dev:work");
+    const change = factsOf(target).filter((fact) => !isPutFact(fact)).at(-1);
+    expect(JSON.stringify(change?.data)).not.toContain(long);
+    expect(attempts(factsOf(target)).at(-1)).toEqual({ number: 1, finalMessage: long });
+  });
+
+  test("a content fact that cannot be read is passed over", () => {
+    const target = store(() => [
+      { type: ANSWER_FACT, data: { attempt: "1", finalMessage: "bad" } },
+      { type: REVIEW_FACT, data: { attempt: 1, round: 1, record: { result: 3 } } },
+      { type: OUTCOME_FACT, data: { attempt: 1, verify: 3, integration: null } },
+    ]);
+    target.put("task", "t", task({ attempt: { number: 1, finalMessage: "change", review: { result: "passed" }, verify: { result: "pass" } } }), "dev:work");
+    expect(attempts(factsOf(target))).toEqual([{ number: 1, finalMessage: "change", review: { result: "passed" }, verify: { result: "pass" } }]);
   });
 });

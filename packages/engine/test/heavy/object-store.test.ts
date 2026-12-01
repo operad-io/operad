@@ -288,36 +288,11 @@ describe("store lifecycle and concurrency", () => {
     } finally {
       database.close();
     }
-    expect(() => new SqlitePluginStore({ root, follow: false })).toThrow(/upgrade operad/);
-  });
-
-  test("a full snapshot an older process appends after the migration is rewritten on the next open", async () => {
-    const root = join(await tempRoot(), "sqlite");
-    const first = new SqlitePluginStore({ root, follow: false });
-    first.put("note", "n1", { title: "One", brief: "long" }, "seed");
-    first.close();
-    const database = new Database(join(root, "plugins.sqlite"));
-    try {
-      database
-        .query(
-          "INSERT INTO facts (type, object_type, object_id, cause, at, data) VALUES (?, ?, ?, ?, ?, ?)",
-        )
-        .run("note", "note", "n1", "old-writer", 99, JSON.stringify({ title: "Two" }));
-    } finally {
-      database.close();
-    }
-    const store = new SqlitePluginStore({ root, follow: false });
-    try {
-      const facts = store.facts({ type: "note", id: "n1" }, { limit: 100 }).facts;
-      expect(facts.map((fact) => fact.type)).toEqual([OBJECT_CHANGE_FACT, OBJECT_CHANGE_FACT]);
-      expect(facts[1]?.data).toEqual({ changed: { title: "Two" }, removed: ["brief"] });
-      expect([...foldObjectFacts(facts)].map((version) => version.data)).toEqual([
-        { title: "One", brief: "long" },
-        { title: "Two" },
-      ]);
-    } finally {
-      store.close();
-    }
+    const file = join(root, "plugins.sqlite");
+    expect(() => new SqlitePluginStore({ root, follow: false })).toThrow(
+      `plugin store ${file} uses schema_version ${PLUGIN_STORE_SCHEMA_VERSION + 1}, but this build supports ` +
+        `${PLUGIN_STORE_SCHEMA_VERSION}; upgrade operad to open it`,
+    );
   });
 
   test("two writer processes assign unique, contiguous sequences", async () => {
