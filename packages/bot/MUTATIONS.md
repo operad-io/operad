@@ -673,6 +673,15 @@ changes for bots, in the order they were recorded. The root
 | T-0898-M21 | packages/bot/src/routine-agent.ts | the check read the list that answers at once | `a model list that is only there after a wait (ADR 0030 D10) > is waited for by a proposal, which refuses a model it lacks` |
 | T-0898-M22 | packages/bot/src/routine-agent.ts | the lists were not read before an agent was chosen for a bot that names none | `a model list that is only there after a wait (ADR 0030 D10) > is waited for when the bot names no agent and the model picks one` |
 | T-0898-M23 | packages/bot/src/routine-agent.ts | a list that failed to be read failed the change | `a model list that is only there after a wait (ADR 0030 D10) > that fails to be read leaves the model accepted and said to be unchecked` |
+| T-0903-M1 | packages/bot/src/bot.ts | a signed-out claude did not give way to another signed-in agent | `a bot that names no agent, with claude first and signed out > uses a signed-in pi, and has no sign-in or login item` |
+| T-0903-M2 | packages/bot/src/bot.ts | a claude that cannot say it is signed in gave way too | `a bot that names no agent, with claude first and signed out > stays on claude when claude cannot say, and has no item` |
+| T-0903-M3 | packages/bot/src/bot.ts | pi did not come before the other signed-in agents | `a bot that names no agent, with claude first and signed out > takes pi before another signed-in agent that is loaded ahead of it` |
+| T-0903-M4 | packages/bot/src/bot.ts | the agent taken instead of claude did not have to list the model | `a bot that names no agent, with claude first and signed out > stays on claude when the other agent cannot take %p` |
+| T-0903-M5 | packages/bot/src/login.ts | a waiting chat did not keep the login item of a bot whose new chats use another agent | `a pi chat that waits for a pi login > keeps its login item after the bot's new chats moved to claude` |
+| T-0903-M6 | packages/bot/src/claude-sign-in.ts | a waiting claude chat did not keep the sign-in item | `the claude sign-in item > stays while a claude chat waits, after the bot's new chats moved to pi` |
+| T-0903-M7 | packages/bot/src/index.ts | the sign-in items were not standing | `the claude sign-in item > is there for a bot that names claude, and not for one that names pi` |
+| T-0903-M8 | packages/bot/src/claude-sign-in.ts | `done` did not ask for a fresh answer | `the claude sign-in item > done asks claude again past the kept answer, and the item goes once it is signed in` |
+| T-0903-M9 | packages/bot/src/claude-sign-in.ts | `done` was not offered for a waiting chat alone | `the claude sign-in item > stays while a claude chat waits, after the bot's new chats moved to pi` |
 
 ## T-0899
 

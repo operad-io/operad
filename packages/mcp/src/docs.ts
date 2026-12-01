@@ -1,5 +1,5 @@
 /**
- * operad's own docs as an agent reads them (ADR 0030 D21): where the pages are,
+ * operad's own docs as an agent reads them (ADR 0030 D22): where the pages are,
  * the `operad-docs:` address of the `read` tool, and each plugin's page.
  */
 

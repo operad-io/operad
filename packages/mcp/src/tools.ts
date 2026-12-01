@@ -415,7 +415,7 @@ const HELP_WORDS: readonly string[] = ["help", "--help", "-h"];
 /**
  * The verbs of one plugin, or one of them, each on a line with its usage; for a
  * plugin that declares none, the plugins that do. It ends with the plugin's docs
- * page (ADR 0030 D21).
+ * page (ADR 0030 D22).
  */
 function commandHelp(registry: PluginRegistry, plugin: string, verb?: string): string {
   const all = registry.commandUsages();

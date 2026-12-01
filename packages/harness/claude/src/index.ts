@@ -14,6 +14,7 @@ import {
   definePlugin,
   type HarnessEfforts,
   type PluginStepResult,
+  type SignInAsk,
   type StepContext,
 } from "@operad-io/engine";
 import {
@@ -196,11 +197,14 @@ export function createClaudeHarnessPlugin(options: ClaudeHarnessOptions = {}) {
   const commandOf = (settings: Readonly<Record<string, unknown>>): string | undefined =>
     typeof settings.command === "string" && settings.command !== "" ? settings.command : undefined;
 
-  async function claudeSignedInCached(settings: Readonly<Record<string, unknown>>): Promise<boolean | undefined> {
+  async function claudeSignedInCached(
+    settings: Readonly<Record<string, unknown>>,
+    again: boolean,
+  ): Promise<boolean | undefined> {
     const commandSetting = typeof settings.command === "string" ? settings.command : undefined;
     const key = commandSetting ?? "";
     // Two clients asking at once share one probe, so serve starts one claude.
-    return await signedInProbe(key, () => claudeSignedIn(commandSetting));
+    return await signedInProbe(key, () => claudeSignedIn(commandSetting), again);
   }
 
   const promptFlow = promptFlowOf("claude:prompt", "claude/agent");
@@ -214,7 +218,8 @@ export function createClaudeHarnessPlugin(options: ClaudeHarnessOptions = {}) {
     modelsReady: (settings, context) => modelList.ready(context.home, commandOf(settings)),
     efforts: claudeEfforts,
     capabilities: { backgroundModel: "haiku", loadsSkills: true, takesMessagesMidRun: true, accessLevels: ["plan", "ask", "edits", "full"] },
-    signedIn: (settings) => claudeSignedInCached(settings),
+    signedIn: (settings: Readonly<Record<string, unknown>>, ask?: SignInAsk) =>
+      claudeSignedInCached(settings, ask?.fresh === true),
     // A command the owner set, or a replaced worker, is the check's to judge.
     agentMissing: (settings) =>
       options.command !== undefined ||

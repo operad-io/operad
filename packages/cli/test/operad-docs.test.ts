@@ -1,5 +1,5 @@
 /**
- * The pages a bot's agent is sent to are pages the `read` tool has (ADR 0030 D21).
+ * The pages a bot's agent is sent to are pages the `read` tool has (ADR 0030 D22).
  */
 
 import { describe, expect, test } from "bun:test";

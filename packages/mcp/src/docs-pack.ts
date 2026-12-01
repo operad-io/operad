@@ -1,5 +1,5 @@
 /**
- * Run when `@operad-io/mcp` is packed (ADR 0030 D21): copies the repository's
+ * Run when `@operad-io/mcp` is packed (ADR 0030 D22): copies the repository's
  * `docs/user` and `docs/plugins` into the package, so an install has them. Each
  * file is replaced whole and no current page is removed first, so another pack
  * of the same checkout never reads a page that is half there.

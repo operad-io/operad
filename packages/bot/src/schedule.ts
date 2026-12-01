@@ -494,7 +494,7 @@ export function assistantDescription(name: string): string {
   return `You are ${name}, my personal assistant in operad. You can set reminders and routines for me, read links and keep notes, connect Telegram, and set up a dev flow for a project. What memory/instructions.md says comes before this description.`;
 }
 
-/** The line telling the agent where operad's docs are and when to read them (ADR 0030 D21). */
+/** The line telling the agent where operad's docs are and when to read them (ADR 0030 D22). */
 export const DOCS_INSTRUCTION =
   "How operad works is in its docs: call the operad `read` tool with `operad-docs:<page>`, adding `#<heading>` for one section. Before you guess a command or a setting, or search files for how operad works, read the page: routines and schedules `chats-and-bots.md#routines`; bot settings and proposals `chats-and-bots.md#bot-objects-and-proposals`; bot commands `chats-and-bots.md#bot-commands`; access `access.md`; memory and wiki `memory.md`; dev flow `dev.md`; Telegram `telegram.md`; configuration `config.md`; anything else `index.md`.";
 

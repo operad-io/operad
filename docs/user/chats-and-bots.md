@@ -50,7 +50,9 @@ access level is changed in the chat with `/access <level>` (see [Access
 level](#access-level)). `bot:chat` offers every loaded agent; its default is
 the bot's `harness`. A bot that names none uses `claude` while it is installed
 and signed in, else the first loaded agent that can take the chat's access
-level. A bot that names a model `claude` does not list stays off `claude` and
+level. When that first agent is `claude` and it says it is signed out, another
+agent that is signed in and can take the chat is used instead, `pi` before the
+others. A bot that names a model `claude` does not list stays off `claude` and
 uses `pi`, unless only another agent lists the model. A chat keeps its agent.
 
 A chat has these actions:
@@ -150,12 +152,24 @@ the transcript's data and can offer a Log in button (see
 and `pi` are recognised; with `radian` (which operad does not ship), or when pi cannot say whether an expired
 credential or the network was at fault, the line carries the agent's text.
 
-While a bot's agent can be logged in to through operad and is signed out
-(for a bot that names no agent, the agent its new chats would use, so there is
-none while that is `claude`)
+While a bot's agent can be logged in to through operad and is signed out,
 `operad pending` also holds one item for that bot, `bot "default" is not logged
-in to a model`, whose one action is `bot:login`. The bot's other actions stay on
-`operad show bot:default`.
+in to a model`, whose one action is `bot:login`. For a bot that names no agent,
+the agent is the one its new chats would use, or one a chat of the bot still
+waits for: a `pi` chat with an unanswered message keeps the item after new chats
+have moved to `claude`. The bot's other actions stay on `operad show
+bot:default`.
+
+`claude` has no login operad can run. While it says it is signed out, a bot
+whose new chats would use it, or that has a `claude` chat with an unanswered
+message, has this item, whose one action is `bot:done`:
+
+```text
+bot "default": Claude Code is installed but not signed in. Sign in in the Claude Code app, or run `claude auth login` in a terminal, then choose Done.
+```
+
+`operad bot:done default` asks `claude` again and says whether it is signed in;
+once it is, the item is gone. Answer a message that failed with `chat:retry`.
 
 Tool output is cut in the
 transcript; the full output is in a file in the chat's directory. A reply that is

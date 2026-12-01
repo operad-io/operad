@@ -1,6 +1,6 @@
 /**
  * An agent reads operad's own docs through the `read` tool, and is shown the
- * verbs and the page when it gets a verb wrong (ADR 0030 D21).
+ * verbs and the page when it gets a verb wrong (ADR 0030 D22).
  */
 
 import { afterAll, describe, expect, test } from "bun:test";
