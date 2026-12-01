@@ -1,6 +1,6 @@
 /**
  * A bot proposes turning a plugin on or off and changing a plugin's setting
- * (ADR 0030 D23): the change is checked when it is proposed, shown whole, and
+ * (ADR 0030 D24): the change is checked when it is proposed, shown whole, and
  * made only when a person approves it.
  */
 

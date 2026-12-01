@@ -820,6 +820,9 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 | T-0913-M1 | packages/cli/test/heavy/reload.test.ts | the engine change wrote its marker into the checkout's engine package again | `no test writes into the checkout > no source of a test does it` |
 | T-0913-M2 | packages/cli/test/heavy/reload.test.ts | the serve of the engine change ran from the checkout, not from the copy the marker is written into | `a reload with two listen addresses > a bind that keeps failing after a engine change leaves the old code serving both addresses; the next real change reloads` |
 
+| T-0906-M8 | packages/cli/src/main.ts | the home directory was told as the folder | `operad with no command > tells the terminal app the folder it was started in, but not the home directory or the operad home` |
+| T-0906-M9 | packages/cli/src/main.ts | the operad home and its folders were told | `operad with no command > tells the terminal app the folder it was started in, but not the home directory or the operad home` |
+
 ## T-0890 — a bot proposes plugin switches and settings
 
 | id | file | mutation | failing test |

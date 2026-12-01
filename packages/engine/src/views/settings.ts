@@ -592,7 +592,7 @@ async function setEntry(
   });
 }
 
-// A change of one plugin's setting that a person approves (ADR 0030 D23): checked
+// A change of one plugin's setting that a person approves (ADR 0030 D24): checked
 // against the plugin's schema before it is proposed, and written the way
 // `setSetting` writes. A setting without `editable` can be proposed; one that
 // says who or what may be reached, or holds a secret, cannot.

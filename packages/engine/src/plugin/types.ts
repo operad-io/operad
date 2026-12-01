@@ -612,7 +612,7 @@ export interface SettingPreview extends SettingChange {
 }
 
 /**
- * Checks and applies the changes a person approves (ADR 0030 D23). A preview
+ * Checks and applies the changes a person approves (ADR 0030 D24). A preview
  * changes nothing and throws the reason a change cannot be made.
  */
 export interface ConfigChanges {
@@ -1245,7 +1245,7 @@ export interface ActionArgSchema {
   readonly confirm?: boolean | undefined;
   /**
    * In a settings schema: the setting says who or what may be reached, so only
-   * the person changes it; no proposal can (ADR 0030 D23).
+   * the person changes it; no proposal can (ADR 0030 D24).
    */
   readonly personOnly?: boolean | undefined;
 }
@@ -1563,6 +1563,12 @@ export interface ActionContext extends PluginBaseContext {
   readonly object: RunObject;
   /** Who asked for the action: a person through a client. */
   readonly actor: Actor;
+  /**
+   * The folder the person started their client in, an absolute path, when the
+   * client says so (ADR 0029 D5). Information only: it is not `cwd` and gives
+   * no access.
+   */
+  readonly startedIn?: string | undefined;
   /** Answers the run's current person wait; set when the action runs for a run. */
   readonly answer?: Answer | undefined;
 }
@@ -1576,6 +1582,8 @@ export interface ActionRunOptions {
   readonly signal?: AbortSignal | undefined;
   readonly args?: unknown;
   readonly actor: Actor;
+  /** As `ActionContext.startedIn`. */
+  readonly startedIn?: string | undefined;
 }
 
 /** A CLI verb a plugin declares. */
@@ -1590,13 +1598,17 @@ export interface CommandDefinition {
    */
   readonly stdin?: boolean | ((argv: readonly string[]) => boolean) | undefined;
   /**
-   * True, or a function of the arguments after the verb that returns true,
-   * when an agent may run the command through operad's tools: it only reads,
-   * what it makes waits for a person, or what it changes is the agent's own.
-   * Absent closes the command to agents (ADR 0013 D7). The kernel only
-   * carries it.
+   * True, or a function that returns true, when an agent may run the command
+   * through operad's tools: it only reads, what it makes waits for a person, or
+   * what it changes is the agent's own. The function is given the arguments
+   * after the verb and the object whose agent calls, absent for a lead. Absent
+   * closes the command to agents (ADR 0013 D7 and D9). The kernel only carries
+   * it.
    */
-  readonly agentMayRun?: boolean | ((argv: readonly string[]) => boolean) | undefined;
+  readonly agentMayRun?:
+    | boolean
+    | ((argv: readonly string[], caller?: string) => boolean)
+    | undefined;
   readonly run: (
     ctx: CommandContext,
     argv: readonly string[],

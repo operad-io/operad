@@ -31,6 +31,8 @@ function home(): string {
     JSON.stringify({
       plugins: { who: { module: plugin } },
       store: { backend: "sqlite", path: join(root, "store", "log.sqlite") },
+      // What the owner lets a lead run; it opens nothing to an agent working on an object.
+      mcp: { actions: ["who:shut"], confirmActions: [] },
     }),
   );
   return home;

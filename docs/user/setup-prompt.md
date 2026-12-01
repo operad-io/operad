@@ -8,7 +8,8 @@ Setup Dev (配置开发流程) turns operad's dev on for one repository. A new h
 
 Start it in any of these ways:
 
-- Say it in a bot chat: "set up dev for ~/code/myrepo". The bot's agent knows how to propose it.
+- Run `operad` in the repository's folder and say "set up dev for this folder" (给这个文件夹配置开发流程) to the default bot. The terminal client tells that bot where you started it.
+- Say it in a bot chat: "set up dev for ~/code/myrepo". The bot's agent knows how to propose it. In the app, in another bot's chat, and when you ran `operad` in your home directory or in the operad home, name the folder this way.
 - Type `/setup dev ~/code/myrepo` in a bot chat. Every plugin that ships a setup guide has its own Setup <name> this way: `dev`, and the harnesses `claude`, `codex` and `pi` (such as `/setup codex` for an agent that is not set up), and `terminal` while its package is not installed.
 - Run the bot's Setup Dev action from the new-object entry, giving the repository's directory, which opens a bot chat whose first message shows only its title, `Setup Dev (<folder>)`; the agent receives the prepared prompt below with it. On the command line: `operad bot:setup-dev <bot> --path <repository directory>`.
 

@@ -164,7 +164,7 @@ export const replyFlow = defineFlow({
 });
 
 /** What {@link sendMessage} needs of an action's context. */
-export type SendContext = Pick<ActionContext, "facts" | "emit" | "actor"> & {
+export type SendContext = Pick<ActionContext, "facts" | "emit" | "actor" | "startedIn"> & {
   /** The event source for a message a plugin writes itself; absent uses the client's. */
   readonly source?: string | undefined;
   /** The store the chat lives in, so its row can show the queue at once. */
@@ -208,6 +208,7 @@ export async function sendMessage(
     source: { kind: via, ref: ref ?? null },
     ...(instruction === undefined || instruction.length === 0 ? {} : { instruction }),
     ...(options.hidden === true ? { hidden: true as const } : {}),
+    ...(ctx.startedIn === undefined ? {} : { startedIn: ctx.startedIn }),
   };
   // The message is a fact first; the event is what starts the answer.
   const record = async (): Promise<void> => {

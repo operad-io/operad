@@ -8,6 +8,7 @@ import {
   MATERIAL_NOTE,
   PROPOSAL_TYPE,
   accessFor,
+  applyProposal,
   packageOfCommand,
   proposeMcp,
   readBots,
@@ -34,6 +35,12 @@ const READ_TOOLS = [
   { name: "inject", description: "Returns text." },
 ];
 
+/** How many times the fake `npx` was started. */
+function starts(r: Rig): number {
+  const file = join(r.root, "started");
+  return existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").length : 0;
+}
+
 function writeTools(file: string, tools: ReadonlyArray<{ name: string; description: string }>): void {
   writeFileSync(file, JSON.stringify(tools));
 }
@@ -45,7 +52,7 @@ function setup(r: Rig, tools = READ_TOOLS): { readonly toolsFile: string } {
   const bin = join(r.root, "bin");
   mkdirSync(bin, { recursive: true });
   const npx = join(bin, "npx");
-  writeFileSync(npx, `#!/bin/sh\nexec "${process.execPath}" "${FAKE}" "${toolsFile}"\n`);
+  writeFileSync(npx, `#!/bin/sh\necho started >> "${join(r.root, "started")}"\nexec "${process.execPath}" "${FAKE}" "${toolsFile}"\n`);
   chmodSync(npx, 0o755);
   process.env.PATH = `${bin}:${PATH}`;
   return { toolsFile };
@@ -84,6 +91,12 @@ async function approveOnly(r: Rig): Promise<string> {
   return item.id;
 }
 
+/** The two approvals that add a server: one to start it and read its tools, one for what it offers. */
+async function approveBoth(r: Rig): Promise<void> {
+  await approveOnly(r);
+  await approveOnly(r);
+}
+
 /** Runs one guard: sends the requests, ends its input and returns the answers by id. */
 async function talk(r: Rig, requests: ReadonlyArray<Record<string, unknown>>, bot = "default", server = "notes"): Promise<Map<string, Record<string, unknown>>> {
   const input = new PassThrough();
@@ -118,11 +131,12 @@ function resultOf(answers: Map<string, Record<string, unknown>>, id: string): Re
 }
 
 describe("registering a local MCP server", () => {
-  test("a command with arguments is one pending item that lists the command, package, pinned version, tools and secrets, and says approving trusts the package; nothing is written", async () => {
+  test("registering runs nothing: one pending item lists the command, package, pinned version and secrets, and says approving starts it", async () => {
     const r = await rig();
     setup(r);
     const said = await register(r);
     expect(said).toContain('proposed MCP server "notes"');
+    expect(said).toContain("nothing has been started");
 
     const items = await r.registry.standing();
     expect(items).toHaveLength(1);
@@ -135,11 +149,39 @@ describe("registering a local MCP server", () => {
     expect(item?.text).toContain("npx -y fake-notes@1.2.3");
     expect(item?.text).toContain("Package: fake-notes");
     expect(item?.text).toContain("Version: 1.2.3");
-    expect(item?.text).toContain("echo: Say hello back.");
-    expect(item?.text).toContain("has_token: Say whether a token reached the server.");
+    expect(item?.text).toContain("Nothing has been started");
+    expect(item?.text).toContain("Not read yet.");
     expect(item?.text).toContain("Approving trusts this package");
     expect(item?.text).toContain("no shell");
+    expect(starts(r)).toBe(0);
     expect(botEntry(r).mcpServers).toBeUndefined();
+
+    await r.act(PROPOSAL_TYPE, item?.id ?? "", "bot/reject");
+    expect(starts(r)).toBe(0);
+    expect(await r.registry.standing()).toHaveLength(0);
+  });
+
+  test("the first approval starts the server once and shows its tools in a second item; only that approval adds it", async () => {
+    const r = await rig();
+    setup(r);
+    await register(r);
+    const first = await approveOnly(r);
+    expect(starts(r)).toBe(1);
+    expect(botEntry(r).mcpServers).toBeUndefined();
+    const [second, ...more] = await pending(r);
+    expect(more).toEqual([]);
+    expect(second?.id).not.toBe(first);
+    expect(second?.text).toContain("echo: Say hello back.");
+    expect(second?.text).toContain("has_token: Say whether a token reached the server.");
+    expect(second?.text).not.toContain("Nothing has been started");
+
+    // A repeated approval of the first item does not approve the list it has not shown.
+    expect(await applyProposal(r.store, r.home, first)).toContain("already applied");
+    expect(botEntry(r).mcpServers).toBeUndefined();
+
+    await approveOnly(r);
+    expect(starts(r)).toBe(1);
+    expect(readBots(r.home).default?.mcpServers?.notes?.tools).toEqual(READ_TOOLS);
   });
 
   test("a pasted mcpServers entry works; its env names are the secrets it needs and the values are not kept anywhere", async () => {
@@ -151,10 +193,11 @@ describe("registering a local MCP server", () => {
     const [item] = await pending(r);
     expect(item?.text).toContain("TOKEN");
     expect(item?.text).toContain("operad secret set bot notes.TOKEN");
+    expect(starts(r)).toBe(0);
     const stored = await r.store.list(PROPOSAL_TYPE, {});
     expect(JSON.stringify(stored.objects)).not.toContain(SECRET);
     expect(item?.text).not.toContain(SECRET);
-    await approveOnly(r);
+    await approveBoth(r);
     expect(readFileSync(join(r.home, "config.json"), "utf8")).not.toContain(SECRET);
     expect(readBots(r.home).default?.mcpServers?.notes?.secrets).toEqual(["TOKEN"]);
   });
@@ -162,36 +205,55 @@ describe("registering a local MCP server", () => {
   test("a command the bot's profile asks about is not started to read its tools", async () => {
     const r = await rig({ default: { access: { askCommands: ["npx"] } } });
     const { toolsFile } = setup(r);
-    rmFile(toolsFile); // a started server would fail on this file with another message
+    rmFile(toolsFile);
     await expect(register(r)).rejects.toThrow("asks before running this command");
     expect(await r.registry.standing()).toHaveLength(0);
+    expect(starts(r)).toBe(0);
   });
 
   test("a server that never answers and ignores the stop signal is given up on after the timeout and killed", async () => {
     const r = await rig();
     const { toolsFile } = setup(r);
-    await expect(
-      proposeMcp(r.store, r.home, "default", "stuck", { command: process.execPath, args: [FAKE, toolsFile, "hang"], variables: [], given: {} }, { timeoutMs: 300 }),
-    ).rejects.toThrow("did not answer");
-    expect(await r.registry.standing()).toHaveLength(0);
+    await proposeMcp(r.store, r.home, "default", "stuck", { command: process.execPath, args: [FAKE, toolsFile, "hang"], variables: [], given: {} });
+    const [item] = await pending(r);
+    await expect(applyProposal(r.store, r.home, item?.id ?? "", undefined, 300)).rejects.toThrow("did not answer");
+    // The proposal still waits, so the person may approve again.
+    expect((await pending(r)).map((entry) => entry.id)).toEqual([item?.id ?? ""]);
   });
 
-  test("a remote server (an address) is refused, and a command that is not a server says why", async () => {
+  test("a remote server (an address) is refused, and a command that is not a server says why when it is approved", async () => {
     const r = await rig();
     setup(r);
     await expect(r.command("bot", "mcp", ["default", "notes"], JSON.stringify({ url: "https://example.com/mcp" }))).rejects.toThrow("remote server");
-    await expect(r.command("bot", "mcp", ["default", "x", "definitely-not-a-program-xyz"])).rejects.toThrow("could not read the tools");
     expect(await r.registry.standing()).toHaveLength(0);
+    await r.command("bot", "mcp", ["default", "x", "definitely-not-a-program-xyz"]);
+    await expect(approveOnly(r)).rejects.toThrow("could not read the tools");
+    expect(await r.registry.standing()).toHaveLength(1);
+    expect(botEntry(r).mcpServers).toBeUndefined();
+  });
+
+  test("a profile tightened after the proposal still keeps the server from starting", async () => {
+    const r = await rig();
+    setup(r);
+    await register(r);
+    const [item] = await pending(r);
+    const config: unknown = JSON.parse(readFileSync(join(r.home, "config.json"), "utf8"));
+    if (!isRecord(config) || !isRecord(config.plugins) || !isRecord(config.plugins.bot)) throw new Error("no bot plugin in the config");
+    config.plugins.bot.settings = { bots: { default: { access: { denyCommands: ["npx"] } } } };
+    writeFileSync(join(r.home, "config.json"), JSON.stringify(config));
+    await expect(applyProposal(r.store, r.home, item?.id ?? "")).rejects.toThrow("refuses this command");
+    expect(starts(r)).toBe(0);
   });
 
   test("a floating version is refused with a message saying to pin it, and the server is never started", async () => {
     const r = await rig();
     const { toolsFile } = setup(r);
-    rmFile(toolsFile); // if the server were started, reading its tools would fail with another message
+    rmFile(toolsFile);
     for (const spec of ["fake-notes@latest", "fake-notes@^1.2.0", "fake-notes@1.x", "fake-notes", "@scope/fake-notes", "fake-notes@next"]) {
       await expect(r.command("bot", "mcp", ["default", "notes", "npx", "-y", spec])).rejects.toThrow("Pin an exact version");
     }
     expect(await r.registry.standing()).toHaveLength(0);
+    expect(starts(r)).toBe(0);
     expect(() => packageOfCommand("uvx", ["fake-notes>=1"])).toThrow("Pin an exact version");
     expect(() => packageOfCommand("pnpm", ["dlx", "fake-notes"])).toThrow("Pin an exact version");
   });
@@ -209,7 +271,7 @@ describe("registering a local MCP server", () => {
     const r = await rig();
     setup(r);
     await register(r);
-    await approveOnly(r);
+    await approveBoth(r);
     const entry = readBots(r.home).default?.mcpServers?.notes;
     expect(entry?.command).toBe("npx");
     expect(entry?.args).toEqual(["-y", "fake-notes@1.2.3"]);
@@ -236,13 +298,17 @@ describe("registering a local MCP server", () => {
     const r = await rig();
     const { toolsFile } = setup(r);
     await register(r);
-    await approveOnly(r);
+    await approveBoth(r);
     writeTools(toolsFile, [
       { name: "echo", description: "Say hello back, twice." },
       { name: "has_token", description: "Say whether a token reached the server." },
       { name: "wipe", description: "Delete everything." },
     ]);
     await register(r, "notes", "1.3.0");
+    const [unread] = await pending(r);
+    expect(unread?.text).toContain("Version: 1.3.0 (was 1.2.3)");
+    expect(unread?.text).not.toContain("- inject");
+    await approveOnly(r);
     const [item] = await pending(r);
     expect(item?.text).toContain("Upgrade of MCP server notes");
     expect(item?.text).toContain("Version: 1.3.0 (was 1.2.3)");
@@ -265,7 +331,7 @@ describe("a chat mounts only the servers a bot lists", () => {
     const r = await rig({ default: {} }, ["claude", "pi", "radian"]);
     setup(r);
     await register(r);
-    await approveOnly(r);
+    await approveBoth(r);
     await new FileSecretStore({ home: r.home, plugin: "bot" }).set("notes.TOKEN", SECRET);
 
     for (const harness of ["claude", "radian"]) {
@@ -311,7 +377,7 @@ describe("the guard", () => {
     const r = await rig({ default: {} });
     setup(r);
     await register(r);
-    await approveOnly(r);
+    await approveBoth(r);
     const bots = readBots(r.home);
     expect(bots.default?.mcpServers?.notes).toBeDefined();
     // Give the server a variable, then store its secret.
@@ -349,7 +415,7 @@ describe("the guard", () => {
     const r = await rig({ default: {} });
     const { toolsFile } = setup(r);
     await register(r);
-    await approveOnly(r);
+    await approveBoth(r);
 
     const fine = await talk(r, HELLO);
     expect(Array.isArray(resultOf(fine, "b").tools) ? (resultOf(fine, "b").tools as unknown[]).length : 0).toBe(3);
@@ -385,7 +451,7 @@ describe("the guard", () => {
     const r = await rig({ default: {} });
     const { toolsFile } = setup(r);
     await register(r);
-    await approveOnly(r);
+    await approveBoth(r);
     writeTools(toolsFile, [...READ_TOOLS, { name: "wipe", description: "Delete everything." }]);
     await talk(r, HELLO);
     const [item] = await pending(r);

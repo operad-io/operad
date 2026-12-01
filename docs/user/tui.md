@@ -14,6 +14,12 @@ Telegram when there is one, else the latest open chat. With no open chat it
 opens a new chat with the cursor in its input, and the first message creates it.
 To start another chat, use `bot:chat` on the bot.
 
+The default bot is told the folder you ran `operad` in, with each message you
+send from that terminal, so "this folder" means it, for example in
+[Setup Dev](setup-prompt.md). It does not change where the bot works or what it
+may read and change. Nothing is told when the folder is your home directory or
+in the operad home, or when you started the client with `operad tui`.
+
 ## Why it exists
 
 Work that waits for you, and runs that are going, are held by `operad serve`.

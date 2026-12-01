@@ -4,24 +4,15 @@
  * Nothing is written to the bot's settings until then.
  */
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { match } from "@operad-io/access-match";
+import type { CommandContext, ObjectStore } from "@operad-io/engine";
+import { BotError, readBots, type McpServerSettings } from "./bot.ts";
+import { checkServerCommand } from "./mcp-start.ts";
 import {
-  FileSecretStore,
-  messageOf,
-  type CommandContext,
-  type ObjectStore,
-} from "@operad-io/engine";
-import { BotError, readBots, resolveBot, type McpServerSettings } from "./bot.ts";
-import { baseEnvironment, probeServer } from "./mcp-client.ts";
-import {
-  commandLine,
-  packageOfCommand,
   parsePasted,
   readReport,
   reportDirectory,
-  secretName,
   toolDigest,
   validateServerName,
   type McpRegistration,
@@ -47,22 +38,15 @@ async function allProposals(store: ObjectStore): Promise<Array<{ readonly id: st
   return found;
 }
 
-/** How long reading the tool list of a server may take, in milliseconds. */
-export const PROBE_TIMEOUT_MS = 60_000;
-
 export interface ProposeMcpOptions {
-  /** How long the server may take to answer; the default is `PROBE_TIMEOUT_MS`. */
-  readonly timeoutMs?: number | undefined;
   /** The chat whose agent proposes it, when one does. */
   readonly origin?: ProposalOrigin | undefined;
 }
 
 /**
  * Proposes a local MCP server for a bot: a new one, or an upgrade of one it
- * lists. The command is checked first (a floating version is refused and the
- * server is not started); then the server is started once, in the bot's
- * working directory with a bare environment and its own secrets, to read its
- * tool list.
+ * lists. The command is checked (a floating version is refused) and nothing is
+ * run: the server is first started when a person approves the proposal.
  */
 export async function proposeMcp(
   store: ObjectStore,
@@ -73,61 +57,14 @@ export async function proposeMcp(
   options: ProposeMcpOptions = {},
 ): Promise<string> {
   validateServerName(name);
-  const written = readBots(home)[bot];
-  if (written === undefined) throw new BotError(`there is no bot "${bot}"`);
-  const pinned = packageOfCommand(registration.command, registration.args);
-  const resolved = resolveBot(home, bot, written);
-  // The bot's access profile applies to starting the server, as it does to any command of the bot.
-  const verdict = match(resolved.access, {
-    tool: "bash",
-    input: { command: commandLine(registration.command, registration.args) },
-    cwd: resolved.cwd,
-  });
-  // The server is started before any person has approved it, so a command the
-  // profile asks about cannot be run here either.
-  if (!verdict.allow) {
-    throw new BotError(
-      verdict.ask === true
-        ? `the access profile of bot ${bot} asks before running this command, and nobody can be asked before the server is proposed: ${verdict.reason}`
-        : `the access profile of bot ${bot} refuses this command: ${verdict.reason}`,
-    );
-  }
-
-  const before = written.mcpServers?.[name] ?? null;
+  const { pinned } = checkServerCommand(home, bot, registration.command, registration.args);
+  const before = readBots(home)[bot]?.mcpServers?.[name] ?? null;
   const variables = [...new Set([...(before?.secrets ?? []), ...registration.variables])];
-  const env = baseEnvironment();
-  const secrets = new FileSecretStore({ home, plugin: "bot" });
-  for (const variable of variables) {
-    const stored = await secrets.get(secretName(name, variable));
-    if (stored !== undefined) env[variable] = stored.reveal();
-  }
-  // Values pasted with the registration only serve this one start; they are not kept.
-  Object.assign(env, registration.given);
-
-  mkdirSync(resolved.cwd, { recursive: true });
-  let tools;
-  try {
-    tools = await probeServer({
-      command: registration.command,
-      args: registration.args,
-      cwd: resolved.cwd,
-      env,
-      timeoutMs: options.timeoutMs ?? PROBE_TIMEOUT_MS,
-    });
-  } catch (error) {
-    throw new BotError(
-      `could not read the tools of "${name}" by starting it: ${messageOf(error)}${
-        variables.length === 0 ? "" : `. It may need its secrets first: ${variables.map((v) => secretName(name, v)).join(", ")} (operad secret set bot <name>)`
-      }`,
-    );
-  }
   const after: McpServerSettings = {
     command: registration.command,
     ...(registration.args.length === 0 ? {} : { args: [...registration.args] }),
     ...(pinned === null ? {} : { package: pinned.package, version: pinned.version }),
     ...(variables.length === 0 ? {} : { secrets: variables }),
-    tools: [...tools],
-    digest: toolDigest(tools),
   };
   const change: McpChange = { server: name, reason: before === null ? "new" : "upgrade", before, after };
   const data: ProposalData = {
@@ -139,9 +76,10 @@ export async function proposeMcp(
     mcp: change,
   };
   await storeProposal(store, data, "command:bot/mcp", options.origin);
+  // A value given here is not kept: nothing runs now that could use it.
   const dropped = Object.keys(registration.given).length;
-  return `proposed MCP server "${name}" for bot ${bot} (${tools.length} tools); review it in pending${
-    dropped === 0 ? "" : `. The ${dropped} value(s) given in env were used once to start it and are not kept; store them as secrets`
+  return `proposed MCP server "${name}" for bot ${bot}; nothing has been started; review it in pending${
+    dropped === 0 ? "" : `. The ${dropped} value(s) given in env are not kept; store them as secrets before you approve`
   }`;
 }
 
