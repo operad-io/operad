@@ -20,9 +20,9 @@ function file(): Record<string, unknown> {
 }
 
 /**
- * The committed file without its `workers`, `pools` and `flows`, so a test can
- * switch to the old single `worker` form (a file may not hold both, and a named
- * pool belongs to the workers form).
+ * The committed file without its `workers`, `pools` and the `flows` that name
+ * those pools, so a test can switch to the old single `worker` form (a file may
+ * not hold both).
  */
 function committed(): Record<string, unknown> {
   const { workers: _workers, pools: _pools, flows: _flows, ...rest } = file();
@@ -30,12 +30,16 @@ function committed(): Record<string, unknown> {
 }
 
 describe("this repository's committed dev.json", () => {
-  test("validates as it is, with its workers in the default pool", () => {
+  test("validates as it is, with a default pool and every worker in a pool", () => {
     const settings = validateDevSettings(file());
     const names = settings.workers?.workers.map((worker) => worker.name) ?? [];
     expect(names.length).toBeGreaterThan(0);
-    expect(settings.workers?.pools.default).toEqual(["pi"]);
-    expect(settings.workers?.pools.claude).toEqual(["claude"]);
+    const pools = settings.workers?.pools ?? {};
+    expect(pools.default?.length ?? 0).toBeGreaterThan(0);
+    // A worker may sit in a pool of its own that only a named flow uses (the
+    // claude pool for tasks the default worker cannot finish).
+    const pooled = new Set(Object.values(pools).flat());
+    expect(names.filter((name) => !pooled.has(name))).toEqual([]);
   });
 });
 
