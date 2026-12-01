@@ -305,6 +305,7 @@
   "@operad-io/engine/testing:answerRun": "the testing helpers run an answer in the test's own process; a plugin never calls them",
   "@operad-io/engine/testing:alive": "test-only helpers make scratch directories and homes and wait for files or processes; a plugin never calls them from its source",
   "@operad-io/engine/testing:cleanupTempRoots": "test-only helpers make scratch directories and homes and wait for files or processes; a plugin never calls them from its source",
+  "@operad-io/engine/testing:endEnvCarriers": "test-only helpers end the processes a test left running; a plugin never calls them from its source",
   "@operad-io/engine/testing:makeDirectory": "test-only helpers make scratch directories and homes and wait for files or processes; a plugin never calls them from its source",
   "@operad-io/engine/testing:makeHome": "test-only helpers make scratch directories and homes and wait for files or processes; a plugin never calls them from its source",
   "@operad-io/engine/testing:manualClock": "test-only helpers make scratch directories and homes and wait for files or processes; a plugin never calls them from its source",
