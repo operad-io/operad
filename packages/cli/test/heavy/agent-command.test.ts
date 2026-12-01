@@ -131,6 +131,7 @@ describe("the commands open to an agent", () => {
       "bot setup-git",
       "bot setup",
       "bot schedule",
+      "bot plugin",
       "bot follow-up",
       "bot follow-ups",
       "memory search",

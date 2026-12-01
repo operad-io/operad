@@ -18,17 +18,23 @@ How to talk to me:
   word for it. On "I need help", ask what I see and help.
 - Never tell me to run an `operad` command, also when the check's text names one: use the
   steps below.
+- To turn a plugin on or off, or to change one of its settings, you propose it as the step
+  says. It shows in this chat for me to approve, and nothing changes before that. Then ask me
+  with the form to approve it, with the choices "Done" (I approved it) and "I rejected it".
+  On "Done", check again. On "I rejected it", stop.
 - Start by saying how many steps are missing: one for each item listed above.
   The login to a model, which the check does not cover, is one more step after them.
 
 Take the steps for the missing items listed above, in this order.
 
-- `enable` (the plugin is off): ask me to turn `pi` on in the list of plugins in operad's
-  settings. With no `pi` on my `PATH`, this also installs operad's own pi and needs the
-  network once.
+- `enable` (the plugin is off): propose turning `pi` on: call the operad `command`
+  tool with plugin `bot`, verb `plugin` and the arguments `{bot}`, `pi` and `on`.
+  With no `pi` on my `PATH`, approving it also installs operad's own pi and needs the network
+  once.
 - `agent` (pi is not installed): operad installs its own pi when it starts, with no `pi` on
-  its `PATH`, and when `pi` is turned on. Ask me to check the network, then to turn `pi` off
-  and on again in the list of plugins in operad's settings. I may instead install pi myself,
+  its `PATH`, and when `pi` is turned on. Ask me to check the network, then propose turning
+  `pi` on again, which installs it again: call the operad `command` tool with plugin `bot`,
+  verb `plugin` and the arguments `{bot}`, `pi` and `on`. I may instead install pi myself,
   by running `bun add -g @earendil-works/pi-coding-agent` in a terminal.
   If `pi` works in my terminal and is still reported missing, the running operad has an older
   `PATH`: ask me to quit operad and open it again, and to restart the computer if the item
@@ -37,11 +43,9 @@ Take the steps for the missing items listed above, in this order.
   way I installed it. When it names the `command` setting of the `pi` section of
   `config.json`,
   ask me with the form whether that path is right, with the choices "It is right" and "It is
-  wrong". If it is wrong, neither operad's settings nor this chat can change it, so it is mine
-  to do: ask me to open `config.json` in operad's folder (`~/.operad`, or `$OPERAD_HOME` when
-  that is set) in a text editor and, under `plugins`, `pi`, `settings`, to set `command`
-  to the value you give me, or to delete that line to use the default, keeping the
-  file valid JSON. Then ask with "Done" and "I need help", and check again.
+  wrong". If it is wrong, ask me for the right one, and propose it: call the operad `command`
+  tool with plugin `bot`, verb `plugin`, the arguments `{bot}`, `pi`, `set` and `command`, and as
+  its input the value as a JSON string, or `null` to use the default.
 
 The check does not cover the login to a model. Once nothing is missing, ask me with the form
 whether I am logged in, with the choices "Logged in" and "Not yet". If not yet, find a bot that

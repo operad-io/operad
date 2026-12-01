@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { pluginProjectPath, readHttpToken } from "@operad-io/engine";
 import { waitUntil } from "@operad-io/engine/testing";
 import { cleanupTempRoots, tempRoot } from "../../engine/test/plugin/support.ts";
+import { AGENT_WATCH_ENV } from "../src/agent-watch.ts";
 import { SUPERVISED_ENV } from "../src/code-reload.ts";
 import { testEnv } from "./env.ts";
 import { installTerminalElsewhere } from "./fixtures/install-terminal.ts";
@@ -40,7 +41,7 @@ async function serveWithoutPackage(root: string, others: Readonly<Record<string,
   );
   const serve = Bun.spawn({
     cmd: [process.execPath, SERVE],
-    env: testEnv({ HOME: root, OPERAD_HOME: home, [SUPERVISED_ENV]: "1" }),
+    env: testEnv({ HOME: root, OPERAD_HOME: home, [SUPERVISED_ENV]: "1", [AGENT_WATCH_ENV]: "20" }),
     stdin: "ignore",
     stdout: "pipe",
     stderr: "inherit",
@@ -61,7 +62,20 @@ async function serveWithoutPackage(root: string, others: Readonly<Record<string,
   const token = (await readHttpToken(home))?.token ?? "";
   const ask = async () =>
     (await fetch(`${url}/v1/terminal`, { headers: { authorization: `Bearer ${token}` } })).status;
-  return { root, home, read, ask };
+  const post = async (path: string, body: Readonly<Record<string, unknown>>): Promise<number> =>
+    (
+      await fetch(`${url}${path}`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}` },
+        body: JSON.stringify(body),
+      })
+    ).status;
+  const pending = async () =>
+    (await (await fetch(`${url}/v1/pending`, { headers: { authorization: `Bearer ${token}` } })).json()) as {
+      object: string;
+      prompt: string;
+    }[];
+  return { root, home, serve, read, ask, post, pending };
 }
 
 describe("serve while it installs the terminal package", () => {
@@ -75,6 +89,41 @@ describe("serve while it installs the terminal package", () => {
     const log = join(root, "store", "logs", "terminal", "install.log");
     await waitUntil(() => existsSync(log) && readFileSync(log, "utf8").endsWith("\n"), 20_000);
     expect(await ask()).toBe(404);
+  });
+
+  test("reloads once an approved turn-on-again has installed the package, with config.json as it was", async () => {
+    const root = await tempRoot();
+    const { home, serve, read, ask, post, pending } = await serveWithoutPackage(root, {
+      chat: { module: "@operad-io/chat", enabled: true },
+      bot: { module: "@operad-io/bot", enabled: true },
+      // Off by name, so the look for a claude on this machine does not turn it on.
+      claude: { module: "@operad-io/harness-claude", enabled: false },
+    });
+    await read(/download started\n/);
+    // The network is down at the start.
+    writeFileSync(join(home, "fail-download"), "");
+    const log = join(root, "store", "logs", "terminal", "install.log");
+    await waitUntil(() => existsSync(log) && readFileSync(log, "utf8").endsWith("\n"), 20_000);
+    expect(await ask()).toBe(404);
+    const before = readFileSync(join(home, "config.json"), "utf8");
+    writeFileSync(join(home, "network-back"), "");
+    expect(await post("/v1/commands", { plugin: "bot", verb: "plugin", args: ["default", "terminal", "on"] })).toBe(200);
+    const item = (await pending()).find((entry) => entry.prompt.startsWith("Plugin terminal: on → on again"));
+    expect(await post("/v1/act", { action: "bot:approve", id: item?.object })).toBe(200);
+    await read(/^reloading: installed terminal\n/m);
+    expect(await serve.exited).toBe(75);
+    expect(JSON.parse(readFileSync(join(home, "config.json"), "utf8"))).toEqual(JSON.parse(before));
+  });
+
+  test("reloads when another process installed the package after the install here had failed", async () => {
+    const root = await tempRoot();
+    const { home, serve, read } = await serveWithoutPackage(root);
+    writeFileSync(join(home, "fail-download"), "");
+    const log = join(root, "store", "logs", "terminal", "install.log");
+    await waitUntil(() => existsSync(log) && readFileSync(log, "utf8").endsWith("\n"), 20_000);
+    installTerminalElsewhere(home);
+    await read(/^reloading: installed terminal\n/m);
+    expect(await serve.exited).toBe(75);
   });
 
   test("reloads when another process installed the package meanwhile", async () => {

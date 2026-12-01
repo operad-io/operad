@@ -37,6 +37,8 @@ export const MEMORY_SETTINGS: ActionArgsSchema = {
       title: "Wiki directory",
       minLength: 1,
       editable: true,
+      // A bot reads the directory through its access profile, so naming it grants that.
+      personOnly: true,
       default: "wiki",
       description:
         "The shared knowledge base: a Markdown directory every bot reads, and the bots whose access profile allows it write. Created when missing and made a git repository when it is not one; a directory that is already a git repository is used as it is, never re-initialised or restructured. `~` is your home directory and a relative path is under the operad home. Default: `wiki` in the operad home, so ~/.operad/wiki for the usual home; a person may point it at a notes library such as an Obsidian vault.",

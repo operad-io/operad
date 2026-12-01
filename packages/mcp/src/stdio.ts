@@ -1,11 +1,11 @@
 /**
  * The MCP server as a program a harness starts:
- * `bun stdio.ts [--home <dir>] [--caller <type:id>] [--optional <json>] [--stand-ins <json>]`.
+ * `bun stdio.ts [--home <dir>] [--caller <type:id>] [--optional <json>] [--stand-ins <json>] [--needs <json>]`.
  * It is `operad mcp` without the `operad` command, for a harness that is given
  * the tools as a server to start (the home is `OPERAD_HOME` when no `--home`).
  */
 
-import { defaultOperadHome, parseOptionalPlugins } from "@operad-io/engine";
+import { defaultOperadHome, parseOptionalPlugins, parsePluginNeeds } from "@operad-io/engine";
 import { runMcpServer } from "./server.ts";
 
 /** The home `--home` names, or the configured default. */
@@ -33,6 +33,12 @@ export function standInsFromArgs(args: readonly string[]): Readonly<Record<strin
   return at < 0 ? undefined : parseOptionalPlugins(args[at + 1]);
 }
 
+/** What each plugin needs, from `--needs <json>`; undefined without it. */
+export function needsFromArgs(args: readonly string[]): Readonly<Record<string, readonly string[]>> | undefined {
+  const at = args.indexOf("--needs");
+  return at < 0 ? undefined : parsePluginNeeds(args[at + 1]);
+}
+
 if (import.meta.main) {
   const args = process.argv.slice(2);
   await runMcpServer({
@@ -41,5 +47,6 @@ if (import.meta.main) {
     caller: callerFromArgs(args),
     optional: optionalFromArgs(args),
     standIns: standInsFromArgs(args),
+    needs: needsFromArgs(args),
   });
 }

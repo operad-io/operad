@@ -17,6 +17,7 @@ export const TELEGRAM_SETTINGS: ActionArgsSchema = {
       title: "Allowed users",
       items: { type: "integer", minimum: 1 },
       default: [],
+      personOnly: true,
       description:
         "The Telegram user ids whose private messages become chat messages. A message from anyone else is recorded and answered with nothing.",
     },

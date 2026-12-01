@@ -720,6 +720,22 @@ changes for bots, in the order they were recorded. The root
 | T-0909-M21 | packages/bot/src/index.ts | `follow-up` was closed to a chat's own agent | `the command tool > lets a lead set or cancel no follow-up the owner did not list, and passes the chat's own agent through` (`packages/mcp/test/command-grant.test.ts`) |
 | T-0909-M22 | packages/bot/src/index.ts | listing follow-ups needed a grant from a lead | `the command tool > asks a lead no grant for exactly the shipped calls that are open to agents` (`packages/mcp/test/command-grant.test.ts`) |
 
+## T-0890 — a bot proposes plugin switches and settings
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0890-M7 | packages/bot/src/plugin-proposals.ts | turning off `bot` or `chat` was proposed | `a bot proposes turning a plugin on or off > a change that changes nothing, an unknown plugin and a chat's own plugins are refused` |
+| T-0890-M8 | packages/bot/src/plugin-proposals.ts | a setting of the `bot` plugin was not refused by the command | `a bot proposes a plugin's setting > a setting that says who or what may be reached, or holds a secret, is refused` |
+| T-0890-M9 | packages/bot/src/proposals.ts | a failed install left the proposal applied | `a bot proposes turning a plugin on or off > an install that fails after the approval makes the proposal wait again, with why` |
+| T-0890-M10 | packages/bot/src/proposals.ts | a failed install did not wait for the approval to be recorded, which then overwrote it | `a bot proposes turning a plugin on or off > an install that fails before the approval is recorded still leaves the proposal waiting` |
+| T-0890-M11 | packages/bot/src/schedule.ts | a bot chat did not start with the line about plugin proposals | `a bot proposes a plugin's setting > a bot chat starts with the line that says how these are proposed` |
+
+## T-0890 — the plugin command and the agent command guard
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0890-M24 | packages/bot/src/index.ts | `bot plugin` did not declare `agentMayRun`, so the agent of a chat was refused it | `a plugin change a bot's chat proposes > approved in the chat, turning a plugin on takes effect with serve's reload` |
+
 ## T-0915 — the Windows process layer, part 1
 
 | id | file | mutation | failing test |
