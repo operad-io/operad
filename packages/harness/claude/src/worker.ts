@@ -656,6 +656,8 @@ class ClaudeSession {
   private sessionId: string | null = null;
   /** The session's cumulative cost before this turn, in micros. */
   private costBaseMicros = 0;
+  /** False when a resumed session's saved cost is unknown, so cumulative totals cannot be split. */
+  private costBaseKnown = true;
   private initLine:
     | { readonly claudeVersion: string; readonly apiKeySource: string; readonly model: string }
     | undefined;
@@ -822,8 +824,9 @@ class ClaudeSession {
     if (first) {
       // A new session starts at zero; a resumed one carries what its transcript
       // already saved, which its first result reports again as a cumulative total.
-      this.costBaseMicros =
-        input.resumeSession === undefined ? 0 : (this.sessionCostBefore(input.resumeSession) ?? 0);
+      const saved = input.resumeSession === undefined ? 0 : this.sessionCostBefore(input.resumeSession);
+      this.costBaseKnown = saved !== undefined;
+      this.costBaseMicros = saved ?? 0;
     }
     const onCancel = (): void => {
       turn.cancelled = true;
@@ -1074,9 +1077,21 @@ class ClaudeSession {
     // A successful result after a /clear starts its running total again. A
     // failed result below the saved total is a startup or crash result with
     // zeroed values, so the saved total stays the base for the next turn.
-    const cleared = totalMicros < this.costBaseMicros && final.subtype === "success" && !final.is_error;
-    const turnMicros = cleared ? totalMicros : Math.max(0, totalMicros - this.costBaseMicros);
-    if (totalMicros >= this.costBaseMicros || cleared) this.costBaseMicros = totalMicros;
+    const cleared = this.costBaseKnown && totalMicros < this.costBaseMicros && final.subtype === "success" && !final.is_error;
+    // A resumed session whose transcript saved no cost cannot say which part of
+    // its cumulative total is this turn's: the turn reports no cost, and its
+    // total becomes the base for the turns after it.
+    const turnMicros = this.costBaseKnown
+      ? cleared
+        ? totalMicros
+        : Math.max(0, totalMicros - this.costBaseMicros)
+      : undefined;
+    if (this.costBaseKnown) {
+      if (totalMicros >= this.costBaseMicros || cleared) this.costBaseMicros = totalMicros;
+    } else if ((final.subtype === "success" && !final.is_error) || totalMicros > 0) {
+      this.costBaseMicros = totalMicros;
+      this.costBaseKnown = true;
+    }
     const window = claudeContextWindow(turn.input.model ?? names[0]);
     const context =
       turn.lastUsage === undefined
@@ -1092,7 +1107,7 @@ class ClaudeSession {
       type: "result" as const,
       sessionId: final.session_id,
       usage: counts,
-      cost: hasModel ? { micros: turnMicros, quality } : null,
+      cost: hasModel && turnMicros !== undefined ? { micros: turnMicros, quality } : null,
       finalMessage: text,
       model: names[0] ?? null,
       ...(context === undefined ? {} : { context }),

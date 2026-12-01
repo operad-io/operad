@@ -1507,7 +1507,14 @@ export class PluginRegistry {
   loadedCapabilities(): Readonly<Record<string, HarnessCapabilities>> {
     const found: Record<string, HarnessCapabilities> = {};
     for (const item of this.plugins) {
-      if (item.kind === "harness") found[item.name] = item.capabilities ?? {};
+      if (item.kind !== "harness") continue;
+      // An agent step that cannot enforce a one-time permission says so once,
+      // on the step, and every reader of the harness sees it as a capability.
+      const agentStep = item.steps.find((step) => step.name === "agent");
+      found[item.name] = {
+        ...(item.capabilities ?? {}),
+        ...(agentStep?.grants === false ? { oneTimePermissions: false } : {}),
+      };
     }
     return found;
   }

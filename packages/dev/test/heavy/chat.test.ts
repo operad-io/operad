@@ -314,7 +314,7 @@ describe("dev:chat", () => {
     expect(JSON.stringify(action?.args?.description)).not.toContain("radian");
     expect(action?.args?.properties?.agent?.enum).toEqual([...CHAT_HARNESSES]);
     expect(action?.args?.properties?.agent?.description).toBe(
-      "Which agent answers in this chat; the first loaded one when left out. It cannot change later.",
+      "Which agent answers in this chat; the first loaded one when left out. It can be changed later with /agent.",
     );
     expect(action?.args?.properties?.harness).toBeUndefined();
     expect(action?.args?.required ?? []).not.toContain("agent");

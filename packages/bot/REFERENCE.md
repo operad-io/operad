@@ -76,7 +76,7 @@ digits, `-` and `_`. Fields: `cwd`, `harness` (the default agent),
 
 Creates a `chat` with the bot as parent, titled `Bot (<name>)` unless given a
 title. The agent is the one given, else the bot's, else the first loaded one;
-it is fixed once chosen. The model and effort are the ones given, else the
+it can be changed later with `/agent`. The model and effort are the ones given, else the
 bot's own, else the agent's default; each must be one the agent lists and can
 change later. The chat reaches repositories only through operad's
 tools (`operadTools`) and `dev`'s verbs, never by editing their files: the paths
