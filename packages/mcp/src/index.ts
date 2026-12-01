@@ -37,3 +37,4 @@ export {
 } from "./tools.ts";
 export { InvalidToolArguments } from "./arguments.ts";
 export { PROXY_VARIABLES } from "./web-proxy.ts";
+export { docsDirectory, DOCS_MAX_CHARS, DOCS_SCHEME, DocsError, pluginDocs, readDocs, type DocsPage } from "./docs.ts";
