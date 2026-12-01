@@ -19,10 +19,10 @@ const children: { child: Bun.Subprocess; group: boolean }[] = [];
 /** Wait for every child this file started before its roots go. */
 async function cleanupRoots(): Promise<void> {
   for (const { child, group } of children) {
-    if (child.exitCode === null) {
-      if (group) killProcessGroup(child.pid, "SIGKILL");
-      else child.kill("SIGKILL");
-    }
+    // A group child may have left a descendant after its leader exited; kill the
+    // group too, so no late cache write can remake the root.
+    if (group) killProcessGroup(child.pid, "SIGKILL");
+    else if (child.exitCode === null) child.kill("SIGKILL");
     await child.exited;
   }
   await cleanupTempRoots();
@@ -85,15 +85,20 @@ async function machine() {
     OPERAD_RELOAD_POLL_MS: "200",
   });
   const operad = async (...argv: string[]): Promise<string> => {
-    const child = Bun.spawn({
-      cmd: [process.execPath, CLI, ...argv],
-      cwd: root,
-      env,
-      stdin: "ignore",
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    children.push({ child, group: false });
+    const child = Bun.spawn(
+      Object.assign(
+        {
+          cmd: [process.execPath, CLI, ...argv],
+          cwd: root,
+          env,
+          stdin: "ignore" as const,
+          stdout: "pipe" as const,
+          stderr: "pipe" as const,
+        },
+        { detached: true },
+      ),
+    );
+    children.push({ child, group: true });
     const [out, err, code] = await Promise.all([
       new Response(child.stdout).text(),
       new Response(child.stderr).text(),

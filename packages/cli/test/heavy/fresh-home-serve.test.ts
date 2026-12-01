@@ -13,10 +13,10 @@ const children: { child: Bun.Subprocess; group: boolean }[] = [];
 /** Wait for every child this file started before its roots go. */
 async function cleanupRoots(): Promise<void> {
   for (const { child, group } of children) {
-    if (child.exitCode === null) {
-      if (group) killProcessGroup(child.pid, "SIGKILL");
-      else child.kill("SIGKILL");
-    }
+    // A group child may have left a descendant after its leader exited; kill the
+    // group too, so no late cache write can remake the root.
+    if (group) killProcessGroup(child.pid, "SIGKILL");
+    else if (child.exitCode === null) child.kill("SIGKILL");
     await child.exited;
   }
   await cleanupTempRoots();
@@ -88,8 +88,19 @@ async function freshHome(agents: Readonly<Record<string, string>>, prepare: (hom
     OPERAD_SERVE_INTERVAL_MS: "200",
   };
   const run = async (args: readonly string[], codes: readonly number[] = [0]): Promise<string> => {
-    const child = Bun.spawn({ cmd: [process.execPath, CLI_ENTRY, ...args], env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
-    children.push({ child, group: false });
+    const child = Bun.spawn(
+      Object.assign(
+        {
+          cmd: [process.execPath, CLI_ENTRY, ...args],
+          env,
+          stdin: "ignore" as const,
+          stdout: "pipe" as const,
+          stderr: "pipe" as const,
+        },
+        { detached: true },
+      ),
+    );
+    children.push({ child, group: true });
     const [out, err] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()]);
     expect(codes).toContain(await child.exited);
     expect({ args, err }).toEqual({ args, err: "" });
