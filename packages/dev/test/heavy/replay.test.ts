@@ -1,7 +1,10 @@
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, test } from "bun:test";
+import type { ObjectRef } from "@operad-io/engine";
+import { gitStateOf, gitStateTestHooks } from "../../src/git-state.ts";
 import { addPlan, addRepository, addTask, cancelPlan, cancelTask, confirmPlan, confirmTask, editTaskBrief, setAuto, setPriority, updateTask } from "../../src/service.ts";
 import {
   PRIORITIES,
+  allFactsOf,
   idOfKey,
   listAll,
   type AutoMode,
@@ -10,6 +13,9 @@ import {
 import { cleanupTempRoots, guardLockHandles, makeGitRepository, storeAt, tempRoot, setTaskPhase, addRework, rebuildObjects, liveObjects } from "../support.ts";
 
 afterAll(cleanupTempRoots);
+afterEach(() => {
+  gitStateTestHooks.readyFolder = undefined;
+});
 guardLockHandles();
 
 function random(seed: number): () => number {
@@ -36,7 +42,15 @@ test("2 000 random operations rebuild from history every time", async () => {
   const root = await tempRoot();
   const repositoryPath = await makeGitRepository(root);
   const store = storeAt(root);
+  // The objects this process wrote since the last check.
+  const written = new Map<string, ObjectRef>();
+  store.subscribe((object) => written.set(`${object.type}:${object.id}`, object));
+  const rebuilt = new Map<string, Record<string, unknown>>();
   const repository = await addRepository(store, { path: repositoryPath });
+  // Git is asked once. Each plan and task would start it again, which is most
+  // of this test's time and none of what it checks.
+  expect(gitStateOf(repository.path).state).toBe("ready");
+  gitStateTestHooks.readyFolder = repository.path;
   const randomOf = random(0x5eed);
   const pick = <T,>(items: readonly T[]): T | undefined =>
     items[Math.floor(randomOf() * items.length)];
@@ -135,10 +149,19 @@ test("2 000 random operations rebuild from history every time", async () => {
       // A refused operation leaves the objects as they were.
     }
 
-    const rebuilt = rebuildObjects(store.facts());
-    const live = await liveObjects(store);
-    expect(rebuilt).toEqual(live);
+    // An object nothing wrote has the history it had at the last check, so
+    // only the written ones are rebuilt; every object is still compared.
+    for (const object of written.values()) {
+      for (const [key, value] of rebuildObjects(await allFactsOf(store, object))) {
+        rebuilt.set(key, value);
+      }
+    }
+    written.clear();
+    expect(rebuilt).toEqual(await liveObjects(store));
   }
+
+  // The whole history in append order, with no help from the notices above.
+  expect(rebuildObjects(store.facts())).toEqual(await liveObjects(store));
 
   expect(plans.length).toBeGreaterThan(0);
   expect(tasks.length).toBeGreaterThan(0);

@@ -799,3 +799,12 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 | T-0891-M3 | packages/cli/src/main.ts | `operad` added no install folder to `PATH` | `claude and a home's default bot > a home made with a signed-in claude in an install folder has it on and no login item` (`packages/cli/test/heavy/serve-claude-install.test.ts`) |
 | T-0891-M4 | packages/cli/src/agent-path.ts | the install folders went before what `PATH` names | `the folders agents are usually installed in > follow what PATH names, once each` (`packages/cli/test/agent-path.test.ts`) |
 | T-0891-M6 | packages/cli/src/main.ts | claude turned off during its install was not written off when it was on the machine | `plugins over HTTP > claude turned off during its install, when it is on the machine, leaves the right entry` (`packages/cli/test/plugins-http.test.ts`) |
+
+## T-0873 — guides ask in the chat and name no operad command
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0873-M12 | packages/cli/test/shipped-guides.test.ts | a word after `operad` at the start of a code span was no longer a command | `the guides operad ships > a command is told from the word operad in a sentence` |
+| T-0873-M13 | packages/cli/test/shipped-guides.test.ts | the kernel's verbs were left out of the commands looked for | `the guides operad ships > every verb of the command line is a command outside a code span too` |
+| T-0902-M1 | packages/cli/src/code-reload.ts | the load check reported a problem, so the serve kept its old code | `operad settings > a running serve answers GET and POST /v1/settings and sees what the CLI wrote` (`serve did not reload`, with the serve's reason, in 0.8 s; the earlier test timed out after 30 s with no output) |
+| T-0902-M2 | packages/cli/src/code-reload.ts | the supervisor waited 45 s before it started the new serve | `operad settings > a running serve answers GET and POST /v1/settings and sees what the CLI wrote` (timed out, and printed `stopped at the reload` with the serve's output) |

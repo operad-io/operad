@@ -46,6 +46,7 @@ actions: [
 | `confirm` | boolean | not set (`false`) | `true` makes the action ask for confirmation before it runs | At load | `actions[<i>]: confirm: must be a boolean` |
 | `command` | string or `true` | not set | A one-line description; its presence lets a chat run the action as `/<action>` (and as `/<plugin>_<action>` when another plugin uses the same short name). `true` takes the line from the args schema's own `description`, else the action name. The description is what `/help` shows. Parameters are positional in the order of the schema's properties; one property takes the rest of the line, and with more than one the last takes what is left. An action with `confirm` runs only when the text after the name is `yes` | At load and in the action list a client reads | `actions[<i>]: command: must be a boolean or a non-empty string` |
 | `ends` | boolean | not set (`false`) | `true` when the action ends the object (a cancel). A client's main key or button never picks it, even when it is the only action | At load | not checked: only `true` counts |
+| `offeredOnWaits` | boolean | not set (`true`) | `false` leaves the action off the pending item of a run waiting on the object, such as an action that starts what is already waiting. The object's page and a standing item still offer it | At load; each time the pending view is built | `actions[<i>]: offeredOnWaits: must be a boolean` |
 | `creates` | string | not set | The object type the action creates (`"chat"`). A client keeps such an action out of the parent's page and offers it where the type is created; it is never an object's main action | At load | `actions[<i>]: creates: must be a non-empty string` |
 | `rank` | function | not set (rank `0`) | `(data) => number`; lower comes first, equal ranks keep the plugin's order. The first available action is the main one. A throw counts as `0` | Each list of actions | not checked |
 | `why` | function | not set | `(object, env) => string \| undefined`; the one line a client prints when the action is not available. It starts with the object's own name and says when the action becomes possible | Each refusal | not checked |
@@ -149,6 +150,19 @@ An action's context has every field of [the base context](define-plugin.md#the-c
 | `harnesses` | list of strings | The names of the loaded `harness` plugins. |
 | `models`, `efforts` | records | The models and efforts each loaded harness plugin declares, by plugin name. |
 | `emit(event)` | function \| undefined | Sends an [event](events.md#an-action-sends-an-event) through the rules; set when the host routes events. |
+
+## What a command is told about agents
+
+A command verb's context also carries the loaded agents, as an action's does:
+`harnesses`, `missingAgents`, `signedIn(harness)`, and the readers
+`harnessModels(harness)`, `harnessEfforts(harness)` and
+`harnessCapabilities(harness)`. A command and an action also get
+`harnessModelsReady(harness)`, which waits for a first read when a harness keeps
+no list yet; use it before refusing a model, since the other readers answer at
+once and may be empty in a new process. A command that proposes something an agent will
+run can refuse at once what could not run. `PluginRegistry.commandUsages()`
+lists every declared verb with its `args`; the MCP `command` tool answers a verb
+it does not know with them.
 
 ## Answering a wait from an action
 

@@ -86,8 +86,15 @@ function identityOf(folder: string, options: GitOptions): GitIdentity {
   return { name, email, set: name !== undefined && email !== undefined };
 }
 
-/** Test-only: the machine every state check looks for git on, when the caller gives none. */
-export const gitStateTestHooks: { finder?: GitFinderHost | undefined } = {};
+/**
+ * Test-only. `finder` is the machine every state check looks for git on, when
+ * the caller gives none. `readyFolder` is one folder a test knows is ready: a
+ * check of it starts no git, for a test that creates hundreds of tasks there.
+ */
+export const gitStateTestHooks: {
+  finder?: GitFinderHost | undefined;
+  readyFolder?: string | undefined;
+} = {};
 
 /** What a folder allows, without the facts only a git setup reads. */
 type Readiness =
@@ -99,6 +106,7 @@ type Readiness =
  * this, so it reads neither the identity nor the branch.
  */
 function readinessOf(folder: string, stateOptions: GitStateOptions): Readiness {
+  if (folder === gitStateTestHooks.readyFolder) return { state: "ready" };
   if (statSync(folder, { throwIfNoEntry: false })?.isDirectory() !== true) {
     throw new Error(`"${folder}" is not a folder`);
   }

@@ -67,6 +67,7 @@ import {
   type ScheduleChange,
   type ScheduledPrompt,
 } from "./schedule.ts";
+import { agentHostOf, checkRoutineAgent, withNote, type AgentHost } from "./routine-agent.ts";
 
 /** The object type of a proposal. It is internal: a person sees its pending item. */
 export const PROPOSAL_TYPE = "bot-proposal";
@@ -549,6 +550,7 @@ function scheduleLines(entry: ScheduledPrompt, words: string | undefined): strin
   return [
     `- Name: ${entry.name}`,
     `- Schedule: ${spoken === undefined ? `\`${entry.schedule}\`` : `${spoken} (\`${entry.schedule}\`)`}`,
+    `- Agent: ${entry.agent ?? "the bot's agent"}`,
     `- Model: ${entry.model ?? "the bot's model"}`,
     `- Effort: ${entry.effort ?? "the bot's effort"}`,
     ...(entry.paused ? ["- Paused: yes"] : []),
@@ -803,6 +805,7 @@ export interface ScheduleProposalInput {
   readonly words?: string | undefined;
   readonly schedule?: string | undefined;
   readonly prompt?: string | undefined;
+  readonly agent?: string | undefined;
   readonly model?: string | undefined;
   readonly effort?: string | undefined;
 }
@@ -822,6 +825,8 @@ export async function proposeSchedule(
   bot: string,
   input: ScheduleProposalInput,
   origin?: ProposalOrigin | undefined,
+  /** What the agents offer; without it the agent and model are not checked. */
+  host?: AgentHost | undefined,
 ): Promise<string> {
   if (readBots(home)[bot] === undefined) throw new BotError(`there is no bot "${bot}"`);
   const object = await store.get(BOT_TYPE, bot);
@@ -838,6 +843,7 @@ export async function proposeSchedule(
     input.action === "remove" &&
     (input.schedule !== undefined ||
       input.prompt !== undefined ||
+      input.agent !== undefined ||
       input.model !== undefined ||
       input.effort !== undefined)
   ) {
@@ -858,12 +864,14 @@ export async function proposeSchedule(
     }
     const prompt = input.prompt === undefined ? "" : input.prompt.trim();
     if (prompt.length === 0) throw new BotError("a routine needs a prompt");
+    const agent = optionalText(input.agent)?.trim();
     const model = optionalText(input.model);
     const effort = optionalText(input.effort);
     after = {
       name,
       schedule: checkSchedule(input.schedule),
       prompt,
+      ...(agent === undefined ? {} : { agent }),
       ...(model === undefined ? {} : { model }),
       ...(effort === undefined ? {} : { effort }),
       paused: false,
@@ -872,22 +880,25 @@ export async function proposeSchedule(
     if (
       input.schedule === undefined &&
       input.prompt === undefined &&
+      input.agent === undefined &&
       input.model === undefined &&
       input.effort === undefined
     ) {
       throw new BotError(
-        "editing a routine needs a field to change: --schedule, --prompt, --model or --effort",
+        "editing a routine needs a field to change: --schedule, --prompt, --agent, --model or --effort",
       );
     }
     const schedule = input.schedule === undefined ? current.schedule : checkSchedule(input.schedule);
     const prompt = input.prompt === undefined ? current.prompt : input.prompt.trim();
     if (prompt.length === 0) throw new BotError("a routine needs a prompt");
+    const agent = input.agent === undefined ? current.agent : optionalText(input.agent)?.trim();
     const model = input.model === undefined ? current.model : optionalText(input.model);
     const effort = input.effort === undefined ? current.effort : optionalText(input.effort);
     after = {
       name,
       schedule,
       prompt,
+      ...(agent === undefined ? {} : { agent }),
       ...(model === undefined ? {} : { model }),
       ...(effort === undefined ? {} : { effort }),
       paused: current.paused,
@@ -898,6 +909,10 @@ export async function proposeSchedule(
         : {}),
     };
   }
+  const unchecked =
+    after === null || (input.agent === undefined && input.model === undefined)
+      ? undefined
+      : await checkRoutineAgent(host, bot, after);
   const change: ScheduleChange = {
     action: input.action,
     words: words.trim(),
@@ -913,7 +928,7 @@ export async function proposeSchedule(
     schedule: change,
   };
   await storeProposal(store, data, "command:bot/schedule", origin);
-  return `proposed routine "${name}" for bot ${bot}; review it in pending`;
+  return withNote(`proposed routine "${name}" for bot ${bot}; review it in pending`, unchecked);
 }
 
 function skillData(value: unknown): ProposalData["skill"] | undefined {
@@ -1179,7 +1194,7 @@ export async function runSetupGit(ctx: CommandContext, argv: readonly string[]):
 
 /** The usage line shared by the parser's refusals. */
 const SCHEDULE_USAGE =
-  "usage: operad bot schedule <bot> add|edit|remove <name> [--words <text>] [--schedule <cron>] [--prompt <text>] [--model <model>] [--effort <effort>]";
+  "usage: operad bot schedule <bot> add|edit|remove <name> [--words <text>] [--schedule <cron>] [--prompt <text>] [--agent <agent>] [--model <model>] [--effort <effort>]";
 
 /** Parses the `bot schedule` command: what the chat's agent calls to propose an entry. */
 export async function runScheduleCommand(
@@ -1190,6 +1205,7 @@ export async function runScheduleCommand(
   let words: string | undefined;
   let schedule: string | undefined;
   let prompt: string | undefined;
+  let agent: string | undefined;
   let model: string | undefined;
   let effort: string | undefined;
   for (let at = 0; at < argv.length; at += 1) {
@@ -1199,6 +1215,7 @@ export async function runScheduleCommand(
       word === "--words" ||
       word === "--schedule" ||
       word === "--prompt" ||
+      word === "--agent" ||
       word === "--model" ||
       word === "--effort"
     ) {
@@ -1207,6 +1224,7 @@ export async function runScheduleCommand(
       if (word === "--words") words = value;
       else if (word === "--schedule") schedule = value;
       else if (word === "--prompt") prompt = value;
+      else if (word === "--agent") agent = value;
       else if (word === "--model") model = value;
       else effort = value;
       at += 1;
@@ -1234,9 +1252,10 @@ export async function runScheduleCommand(
     words,
     schedule,
     prompt,
+    agent,
     model,
     effort,
-  }, await proposalOrigin(ctx));
+  }, await proposalOrigin(ctx), agentHostOf(ctx));
 }
 
 /**

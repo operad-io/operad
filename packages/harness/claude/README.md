@@ -6,7 +6,7 @@ This package is part of [operad](https://github.com/operad-io/operad). Most peop
 
 ## Signed in
 
-The plugin's `signedIn` answer, which `GET /v1/plugins` carries for clients, comes from `claude auth status`: `true` when `loggedIn` is true, `false` when it is false. The answer is kept for a short time, so a client can ask it without starting a session; the probe runs without blocking `serve`. It is absent when `claude` is not found or its answer cannot be read, and only the yes/no is ever exposed, never an account detail.
+The plugin's `signedIn` answer, which `GET /v1/plugins` carries for clients, comes from `claude auth status`: `true` when `loggedIn` is true, `false` when it is false. The answer is kept for a short time, so a client can ask it without starting a session (`bot:done` asks again at once); the probe runs without blocking `serve`. It is absent when `claude` is not found or its answer cannot be read, and only the yes/no is ever exposed, never an account detail.
 
 ## Documentation
 
