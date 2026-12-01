@@ -1922,3 +1922,16 @@ the row fields.
 | FACTS-M9 | packages/dev/src/content-facts.ts | a review round's record was never recorded | `task content facts > a review round is recorded when its record changes, keyed by attempt and round` (`packages/dev/test/content-facts.test.ts`), `dev/review fallback and retry > a 429 falls back once, and the round passes without a rework` (`packages/dev/test/heavy/gate.test.ts`) |
 | FACTS-M10 | packages/dev/src/content-facts.ts | the brief replacement's start could fall between the two UTF-16 units of one character | `brief splice > a character of two UTF-16 units is never cut in half` (`packages/dev/test/content-facts.test.ts`) |
 | FACTS-M11 | packages/dev/src/followups.ts | the follow-ups write of a task left out `TASK_PUT_OPTIONS` (the scan now covers every package's `src`) | `every task write in packages/*/src passes TASK_PUT_OPTIONS` (`packages/dev/test/task-puts.test.ts`) |
+
+## FACTS — step 2: the sections read a task's content facts
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| FACTS-M12 | packages/dev/src/content-facts.ts | `foldTaskFacts` passed over answer facts | `folding a task's facts > a version takes its attempt's answer and review from the facts written with it` (`packages/dev/test/content-facts.test.ts`), `the sections that read a task's history > an answer and a review come from the content facts, not the change` (`packages/dev/test/heavy/content-facts-readers.test.ts`) |
+| FACTS-M13 | packages/dev/src/content-facts.ts | `foldTaskFacts` passed over review facts | the same two tests as FACTS-M12 |
+| FACTS-M14 | packages/dev/src/content-facts.ts | an attempt's answer fact was laid over a version whose change holds no answer | `folding a task's facts > an attempt with no answer or review keeps none, and another attempt's facts do not apply` (`packages/dev/test/content-facts.test.ts`) |
+| FACTS-M15 | packages/dev/src/content-facts.ts | a version was yielded before the facts written with it were read | `folding a task's facts > a version takes its attempt's answer and review from the facts written with it` (`packages/dev/test/content-facts.test.ts`), `the sections that read a task's history > a task with content facts renders the same`, `> an answer and a review come from the content facts, not the change` (`packages/dev/test/heavy/content-facts-readers.test.ts`) |
+| FACTS-M16 | packages/dev/src/views.ts | the Answer section dropped the content facts before folding | `the sections that read a task's history > an answer and a review come from the content facts, not the change` (`packages/dev/test/heavy/content-facts-readers.test.ts`, its Answer assertion) |
+| FACTS-M17 | packages/dev/src/views.ts | the Review section dropped the content facts before folding | the same test (its Review assertion) |
+| FACTS-M18 | packages/dev/src/views.ts | the task's Metrics dropped the content facts before folding | the same test (its Metrics row assertion) |
+| FACTS-M19 | packages/dev/src/throughput.ts | the repository's throughput dropped the content facts before folding | the same test (its stopped-for-a-person assertion) |
