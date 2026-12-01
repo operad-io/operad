@@ -1224,6 +1224,12 @@ export interface ActionEnv {
   readonly runs?: RunControl | undefined;
 }
 
+/** What a caller asks of a `signedIn` answer. */
+export interface SignInAsk {
+  /** Ask the agent again, past an answer kept from an earlier check. */
+  readonly fresh?: boolean | undefined;
+}
+
 /** What a harness knows a model can do; only the ones it truly knows are listed. */
 export type HarnessModelCapability = "vision" | "reasoning" | "tools" | "web";
 
@@ -1456,8 +1462,8 @@ export interface ActionContext extends PluginBaseContext {
   readonly missingAgents?: Readonly<Record<string, string>> | undefined;
   /** What each loaded harness plugin declares it can do, by plugin name. */
   readonly capabilities?: Readonly<Record<string, HarnessCapabilities>> | undefined;
-  /** As `StandingContext.signedIn`. */
-  readonly signedIn?: ((harness: string) => MaybePromise<boolean | undefined>) | undefined;
+  /** As `StandingContext.signedIn`; `ask.fresh` has the harness check again. */
+  readonly signedIn?: ((harness: string, ask?: SignInAsk) => MaybePromise<boolean | undefined>) | undefined;
   /** The kernel's runs, when the host supplies them; a plugin can avoid starting a second one. */
   readonly runLookup?: RunLookup | undefined;
   /** Whether a plugin that declares this step is loaded now. */
@@ -1880,10 +1886,11 @@ export interface PluginShape {
    * A harness plugin: whether its agent is signed in now. `true` or `false`
    * when it can tell, `undefined` when it cannot; only that answer is exposed,
    * never a credential. A function is called with the plugin's settings each
-   * time the answer is read.
+   * time the answer is read; a harness that keeps its answer asks again when
+   * `ask.fresh` is set.
    */
   readonly signedIn?:
-    | ((settings: Readonly<Record<string, JsonValue>>) => MaybePromise<boolean | undefined>)
+    | ((settings: Readonly<Record<string, JsonValue>>, ask?: SignInAsk) => MaybePromise<boolean | undefined>)
     | undefined;
   /**
    * A harness plugin: one sentence saying how to set its agent up when the
