@@ -209,7 +209,7 @@ if [ ${#together[@]} -gt 0 ]; then
   step together --parallel="$parallel" --path-ignore-patterns='**/test/heavy/**' "${together[@]}"
 fi
 if [ ${#alone[@]} -gt 0 ]; then
-  step tui "${alone[@]}"
+  step tui --parallel=1 "${alone[@]}"
 fi
 if [ ${#heavy[@]} -gt 0 ] && [ "$overlap" != 1 ]; then
   step heavy --parallel="$heavy_parallel" "${heavy[@]}"

@@ -9,8 +9,6 @@ import { waitForServeFile } from "../serve-file.ts";
 
 const madeRoots: string[] = [];
 const children: { child: Bun.Subprocess; group: boolean }[] = [];
-/** Bun's own global folder, outside the run scratch, removed with the roots. */
-const bunHome = join("/tmp", `operad-test-bun-${process.pid}`);
 
 /** Wait for every child this file started before its roots go. */
 async function cleanupRoots(): Promise<void> {
@@ -23,7 +21,6 @@ async function cleanupRoots(): Promise<void> {
   }
   await cleanupTempRoots();
   for (const root of madeRoots) rmSync(root, { recursive: true, force: true });
-  rmSync(bunHome, { recursive: true, force: true });
 }
 
 afterAll(cleanupRoots);
@@ -71,6 +68,7 @@ interface Started {
 async function freshHome(agents: Readonly<Record<string, string>>, prepare: (home: string) => void): Promise<Started> {
   const root = await tempRoot();
   madeRoots.push(root);
+  const bunHome = await tempRoot("operad-test-bun-");
   const home = join(root, "home");
   const bin = join(root, "bin");
   mkdirSync(bin, { recursive: true });

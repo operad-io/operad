@@ -318,6 +318,29 @@ test("leaves a directory", () => { mkdirSync(join(tmpdir(), "operad-leftover-abc
     expect(out).toContain("operad-leftover");
   });
 
+  test("a serial step gives each test file its own temporary directory", () => {
+    const { root, times } = repository();
+    write(root, "packages/tui/package.json", JSON.stringify({ name: "@operad-io/tui" }));
+    for (const name of ["a", "b"]) {
+      write(
+        root,
+        `packages/tui/test/${name}.test.ts`,
+        `import { mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "bun:test";
+test("leaves ${name}", () => { mkdirSync(join(tmpdir(), "operad-leftover-${name}-abc123")); });
+`,
+      );
+    }
+    const { code, out } = run(root, times, ["tui"]);
+    expect(code).not.toBe(0);
+    expect(out).toContain("packages/tui/test/a.test.ts left");
+    expect(out).toContain("packages/tui/test/b.test.ts left");
+    expect(out).toContain("operad-leftover-a");
+    expect(out).toContain("operad-leftover-b");
+  });
+
   test("a failing run removes its temporary directory", () => {
     const { root, times } = repository(true);
     const { code } = run(root, times, []);
