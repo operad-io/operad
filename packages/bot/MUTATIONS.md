@@ -761,4 +761,7 @@ changes for bots, in the order they were recorded. The root
 
 | id | file | mutation | failing test |
 |---|---|---|---|
-| T-0915-M1 | packages/bot/src/mcp-client.ts | a Windows MCP server was signalled instead of stopped by closing its standard input | `an MCP server on Windows is asked to stop by closing its standard input, not by a signal` |
+| T-0915-M1 | packages/bot/src/mcp-client.ts | a Windows MCP server was signalled instead of stopped by closing its standard input | `a Windows MCP server starts through the launcher in a job and is stopped by closing its input` |
+| T-0915-M2 | packages/bot/src/mcp-client.ts | a Windows server that ignored its closed input was not ended after the grace | `a Windows MCP server that ignores its closed input is ended after the grace` |
+| T-0915-M3 | packages/bot/src/mcp-client.ts | a Windows MCP server was started directly instead of through the launcher's job | `a Windows MCP server starts through the launcher in a job and is stopped by closing its input` |
+| T-0915-M4 | packages/bot/src/mcp-client.ts | the last kill after the program ended was left out, so the job was not closed | `a Windows MCP server that ignores its closed input is ended after the grace` |

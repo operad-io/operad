@@ -8,7 +8,14 @@ import pkg from "../package.json" with { type: "json" };
 import { spawn, type ChildProcess } from "node:child_process";
 import { createInterface } from "node:readline";
 import { isRecord, messageOf } from "@operad-io/engine";
-import { KILL_GRACE_MS, killProcessGroup } from "@operad-io/engine/platform";
+import {
+  KILL_GRACE_MS,
+  killProcessGroup,
+  startWindowsProgram,
+  systemClock,
+  type Clock,
+  type JobKernel,
+} from "@operad-io/engine/platform";
 
 /** The protocol version this client offers. */
 export const MCP_PROTOCOL_VERSION = "2025-06-18";
@@ -35,6 +42,37 @@ export interface StdioOptions {
   readonly timeoutMs?: number | undefined;
   /** The system this server is stopped on; a test may ask for Windows. */
   readonly platform?: NodeJS.Platform | undefined;
+  /** The kernel32 calls a Windows start uses; a test supplies a fake. */
+  readonly jobKernel?: JobKernel | undefined;
+  /** The launcher a Windows start uses; a test supplies its own. */
+  readonly launcherPath?: string | undefined;
+  /** How the Windows tree is ended; a test replaces it. */
+  readonly killTree?: ((pid: number, signal: NodeJS.Signals | 0) => boolean) | undefined;
+  /** The timers of the Windows grace; a test supplies its own. */
+  readonly clock?: Clock | undefined;
+  /** The Windows grace before a server that ignores its closed input is ended. */
+  readonly graceMs?: number | undefined;
+  /** Where the warning goes when Windows cannot make the server's job. */
+  readonly warn?: ((message: string) => void) | undefined;
+}
+
+/**
+ * Stops a Windows server: close its input, give it the grace, then end its
+ * tree. The last kill also closes the job when the program left children.
+ */
+export async function closeWindowsServer(options: {
+  readonly pid: number | undefined;
+  readonly exited: Promise<void>;
+  readonly clock: Clock;
+  readonly killTree: (pid: number, signal: NodeJS.Signals | 0) => boolean;
+  readonly graceMs?: number | undefined;
+}): Promise<void> {
+  const timer = options.clock.setTimeout(() => {
+    if (options.pid !== undefined) options.killTree(options.pid, "SIGKILL");
+  }, options.graceMs ?? KILL_GRACE_MS);
+  await options.exited;
+  options.clock.clearTimeout(timer);
+  if (options.pid !== undefined) options.killTree(options.pid, "SIGKILL");
 }
 
 /** The environment a server gets before secrets: a path to find programs and a home. */
@@ -54,6 +92,11 @@ export class StdioServer {
   readonly #stderr: string[] = [];
   readonly #timeoutMs: number;
   readonly #platform: NodeJS.Platform;
+  readonly #jobKernel: JobKernel | undefined;
+  readonly #launcherPath: string | undefined;
+  readonly #killTree: (pid: number, signal: NodeJS.Signals | 0) => boolean;
+  readonly #clock: Clock;
+  readonly #graceMs: number | undefined;
   #next = 0;
   #ended = false;
   #onMessage: (message: RpcMessage) => void = () => undefined;
@@ -62,13 +105,30 @@ export class StdioServer {
   constructor(options: StdioOptions) {
     this.#timeoutMs = options.timeoutMs ?? 30_000;
     this.#platform = options.platform ?? process.platform;
-    // A new process group, so the server and what it starts can be stopped together.
-    this.#child = spawn(options.command, [...options.args], {
-      cwd: options.cwd,
-      env: { ...options.env },
-      stdio: ["pipe", "pipe", "pipe"],
-      detached: true,
-    });
+    this.#jobKernel = options.jobKernel;
+    this.#launcherPath = options.launcherPath;
+    this.#killTree = options.killTree ?? killProcessGroup;
+    this.#clock = options.clock ?? systemClock;
+    this.#graceMs = options.graceMs;
+    // On Windows the server joins a job through the launcher, so what it
+    // starts is ended with it. A process group does that on other systems.
+    this.#child =
+      this.#platform === "win32"
+        ? startWindowsProgram({
+            program: options.command,
+            args: options.args,
+            cwd: options.cwd,
+            env: { ...options.env },
+            kernel: options.jobKernel,
+            launcherPath: options.launcherPath,
+            warn: options.warn,
+          }).child
+        : spawn(options.command, [...options.args], {
+            cwd: options.cwd,
+            env: { ...options.env },
+            stdio: ["pipe", "pipe", "pipe"],
+            detached: true,
+          });
     this.exited = new Promise<void>((resolve) => {
       const done = (): void => {
         this.#ended = true;
@@ -174,21 +234,22 @@ export class StdioServer {
 
   /** Ends the server and what it started. */
   async close(): Promise<void> {
+    const pid = this.#child.pid;
+    if (this.#platform === "win32") {
+      if (!this.#ended) this.#child.stdin?.end();
+      await closeWindowsServer({
+        pid,
+        exited: this.exited,
+        clock: this.#clock,
+        killTree: this.#killTree,
+        graceMs: this.#graceMs,
+      });
+      return;
+    }
     if (!this.#ended) {
       // A server is asked to stop by closing its standard input, then given a
-      // short grace. On Windows no signal asks it; the grace is all it gets.
+      // short grace.
       this.#child.stdin?.end();
-      const pid = this.#child.pid;
-      if (this.#platform === "win32") {
-        const timer = setTimeout(() => {
-          if (pid !== undefined && !killProcessGroup(pid, "SIGKILL")) {
-            this.#child.kill("SIGKILL");
-          }
-        }, KILL_GRACE_MS);
-        await this.exited;
-        clearTimeout(timer);
-        return;
-      }
       if (pid !== undefined && !killProcessGroup(pid, "SIGTERM")) this.#child.kill("SIGTERM");
       // A server that ignores the first signal is killed after a short grace.
       const timer = setTimeout(() => {
