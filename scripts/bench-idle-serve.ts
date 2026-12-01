@@ -3,12 +3,15 @@
  *
  * It builds a synthetic home and store with ~1500 merged tasks whose briefs are
  * 10-50 KB, so the objects table has overflow pages, registers the repository
- * and a draft plan, and then runs the real `serve` command against it. Nothing
- * in the fixture changes while it runs. The script reports the serve CPU during
- * a measured window and the time `operad pending` takes.
+ * and a draft plan, and then runs the real `serve` command against it. The
+ * fixture is built with the code of `--repo` too, so a base checkout's store
+ * does not already hold an index its serve does not create. Nothing in the
+ * fixture changes while it runs. The script reports the serve CPU during a
+ * measured window and the time `operad pending` takes.
  *
  * Example:
- *   bun scripts/bench-idle-serve.ts --repo . --label before --duration 10000
+ *   bun scripts/bench-idle-serve.ts --repo /path/to/base --label before
+ *   bun scripts/bench-idle-serve.ts --repo . --label after
  */
 
 import { Database } from "bun:sqlite";
@@ -16,8 +19,10 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { openSqliteLogBackend, SqlitePluginStore } from "@operad-io/engine";
-import { addPlan, addRepository, formatId, idOfKey, storeKey } from "@operad-io/dev";
+import { pathToFileURL } from "node:url";
+
+type EngineModule = typeof import("@operad-io/engine");
+type DevModule = typeof import("@operad-io/dev");
 
 interface Options {
   readonly repo: string;
@@ -31,7 +36,7 @@ interface Options {
 function usage(): string {
   return [
     "usage: bun scripts/bench-idle-serve.ts [options]",
-    "  --repo <path>      repository to load serve from (default: cwd)",
+    "  --repo <path>      checkout to build the fixture and run serve from (default: cwd)",
     "  --label <name>     name for this measurement (default: repo name)",
     "  --count <n>        tasks in the fixture (default: 1500)",
     "  --duration <ms>    measured idle time (default: 10000)",
@@ -103,6 +108,16 @@ function parseArgs(argv: readonly string[]): Options {
   };
 }
 
+/** The engine and dev modules of the checkout the fixture and serve use. */
+async function repoCode(repo: string): Promise<{ engine: EngineModule; dev: DevModule }> {
+  const load = async <T>(path: string): Promise<T> =>
+    (await import(pathToFileURL(path).href)) as T;
+  return {
+    engine: await load<EngineModule>(join(repo, "packages/engine/src/index.ts")),
+    dev: await load<DevModule>(join(repo, "packages/dev/src/index.ts")),
+  };
+}
+
 function git(cwd: string, args: readonly string[]): void {
   const result = Bun.spawnSync({
     cmd: ["git", "-C", cwd, ...args],
@@ -132,7 +147,10 @@ interface Fixture {
   readonly home: string;
 }
 
-async function makeFixture(options: Options): Promise<Fixture> {
+async function makeFixture(
+  options: Options,
+  code: { readonly engine: EngineModule; readonly dev: DevModule },
+): Promise<Fixture> {
   const root = await mkdtemp(join(tmpdir(), "operad-idle-serve-"));
   const home = join(root, "home");
   const repository = join(root, "repository");
@@ -140,19 +158,19 @@ async function makeFixture(options: Options): Promise<Fixture> {
   await mkdir(storeRoot, { recursive: true });
   await makeRepository(repository);
 
-  const log = await openSqliteLogBackend(join(storeRoot, "log.sqlite"));
+  const log = await code.engine.openSqliteLogBackend(join(storeRoot, "log.sqlite"));
   await log.close();
-  const store = new SqlitePluginStore({ root: storeRoot, follow: false });
+  const store = new code.engine.SqlitePluginStore({ root: storeRoot, follow: false });
   try {
-    const repo = await addRepository(store, { path: repository });
-    const plan = await addPlan(store, {
+    const repo = await code.dev.addRepository(store, { path: repository });
+    const plan = await code.dev.addPlan(store, {
       repository: repo,
       slug: "idle-fixture",
       title: "Idle fixture",
     });
-    const planId = idOfKey(plan.id);
+    const planId = code.dev.idOfKey(plan.id);
     for (let index = 1; index <= options.count; index += 1) {
-      const id = formatId("task", index, `idle-${String(index)}`);
+      const id = code.dev.formatId("task", index, `idle-${String(index)}`);
       const data = {
         repository: repo.name,
         plan: planId,
@@ -163,7 +181,7 @@ async function makeFixture(options: Options): Promise<Fixture> {
         attempts: 0,
         run: null,
       };
-      store.put("task", storeKey(repo.name, id), data, "bench seed");
+      store.put("task", code.dev.storeKey(repo.name, id), data, "bench seed");
     }
   } finally {
     store.close();
@@ -272,7 +290,7 @@ async function stop(child: Bun.Subprocess<"ignore", "pipe", "pipe">): Promise<vo
 
 async function main(): Promise<void> {
   const options = parseArgs(process.argv.slice(2));
-  const fixture = await makeFixture(options);
+  const fixture = await makeFixture(options, await repoCode(options.repo));
   const entry = join(options.repo, "packages/cli/bin/operad.ts");
   if (!existsSync(entry)) throw new Error(`no operad CLI at ${entry}`);
   const child = Bun.spawn({
