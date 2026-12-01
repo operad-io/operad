@@ -41,6 +41,7 @@ function gadget() {
         sandbox: { type: "object", properties: { allow: { type: "array", items: { type: "string" } } } },
         guarded: { type: "object", properties: { folder: { type: "string", personOnly: true } } },
         options: { type: "object" },
+        locked: { type: "object", personOnly: true, properties: { folder: { type: "string" } } },
       },
       additionalProperties: false,
     },
@@ -318,6 +319,7 @@ describe("a bot proposes a plugin's setting", () => {
       ["sandbox", "null"],
       ["guarded.folder", '"/"'],
       ["guarded", "{}"],
+      ["locked.folder", '"/"'],
       ["options", '{"grants":["all"]}'],
       ["options", '{"inner":[{"token":"t"}]}'],
     ];

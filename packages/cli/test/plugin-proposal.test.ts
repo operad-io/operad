@@ -9,10 +9,11 @@ import { fileURLToPath } from "node:url";
 import { OPTIONAL_PLUGINS_ENV, PLUGIN_NEEDS_ENV, readHttpToken, type PluginAdmin } from "@operad-io/engine";
 import { operad } from "@operad-io/test-support";
 import { cleanupTempRoots, tempRoot } from "../../engine/test/plugin/support.ts";
+import { serverCommand } from "../../harness/process/src/operad-tools.ts";
 import { openMcpTools } from "../../mcp/src/index.ts";
 import { SUPERVISED_ENV } from "../src/code-reload.ts";
 import { PLUGIN_NEEDS, pluginOffer } from "../src/defaults.ts";
-import { switchThroughAdmin } from "../src/main.ts";
+import { openContext, switchThroughAdmin } from "../src/main.ts";
 import { testEnv } from "./env.ts";
 
 const before = [OPTIONAL_PLUGINS_ENV, PLUGIN_NEEDS_ENV].map((name) => [name, process.env[name]] as const);
@@ -172,6 +173,32 @@ describe("a plugin change a bot's chat proposes", () => {
     expect(check).toContain(other);
     expect(check).not.toContain(missing);
     expect(await second.waiting(chat)).toEqual([]);
+  });
+
+  test("the tools server a harness starts names the plugins that are turned on with one", async () => {
+    const { home, chat } = await setup();
+    // Opening the home shares the distribution's lists, as `serve` does.
+    const context = await openContext(home, { write: () => undefined, error: () => undefined });
+    context.views.close();
+    await context.log.close();
+    const server = serverCommand({ home, caller: `chat:${chat}` });
+    const call = {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "command", arguments: { plugin: "bot", verb: "plugin", args: ["default", "dev", "on"] } },
+    };
+    const child = Bun.spawn({
+      cmd: [server.command, ...server.args],
+      // As a harness that gives a server only its own variables.
+      env: testEnv({ HOME: home, OPERAD_HOME: home, [OPTIONAL_PLUGINS_ENV]: undefined, [PLUGIN_NEEDS_ENV]: undefined }),
+      stdin: new TextEncoder().encode(`${JSON.stringify(call)}\n`),
+      stdout: "pipe",
+      stderr: "ignore",
+    });
+    expect(await new Response(child.stdout).text()).toContain("proposed");
+    await child.exited;
+    expect((await operad(home, ["pending"])).out).toContain("Plugin dev: off → on (also turns on pool, shell)");
   });
 
   test("approved from the command line, with the plugins it needs, they are all turned on", async () => {

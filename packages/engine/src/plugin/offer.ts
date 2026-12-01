@@ -82,7 +82,11 @@ export function sharePluginNeeds(
 export function sharedPluginNeeds(
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): Readonly<Record<string, readonly string[]>> | undefined {
-  const text = env[PLUGIN_NEEDS_ENV];
+  return parsePluginNeeds(env[PLUGIN_NEEDS_ENV]);
+}
+
+/** Reads the needs from their text; undefined when there are none or it is not them. */
+export function parsePluginNeeds(text: string | undefined): Readonly<Record<string, readonly string[]>> | undefined {
   if (text === undefined) return undefined;
   let value: unknown;
   try {
