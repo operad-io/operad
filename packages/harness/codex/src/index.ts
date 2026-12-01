@@ -445,8 +445,10 @@ export function createCodexHarnessPlugin(options: CodexHarnessOptions = {}) {
             ask: (request) => ctx.ask(request),
             // Codex's own questions are one form the person fills in. A grace
             // that passed is thrown, as for a call: the asker ends the program
-            // and the step throws it.
-            askForm: async (form: AskForm) => formAnswer(await ctx.ask(askFormRequest(form))),
+            // and the step throws it. A caller that cannot wait offers no form.
+            ...(ctx.forms === false
+              ? {}
+              : { askForm: async (form: AskForm) => formAnswer(await ctx.ask(askFormRequest(form))) }),
             onStop: endRun,
             secrets: storeSecrets,
             ...(allowAlways ? { alwaysAllow: { home: ctx.home, cwd } } : {}),

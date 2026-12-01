@@ -255,7 +255,7 @@ function questionMessage(item: PendingItem, form: readonly AskQuestion[], questi
     tail.push(choices.length === 0 ? "Answer this in the app." : "Pick these in the app.");
   }
   // The kernel lets a person skip any question of a form; Telegram offers it too.
-  if (form.length > 1 || !canAnswerHere) options.push({ label: SKIP_LABEL, how: "skip" });
+  options.push({ label: SKIP_LABEL, how: "skip" });
   return {
     text: bounded([...kept, ...tail], kept.length),
     options,
@@ -270,7 +270,7 @@ function wordsOf(answer: AskQuestionAnswer): string {
 }
 
 function clipped(words: string, max = ANSWERED_MAX): string {
-  return words.length > max ? `${words.slice(0, max)}…` : words;
+  return words.length > max ? `${words.slice(0, Math.max(0, max - 1))}…` : words;
 }
 
 /** What a message was already answered with, whether or not its form is sent yet. */
@@ -395,7 +395,7 @@ export class PendingSender implements PendingResponder {
     return run;
   }
 
-  private async pass(exceptItem?: string): Promise<void> {
+  private async pass(): Promise<void> {
     const items = await this.client.pending();
     const waiting = new Set<string>();
     for (const item of items) {
@@ -413,7 +413,7 @@ export class PendingSender implements PendingResponder {
     }
     for (const [key, sent] of Object.entries(this.state)) {
       if (this.stopped) return;
-      if (itemKey(sent) === exceptItem || sent.answered !== undefined || waiting.has(itemKey(sent))) continue;
+      if (sent.answered !== undefined || waiting.has(itemKey(sent))) continue;
       await this.settle(key, sent, await this.answeredWith(sent));
     }
   }
@@ -905,13 +905,10 @@ export class PendingSender implements PendingResponder {
         return true;
       }
       const { refusal, value } = await this.answer(sent, option, actor, undefined);
-      // An action may answer by starting a run: one more pass reads the items
-      // after that, so a standing item that is already gone is settled here
-      // instead of waiting for the next stored change.
-      if (refusal === undefined) await this.pass(itemKey(sent)).catch(() => undefined);
-      if (refusal === undefined && (await this.stillWaits(sent))) {
-        // The action answered nothing, such as a proposal's review: show what
-        // it gave and leave the buttons.
+      // Only a review stays open after answering: it shows what the review says
+      // and leaves the buttons. Every other action settles now, even when its
+      // effect, such as a login's event, lands a moment later.
+      if (refusal === undefined && option.action?.endsWith(":review") === true && (await this.stillWaits(sent))) {
         await this.tell(callback.id, undefined);
         await this.say(sent.chatId, value);
       } else if (refusal === undefined) {

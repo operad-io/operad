@@ -279,3 +279,10 @@ All fail in `packages/mcp/test/web-proxy.test.ts`.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0909-M13 | packages/mcp/src/tools.ts | the `command` tool did not tell the declaration who calls | `the command tool > lets a lead set or cancel no follow-up the owner did not list, and passes the chat's own agent through` (`packages/mcp/test/command-grant.test.ts`) |
+
+## T-0925 — follow-ups of the guide questions in the chat
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0925-M1 | packages/mcp/src/server.ts | the in-process tools did not read config.json again | `the tools read config.json again when it changes` (`packages/mcp/test/command-help.test.ts`) |
+| T-0925-M2 | packages/mcp/src/server.ts | the stdio server did not read config.json again | `the stdio server reads config.json again when it changes` (`packages/mcp/test/command-help.test.ts`) |

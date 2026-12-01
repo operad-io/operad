@@ -120,8 +120,9 @@ and https://operad.io/llms.txt.
    from the main clone): in a terminal in <repository directory>, `git add .operad/dev.json`, then
    `git commit -m "Set up dev for operad" .operad/dev.json`, or the same in the git app I
    use. Ask with "Done" and "I need help". On "Done", check that
-   `git ls-files --error-unmatch .operad/dev.json` prints its path; unlike `git status`, it
-   also fails when the file is ignored and so not committed.
+   `git ls-files --error-unmatch .operad/dev.json >/dev/null && git diff --quiet HEAD -- .operad/dev.json`
+   exits 0: the file is tracked, and neither staged nor changed after the commit. It fails for
+   an ignored file, a file only added, or a tracked file with uncommitted changes.
 ```
 
 When you are ready, the next steps are `operad serve`, then `operad dev plan add --slug <slug> --title "<title>" < request.md`.

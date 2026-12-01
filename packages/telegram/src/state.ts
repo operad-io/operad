@@ -226,6 +226,7 @@ function questionOf(value: unknown): SentQuestion | undefined {
 
 function givenOf(value: unknown): AskQuestionAnswer | undefined {
   if (!isRecord(value) || typeof value.id !== "string") return undefined;
+  if (value.skipped === true) return { id: value.id, skipped: true };
   if (typeof value.text === "string") return { id: value.id, text: value.text };
   if (!Array.isArray(value.choices)) return undefined;
   const choices = value.choices.filter((label: unknown): label is string => typeof label === "string");

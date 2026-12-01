@@ -843,3 +843,10 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0925-M1 | packages/cli/src/after-start.ts | a guide-only stand-in was not awaited, so installing the package reloaded nothing | `include a plugin whose stand-in is a guide alone` |
+
+## T-0925 — follow-ups (2)
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0925-M2 | packages/cli/src/after-start.ts | an arrival was counted while another process held the install lock | `count an arrival only after another process's install lock is released` |
+| T-0925-M3 | packages/cli/src/after-start.ts | the single-package arrival check ignored another process's install lock | `count an arrival only after another process's install lock is released` |

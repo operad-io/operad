@@ -4,7 +4,7 @@
  * failure: the plugin stays as it was and the next start tries again.
  */
 
-import { messageOf, standInForMissing, type OperadConfig } from "@operad-io/engine";
+import { installLockHeld, messageOf, standInForMissing, standInModule, type OperadConfig } from "@operad-io/engine";
 
 type Entry = OperadConfig["plugins"][number];
 
@@ -57,8 +57,19 @@ export function arrivedPlugins(
   standIns: Readonly<Record<string, string>>,
   standingIn: ReadonlySet<string>,
 ): readonly string[] {
+  // Another process's install is not finished: its files being there is not enough.
+  if (installLockHeld(home)) return [];
   const missing = awaitedPlugins(home, entries, standIns);
   return [...standingIn].filter((name) => !missing.has(name));
+}
+
+/** Whether a stand-in's package is there now, and no install is still writing it. */
+export function packageArrived(
+  home: string,
+  entry: Entry,
+  standIns: Readonly<Record<string, string>>,
+): boolean {
+  return !installLockHeld(home) && standInModule(home, entry.module, standIns) === undefined;
 }
 
 /**

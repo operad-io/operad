@@ -1,7 +1,12 @@
 // The packages `serve` installs once it is serving (ADR 0012 D4).
 
 import { describe, expect, test } from "bun:test";
-import { awaitedPlugins, installAfterStart } from "../src/after-start.ts";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pluginProjectPath } from "@operad-io/engine";
+import { withLockFile } from "@operad-io/engine/platform";
+import { arrivedPlugins, awaitedPlugins, installAfterStart, packageArrived } from "../src/after-start.ts";
 
 const entry = (name: string) => ({ name, module: `@operad-io/${name}`, enabled: true, settings: {} });
 
@@ -63,6 +68,22 @@ describe("the plugins awaiting their install", () => {
       { "operad-test-absent": standIn, "operad-test-off": standIn, "@operad-io/engine": standIn },
     );
     expect([...awaited]).toEqual(["absent"]);
+  });
+
+  test("count an arrival only after another process's install lock is released", async () => {
+    const home = mkdtempSync(join(tmpdir(), "after-start-lock-"));
+    try {
+      const lock = join(pluginProjectPath(home), ".install.lock");
+      const held = await withLockFile(lock, async () => ({
+        arrived: arrivedPlugins(home, [entry("late")], {}, new Set(["late"])),
+        package: packageArrived(home, entry("late"), {}),
+      }));
+      expect(held).toEqual({ arrived: [], package: false });
+      expect(arrivedPlugins(home, [entry("late")], {}, new Set(["late"]))).toEqual(["late"]);
+      expect(packageArrived(home, entry("late"), {})).toBe(true);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 
   test("include a plugin whose stand-in is a guide alone", () => {

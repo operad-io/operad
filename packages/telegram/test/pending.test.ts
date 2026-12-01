@@ -48,8 +48,8 @@ class StubClient {
   readonly answers: { runId: string; waitId: string; choice: string | undefined; note?: string | undefined; answers?: unknown; actor: unknown }[] = [];
   /** Refuse every act and answer, as the client does for an item already answered. */
   refuse = false;
-  /** An action's asynchronous effect: the item leaves on the next read, not this one. */
-  removeOnNextPending: { readonly object: string } | undefined;
+  /** An action whose effect lands later: the item is still listed when it answers. */
+  actKeepsItem = false;
   /** What the history section of a chat reads. */
   history = "";
   /** How often the pending items were read. */
@@ -98,10 +98,6 @@ class StubClient {
       }),
       pending: async () => {
         this.pendingReads += 1;
-        if (this.removeOnNextPending !== undefined) {
-          this.items = this.items.filter((entry) => entry.object !== this.removeOnNextPending?.object);
-          this.removeOnNextPending = undefined;
-        }
         return this.items;
       },
       act: async (name, id, options) => {
@@ -111,9 +107,7 @@ class StubClient {
         this.acts.push({ name, id, note: options.note, actor: options.actor });
         // A review answers nothing: the item stays. A test may make its effect land later.
         if (name.endsWith(":review")) return { plugin: "dev", action: name, name, value: "## What would change" };
-        if (this.removeOnNextPending === undefined) {
-          this.items = this.items.filter((item) => item.object !== id);
-        }
+        if (!this.actKeepsItem) this.items = this.items.filter((item) => item.object !== id);
         return { plugin: "dev", action: name, name, value: null };
       },
       answer: async (options) => {
@@ -231,7 +225,7 @@ describe("pending items go to Telegram", () => {
     client.items = [login];
     await sender.sync();
     const card = 9_001;
-    client.removeOnNextPending = { object: "fake:login" };
+    client.actKeepsItem = true;
     api.updates = [tap(200, 42, 555, card, "o:0")];
     await source.poll();
     expect(api.sent).toHaveLength(1);
@@ -452,6 +446,27 @@ describe("pending items go to Telegram", () => {
     expect(client.answers).toHaveLength(0);
     expect(api.edits).toHaveLength(0);
     expect(allMessages(w.ctx.store, chat ?? "").map((message) => message.text)).toEqual(["hello", "what does it do?"]);
+    await w.close();
+  });
+
+  test("a waiting question gets no action of its object, even when the object has some", async () => {
+    const { w, api, chat, client, sender, source } = await setup();
+    client.items = [
+      item({
+        runId: "r1",
+        waitId: "w1",
+        flow: "chat",
+        prompt: "Which branch?",
+        object: `chat:${chat}`,
+        actions: [ACT_MERGE],
+      }),
+    ];
+    await sender.sync();
+    expect(buttons(api.sent[0])).toBeUndefined();
+    expect(api.sent[0]?.text).toContain("Reply to this message with your answer.");
+    api.updates = [replyUpdate(300, 42, 555, "main", 9_001)];
+    await source.poll();
+    expect(client.answers).toEqual([{ runId: "r1", waitId: "w1", choice: "main", actor: { via: "telegram", id: "42" } }]);
     await w.close();
   });
 
@@ -838,6 +853,25 @@ describe("pending items go to Telegram", () => {
     expect(api.edits[0]?.text).toEndWith("answered: allow");
     await w.close();
   });
+  test("a kept skipped answer survives the state file, so the form can still be completed", async () => {
+    const { w } = await setup();
+    writePending(w.home, {
+      "r-form/w-form/555/0": {
+        runId: "r-form",
+        waitId: "w-form",
+        chatId: 555,
+        messageId: 1,
+        text: "First?",
+        options: [],
+        at: 1,
+        question: { id: "a", freeText: true, parts: 2 },
+        given: { id: "a", skipped: true },
+      },
+    });
+    expect(readPending(w.home)["r-form/w-form/555/0"]?.given).toEqual({ id: "a", skipped: true });
+    await w.close();
+  });
+
   test("a settled secret message stays, so a late reply to it is still dropped", () => {
     const answered: SentItem = {
       runId: "r-secret",
@@ -953,12 +987,12 @@ const buttons = (request: { readonly keyboard?: readonly (readonly { readonly te
   request?.keyboard?.map((row) => row.map((button) => button.text));
 
 describe("free-text questions in Telegram", () => {
-  test("a text question has no action button, and a reply to it is the answer", async () => {
+  test("a text question has only a Skip button, and a reply to it is the answer", async () => {
     const { w, api, chat, client, sender, source } = await setup();
     client.items = [form(chat, [{ id: "value", text: "Which host?", freeText: true, url: "https://example.com/h", code: "AB-12" }])];
     await sender.sync();
     expect(api.sent).toHaveLength(1);
-    expect(api.sent[0]?.keyboard).toBeUndefined();
+    expect(buttons(api.sent[0])).toEqual([["Skip"]]);
     expect(api.sent[0]?.text).toBe(
       "Set up the agent\n\nWhich host?\n\nhttps://example.com/h\n\nAB-12\n\nReply to this message with your answer.",
     );
@@ -995,7 +1029,7 @@ describe("free-text questions in Telegram", () => {
       const { w, api, chat, client, sender, source } = await setup();
       client.items = [form(chat, questions, ["small", "large"])];
       await sender.sync();
-      expect(buttons(api.sent[0])).toEqual([["small"], ["large"]]);
+      expect(buttons(api.sent[0])).toEqual([["small"], ["large"], ["Skip"]]);
       expect(api.sent[0]?.text).toBe(
         "Set up the agent\n\nWhich model?\n\nsmall: Fast\n\nReply to this message to answer in your own words.",
       );
@@ -1090,6 +1124,19 @@ describe("free-text questions in Telegram", () => {
     await w.close();
   });
 
+  test("a prompt that only contains another question's text is kept", async () => {
+    const { w, api, chat, client, sender } = await setup();
+    const made = form(chat, [
+      { id: "agent", text: "agent", freeText: true },
+      { id: "name", text: "What name?", freeText: true },
+    ]);
+    client.items = [{ ...made, prompt: "Set up the agent" }];
+    await sender.sync();
+    expect(api.sent[0]?.text).toContain("Set up the agent");
+    expect(api.sent[1]?.text).toBe("What name?\n\nReply to this message with your answer.");
+    await w.close();
+  });
+
   test("a long answer is cut to 200 characters wherever it is shown", async () => {
     const { w, api, chat, client, sender, source } = await setup();
     client.items = [
@@ -1101,7 +1148,7 @@ describe("free-text questions in Telegram", () => {
     await sender.sync();
     const first = "a".repeat(201);
     const second = "b".repeat(4_000);
-    const shown = (words: string): string => `answered: ${words.slice(0, 200)}…`;
+    const shown = (words: string): string => `answered: ${words.slice(0, 199)}…`;
     const ends = (): (string | undefined)[] => api.edits.map((edit) => edit.text.split("\n\n").at(-1));
 
     api.updates = [replyUpdate(491, 42, 555, first, 9_001)];
@@ -1110,6 +1157,10 @@ describe("free-text questions in Telegram", () => {
     api.updates = [replyUpdate(492, 42, 555, "again", 9_001)];
     await source.poll();
     expect(api.sent.at(-1)?.text).toBe(`already ${shown(first)}`);
+    // A tap still on an answered message gets a callback text within Telegram's limit.
+    api.updates = [tap(494, 42, 555, 9_001, "o:0")];
+    await source.poll();
+    expect((api.callbacks.at(-1)?.text ?? "").length).toBeLessThanOrEqual(200);
     api.updates = [replyUpdate(493, 42, 555, second, 9_002)];
     await source.poll();
     expect(ends().slice(1).sort()).toEqual([shown(first), shown(second)]);
@@ -1252,7 +1303,7 @@ describe("free-text questions in Telegram", () => {
       form(chat, [{ id: "b", text: "Which ones?", multiple: true, freeText: true, choices: [{ label: "x" }, { label: "y" }] }]),
     ];
     await sender.sync();
-    expect(api.sent[0]?.keyboard).toBeUndefined();
+    expect(buttons(api.sent[0])).toEqual([["Skip"]]);
     expect(api.sent[0]?.text).toBe("Set up the agent\n\nWhich ones?\n\nx\n\ny\n\nReply to this message with your answer.");
     await w.close();
   });

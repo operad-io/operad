@@ -14,7 +14,7 @@ import {
   pluginOffer,
   standInPlugins,
 } from "./defaults.ts";
-import { arrivedPlugins, awaitedPlugins, installAfterStart } from "./after-start.ts";
+import { arrivedPlugins, awaitedPlugins, installAfterStart, packageArrived } from "./after-start.ts";
 import { handOnEnded, PluginInstalls, takeEnded, type InstallReport } from "./plugin-installs.ts";
 import { pluginDescription } from "./plugin-description.ts";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, writeSync } from "node:fs";
@@ -64,7 +64,6 @@ import {
   loadConfiguredPlugins,
   loadPlugin,
   createPluginLogger,
-  installLockHeld,
   loadPluginRegistry,
   loadSourcedTriggerRules,
   loadTriggerRules,
@@ -2479,9 +2478,9 @@ async function commandServe(
       arrivedPlugins(context.home, context.config.plugins, standInPlugins(), context.standingIn);
     stopArrivalWatch = watchForAgent({
       every,
-      // A reload would end an install under way, so it waits for them, also
-      // for another process's install into this home.
-      present: () => !clientInstalls.busy() && !installLockHeld(context.home) && arrived().length > 0,
+      // A reload would end an install under way, so it waits for them; arrived()
+      // is empty while another process still holds the home's install lock.
+      present: () => !clientInstalls.busy() && arrived().length > 0,
       adopt: () => reloadFor(arrived()),
     });
   };
@@ -2575,8 +2574,7 @@ async function commandServe(
     installing = installAfterStart({
       entries: afterStart,
       awaited,
-      arrived: (entry) =>
-        !installLockHeld(context.home) && standInModule(context.home, entry.module, standInPlugins()) === undefined,
+      arrived: (entry) => packageArrived(context.home, entry, standInPlugins()),
       signal: installStop.signal,
       install: async (entry) => {
         let installed = false;

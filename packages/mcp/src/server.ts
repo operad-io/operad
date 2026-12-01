@@ -461,15 +461,27 @@ export async function runMcpServer(
   if (options.standIns !== undefined) shareStandInPlugins(options.standIns);
   if (options.needs !== undefined) sharePluginNeeds(options.needs);
 
-  const opened = await openContext(
-    home,
-    cwd,
-    clock,
-    log,
-    options.installOnEnable,
-    options.optional,
-    options.standIns,
-  );
+  const open = (): Promise<OpenContext> =>
+    openContext(
+      home,
+      cwd,
+      clock,
+      log,
+      options.installOnEnable,
+      options.optional,
+      options.standIns,
+    );
+  const stamp = (): string => {
+    try {
+      const file = statSync(configPath(home));
+      return `${file.mtimeMs}:${file.size}`;
+    } catch {
+      return "missing";
+    }
+  };
+  let opened = await open();
+  let loadedStamp = stamp();
+  let context = toolContext(opened, clock, options.caller);
   let channel: ChannelHandle | undefined;
   try {
     if (options.claudeChannel === true) {
@@ -507,8 +519,24 @@ export async function runMcpServer(
         },
       });
     }
-    const context = toolContext(opened, clock, options.caller);
     for await (const line of decodeLines(input)) {
+      // A config.json written since this server opened is read again, as a new
+      // command would. The channel keeps what it started with.
+      const current = stamp();
+      if (current !== loadedStamp) {
+        try {
+          const fresh = await open();
+          if (channel === undefined) {
+            opened.views.close();
+            await opened.log.close();
+          }
+          opened = fresh;
+          loadedStamp = current;
+          context = toolContext(opened, clock, options.caller);
+        } catch (error) {
+          void log(`could not read config.json again: ${messageOf(error)}`);
+        }
+      }
       await handleLine(line, context, send, log, channel !== undefined, () => {
         void channel?.release();
       });

@@ -90,7 +90,7 @@ const SETUP_GUIDES: Readonly<Record<string, Readonly<Record<string, string>>>> =
     "asks for the approval by the form":
       'Ask me with the form to approve it, with the choices "Done" (I approved it), "Change something" and "I rejected it".',
     "checks the approval": 'On "Done", check: call the operad `command` tool',
-    "checks the commit": 'On "Done", check that `git ls-files --error-unmatch .operad/dev.json` prints its path;'
+    "checks the commit": 'On "Done", check that `git ls-files --error-unmatch .operad/dev.json >/dev/null && git diff --quiet HEAD -- .operad/dev.json` exits 0:'
   },
   "dev/skills/git/SKILL.md": {
     "offers Done and rechecks": 'form, with the choices "Done" and "I need help". On "Done", check again.',
