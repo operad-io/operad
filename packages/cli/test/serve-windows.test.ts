@@ -1,16 +1,23 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { cleanupTempRoots, makeHome } from "@operad-io/engine/testing";
-import { serveLockPath } from "@operad-io/engine";
+import { fileURLToPath } from "node:url";
+import { cleanupTempRoots, makeHome, waitUntil } from "@operad-io/engine/testing";
+import { pidAlive, serveLockPath } from "@operad-io/engine";
 import {
   main,
+  spawnChild,
+  startServeReplacement,
   type CliIo,
 } from "../src/main.ts";
-import type { ServeRuntime } from "../src/serve-runtime.ts";
+import { realServeRuntime, type ServeRuntime } from "../src/serve-runtime.ts";
 import { readServeStopRequest } from "@operad-io/engine/platform";
 
 afterAll(cleanupTempRoots);
+
+const DETACHED_STARTER = fileURLToPath(
+  new URL("./fixtures/detached-starter.ts", import.meta.url),
+);
 
 function collector(): CliIo & { readonly out: string[]; readonly err: string[] } {
   const out: string[] = [];
@@ -102,4 +109,64 @@ describe("serve on Windows", () => {
     expect(closed).toBe(true);
     expect(readServeStopRequest(home)).toBeUndefined();
   }, 30_000);
+});
+
+describe("a process serve starts that must outlive it", () => {
+  test("a run and a replacement both go through the runtime's detached start", async () => {
+    const { home, storeRoot } = await makeHome();
+    const calls: Parameters<ServeRuntime["startDetached"]>[0][] = [];
+    const startDetached: ServeRuntime["startDetached"] = (options) => {
+      calls.push(options);
+    };
+
+    const startRun = spawnChild(home, storeRoot, startDetached);
+    await startRun("run-1", { recover: false });
+    expect(calls).toHaveLength(1);
+    const run = calls[0];
+    expect(run?.command).toBe(process.execPath);
+    expect(run?.args[0]).toContain("operad.ts");
+    expect(run?.args.slice(1)).toEqual(["run-internal", "run-1"]);
+    expect(run?.cwd).toBe(home);
+
+    const runtime: ServeRuntime = {
+      platform: "win32",
+      listen: async () => undefined,
+      watch: () => undefined,
+      clearRequest: () => undefined,
+      startDetached,
+    };
+    startServeReplacement(runtime, [process.execPath, "serve", "--home", "/tmp/replacement-home"]);
+    expect(calls).toHaveLength(2);
+    const replacement = calls[1];
+    expect(replacement?.command).toBe(process.execPath);
+    expect(replacement?.args).toEqual(["serve", "--home", "/tmp/replacement-home"]);
+    expect(replacement?.stdio).toEqual(["ignore", "inherit", "inherit"]);
+  });
+
+  test.skipIf(process.platform !== "win32")(
+    "a real detached child is still alive after the starter ended",
+    async () => {
+      const { root } = await makeHome();
+      const mark = join(root, "detached-child.pid");
+      const starter = Bun.spawn({
+        cmd: [process.execPath, DETACHED_STARTER, mark],
+        cwd: root,
+        env: { ...process.env },
+        stdin: "ignore",
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      expect(await starter.exited).toBe(0);
+      await waitUntil(() => existsSync(mark), 10_000);
+      const pid = Number(readFileSync(mark, "utf8"));
+      expect(pid).toBeGreaterThan(0);
+      try {
+        expect(pidAlive(pid)).toBe(true);
+      } finally {
+        process.kill(pid, "SIGKILL");
+      }
+      await waitUntil(() => !pidAlive(pid), 10_000);
+    },
+    30_000,
+  );
 });

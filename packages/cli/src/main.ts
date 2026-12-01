@@ -2380,7 +2380,7 @@ function commandFlows(context: Context, io: CliIo, json: boolean): void {
 
 const CLI_ENTRY = fileURLToPath(new URL("../bin/operad.ts", import.meta.url));
 
-function spawnChild(
+export function spawnChild(
   home: string,
   storeRoot: string,
   startDetached: ServeRuntime["startDetached"],
@@ -2410,6 +2410,20 @@ function spawnChild(
       closeSync(fd);
     }
   };
+}
+
+/** Starts the replacement serve that outlives this one (ADR 0041 D10). */
+export function startServeReplacement(
+  runtime: ServeRuntime,
+  argv: readonly string[] = process.argv,
+): void {
+  runtime.startDetached({
+    command: process.execPath,
+    args: [...argv.slice(1)],
+    cwd: process.cwd(),
+    env: replacementEnv(),
+    stdio: ["ignore", "inherit", "inherit"],
+  });
 }
 
 async function commandServe(
@@ -4267,16 +4281,7 @@ export async function main(
           lock.release();
         }
       };
-      const startReplacement = (): void => {
-        // The replacement outlives this serve (ADR 0041 D10).
-        serveRuntime.startDetached({
-          command: process.execPath,
-          args: process.argv.slice(1),
-          cwd: process.cwd(),
-          env: replacementEnv(),
-          stdio: ["ignore", "inherit", "inherit"],
-        });
-      };
+      const startReplacement = (): void => startServeReplacement(serveRuntime);
       const runOnce = async (
         isSupervised: boolean,
         retryBind: boolean,
