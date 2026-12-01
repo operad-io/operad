@@ -850,6 +850,11 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 |---|---|---|---|
 | T-0925-M2 | packages/cli/src/after-start.ts | an arrival was counted while another process held the install lock | `count an arrival only after another process's install lock is released` |
 | T-0925-M3 | packages/cli/src/after-start.ts | the single-package arrival check ignored another process's install lock | `count an arrival only after another process's install lock is released` |
+## T-0923 — the task row leads the wait it announces
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0923-M1 | packages/cli/test/heavy/setup-dev-live.test.ts | the test waited for the task row and then read `pending` once, in the order the announce step does not guarantee; the announce step's gap between the row and the wait was held at 1 s, as load can | `a repository Setup Dev registers in a running serve > gets its confirmed task started without a restart, with dev off before approval` (seen as `Received: "nothing is waiting"`; a race, so only when the row leads the wait) |
 
 ## T-0917 — the Windows process layer, part 3
 
