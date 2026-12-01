@@ -79,14 +79,16 @@ export function createMemoryPlugin() {
     actions: caseProposalActions,
     steps: [{ name: "commit", results: ["done", "failed"], run: runMemoryCommit }],
     commands: [
-      { name: "search", args: "[--scope <scope>] [--field <name>=<value>] [--limit <n>] <query>", stdin: takesJsonArguments, run: runMemorySearch },
-      { name: "read", args: "<id> [from] [to] [--json]", stdin: takesJsonArguments, run: runMemoryRead },
+      { name: "search", args: "[--scope <scope>] [--field <name>=<value>] [--limit <n>] <query>", stdin: takesJsonArguments, agentMayRun: true, run: runMemorySearch },
+      { name: "read", args: "<id> [from] [to] [--json]", stdin: takesJsonArguments, agentMayRun: true, run: runMemoryRead },
       {
         name: "score",
         args: "[--cases <dir>] [--bot <name>] [--memory <dir>] [--window <n>] [--answer-with <program> [args]] [--no-record]",
+        // Closed to agents: it writes at once and can start a program.
         run: runMemoryScore,
       },
-      { name: "propose", args: "[--chat <id>]", run: runMemoryPropose },
+      // What it makes waits in pending.
+      { name: "propose", args: "[--chat <id>]", agentMayRun: true, run: runMemoryPropose },
     ],
     // The wiki is there before the first bot needs it; a directory that is
     // already a git repository is used as it is. The index is brought up to

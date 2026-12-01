@@ -1867,3 +1867,6 @@ the row fields.
 | T-0901-M3 | packages/dev/skills/setup/SKILL.md | the guide passed `--work-in` without the person asking for the other way | `the Setup Dev page > the guide does not ask which way to work, keeps today's way and passes on a requested one` |
 | T-0901-M10 | packages/dev/skills/setup/SKILL.md | the guide no longer limited the workers of a pool with `branch` | `the Setup Dev page > the guide does not ask which way to work, keeps today's way and passes on a requested one` |
 | T-0905-M1 | packages/dev/src/git-state.ts | the readiness check ignored the test hook and asked git about the known folder | `a task needs git > the test hook answers ready for its one folder only` (`packages/dev/test/heavy/task-needs-git.test.ts`) |
+
+| T-0895-M2 | packages/dev/src/commands.ts | every use of `repo` was open to agents | `the command tool of a chat's agent > refuses to remove a repository, and the person's command line still removes it` (`packages/cli/test/heavy/agent-command.test.ts`) |
+| T-0895-M3 | packages/dev/src/commands.ts | `plan add` was closed to agents | `the command tool of a chat's agent > still adds a plan and its task, and may not change or start the task` (`packages/cli/test/heavy/agent-command.test.ts`) |

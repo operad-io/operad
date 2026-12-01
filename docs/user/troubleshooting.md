@@ -102,6 +102,7 @@ for what waits, and `operad history <id>` for what a run did.
 |---|---|---|
 | `action "<name>" is not allowed through MCP; the owner runs it` | The action is not in `mcp.actions`, or asks to confirm and is not in `mcp.confirmActions`. | Run it yourself, or add it to both lists in `config.json` and restart `operad mcp`. |
 | `there is no action "<name>"` | No loaded plugin declares it. | `operad show <id>` lists the actions; enable the plugin if it is disabled. |
+| `an agent may not run this command, and nothing was changed; ask the person to run it: operad <command>` | A chat's agent called a command that changes or removes something. | Run the command yourself if you want it; see [`command`](mcp.md#command). |
 | `list needs a type, root or parent` | The `list` tool got no name of what to list. | Pass `type`, `root` or `parent`. |
 | `"<plugin>" is a kernel verb; it is not reachable through MCP` | The `command` tool named a kernel command as a plugin. | Use a plugin verb (`dev`, `chat`, `bot`) or run the command yourself. |
 | `"<verb>" is a kernel verb; it is not reachable through MCP` | The verb belongs to the kernel. | Use a plugin verb, or run the kernel command yourself. |
