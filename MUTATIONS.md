@@ -269,3 +269,5 @@ passing after it.
 | T-0920-M4 | scripts/test/repo-writes.test.ts | a `function` helper that returns the path was not followed | `no test writes into the checkout > a write to a path of the checkout is found` |
 | T-0920-M5 | scripts/test/repo-writes.test.ts | a relative string inside `join` was not read as the start of the path | `no test writes into the checkout > a write to a path of the checkout is found` |
 | T-0920-M6 | scripts/test/repo-writes.test.ts | a `.replace()` on a checkout path was not followed | `no test writes into the checkout > a write to a path of the checkout is found` |
+| T-0920-M7 | scripts/test/repo-writes.test.ts | a rename looked only at its first argument, so a checkout destination after a temporary source passed | `no test writes into the checkout > a write to a path of the checkout is found` |
+| T-0920-M8 | scripts/test/repo-writes.test.ts | `new URL` followed only its first argument, so a dynamic relative name lost the `import.meta.url` base | `no test writes into the checkout > a write to a path of the checkout is found` |

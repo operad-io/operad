@@ -215,9 +215,9 @@ export function repoWrites(source: string): number[] {
       return node.head.text === "" && start !== undefined ? first([start.expression]) : undefined;
     }
     if (ts.isNewExpression(node)) {
-      // A URL or another wrapper is named by its first argument.
-      const [target] = node.arguments ?? [];
-      return target === undefined ? undefined : first([target]);
+      // A URL or another wrapper is named by any of its arguments: a dynamic
+      // relative name is resolved against the base that comes after it.
+      return first(node.arguments ?? []);
     }
     if (ts.isCallExpression(node)) {
       if (node.expression.getText() === "process.cwd") return node.getText();
@@ -254,31 +254,35 @@ export function repoWrites(source: string): number[] {
     return ["fs", "fsp", "promises", "fs.promises", "fsp.promises"].includes(callee.expression.getText());
   };
 
-  /** The argument of a call that names the file it changes. */
-  const writeTarget = (call: ts.CallExpression): ts.Node | undefined => {
+  /** The arguments of a call that name a file it changes. */
+  const writeTargets = (call: ts.CallExpression): readonly ts.Expression[] => {
     const callee = call.expression;
     if (ts.isPropertyAccessExpression(callee) && FILE_WRITES.has(callee.name.text)) {
       const file = bunFileCall(callee.expression);
-      if (file !== undefined) return file.arguments[0];
+      const target = file?.arguments[0];
+      if (target !== undefined) return [target];
     }
-    if (opensFile(call)) return opensForWriting(call.arguments[1]) ? call.arguments[0] : undefined;
+    if (opensFile(call)) {
+      const target = call.arguments[0];
+      return opensForWriting(call.arguments[1]) && target !== undefined ? [target] : [];
+    }
     const called = calledName(call);
-    for (const index of called === undefined ? [] : WRITES.get(called) ?? []) {
+    const indexes = called === undefined ? [] : WRITES.get(called) ?? [];
+    return indexes.flatMap((index) => {
       const target = call.arguments[index];
-      if (target !== undefined) return target;
-    }
-    return undefined;
+      return target === undefined ? [] : [target];
+    });
   };
 
   const lines: number[] = [];
   const visit = (node: ts.Node): void => {
     if (ts.isCallExpression(node)) {
-      const target = writeTarget(node);
-      if (target !== undefined) {
+      // A rename names two files; a write into either one is found.
+      for (const target of writeTargets(node)) {
         const found = fromCheckout(target, new Set());
-        if (found !== undefined && !found.includes(".radian")) {
-          lines.push(file.getLineAndCharacterOfPosition(node.getStart()).line + 1);
-        }
+        if (found === undefined || found.includes(".radian")) continue;
+        lines.push(file.getLineAndCharacterOfPosition(node.getStart()).line + 1);
+        break;
       }
     }
     ts.forEachChild(node, visit);
@@ -302,6 +306,9 @@ describe("no test writes into the checkout", () => {
       `writeFileSync("packages/engine/x", "x");`,
       `writeFileSync(join("packages/engine", "x"), "x");`,
       `const fd = openSync(join(import.meta.dir, "x"), "w");`,
+      `renameSync(join(tmpdir(), "a"), join(import.meta.dir, "b"));`,
+      `writeFileSync(new URL(\`./fx/\${name}\`, import.meta.url), "x");`,
+      `writeFileSync(new URL(name, import.meta.url), "x");`,
       `openSync(join(import.meta.dir, "x"), "a");`,
       `Bun.file(join(import.meta.dir, "x")).writer();`,
       `await Bun.file(join(import.meta.dir, "x")).delete();`,
