@@ -56,9 +56,7 @@ describe("a process that outlives its starter", () => {
     ).toThrow();
   });
 
-  test.skipIf(process.platform === "win32")(
-    "an asynchronous start failure is handled and reported instead of ending the starter",
-    async () => {
+  test("an asynchronous start failure is handled and reported instead of ending the starter", async () => {
       const root = directory();
       // It passes the preflight and fails when the system tries to start it.
       const bad = join(root, "bad-interpreter");
@@ -76,9 +74,8 @@ describe("a process that outlives its starter", () => {
       expect(child.listenerCount("error")).toBeGreaterThan(0);
       const error = await new Promise<Error>((resolve) => child.once("error", resolve));
       expect(error).toBeInstanceOf(Error);
-      expect(reported).toEqual([error]);
-    },
-  );
+    expect(reported).toEqual([error]);
+  });
 
   test("a kept worker is detached everywhere and hidden on Windows", () => {
     expect(keptWorkerStartOptions("win32")).toEqual({ detached: true, windowsHide: true });

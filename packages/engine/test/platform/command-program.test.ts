@@ -1,8 +1,6 @@
-import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { describe, expect, test } from "bun:test";
 import {
+  BUN_SCRIPT_FLAGS,
   findProgram,
   findProgramPath,
   isCommandPath,
@@ -41,18 +39,6 @@ function host(options: {
     executable: (path) => files.has(key(path)),
     read: (path) => texts.get(key(path)),
   };
-}
-
-const directories: string[] = [];
-
-afterAll(() => {
-  for (const path of directories.splice(0)) rmSync(path, { recursive: true, force: true });
-});
-
-function directory(): string {
-  const path = mkdtempSync(join(tmpdir(), "operad-command-program-"));
-  directories.push(path);
-  return path;
 }
 
 describe("finding a command", () => {
@@ -161,7 +147,7 @@ describe("finding a command", () => {
     });
     expect(found).toEqual({
       path: script,
-      argv: ["C:\\bun\\bun.exe", "--no-env-file", "--config=/dev/null", script],
+      argv: ["C:\\bun\\bun.exe", ...BUN_SCRIPT_FLAGS, script],
     });
   });
 
@@ -179,7 +165,7 @@ describe("finding a command", () => {
     });
     expect(found).toEqual({
       path: script,
-      argv: ["C:\\bun\\bun.exe", "--no-env-file", "--config=/dev/null", script],
+      argv: ["C:\\bun\\bun.exe", ...BUN_SCRIPT_FLAGS, script],
     });
   });
 
@@ -216,7 +202,7 @@ describe("finding a command", () => {
     });
     expect(found).toEqual({
       path: script,
-      argv: ["C:\\bun\\bun.exe", "--no-env-file", "--config=/dev/null", script],
+      argv: ["C:\\bun\\bun.exe", ...BUN_SCRIPT_FLAGS, script],
     });
     expect(findProgramPath(script, { host: host({ platform: "win32", files: [script] }) })).toBe(script);
   });
@@ -253,22 +239,21 @@ describe("finding a command", () => {
   });
 
   test("PATH is case-sensitive off Windows", () => {
-    const root = directory();
-    const program = join(root, "tool");
-    writeFileSync(program, "#!/bin/sh\n");
-    chmodSync(program, 0o755);
+    expect(
+      realCommandHost({ platform: "darwin", env: { Path: "/wrong", PATH: "/right" } }).path,
+    ).toBe("/right");
+    expect(
+      realCommandHost({ platform: "darwin", env: { Path: "/wrong" } }).path,
+    ).toBe("");
     expect(
       findProgram("tool", {
-        platform: "darwin",
-        env: { Path: root, PATH: "" },
-      }),
-    ).toBeUndefined();
-    expect(
-      findProgram("tool", {
-        platform: "darwin",
-        env: { PATH: root },
+        host: host({
+          platform: "darwin",
+          path: "/right",
+          files: ["/right/tool"],
+        }),
       })?.path,
-    ).toBe(program);
+    ).toBe("/right/tool");
   });
 
   test("the PATH variable is matched without case on Windows only", () => {

@@ -75,7 +75,7 @@ function instantClock(): Clock {
   };
 }
 
-describe.skipIf(process.platform === "win32")("a Windows terminal's folder hold", () => {
+describe("a Windows terminal's folder hold", () => {
   test("records the job name, so a release can end the tree by name", async () => {
     const home = directory("operad-terminal-home-");
     const folder = directory("operad-terminal-folder-");
