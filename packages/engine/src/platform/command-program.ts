@@ -53,7 +53,7 @@ export interface FindProgramOptions {
   readonly host?: CommandHost | undefined;
 }
 
-export function environmentEntry(
+function environmentEntry(
   env: Readonly<Record<string, string | undefined>>,
   name: string,
   platform: NodeJS.Platform,

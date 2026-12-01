@@ -324,6 +324,7 @@ A bare command is looked up on PATH. On Windows the lookup tries `PATHEXT`, a pa
 | `CommandHost` | type | The platform, PATH, cwd, environment, script runner, file tests and text reader a lookup uses; a test passes its own |
 | `FindProgramOptions` | type | What can replace the real host, PATH, cwd, environment and script runner |
 | `realCommandHost(options?)` | function | The machine this process runs on, as a `CommandHost` |
+| `BUN_SCRIPT_FLAGS` | `--no-env-file`, `--config=<null device>` | The flags a script entry run on Bun gets, so it reads neither the working folder's `.env` nor its `bunfig.toml` |
 | `WINDOWS_PATHEXT_DEFAULT` | `".COM;.EXE;.BAT;.CMD"` | What Windows tries when `PATHEXT` is unset |
 
 ## Programs on PATH

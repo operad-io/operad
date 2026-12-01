@@ -221,7 +221,7 @@ export interface RequestWatchOptions {
 }
 
 /** How often a watch that lost its event still re-reads the request. */
-export const REQUEST_POLL_MS = 500;
+const REQUEST_POLL_MS = 500;
 
 /**
  * Calls `onRequest` for the request present now and for each later one.

@@ -3,10 +3,10 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  environmentEntry,
   findProgram,
   findProgramPath,
   isCommandPath,
+  realCommandHost,
   parseShimProgram,
   programBehindShim,
   WINDOWS_PATHEXT_DEFAULT,
@@ -271,10 +271,19 @@ describe("finding a command", () => {
     ).toBe(program);
   });
 
-  test("a variable name is matched without case on Windows only", () => {
-    expect(environmentEntry({ Path: "C:\\bin" }, "PATH", "win32")).toBe("C:\\bin");
-    expect(environmentEntry({ Path: "C:\\bin" }, "PATH", "darwin")).toBeUndefined();
-    expect(environmentEntry({ PATH: "C:\\bin" }, "PATH", "win32")).toBe("C:\\bin");
+  test("the PATH variable is matched without case on Windows only", () => {
+    expect(
+      realCommandHost({ platform: "win32", env: { Path: "C:\\bin" } }).path,
+    ).toBe("C:\\bin");
+    expect(
+      realCommandHost({
+        platform: "darwin",
+        env: { Path: "/wrong", PATH: "/right" },
+      }).path,
+    ).toBe("/right");
+    expect(
+      realCommandHost({ platform: "darwin", env: { Path: "/wrong" } }).path,
+    ).toBe("");
   });
 
   test("a POSIX name and path are found as before", () => {

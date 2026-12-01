@@ -29,7 +29,7 @@ const MOST_PIDS = 256;
 /** The largest count a job's process list may grow to for one query. */
 const MOST_JOB_PIDS = 1_000_000;
 /** `ERROR_MORE_DATA`: the query's buffer was too small for every member. */
-export const ERROR_MORE_DATA = 234;
+const ERROR_MORE_DATA = 234;
 
 /** How long ending a tree may take to leave no live process. */
 export const TREE_END_WAIT_MS = 2_000;

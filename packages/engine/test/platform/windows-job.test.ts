@@ -15,7 +15,6 @@ import {
   forgetJobTree,
   ignoreConsoleEvents,
   readJobMembers,
-  ERROR_MORE_DATA,
   rememberJobTree,
   restoreConsoleEvents,
   runLine,
@@ -190,7 +189,7 @@ test("a job with more members than the first buffer is read whole", () => {
       }
       return capacity >= pids.length ? 1 : 0;
     },
-    () => ERROR_MORE_DATA,
+    () => 234,
     (pid) => `p${pid}`,
   );
   expect(calls).toBe(2);
