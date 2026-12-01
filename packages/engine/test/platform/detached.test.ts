@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -54,6 +54,24 @@ describe("a process that outlives its starter", () => {
         stdio: "ignore",
       }),
     ).toThrow();
+  });
+
+  test("an asynchronous start failure is handled instead of ending the starter", async () => {
+    const root = directory();
+    // It passes the preflight and fails when the system tries to start it.
+    const bad = join(root, "bad-interpreter");
+    writeFileSync(bad, "#!/definitely/not/an/interpreter\n");
+    chmodSync(bad, 0o755);
+    const child = startDetachedProcess({
+      command: bad,
+      args: [],
+      cwd: root,
+      env: process.env,
+      stdio: "ignore",
+    });
+    expect(child.listenerCount("error")).toBeGreaterThan(0);
+    const error = await new Promise<Error>((resolve) => child.once("error", resolve));
+    expect(error).toBeInstanceOf(Error);
   });
 
   test("a kept worker is detached everywhere and hidden on Windows", () => {

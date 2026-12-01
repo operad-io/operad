@@ -317,6 +317,8 @@ export interface MainOptions {
   readonly userHome?: string | undefined;
   /** The serve pipe, request watch and detached starts; a test supplies its own. */
   readonly serveRuntime?: ServeRuntime | undefined;
+  /** Replaces the supervisor in a test; the real one starts the next serve. */
+  readonly supervise?: typeof superviseServe | undefined;
 }
 
 /** What the CLI hands the terminal app. */
@@ -4327,9 +4329,10 @@ export async function main(
       // again under the process that was started: a supervised serve hands
       // the restart back with a code, the first one becomes the supervisor.
       if (result === "reload") {
+        const supervise = options.supervise ?? superviseServe;
         return supervised
           ? RELOAD_EXIT
-          : await superviseServe(
+          : await supervise(
               () => runOnce(false, true, true),
               (message) => io.error(message),
               { home },

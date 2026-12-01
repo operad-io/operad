@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cleanupTempRoots, makeHome, waitUntil } from "@operad-io/engine/testing";
@@ -108,6 +108,66 @@ describe("serve on Windows", () => {
     expect(result).not.toBe(0);
     expect(closed).toBe(true);
     expect(readServeStopRequest(home)).toBeUndefined();
+  }, 30_000);
+});
+
+describe("the supervisor main starts after a reload", () => {
+  test("is given the home whose stop request it watches", async () => {
+    const engine = fileURLToPath(new URL("../../engine/src/index.ts", import.meta.url));
+    const { home } = await makeHome({
+      extra: { http: { enabled: false } },
+      plugins: [],
+    });
+    const plugin = join(home, "reloadwire.ts");
+    const source = (mark: string): string =>
+      `// ${mark}\nimport { definePlugin } from ${JSON.stringify(engine)};\nexport default definePlugin({ name: "reloadwire", kind: "domain", version: "0.0.1" });\n`;
+    writeFileSync(plugin, source("v1"));
+    writeFileSync(
+      join(home, "config.json"),
+      JSON.stringify({
+        plugins: [plugin],
+        store: { backend: "sqlite", path: join(home, "store", "log.sqlite") },
+        http: { enabled: false },
+      }),
+    );
+
+    const poll = process.env.OPERAD_RELOAD_POLL_MS;
+    const quiet = process.env.OPERAD_RELOAD_QUIET_MS;
+    process.env.OPERAD_RELOAD_POLL_MS = "50";
+    process.env.OPERAD_RELOAD_QUIET_MS = "50";
+    const io = collector();
+    let called = false;
+    let supervised: { readonly home?: string | undefined } | undefined;
+    const runtime: ServeRuntime = {
+      platform: "win32",
+      listen: async () => undefined,
+      watch: () => undefined,
+      clearRequest: () => undefined,
+      startDetached: () => undefined,
+    };
+    try {
+      const serving = main(["serve"], {
+        home,
+        io,
+        isTTY: false,
+        serveRuntime: runtime,
+        supervise: async (_restore, _log, options) => {
+          called = true;
+          supervised = options;
+          return 0;
+        },
+      });
+      await waitUntil(() => io.out.join("").includes("serving "), 10_000);
+      writeFileSync(plugin, source("v2"));
+      await waitUntil(() => called, 10_000);
+      expect(await serving).toBe(0);
+      expect(supervised?.home).toBe(home);
+    } finally {
+      if (poll === undefined) delete process.env.OPERAD_RELOAD_POLL_MS;
+      else process.env.OPERAD_RELOAD_POLL_MS = poll;
+      if (quiet === undefined) delete process.env.OPERAD_RELOAD_QUIET_MS;
+      else process.env.OPERAD_RELOAD_QUIET_MS = quiet;
+    }
   }, 30_000);
 });
 
