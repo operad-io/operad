@@ -36,7 +36,6 @@ function capture(): { io: CliIo; text(): string } {
 describe("operad doctor", () => {
   test("its ssh probe opens no console window on Windows", () => {
     expect(sshProbeOptions("win32")).toEqual({
-      env: process.env,
       stdin: "ignore",
       stdout: "ignore",
       stderr: "ignore",

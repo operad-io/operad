@@ -1170,7 +1170,7 @@ function systemDoctorEnv(home: string, io: CliIo): DoctorEnv & { close(): Promis
       if (host.length === 0) return undefined;
       const probe = Bun.spawn(
         ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host, "true"],
-        sshProbeOptions(),
+        { env: process.env, ...sshProbeOptions() },
       );
       return { host, reachable: (await probe.exited) === 0 };
     },
@@ -1193,14 +1193,12 @@ function systemDoctorEnv(home: string, io: CliIo): DoctorEnv & { close(): Promis
 export function sshProbeOptions(
   platform: NodeJS.Platform = process.platform,
 ): {
-  readonly env: NodeJS.ProcessEnv;
   readonly stdin: "ignore";
   readonly stdout: "ignore";
   readonly stderr: "ignore";
   readonly windowsHide: boolean;
 } {
   return {
-    env: process.env,
     stdin: "ignore",
     stdout: "ignore",
     stderr: "ignore",
