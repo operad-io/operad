@@ -81,6 +81,11 @@ export class PluginInstalls {
     this.homeState = homeState;
   }
 
+  /** True once the installs are being ended, as at a stop. */
+  get stopping(): boolean {
+    return this.signal.aborted;
+  }
+
   list(): readonly PluginInstall[] {
     return [...this.jobs.values()].flatMap((job) => (job.state === undefined ? [] : [job.state]));
   }

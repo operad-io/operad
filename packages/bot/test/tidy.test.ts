@@ -32,6 +32,7 @@ interface SetupOptions {
   readonly prepare?: ((memory: string) => void) | undefined;
   readonly runs?: RunControl | undefined;
   readonly harnesses?: readonly string[] | undefined;
+  readonly signedIn?: ((harness: string) => boolean) | undefined;
 }
 
 async function setup(
@@ -56,6 +57,7 @@ async function setup(
       client: options.client ?? (views as unknown as ClientApi),
       harnesses: options.harnesses ?? ["pi"],
       harnessCapabilities: capabilities,
+      ...(options.signedIn === undefined ? {} : { signedIn: options.signedIn }),
       ...(options.work === undefined ? {} : { work: options.work }),
       ...(options.runs === undefined ? {} : { runs: options.runs }),
   };
@@ -877,6 +879,30 @@ describe("Run without asking", () => {
       s.clock.value = Date.parse("2026-01-01T03:31:00Z");
       await s.source.poll();
       expect(asked[0]?.model).toBe("other-a");
+    } finally {
+      s.views.close();
+    }
+  });
+
+  test("the background model is claude's while a bot with no agent would chat with a signed-in claude", async () => {
+    const asked: Record<string, unknown>[] = [];
+    const client = {
+      act: async (_action: string, _target: string, input: { readonly args: Record<string, unknown> }) => {
+        asked.push(input.args);
+        return {};
+      },
+    } as unknown as ClientApi;
+    const s = await setup(
+      { default: { tidyTime: "03:30", runWithoutAsking: true } },
+      "2026-01-01T02:00:00Z",
+      (harness) => ({ backgroundModel: `${harness}-background`, accessLevels: ["ask"] }),
+      { harnesses: ["pi", "claude"], client, signedIn: () => true },
+    );
+    try {
+      note(s.memory, "tea.md", "likes tea\n");
+      s.clock.value = Date.parse("2026-01-01T03:31:00Z");
+      await s.source.poll();
+      expect(asked[0]?.model).toBe("claude-background");
     } finally {
       s.views.close();
     }

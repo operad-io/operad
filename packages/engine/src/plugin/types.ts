@@ -1213,6 +1213,8 @@ export interface ActionEnv {
   readonly efforts?: Readonly<Record<string, HarnessEfforts>> | undefined;
   /** What each loaded harness plugin declares it can do, by plugin name. */
   readonly capabilities?: Readonly<Record<string, HarnessCapabilities>> | undefined;
+  /** As `StandingContext.signedIn`; the kernel always sets it. */
+  readonly signedIn?: ((harness: string) => MaybePromise<boolean | undefined>) | undefined;
   /** Whether a plugin that declares this step is loaded now. */
   readonly stepLoaded?: ((use: string) => boolean) | undefined;
   /**
@@ -1339,7 +1341,7 @@ export interface ActionTypeDefinition {
    * loaded; it is computed each time the action is offered and checked, and
    * replaces `args` (which stays the static form for help).
    */
-  readonly argsFor?: ((object: RunObject, env: ActionEnv) => ActionArgsSchema) | undefined;
+  readonly argsFor?: ((object: RunObject, env: ActionEnv) => MaybePromise<ActionArgsSchema>) | undefined;
   /** The action asks for confirmation before it runs. */
   readonly confirm?: boolean | undefined;
   /**
@@ -1361,6 +1363,12 @@ export interface ActionTypeDefinition {
    * picks it, even when it is the only action offered.
    */
   readonly ends?: boolean | undefined;
+  /**
+   * False when the item of a run waiting on the object never offers the action,
+   * such as one that starts what is already waiting (ADR 0014 D8). The object's
+   * page and a standing item still offer it.
+   */
+  readonly offeredOnWaits?: boolean | undefined;
   /**
    * The object type the action creates (`"chat"`). A client keeps such an action
    * out of the parent's page and offers it where that type is created; it is
@@ -1448,6 +1456,8 @@ export interface ActionContext extends PluginBaseContext {
   readonly missingAgents?: Readonly<Record<string, string>> | undefined;
   /** What each loaded harness plugin declares it can do, by plugin name. */
   readonly capabilities?: Readonly<Record<string, HarnessCapabilities>> | undefined;
+  /** As `StandingContext.signedIn`. */
+  readonly signedIn?: ((harness: string) => MaybePromise<boolean | undefined>) | undefined;
   /** The kernel's runs, when the host supplies them; a plugin can avoid starting a second one. */
   readonly runLookup?: RunLookup | undefined;
   /** Whether a plugin that declares this step is loaded now. */
@@ -1653,6 +1663,12 @@ export interface StandingContext extends PluginBaseContext {
   readonly loaded: readonly string[];
   /** The names of the loaded plugins of kind `harness`. */
   readonly harnesses?: readonly string[] | undefined;
+  /** What a loaded harness plugin declares it can do; undefined when it is not loaded. */
+  readonly harnessCapabilities?: ((harness: string) => HarnessCapabilities | undefined) | undefined;
+  /** The models one loaded harness plugin declares. */
+  readonly harnessModels?: ((harness: string) => HarnessModels | undefined) | undefined;
+  /** The efforts one loaded harness plugin declares. */
+  readonly harnessEfforts?: ((harness: string) => HarnessEfforts | undefined) | undefined;
   /** The kernel's runs, when the host supplies them; a standing item can tell a live run. */
   readonly runLookup?: RunLookup | undefined;
   /**
@@ -1744,6 +1760,10 @@ export interface SourceContext extends PluginBaseContext {
   readonly harnessCapabilities?:
     | ((harness: string) => HarnessCapabilities | undefined)
     | undefined;
+  /** The models one loaded harness plugin declares. */
+  readonly harnessModels?: ((harness: string) => HarnessModels | undefined) | undefined;
+  /** The efforts one loaded harness plugin declares. */
+  readonly harnessEfforts?: ((harness: string) => HarnessEfforts | undefined) | undefined;
   /** The repositories the loaded plugins registered, read when called. */
   readonly repositories?: (() => Promise<readonly SettingsRepository[]>) | undefined;
   /** A loaded harness's `interactiveCommand` under its settings, read when called. */

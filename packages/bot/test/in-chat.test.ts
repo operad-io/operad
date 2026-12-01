@@ -410,6 +410,12 @@ describe("the questions a login asks", () => {
       const provider = await login.asked("Choose a provider");
       expect(provider.object).toBe("bot:default");
       expect(provider.covers).toEqual([`chat:${chat}`]);
+      // A login already waits, so its questions offer no second one; the bot's page still does.
+      expect(provider.actions).not.toContainEqual({ plugin: "bot", action: "login" });
+      expect(provider.actions).toContainEqual({ plugin: "bot", action: "chat" });
+      const page = createViews({ registry: r.registry, store: r.store, onLog: () => undefined });
+      expect((await page.get("bot:default")).actions.map((action) => action.name)).toContain("bot:login");
+      page.close();
 
       // A chat that starts to wait while the login runs gets the next question.
       const late = await r.open("default");
@@ -418,6 +424,7 @@ describe("the questions a login asks", () => {
 
       const key = await login.asked("Give the key");
       expect([...(key.covers ?? [])].sort()).toEqual([`chat:${chat}`, `chat:${late}`].sort());
+      expect(key.actions).not.toContainEqual({ plugin: "bot", action: "login" });
       const seen: unknown[] = [key];
       await login.answer(key, { key: KEY });
       expect(await login.ended).toBe("ended");

@@ -238,6 +238,31 @@ describe("plugin registry", () => {
     expect(logs).toEqual([]);
   });
 
+  test("an action declared off waits is left out of a waiting run's item and kept by a standing item that names it", async () => {
+    const store = new MemoryPluginStore({ root: "/nonexistent" });
+    const make = (offeredOnWaits: unknown): PluginRegistry =>
+      new PluginRegistry(
+        [
+          def({
+            name: "door",
+            objects: [{ name: "door" }],
+            actions: [
+              { name: "knock", on: "door", when: () => true, run: () => undefined },
+              { name: "ring", on: "door", offeredOnWaits: offeredOnWaits as boolean, when: () => true, run: () => undefined },
+            ],
+            standing: () => [{ id: "shut", prompt: "Shut", object: { type: "door", id: "d1" }, actions: ["door:ring"] }],
+          }),
+        ],
+        { home: "/nonexistent", store },
+      );
+    await store.put("door", "d1", {}, "test");
+    const registry = make(false);
+    const waiting = await registry.pending([{ runId: "run-1", object: { type: "door", id: "d1" } }]);
+    expect(waiting[0]?.actions).toEqual([{ plugin: "door", action: "knock" }]);
+    expect((await registry.standing())[0]?.actions).toEqual([{ plugin: "door", action: "ring" }]);
+    expect(() => make("no")).toThrow("offeredOnWaits: must be a boolean");
+  });
+
   test("an action receives the person's actor", async () => {
     const root = await tempRoot();
     const store = new MemoryPluginStore({ root: join(root, "store") });

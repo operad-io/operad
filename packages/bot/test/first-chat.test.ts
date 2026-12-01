@@ -61,15 +61,20 @@ interface Script {
  * A harness that plays the guide: it asks the form and does what the guide says
  * with the answers, with the same command and file an agent would use.
  */
-function agent(script: Script, command: (chat: string, input: string) => Promise<void>) {
+function agent(
+  script: Script,
+  command: (chat: string, input: string) => Promise<void>,
+  name = "agent",
+  signedIn: () => boolean | undefined = () => script.signedIn,
+) {
   return definePlugin({
-    name: "agent",
+    name,
     kind: "harness",
     version: "0.0.0",
     capabilities: { accessLevels: ["plan", "ask", "edits", "full"] },
-    models: { list: ["agent/a"], default: "agent/a" },
-    efforts: { list: [], default: null },
-    signedIn: async () => script.signedIn,
+    models: { list: [`${name}/a`], default: `${name}/a` },
+    efforts: name === "claude" ? { list: ["claude-effort"], default: "claude-effort" } : { list: [], default: null },
+    signedIn: async () => signedIn(),
     steps: [
       {
         name: "agent",
@@ -98,7 +103,8 @@ function agent(script: Script, command: (chat: string, input: string) => Promise
   });
 }
 
-async function world(bots: Record<string, unknown> = {}) {
+/** `piAndClaude`: instead of the one agent, a signed-out `pi` loaded before a signed-in `claude`. */
+async function world(bots: Record<string, unknown> = {}, piAndClaude = false) {
   const root = await mkdtemp(join(tmpdir(), "bot-first-"));
   roots.push(root);
   const home = join(root, "home");
@@ -127,7 +133,10 @@ async function world(bots: Record<string, unknown> = {}) {
   const command = async (chat: string, input: string): Promise<void> => {
     await registry.runCommand(["bot", "setting", "default"], { cwd: root, input, caller: `chat:${chat}` });
   };
-  const registry: PluginRegistry = new PluginRegistry([createChatPlugin(), createBotPlugin(), agent(script, command)], {
+  const agents = piAndClaude
+    ? [agent(script, command, "pi", () => false), agent(script, command, "claude")]
+    : [agent(script, command)];
+  const registry: PluginRegistry = new PluginRegistry([createChatPlugin(), createBotPlugin(), ...agents], {
     home,
     cwd: root,
     store,
@@ -454,6 +463,26 @@ describe("Setup Operad Bot in the first chat (ADR 0030 D18)", () => {
     writeFileSync(w.instructions, "Call me Hai.\n");
     await w.guide().poll();
     expect(await w.chats()).toEqual([]);
+    await w.close();
+  });
+
+  test.each([
+    { name: "no model or effort", bot: {} },
+    { name: "a model claude lists", bot: { model: "claude/a" } },
+    { name: "an effort claude lists", bot: { effort: "claude-effort" } },
+  ])("a bot with no agent and $name opens on a signed-in claude, past a signed-out pi", async ({ bot }) => {
+    const w = await world({ default: bot }, true);
+    const running = await w.registry.startSources({
+      rules: w.source.rules,
+      clock: () => Date.now(),
+      client: w.views,
+      emit: async () => undefined,
+    });
+    // Stopping waits for the look that is under way, the first one here.
+    for (const item of running) await item.handle.stop();
+    const chats = await w.chats();
+    expect(chats.map((chat) => chatData(chat.data).harness)).toEqual(["claude"]);
+    expect(readChat(w.store, chats[0]?.id ?? "").messages[0]?.hidden).toBe(true);
     await w.close();
   });
 

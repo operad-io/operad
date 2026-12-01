@@ -37,6 +37,7 @@ export async function editText(
   try {
     const child = Bun.spawn({
       cmd: ["/bin/sh", "-c", `${editor} "$1"`, "sh", file],
+      env: process.env,
       stdin: "inherit",
       stdout: "inherit",
       stderr: "inherit",

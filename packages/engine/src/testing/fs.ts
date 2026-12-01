@@ -126,7 +126,7 @@ export async function waitForGone(pid: number, timeoutMs = 5000): Promise<void> 
   const deadline = Date.now() + timeoutMs;
   while (alive(pid)) {
     if (Date.now() >= deadline) {
-      const ps = Bun.spawnSync(["ps", "-o", "stat,ppid", "-p", String(pid)]);
+      const ps = Bun.spawnSync(["ps", "-o", "stat,ppid", "-p", String(pid)], { env: process.env });
       throw new Error(
         `pid ${pid} still present after ${timeoutMs} ms; ps -o stat,ppid: ${ps.stdout.toString().trim()}`,
       );

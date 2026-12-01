@@ -49,7 +49,7 @@ With `branch`:
 - While a task holds your folder, a chat on the repository replies read-only and says why. Avoid editing the folder yourself while a task works: it is one shared folder, and nothing tells your changes from the agent's.
 - `concurrency` above 1 is refused with `branch`; the message says which to change.
 
-To move up from `branch` to `worktree`, wait until no task is running or holding the folder, then change `workIn`. To move back, wait until no task is running and no task's folder is left, then set `branch` again. `Setup Dev` does not ask: it keeps the `workIn` the file already sets, writes `branch` when there is none, and says how to switch. The `pool` plugin stays on in both.
+To move up from `branch` to `worktree`, wait until no task is running or holding the folder, then change `workIn`. To move back, wait until no task is running and no task's folder is left, then set `branch` again. `Setup Dev` does not ask: a git folder that has a `dev.json` keeps how it works now (a file that sets no `workIn` works as `worktree`), a folder with no `dev.json` gets `branch`, and it says how to switch. Asking the bot in that chat for the other way, before you approve, changes the proposal. The `pool` plugin stays on in both.
 
 ## A folder without git
 
@@ -698,8 +698,9 @@ The step's results and the model-error rules are in
 ### The `claude` settings
 
 `claude` runs `claude`, Anthropic's coding agent. A new home
-enables it only when `claude` is on `PATH`; enable it later with
-`operad plugin enable claude`.
+enables it only when `claude` is found. Installed later, a running
+`operad serve` enables it by itself, unless `config.json` already names it;
+`operad plugin enable claude` does the same by hand.
 
 Outside a workspace checkout, enabling installs `@operad-io/harness-claude` and
 the Agent SDK client it needs into a Bun project under `~/.operad/plugins`,
