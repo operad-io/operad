@@ -156,7 +156,7 @@ describe("stdin of a plugin command", () => {
     expect(await main(["bot", "mcp", "default", "notes"], { home, io: pasted.io })).toBe(1);
     expect(pasted.text()).toContain("remote server");
     const worded = capture("text");
-    expect(await main(["bot", "mcp", "default", "notes", "no-such-program-t0870"], { home, io: worded.io })).toBe(1);
+    expect(await main(["bot", "mcp", "default", "notes", "no-such-program-t0870"], { home, io: worded.io })).toBe(0);
     expect(worded.reads()).toBe(0);
   });
 

@@ -2172,7 +2172,7 @@ test("a command the model runs through operad's tools knows the chat that operad
   const plugin = join(s.dir, "who.ts");
   writeFileSync(
     plugin,
-    'export default { operadPlugin: 1, name: "who", kind: "domain", version: "0.0.0", commands: [{ name: "ami", args: "", run: (ctx) => `asked by ${ctx.caller ?? "nobody"}` }] };\n',
+    'export default { operadPlugin: 1, name: "who", kind: "domain", version: "0.0.0", commands: [{ name: "ami", args: "", noGrant: true, run: (ctx) => `asked by ${ctx.caller ?? "nobody"}` }] };\n',
   );
   writeFileSync(
     join(home, "config.json"),
