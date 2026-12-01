@@ -181,7 +181,7 @@ describe("the command tool", () => {
       "dev repo list", "dev plan add", "dev task add", "dev reruns",
       "memory search", "memory read", "memory propose",
       "bot skill", "bot mcp", "bot setting", "bot setup-dev", "bot setup-git", "bot setup", "bot schedule",
-      "bot follow-ups",
+      "bot plugin", "bot follow-ups",
       "cron routines list",
     ];
     const kept = [

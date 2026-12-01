@@ -1886,3 +1886,16 @@ the row fields.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0922-M1 | packages/dev/test/fixtures/hold.ts | the ready event ran before the fifo was opened, so a release sent on it was dropped | `the hold fixture > a release written as soon as the hold says it is ready is not lost` |
+## T-0925 — follow-ups of the guide questions in the chat
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0925-M6 | packages/dev/skills/setup/SKILL.md | the guide asked which way to work again (the T-0873-M14 row names the test's old name) | `the Setup Dev page > the guide does not ask which way to work, keeps today's way and passes on a requested one` |
+
+## T-0925 — follow-ups (2)
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0925-M7 | packages/dev/src/gate.ts | the reviewer was not told it cannot ask a person | `dev/review > a reviewer gets a task's profile: the default's denies, not its asks` (`packages/dev/test/heavy/gate.test.ts`) |
+| T-0925-M8 | packages/dev/src/index.ts | `testHost` lost its personOnly mark | `the test host is personOnly` |
+| T-0925-M9 | packages/dev/skills/setup/SKILL.md | the commit check went back to `git status --porcelain .operad/dev.json`, so an ignored, staged-only or uncommitted file passes | `how a setup guide talks to the person > dev/skills/setup/SKILL.md checks the commit` |

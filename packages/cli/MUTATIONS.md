@@ -837,3 +837,16 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 |---|---|---|---|
 | T-0890-M22 | packages/cli/src/stand-in/terminal/plugin.ts | terminals that are not installed named `operad` commands again | `the check of terminals whose package is not installed > says to turn the plugin on again and names no operad command` |
 | T-0890-M23 | packages/cli/src/main.ts | `serve` did not look for a stand-in's package after its start, so one that arrived with `config.json` unchanged loaded at no reload | `serve while it installs the terminal package > reloads once an approved turn-on-again has installed the package, with config.json as it was` |
+
+## T-0925 — follow-ups of the guide questions in the chat
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0925-M1 | packages/cli/src/after-start.ts | a guide-only stand-in was not awaited, so installing the package reloaded nothing | `include a plugin whose stand-in is a guide alone` |
+
+## T-0925 — follow-ups (2)
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0925-M2 | packages/cli/src/after-start.ts | an arrival was counted while another process held the install lock | `count an arrival only after another process's install lock is released` |
+| T-0925-M3 | packages/cli/src/after-start.ts | the single-package arrival check ignored another process's install lock | `count an arrival only after another process's install lock is released` |

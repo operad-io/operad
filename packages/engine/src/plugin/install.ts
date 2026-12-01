@@ -11,7 +11,7 @@
 
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { withLockFile } from "../platform/file-lock.ts";
+import { lockHeldByLiveHolder, withLockFile } from "../platform/file-lock.ts";
 import { waitForChange } from "../platform/watch.ts";
 import { isMissingFile, isRecord } from "../util.ts";
 
@@ -359,6 +359,16 @@ export interface EnsureInstalledOptions {
   readonly forgetOnFailure?: boolean | undefined;
 }
 
+/** The lock file that makes the home's installs in every process take turns. */
+function installLockPath(home: string): string {
+  return join(pluginProjectPath(home), ".install.lock");
+}
+
+/** True while another process is still installing into this home. */
+export function installLockHeld(home: string): boolean {
+  return lockHeldByLiveHolder(installLockPath(home));
+}
+
 /** How long an install waits for another one in the same home to end. */
 const INSTALL_LOCK_TIMEOUT_MS = 15 * 60_000;
 
@@ -374,7 +384,7 @@ async function changingProject<T>(
   work: () => Promise<T>,
   options: { readonly onProgress?: InstallProgress | undefined; readonly signal?: AbortSignal | undefined } = {},
 ): Promise<T> {
-  const lock = join(pluginProjectPath(home), ".install.lock");
+  const lock = installLockPath(home);
   let told = false;
   return await withLockFile(lock, work, {
     label: "plugin install",

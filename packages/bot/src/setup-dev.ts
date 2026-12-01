@@ -154,16 +154,29 @@ function presentWorkIn(text: string | null): WorkIn | undefined {
  * (ADR 0039 D2), with `dev`'s own line. Which worker to drop is the person's
  * choice, so the counts are not changed here.
  */
+/**
+ * Refuses a `branch` file `dev` would refuse for running more than one task
+ * (ADR 0039 D2). A text with another invalid field must not hide this check, so
+ * when full validation stops elsewhere, the branch's own fields are checked.
+ */
 function refuseManyInBranch(settings: Readonly<Record<string, unknown>>): void {
-  try {
-    validateDevSettings(settings);
-  } catch (error) {
-    // `dev` names `workIn` for this refusal; what else it finds is shown by its own pending item.
-    if (error instanceof DevError && error.field === "workIn") {
-      throw new BotError(`setup-dev: ${error.message}`);
+  const check = (value: Readonly<Record<string, unknown>>): DevError | undefined => {
+    try {
+      validateDevSettings(value);
+      return undefined;
+    } catch (error) {
+      if (error instanceof DevError && error.field === "workIn") throw new BotError(`setup-dev: ${error.message}`);
+      if (!(error instanceof DevError)) throw error;
+      return error;
     }
-    if (!(error instanceof DevError)) throw error;
+  };
+  const found = check(settings);
+  if (found === undefined) return;
+  const branchFields: Record<string, unknown> = { workIn: "branch" };
+  for (const key of ["concurrency", "worker", "workers"]) {
+    if (settings[key] !== undefined) branchFields[key] = settings[key];
   }
+  check(branchFields);
 }
 
 /** Proposes Setup Dev for a repository; nothing is turned on or written. */
@@ -204,12 +217,13 @@ export async function proposeDev(
   if (noRepository && requested === "worktree") {
     throw new BotError(`setup-dev: "${repo}" has no git, so work can only happen in the folder itself`);
   }
-  // The folder keeps the way it works today, whatever the text says, unless the person asked to change it.
-  const workIn = noRepository ? "branch" : (requested ?? presentWorkIn(before));
-  if (workIn !== undefined) parsed.workIn = workIn;
+  // A git folder with a dev.json keeps the way it works today, whatever the text says; one that sets none works in separate folders. Only a folder with no dev.json, and one without git, works in a branch. The person's request replaces all of that.
+  const fileWay: WorkIn = before === null ? "branch" : (presentWorkIn(before) ?? "worktree");
+  const workIn = noRepository ? "branch" : (requested ?? fileWay);
+  parsed.workIn = workIn;
   // `branch` runs one task at a time (ADR 0039 D2).
-  if (noRepository || requested === "branch") delete parsed.concurrency;
-  if (requested === "branch") refuseManyInBranch(parsed);
+  if (workIn === "branch") delete parsed.concurrency;
+  if (workIn === "branch") refuseManyInBranch(parsed);
   return makeProposal({
     repo,
     json: `${JSON.stringify(parsed, null, 2)}\n`,

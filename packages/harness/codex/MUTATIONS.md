@@ -264,3 +264,16 @@ recorded. The root [MUTATIONS.md](../../../MUTATIONS.md) explains the format and
 |---|---|---|---|
 | T-0873-M4 | packages/harness/codex/skills/setup/SKILL.md | the guide no longer checked again after Done | `how a setup guide talks to the person > harness/codex/skills/setup/SKILL.md offers Done and rechecks` |
 | T-0873-M7 | packages/harness/codex/skills/setup/SKILL.md | the guide sent the person to operad's settings for the command setting | `how a setup guide talks to the person > harness/codex/skills/setup/SKILL.md has the person change the command setting in the file` |
+
+## T-0925 — follow-ups of the guide questions in the chat
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0925-M1 | packages/harness/codex/src/log.ts | a refused request for input paused the stall timer | `a refused request for input does not pause the stall timer` |
+| T-0925-M2 | packages/harness/codex/src/index.ts | an answer was keyed by the form's trimmed id, not codex's own | `an answer reaches codex under its own id, not the form's trimmed one` |
+
+## T-0925 — follow-ups of the guide questions in the chat
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0925-M3 | packages/harness/codex/src/index.ts | a caller that cannot wait still got `askForm` | `a caller that cannot wait is offered no form` (`packages/harness/codex/test/ask-form.test.ts`) |

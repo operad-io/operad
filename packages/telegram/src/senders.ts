@@ -33,6 +33,16 @@ export async function recordSender(store: ObjectStore, from: TelegramUser, at: n
   );
 }
 
+/** Removes every sender kept for the bot a token was replaced for. */
+export async function clearSenders(store: ObjectStore): Promise<void> {
+  let cursor: string | undefined;
+  do {
+    const page = await store.list(SENDER_TYPE, { ...(cursor === undefined ? {} : { cursor }) });
+    for (const object of page.objects) await store.remove(SENDER_TYPE, object.id);
+    cursor = page.next;
+  } while (cursor !== undefined);
+}
+
 async function newestSenders(store: ObjectStore): Promise<readonly StoredObject[]> {
   const found: StoredObject[] = [];
   let cursor: string | undefined;

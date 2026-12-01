@@ -285,3 +285,10 @@ All fail in `packages/mcp/test/web-proxy.test.ts`.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0927-M9 | packages/mcp/src/channel.ts | the channel read an active run's whole history on every change | `the channel's sources > a later change reads only the run facts newer than the step it last saw` (`packages/mcp/test/channel.test.ts`) |
+
+## T-0925 — follow-ups of the guide questions in the chat
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0925-M1 | packages/mcp/src/server.ts | the in-process tools did not read config.json again | `the tools read config.json again when it changes` (`packages/mcp/test/command-help.test.ts`) |
+| T-0925-M2 | packages/mcp/src/server.ts | the stdio server did not read config.json again | `the stdio server reads config.json again when it changes` (`packages/mcp/test/command-help.test.ts`) |

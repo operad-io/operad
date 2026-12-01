@@ -111,6 +111,23 @@ describe("/new", () => {
     const briefing = (call: { params: Record<string, unknown> }): boolean =>
       String(call.params.prompt).includes("Write a short brief");
 
+    test("the hidden brief call cannot ask a person", async () => {
+      let briefForms: boolean | undefined;
+      const r = await rig((ctx, call) => {
+        if (briefing(call)) {
+          briefForms = ctx.forms;
+          return { result: "done", data: { finalMessage: "BRIEF" } };
+        }
+        return reply("ok", "s-1");
+      });
+      const chat = await r.chat();
+      await r.say(chat, "one");
+      await r.round(chat);
+      await command(r, chat, "/new add the export command");
+      await r.round(chat);
+      expect(briefForms).toBe(false);
+    });
+
     test("one call builds the brief from the old session; the new session starts with it; the cost is recorded", async () => {
       const r = await rig((_ctx, call) =>
         briefing(call)

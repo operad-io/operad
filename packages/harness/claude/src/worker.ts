@@ -45,6 +45,7 @@ import {
   toolOutputLines,
   askQuestions,
   answerFor,
+  holdsSecretValue,
   answerText,
   isSkipped,
   type GivenSkill,
@@ -1133,8 +1134,7 @@ class ClaudeSession {
     if (io.askForm === undefined) {
       return { behavior: "deny", message: "this host cannot put a question to a person" };
     }
-    const shown = JSON.stringify(questions);
-    if (this.secrets.some((secret) => secret.length > 0 && shown.includes(secret))) {
+    if (holdsSecretValue(raw, this.secrets)) {
       return { behavior: "deny", message: "the question holds a secret value, so nobody is asked about it" };
     }
     let got;
@@ -1208,8 +1208,7 @@ class ClaudeSession {
     if (io.askForm === undefined) {
       return { behavior: "deny", message: "this host cannot put a plan to a person" };
     }
-    const shown = JSON.stringify(review);
-    if (this.secrets.some((secret) => secret.length > 0 && shown.includes(secret))) {
+    if (holdsSecretValue(review, this.secrets)) {
       return { behavior: "deny", message: "the plan holds a secret value, so nobody is asked about it" };
     }
     let got;

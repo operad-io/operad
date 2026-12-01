@@ -329,6 +329,30 @@ describe("plugin registry", () => {
     });
   });
 
+  test("passes the caller's forms flag to a nested step", async () => {
+    const root = await tempRoot();
+    const two = definePlugin({
+      name: "two",
+      kind: "domain",
+      version: "0.0.1",
+      steps: [
+        {
+          name: "outer",
+          calls: ["two/inner"],
+          results: ["done"],
+          run: (ctx) => {
+            if (ctx.runStep === undefined) throw new Error("no runStep");
+            return ctx.runStep("two/inner", null, { runId: ctx.runId, forms: false });
+          },
+        },
+        { name: "inner", results: ["done"], run: (ctx) => ({ result: "done", data: { forms: ctx.forms } }) },
+      ],
+    });
+    const registry = new PluginRegistry([two], { storeRoot: join(root, "store") });
+    const outcome = await registry.runStep("two/outer", null, { runId: "run-1" });
+    expect(outcome.data?.forms).toBe(false);
+  });
+
   test("passes the cancel signal to a step", async () => {
     const root = await tempRoot();
     const registry = new PluginRegistry([notes], {

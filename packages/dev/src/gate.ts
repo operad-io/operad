@@ -1504,7 +1504,8 @@ async function callReviewerOnce(
           : { stallSecs: limits.stallSecs }),
         resultPath: reportPath,
       },
-      stepOptions(ctx, gatePath),
+      // A reviewer run has no step that can wait for a person.
+      { ...stepOptions(ctx, gatePath), forms: false },
     );
   } catch (error) {
     thrown = messageOf(error);
