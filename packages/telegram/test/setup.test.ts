@@ -10,6 +10,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createBotPlugin } from "@operad-io/bot";
 import { CHAT_TYPE, allMessages } from "@operad-io/chat";
 import { Runner, Secret, type SetupGuide } from "@operad-io/engine";
 import {
@@ -20,6 +21,7 @@ import {
   createBotApi,
   createTelegramPlugin,
   readOffset,
+  sendConnectRequests,
   writeOffset,
   type BotApi,
   type GetUpdatesRequest,
@@ -208,6 +210,34 @@ function filesHolding(folder: string, text: string): string[] {
 }
 
 describe("Setup Telegram", () => {
+  test("every command the guide has the agent call is declared open to agents", () => {
+    const open = (commands: readonly object[] | undefined): string[] =>
+      (commands ?? []).flatMap((command) =>
+        "agentMayRun" in command && command.agentMayRun === true && "name" in command ? [String(command.name)] : [],
+      );
+    expect(open(createTelegramPlugin().commands)).toEqual(["connect", "senders"]);
+    expect(open(createBotPlugin().commands)).toContain("telegram-user");
+  });
+
+  test("a request made while the one before is being sent is sent too", async () => {
+    const s = await setup();
+    await s.command("telegram", "connect");
+    const keys: string[] = [];
+    const ctx = {
+      store: s.w.store,
+      emit: async (event: { readonly key: string }) => {
+        keys.push(event.key);
+        if (keys.length === 1) await s.command("telegram", "connect");
+      },
+    };
+    await sendConnectRequests(ctx);
+    await sendConnectRequests(ctx);
+    await sendConnectRequests(ctx);
+    expect(new Set(keys).size).toBe(2);
+    expect(keys).toHaveLength(2);
+    await s.w.close();
+  });
+
   test("the plugin has a guide, and its check names the token and the users", async () => {
     const s = await setup();
     const guide = await s.guide();

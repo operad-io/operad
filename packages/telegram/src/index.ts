@@ -146,8 +146,9 @@ export function createTelegramPlugin(options: TelegramPluginOptions = {}) {
     ],
     waitCovers: connectWaitCovers,
     commands: [
-      { name: "connect", args: "", run: runConnect },
-      { name: "senders", args: "", run: runSenders },
+      // Both are for a bot's agent: one only asks the person, the other only reads.
+      { name: "connect", args: "", agentMayRun: true, run: runConnect },
+      { name: "senders", args: "", agentMayRun: true, run: runSenders },
     ],
     actions: [pendingCommandAction(() => pendingSender)],
     async check(ctx) {

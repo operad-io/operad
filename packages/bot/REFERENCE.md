@@ -352,3 +352,10 @@ An entry (`id`, `chat`, `at`, `text`, `setAt`) is stored on its bot object
 (`followUps`); `bot:follow-up-cancel` (`id`) removes one. The bot's source sends
 a due one into its chat with the event source `bot`, after removing it, and adds
 a lateness line when it is a minute or more late.
+
+## `bot telegram-user <bot> <user id>`
+
+A command for a bot's agent in Setup Telegram: it proposes adding the account to
+`telegram.users`. Only an account the `telegram` plugin saw write to the bot is
+taken, and the review shows the names kept for it. Nothing changes until a
+person approves it.

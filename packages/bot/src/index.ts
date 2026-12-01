@@ -928,6 +928,8 @@ export function createBotPlugin() {
       {
         name: "telegram-user",
         args: "<bot> <user id>",
+        // A proposal: nothing changes until the person approves it.
+        agentMayRun: true,
         run: runTelegramUser,
       },
       {

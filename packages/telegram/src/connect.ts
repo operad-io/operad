@@ -77,7 +77,9 @@ export async function sendConnectRequests(ctx: Pick<SourceContext, "store" | "em
         object: `${CONNECT_TYPE}:${object.id}`,
         summary: "connect a Telegram bot",
       });
-      await ctx.store.put(CONNECT_TYPE, object.id, { ...object.data, sent: request }, "source:telegram/connect");
+      // A newer request may have been written meanwhile; it stays unsent.
+      const current = (await ctx.store.get(CONNECT_TYPE, object.id))?.data ?? object.data;
+      await ctx.store.put(CONNECT_TYPE, object.id, { ...current, sent: request }, "source:telegram/connect");
     }
     cursor = page.next;
   } while (cursor !== undefined);
