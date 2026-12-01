@@ -102,6 +102,8 @@ async function advanceScan(
   log: LogBackend,
   runId: string,
   scan: RunScan,
+  /** The snapshot the caller reads: facts after it belong to a later run list. */
+  upTo?: number,
 ): Promise<void> {
   const after = scan.lastSeq;
   let state = scan.state;
@@ -110,6 +112,7 @@ async function advanceScan(
   for await (const fact of log.read(runId, { after })) {
     // A backend that ignores `after` must not evolve the same fact twice.
     if (fact.seq <= after) continue;
+    if (upTo !== undefined && fact.seq > upTo) break;
     state = evolve(state, fact);
     lastSeq = fact.seq;
     if (
@@ -162,9 +165,11 @@ async function advanceOnce(
   log: LogBackend,
   runId: string,
   scan: RunScan,
+  /** The snapshot the caller reads; absent reads whatever is there now. */
+  upTo?: number,
 ): Promise<void> {
   while (scan.updating !== undefined) await scan.updating;
-  const work = advanceScan(log, runId, scan);
+  const work = advanceScan(log, runId, scan, upTo);
   scan.updating = work;
   try {
     await work;
@@ -186,7 +191,12 @@ async function scanRun(
     // read that was in flight when this call began.
     await advanceOnce(log, runId, scan);
   } else {
-    while (scan.lastSeq < lastSeq) await advanceOnce(log, runId, scan);
+    while (scan.lastSeq < lastSeq) {
+      const before = scan.lastSeq;
+      await advanceOnce(log, runId, scan, lastSeq);
+      // The run holds no fact between the kept scan and the target.
+      if (scan.lastSeq === before) break;
+    }
   }
   return { entries: entriesOf(scan), lastSeq: scan.lastSeq };
 }

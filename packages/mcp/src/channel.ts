@@ -464,11 +464,6 @@ class ClaudeChannel implements ChannelHandle {
     try {
       const key = `${object.type}:${object.id}`;
       const runs = await this.log.runs({ active: true });
-      // A run that is no longer active needs no kept read.
-      const active = new Set(runs.map((run) => run.runId));
-      for (const runId of this.runSteps.keys()) {
-        if (!active.has(runId)) this.runSteps.delete(runId);
-      }
       // An object can have active runs of several flows: report the run with
       // the latest fact, which is the one that changed the object just now.
       let step: string | undefined;

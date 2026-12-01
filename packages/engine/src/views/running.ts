@@ -76,6 +76,8 @@ async function advanceRun(
   log: LogBackend,
   runId: string,
   kept: RunRead,
+  /** The snapshot the caller reads: facts after it belong to a later run list. */
+  upTo: number,
 ): Promise<void> {
   const after = kept.lastSeq;
   let state = kept.state;
@@ -86,6 +88,7 @@ async function advanceRun(
   for await (const fact of log.read(runId, { after })) {
     // A backend that ignores `after` must not evolve the same fact twice.
     if (fact.seq <= after) continue;
+    if (fact.seq > upTo) break;
     state = evolve(state, fact);
     lastSeq = fact.seq;
     // A new step, or a new request for the step (a retry or a recovery),
@@ -134,13 +137,16 @@ async function readRun(
       await kept.updating;
       continue;
     }
-    const work = advanceRun(log, runId, kept);
+    const before = kept.lastSeq;
+    const work = advanceRun(log, runId, kept, lastSeq);
     kept.updating = work;
     try {
       await work;
     } finally {
       if (kept.updating === work) kept.updating = undefined;
     }
+    // The run holds no fact between the kept read and the target.
+    if (kept.lastSeq === before) break;
   }
   const queuedSince =
     kept.queues.size === 0 ? null : Math.min(...kept.queues.values());

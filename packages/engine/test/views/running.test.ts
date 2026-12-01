@@ -612,6 +612,88 @@ describe("a view of an active run reads its history once", () => {
     expect(item?.step).toBe("a");
     expect(item?.queued).toBeNull();
   });
+
+  test("a queue newer than the run list is not paired with an older step", async () => {
+    seq = new Map();
+    const e = await env();
+    now = 1_000_000;
+    const run = await e.log.startRun("flow", "item:one");
+    await add(e.log, run.runId, [enter("a"), request("a", "a:1")]);
+    const snapshot = await e.log.runs({ active: true });
+    // The queue is written after the run list was read, before the scan runs.
+    await add(e.log, run.runId, [
+      request("b", "b:1"),
+      { kind: "step_queued", payload: { step: "b", effectId: "b:1", key: "k", concurrent: 1 } },
+    ]);
+    const stale = new Proxy(e.log, {
+      get(target, key, receiver) {
+        if (key === "runs") {
+          return async (options?: Parameters<LogBackend["runs"]>[0]) =>
+            options?.active === true ? snapshot : target.runs(options);
+        }
+        const value: unknown = Reflect.get(target, key, receiver);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    }) as LogBackend;
+
+    const [item] = await listRunning(stale, () => now);
+    expect(item?.step).toBe("a");
+    expect(item?.queued).toBeNull();
+  });
+
+  test("a queued step and its step time come from one snapshot", async () => {
+    seq = new Map();
+    const e = await env();
+    now = 1_000_000;
+    const run = await e.log.startRun("flow", "item:one");
+    await add(e.log, run.runId, [enter("a"), request("a", "a:1")]);
+    await add(e.log, run.runId, [
+      request("b", "b:1"),
+      { kind: "step_queued", payload: { step: "b", effectId: "b:1", key: "k", concurrent: 1 } },
+    ]);
+    const snapshot = await e.log.runs({ active: true });
+    const from = snapshot[0]?.lastSeq;
+    if (from === undefined) throw new Error("the run is gone");
+
+    // The first read is the limit scan. It ends, then the place is granted,
+    // before the running view reads the step.
+    let granted = false;
+    const interleaved = new Proxy(e.log, {
+      get(target, key, receiver) {
+        if (key === "runs") {
+          return async (options?: Parameters<LogBackend["runs"]>[0]) =>
+            options?.active === true ? snapshot : target.runs(options);
+        }
+        if (key === "read") {
+          return (runId: string, options?: Parameters<LogBackend["read"]>[1]) => {
+            const inner = target.read(runId, options);
+            return (async function* () {
+              for await (const fact of inner) yield fact;
+              if (!granted) {
+                granted = true;
+                await target.append(runId, from, [
+                  { kind: "step_slot", payload: { effectId: "b:1", key: "k" }, cause: "test" },
+                ]);
+              }
+            })();
+          };
+        }
+        const value: unknown = Reflect.get(target, key, receiver);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    }) as LogBackend;
+
+    const [item] = await listRunning(interleaved, () => now);
+    expect(granted).toBe(true);
+    expect(item?.queued).toEqual({ key: "k", ahead: 0 });
+    expect(item?.stepStartedAt).toBeNull();
+    expect(item?.stepElapsedMs).toBe(0);
+
+    // A later request sees the grant in both halves: not queued, step timed.
+    const [later] = await listRunning(e.log, () => now);
+    expect(later?.queued).toBeNull();
+    expect(later?.stepStartedAt).not.toBeNull();
+  });
 });
 
 describe("a view's run times read only the run it names", () => {
@@ -634,11 +716,14 @@ describe("a view's run times read only the run it names", () => {
           },
           async load(ctx, object) {
             const runId = object.data.runId;
-            const times =
-              typeof runId === "string" && ctx.runTimes !== undefined
-                ? await ctx.runTimes(runId)
-                : undefined;
-            return { markdown: (times?.segments ?? []).map((item) => item.step).join(",") };
+            if (typeof runId !== "string" || ctx.runTimes === undefined) {
+              return { markdown: "" };
+            }
+            // A view may ask twice; the run's history is still read once.
+            const first = await ctx.runTimes(runId);
+            const second = await ctx.runTimes(runId);
+            const steps = (first?.segments ?? []).map((item) => item.step).join(",");
+            return { markdown: `${steps}|${(second?.segments ?? []).length}` };
           },
         },
       },
@@ -650,12 +735,19 @@ describe("a view's run times read only the run it names", () => {
     store.put("job", "one", { title: "One", runId: run.runId }, "seed");
 
     let unfiltered = 0;
+    let reads = 0;
     const counted = new Proxy(log, {
       get(target, key, receiver) {
         if (key === "runs") {
           return async (options?: Parameters<LogBackend["runs"]>[0]) => {
             if (options === undefined) unfiltered += 1;
             return target.runs(options);
+          };
+        }
+        if (key === "read") {
+          return (runId: string, options?: Parameters<LogBackend["read"]>[1]) => {
+            reads += 1;
+            return target.read(runId, options);
           };
         }
         const value: unknown = Reflect.get(target, key, receiver);
@@ -666,8 +758,9 @@ describe("a view's run times read only the run it names", () => {
     opened.push(views);
     try {
       const section = await views.section("job:one", "main");
-      expect(section.markdown).toBe("work");
+      expect(section.markdown).toBe("work|1");
       expect(unfiltered).toBe(0);
+      expect(reads).toBe(1);
     } finally {
       views.close();
       opened.splice(opened.indexOf(views), 1);
