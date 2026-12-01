@@ -115,8 +115,8 @@ export const BOT_SETTINGS: ActionArgsSchema = {
             type: "boolean",
             title: "Run without asking",
             description:
-              "不询问直接运行. When on, the nightly memory tidy runs without a pending card; off, it waits for Run or Skip. Off by default.",
-            default: false,
+              "不询问直接运行. When on, the nightly memory tidy runs without a pending card; off, it waits for Run or Skip. On by default.",
+            default: true,
           },
           backgroundModel: {
             type: "string",

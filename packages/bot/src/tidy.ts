@@ -781,7 +781,8 @@ export class BotTidySource {
     }
     const latest = latestTidyMinute(settings, now);
     if (latest <= data.plannedAt) return;
-    if (settings.runWithoutAsking === true) {
+    // Unset means on: a new user leaves the asking card unanswered.
+    if (settings.runWithoutAsking !== false) {
       // A reply is being written: try again on the next tick, without moving the
       // planned time past a night that has not run, and without checking its work.
       if (await botChatReplying(this.ctx.store, bot, this.ctx.runs)) return;
