@@ -22,6 +22,7 @@ import {
 } from "@operad-io/engine";
 import type { CodeFingerprint, CodeRoot } from "@operad-io/engine";
 import {
+  hiddenWindowOptions,
   requestNames,
   systemClock,
   watchServeStopRequest,
@@ -226,6 +227,7 @@ export async function probeLoad(
         stdin: "ignore",
         stdout: "pipe",
         stderr: "pipe",
+        ...hiddenWindowOptions(),
       });
     } catch (error) {
       if (there && programExists(cmd[0], home)) throw error;
@@ -408,6 +410,11 @@ export interface SupervisedChild {
   kill(signal: NodeJS.Signals): void;
 }
 
+export interface SupervisorSignals {
+  on(signal: NodeJS.Signals, listener: () => void): unknown;
+  removeListener(signal: NodeJS.Signals, listener: () => void): unknown;
+}
+
 export interface SuperviseServeOptions {
   /** The home whose stop request file the supervisor watches. */
   readonly home?: string | undefined;
@@ -415,6 +422,8 @@ export interface SuperviseServeOptions {
   readonly platform?: NodeJS.Platform | undefined;
   readonly spawn?: ((env: NodeJS.ProcessEnv) => SupervisedChild) | undefined;
   readonly watchStopRequest?: typeof watchServeStopRequest | undefined;
+  /** The signal handlers; a test supplies its own. */
+  readonly signals?: SupervisorSignals | undefined;
 }
 
 /**
@@ -433,21 +442,24 @@ export async function superviseServe(
   let stopping: NodeJS.Signals | undefined;
   let requested = false;
   let child: SupervisedChild | undefined;
+  const platform = options.platform ?? process.platform;
+  const signals = options.signals ?? process;
   const pass = (signal: NodeJS.Signals) => (): void => {
     stopping = signal;
-    child?.kill(signal);
+    // On Windows the console reaches the child itself, and a kill would end
+    // it at once without its handlers (ADR 0041 D11).
+    if (platform !== "win32") child?.kill(signal);
   };
   const interrupt = pass("SIGINT");
   const terminate = pass("SIGTERM");
   const attach = (): void => {
-    process.on("SIGINT", interrupt);
-    process.on("SIGTERM", terminate);
+    signals.on("SIGINT", interrupt);
+    signals.on("SIGTERM", terminate);
   };
   const detach = (): void => {
-    process.removeListener("SIGINT", interrupt);
-    process.removeListener("SIGTERM", terminate);
+    signals.removeListener("SIGINT", interrupt);
+    signals.removeListener("SIGTERM", terminate);
   };
-  const platform = options.platform ?? process.platform;
   const releaseRequest =
     platform === "win32" && options.home !== undefined
       ? (options.watchStopRequest ?? watchServeStopRequest)(options.home, (pids) => {
@@ -466,6 +478,7 @@ export async function superviseServe(
         stdin: "inherit",
         stdout: "inherit",
         stderr: "inherit",
+        ...hiddenWindowOptions(platform),
       }));
   attach();
   try {

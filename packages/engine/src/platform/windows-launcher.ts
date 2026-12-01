@@ -16,6 +16,7 @@ import { constants as osConstants } from "node:os";
 import {
   ignoreConsoleEvents,
   realJobKernel,
+  restoreConsoleEvents,
   type JobKernel,
 } from "./job-object.ts";
 
@@ -117,6 +118,9 @@ function run(args: LauncherArgs, writeControl: (line: string) => void): void {
   if (args.mode === "plain") {
     const [program, ...rest] = args.payload;
     if (program === undefined) throw new Error("the launcher has no program");
+    // The ignore attribute is inherited: restore it for the program, which
+    // must see the console's Ctrl+C as it would without a launcher.
+    restoreConsoleEvents();
     const child = spawn(program, rest, {
       stdio: ["inherit", "inherit", "inherit"],
       windowsHide: true,

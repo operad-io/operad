@@ -12,6 +12,7 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { lockHeldByLiveHolder, withLockFile } from "../platform/file-lock.ts";
+import { hiddenWindowOptions } from "../platform/detached.ts";
 import { waitForChange } from "../platform/watch.ts";
 import { isMissingFile, isRecord } from "../util.ts";
 
@@ -242,6 +243,7 @@ async function runWithBun(
     stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",
+    ...hiddenWindowOptions(),
   });
   const stdout: string[] = [];
   const stderr: string[] = [];

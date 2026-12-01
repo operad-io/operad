@@ -284,6 +284,17 @@ export function ignoreConsoleEvents(options: IgnoreConsoleOptions = {}): void {
   }
 }
 
+/**
+ * Stops ignoring the console's events before a plain launcher starts the
+ * program: Windows passes the ignore attribute to the child, so a terminal's
+ * program would never see Ctrl+C otherwise. The launcher's JS listeners stay,
+ * so Ctrl+C still does not end the launcher before the program.
+ */
+export function restoreConsoleEvents(options: IgnoreConsoleOptions = {}): void {
+  const symbols = options.symbols ?? loadSymbols();
+  symbols.SetConsoleCtrlHandler(null, 0);
+}
+
 /** A name no other tree shares: another process of this user may open it. */
 export function newJobName(): string {
   return `Global\\operad-${randomBytes(16).toString("hex")}`;

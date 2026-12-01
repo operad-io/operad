@@ -5,7 +5,12 @@
  * before an empty answer is believed.
  */
 
-import { findGit, GIT_NOT_INSTALLED, realGitFinderHost } from "@operad-io/engine/platform";
+import {
+  findGit,
+  GIT_NOT_INSTALLED,
+  hiddenWindowOptions,
+  realGitFinderHost,
+} from "@operad-io/engine/platform";
 
 export interface GitResult {
   readonly ok: boolean;
@@ -110,6 +115,7 @@ function runOnce(cwd: string, args: readonly string[], options: GitOptions): Git
     env,
     timeout: options.timeoutMs ?? GIT_TIMEOUT_MS,
     killSignal: "SIGKILL",
+    ...hiddenWindowOptions(),
   });
   if (result.exitedDueToTimeout === true) {
     throw new GitTimeoutError(cwd, args, Date.now() - started);

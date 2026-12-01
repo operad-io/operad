@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { RELOAD_EXIT, superviseServe, type SupervisedChild } from "../src/code-reload.ts";
+import {
+  RELOAD_EXIT,
+  superviseServe,
+  type SupervisedChild,
+  type SupervisorSignals,
+} from "../src/code-reload.ts";
 
 function deferred(): { promise: Promise<number>; resolve: (code: number) => void } {
   let resolve: (code: number) => void = () => undefined;
@@ -76,6 +81,38 @@ describe("a supervisor and the stop request file", () => {
     second.resolve(0);
     expect(await result).toBe(0);
     expect(spawned).toBe(2);
+  });
+
+  test("a signal on Windows stops the supervisor without killing its child", async () => {
+    const child = deferred();
+    let killed = 0;
+    const handlers = new Map<NodeJS.Signals, () => void>();
+    const signals: SupervisorSignals = {
+      on: (signal, listener) => {
+        handlers.set(signal, listener);
+      },
+      removeListener: (signal) => {
+        handlers.delete(signal);
+      },
+    };
+    const result = superviseServe(
+      undefined,
+      () => undefined,
+      {
+        platform: "win32",
+        signals,
+        spawn: (): SupervisedChild => ({
+          exited: child.promise,
+          kill: () => {
+            killed += 1;
+          },
+        }),
+      },
+    );
+    handlers.get("SIGTERM")?.();
+    child.resolve(0);
+    expect(await result).toBe(0);
+    expect(killed).toBe(0);
   });
 
   test("a request that arrived before the first serve starts starts none", async () => {

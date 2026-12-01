@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeHome, cleanupTempRoots } from "@operad-io/engine/testing";
 import {
@@ -7,7 +7,11 @@ import {
   readServeStopRequest,
   serveStopRequestPath,
 } from "@operad-io/engine/platform";
-import { recordSupervisor, serveStop } from "../src/serve-stop.ts";
+import {
+  recordReloadSupervisor,
+  recordSupervisor,
+  serveStop,
+} from "../src/serve-stop.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -18,6 +22,23 @@ function writeLock(home: string, pid: number): void {
 async function makeStopHome(): Promise<string> {
   return (await makeHome()).home;
 }
+
+describe("a serve about to supervise its reload", () => {
+  test("records itself before the lock is released, but only when it reloads", async () => {
+    const home = await makeStopHome();
+    recordReloadSupervisor(home, false, "reload", 4321);
+    expect(JSON.parse(readFileSync(join(home, "serve-supervisor.json"), "utf8"))).toEqual({
+      pid: 4321,
+    });
+
+    rmSync(join(home, "serve-supervisor.json"), { force: true });
+    recordReloadSupervisor(home, false, "stopped", 4321);
+    expect(existsSync(join(home, "serve-supervisor.json"))).toBe(false);
+
+    recordReloadSupervisor(home, true, "reload", 4321);
+    expect(existsSync(join(home, "serve-supervisor.json"))).toBe(false);
+  });
+});
 
 describe("operad serve stop on Windows", () => {
   test("no pipe answers: no serve runs, and no request is written", async () => {

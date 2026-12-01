@@ -10,6 +10,7 @@ import { createInterface, type Interface } from "node:readline";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { hiddenWindowOptions } from "@operad-io/engine/platform";
 import { chatgptLoginCommand } from "./pi-install.ts";
 import {
   isRecord,
@@ -112,6 +113,7 @@ class LoginChild {
       // diagnostics. An extra pipe is what Bun closes twice (AGENTS.md).
       stdio: ["pipe", "pipe", "pipe"],
       env: process.env,
+      ...hiddenWindowOptions(),
     });
     return new LoginChild(child, now, deadline);
   }

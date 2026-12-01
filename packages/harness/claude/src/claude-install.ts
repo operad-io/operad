@@ -7,7 +7,7 @@
 
 import { realpathSync } from "node:fs";
 import { realpath } from "node:fs/promises";
-import { findProgram, type CommandProgram } from "@operad-io/engine/platform";
+import { findProgram, hiddenWindowOptions, type CommandProgram } from "@operad-io/engine/platform";
 import { compareVersions } from "@operad-io/harness-process";
 
 export { compareVersions };
@@ -123,6 +123,7 @@ function runClaudeOnce(path: string, args: readonly string[]): Ran {
     stdout: "pipe",
     stderr: "ignore",
     timeout: PROBE_TIMEOUT_MS,
+    ...hiddenWindowOptions(),
   });
   return { exitCode: ran.exitCode, stdout: ran.stdout.toString("utf8") };
 }
@@ -196,6 +197,7 @@ async function runClaudeAsync(path: string, args: readonly string[]): Promise<As
       stdout: "pipe",
       stderr: "ignore",
       signal,
+      ...hiddenWindowOptions(),
     });
   } catch {
     return undefined;

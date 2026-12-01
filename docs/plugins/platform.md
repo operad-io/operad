@@ -68,6 +68,7 @@ On Windows a process group cannot be ended as one, so the platform gives each co
 | `launcherExists(path?)` | function | Whether the launcher file exists |
 | `newJobName()` | function | A random `Global\operad-<token>` job name |
 | `ignoreConsoleEvents()` | function | Makes a launcher ignore Ctrl+C with `SetConsoleCtrlHandler(NULL, TRUE)` and registers no-op `SIGINT`, `SIGBREAK` and `SIGHUP` listeners; a console close still ends it after the listeners return |
+| `restoreConsoleEvents()` | function | Calls `SetConsoleCtrlHandler(NULL, FALSE)` before a plain launcher starts its program, so the program does not inherit the launcher's ignore-Ctrl+C attribute |
 | `rememberJobTree(tree)` | function | Remembers a tree by its launcher pid for `killProcessGroup` and the step sweep |
 | `jobTreeOf(pid)` | function | The tree this process started, or `undefined` |
 | `forgetJobTree(pid)` | function | Forgets a tree that was ended or that died with its owner |
@@ -120,6 +121,7 @@ A process that must outlive its starter, such as a run's process, a replacement 
 |---|---|
 | `detachedStartOptions(platform?)` | `{ detached, windowsHide }` on Windows, `{}` elsewhere |
 | `keptWorkerStartOptions(platform?)` | Detached everywhere, and hidden on Windows |
+| `hiddenWindowOptions(platform?)` | `{ windowsHide: true }` on Windows and `{ windowsHide: false }` elsewhere, for a program started below a detached process |
 | `startDetachedProcess(options)` | Starts `command` with those options and unrefs it; the caller owns the stdio entries |
 | `DetachedOptions` | type | The `detached` and `windowsHide` flags |
 | `DetachedProcessOptions` | type | The command, arguments, directory, environment, stdio and platform of a detached start |

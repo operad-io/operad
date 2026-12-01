@@ -22,6 +22,17 @@ export function detachedStartOptions(
   return platform === "win32" ? { detached: true, windowsHide: true } : {};
 }
 
+/**
+ * A console program started by a process with no console must open no window
+ * of its own (ADR 0041 D10). A detached process and every program below it use
+ * this; elsewhere it adds nothing.
+ */
+export function hiddenWindowOptions(
+  platform: NodeJS.Platform = process.platform,
+): { readonly windowsHide: boolean } {
+  return { windowsHide: platform === "win32" };
+}
+
 /** A kept worker is detached on every system; Windows also hides its window. */
 export function keptWorkerStartOptions(
   platform: NodeJS.Platform = process.platform,

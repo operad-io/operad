@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   detachedStartOptions,
+  hiddenWindowOptions,
   keptWorkerStartOptions,
   startDetachedProcess,
 } from "../../src/platform/index.ts";
@@ -25,6 +26,12 @@ describe("a process that outlives its starter", () => {
     expect(detachedStartOptions("win32")).toEqual({ detached: true, windowsHide: true });
     expect(detachedStartOptions("darwin")).toEqual({});
     expect(detachedStartOptions("linux")).toEqual({});
+  });
+
+  test("a program below a detached process opens no window on Windows", () => {
+    expect(hiddenWindowOptions("win32")).toEqual({ windowsHide: true });
+    expect(hiddenWindowOptions("darwin")).toEqual({ windowsHide: false });
+    expect(hiddenWindowOptions("linux")).toEqual({ windowsHide: false });
   });
 
   test("a kept worker is detached everywhere and hidden on Windows", () => {

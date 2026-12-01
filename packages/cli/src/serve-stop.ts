@@ -36,6 +36,20 @@ export function recordSupervisor(home: string, pid: number = process.ppid): void
   writeJsonAtomicSync(supervisorPath(home), { pid });
 }
 
+/**
+ * Records the serve that is about to become the supervisor of its own reload,
+ * before it releases the lock (ADR 0041 D11). A child a supervisor started is
+ * not one: its supervisor is recorded by its parent's pid.
+ */
+export function recordReloadSupervisor(
+  home: string,
+  supervised: boolean,
+  outcome: "stopped" | "reload",
+  pid: number = process.pid,
+): void {
+  if (!supervised && outcome === "reload") recordSupervisor(home, pid);
+}
+
 function readSupervisor(home: string): number | undefined {
   try {
     const raw: unknown = JSON.parse(readFileSync(supervisorPath(home), "utf8"));

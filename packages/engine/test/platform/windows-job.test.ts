@@ -14,6 +14,7 @@ import {
   forgetJobTree,
   ignoreConsoleEvents,
   rememberJobTree,
+  restoreConsoleEvents,
   runLine,
   shellCandidates,
   startWindowsLine,
@@ -615,6 +616,22 @@ describe("the console control handler", () => {
     expect(handler).toBeNull();
     expect(add).toBe(1);
     expect(signals).toEqual(["SIGINT", "SIGBREAK", "SIGHUP"]);
+  });
+
+  test("a plain launcher stops ignoring the console before it starts its program", () => {
+    let handler: unknown = "not called";
+    let add: number | undefined;
+    restoreConsoleEvents({
+      symbols: {
+        SetConsoleCtrlHandler: (value, adding) => {
+          handler = value;
+          add = adding;
+          return 1;
+        },
+      },
+    });
+    expect(handler).toBeNull();
+    expect(add).toBe(0);
   });
 });
 

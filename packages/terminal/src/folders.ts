@@ -3,7 +3,7 @@
 import { realpathSync, statSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import type { SettingsRepository } from "@operad-io/engine";
-import { findGit } from "@operad-io/engine/platform";
+import { findGit, hiddenWindowOptions } from "@operad-io/engine/platform";
 
 /** The real path of the folder asked for, or why a terminal cannot start there. */
 export type StartFolder = { readonly path: string } | { readonly refusal: string };
@@ -40,6 +40,7 @@ async function worktrees(repository: string): Promise<readonly string[]> {
       stdin: "ignore",
       stdout: "pipe",
       stderr: "ignore",
+      ...hiddenWindowOptions(),
     });
     const [output, code] = await Promise.all([new Response(child.stdout).text(), child.exited]);
     if (code !== 0) return [];

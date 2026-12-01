@@ -252,8 +252,18 @@ export class Session {
     this.hold.drop();
   }
 
-  /** Stops the terminal when its folder is not the one it started in any more. */
+  /**
+   * Stops the terminal when its folder is not the one it started in any more,
+   * or when whoever removes the folder released its hold. The release cannot
+   * end a Windows tree without a job itself, so its owner does it here
+   * (ADR 0041 D12).
+   */
   async checkFolder(): Promise<void> {
+    if (this.hold.released()) {
+      await this.stop(FOLDER_REMOVED_REASON);
+      this.hold.drop();
+      return;
+    }
     if (this.end !== undefined && !this.leftRunning) return;
     if (folderIdentity(this.options.folder) === this.folderAtStart) return;
     await this.stop(FOLDER_REMOVED_REASON);

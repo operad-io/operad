@@ -111,4 +111,4 @@ the row fields.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0917-M1 | packages/terminal/src/session.ts | a Windows terminal's folder hold did not record its job name | `a Windows terminal's folder hold > records the job name, so a release can end the tree by name` (`packages/terminal/test/job-hold.test.ts`) |
-
+| T-0917-M2 | packages/terminal/src/session.ts | a terminal did not end a tree whose hold was released | `a Windows terminal's folder hold > ends a released tree and drops its hold when the job could not be made` (`packages/terminal/test/job-hold.test.ts`) |

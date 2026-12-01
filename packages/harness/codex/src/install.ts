@@ -10,7 +10,7 @@
 import { closeSync, openSync, readSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { HarnessModelCapability, HarnessModelInfo, HarnessModels } from "@operad-io/engine";
-import { findProgram, type CommandHost } from "@operad-io/engine/platform";
+import { findProgram, hiddenWindowOptions, type CommandHost } from "@operad-io/engine/platform";
 import { versionAtLeast } from "@operad-io/harness-process";
 
 export { versionAtLeast };
@@ -133,6 +133,7 @@ function run(argv: readonly string[], args: readonly string[]): Ran {
       stdout: "pipe",
       stderr: "pipe",
       timeout: PROBE_TIMEOUT_MS,
+      ...hiddenWindowOptions(),
     });
     return {
       exitCode: ran.exitCode,
@@ -216,6 +217,7 @@ export async function codexSignedIn(codex: readonly string[] | undefined): Promi
       stdout: "ignore",
       stderr: "ignore",
       signal,
+      ...hiddenWindowOptions(),
     });
   } catch {
     return undefined;
@@ -415,6 +417,7 @@ async function probeModels(command: readonly string[], timeoutMs: number): Promi
       env: { ...process.env },
       stdout: "pipe",
       stderr: "ignore",
+      ...hiddenWindowOptions(),
     });
   } catch {
     return emptyModels();

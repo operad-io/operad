@@ -1,15 +1,16 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   FOLDER_HOLDS_DIRECTORY,
+  releaseFolder,
   type Clock,
   type JobHandle,
   type JobKernel,
 } from "@operad-io/engine/platform";
-import { Session } from "../src/session.ts";
+import { FOLDER_REMOVED_REASON, Session } from "../src/session.ts";
 
 const directories: string[] = [];
 
@@ -30,7 +31,14 @@ const FAKE_LAUNCHER = fileURLToPath(
 class TerminalJobKernel implements JobKernel {
   readonly created: string[] = [];
   readonly live = new Set<number>();
+  readonly createFails: boolean;
+
+  constructor(options: { readonly createFails?: boolean } = {}) {
+    this.createFails = options.createFails === true;
+  }
+
   create(name: string): JobHandle {
+    if (this.createFails) throw new Error("no job");
     this.created.push(name);
     return { name };
   }
@@ -103,5 +111,42 @@ describe("a Windows terminal's folder hold", () => {
       session.dispose();
     }
     expect(readdirSync(join(home, FOLDER_HOLDS_DIRECTORY))).toEqual([]);
+  });
+
+  test("ends a released tree and drops its hold when the job could not be made", async () => {
+    const home = directory("operad-terminal-home-");
+    const folder = directory("operad-terminal-folder-");
+    const kernel = new TerminalJobKernel({ createFails: true });
+    const session = new Session({
+      id: "t-2",
+      command: "sleep 30",
+      folder,
+      repository: null,
+      cols: 80,
+      rows: 24,
+      group: null,
+      home,
+      shell: "/bin/sh",
+      env: {},
+      now: () => 1,
+      clock: instantClock(),
+      platform: "win32",
+      jobKernel: kernel,
+      launcherPath: FAKE_LAUNCHER,
+      onChange: () => undefined,
+      onLog: () => undefined,
+    });
+    try {
+      expect(
+        await releaseFolder(home, folder, { platform: "win32", waitMs: 0 }),
+      ).toBe(1);
+      await session.checkFolder();
+      expect(session.info().reason).toBe(FOLDER_REMOVED_REASON);
+      expect(existsSync(join(home, FOLDER_HOLDS_DIRECTORY))).toBe(true);
+      expect(readdirSync(join(home, FOLDER_HOLDS_DIRECTORY))).toEqual([]);
+    } finally {
+      await session.stop();
+      session.dispose();
+    }
   });
 });

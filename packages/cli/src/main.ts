@@ -132,15 +132,12 @@ import {
 import { flowStarterFor } from "./start-flow.ts";
 import { loginAction, loginBotFor } from "@operad-io/bot";
 import {
-  clearServeStopRequest,
   findGit,
   findOnPath,
+  hiddenWindowOptions,
   LockTimeoutError,
   serveRequestAction,
-  startDetachedProcess,
-  startServePresence,
   stopAllKeptWorkers,
-  watchServeStopRequest,
 } from "@operad-io/engine/platform";
 import { ChannelTypeError, runMcpServer } from "@operad-io/mcp";
 import {
@@ -176,10 +173,12 @@ import { QrTooLongError, encodeQr, renderQr } from "./qr.ts";
 import {
   DEFAULT_STOP_TIMEOUT_SECS,
   parseStopTimeout,
+  recordReloadSupervisor,
   recordSupervisor,
   serveStop,
 } from "./serve-stop.ts";
 import { readPipedInput } from "./stdin.ts";
+import { realServeRuntime, type ServeRuntime } from "./serve-runtime.ts";
 
 /** Where a command writes. Tests pass a collector instead of the process. */
 export interface CliIo {
@@ -316,6 +315,8 @@ export interface MainOptions {
   readonly cwd?: string | undefined;
   /** The person's home directory; defaults to `$HOME`. */
   readonly userHome?: string | undefined;
+  /** The serve pipe, request watch and detached starts; a test supplies its own. */
+  readonly serveRuntime?: ServeRuntime | undefined;
 }
 
 /** What the CLI hands the terminal app. */
@@ -1167,7 +1168,13 @@ function systemDoctorEnv(home: string, io: CliIo): DoctorEnv & { close(): Promis
       if (host.length === 0) return undefined;
       const probe = Bun.spawn(
         ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host, "true"],
-        { env: process.env, stdin: "ignore", stdout: "ignore", stderr: "ignore" },
+        {
+          env: process.env,
+          stdin: "ignore",
+          stdout: "ignore",
+          stderr: "ignore",
+          ...hiddenWindowOptions(),
+        },
       );
       return { host, reachable: (await probe.exited) === 0 };
     },
@@ -2376,6 +2383,7 @@ const CLI_ENTRY = fileURLToPath(new URL("../bin/operad.ts", import.meta.url));
 function spawnChild(
   home: string,
   storeRoot: string,
+  startDetached: ServeRuntime["startDetached"],
 ): SpawnRun {
   return (runId, options) => {
     const directory = join(storeRoot, "logs", "runs");
@@ -2385,7 +2393,7 @@ function spawnChild(
     try {
       // A run process outlives the serve that starts it (ADR 0041 D10):
       // detached and with no console window on Windows.
-      startDetachedProcess({
+      startDetached({
         command: process.execPath,
         args: [
           CLI_ENTRY,
@@ -2410,7 +2418,8 @@ async function commandServe(
   lock: LockHandle,
   supervised: boolean,
   retryBind: boolean,
-  installRun?: InstallRunner,
+  installRun: InstallRunner | undefined,
+  runtime: ServeRuntime,
 ): Promise<"stopped" | "reload"> {
   const interval = process.env.OPERAD_SERVE_INTERVAL_MS;
   const parsed = interval === undefined ? Number.NaN : Number(interval);
@@ -2422,12 +2431,10 @@ async function commandServe(
   // A request names the serve or its supervisor; either stops this serve the
   // way a signal does. A request that names neither is from an older start and
   // is removed, so it cannot stop this one later (ADR 0041 D11).
-  const releaseRequest = process.platform === "win32"
-    ? watchServeStopRequest(context.home, (pids) => {
-        if (serveRequestAction(pids, process.pid, process.ppid) === "stop") stop();
-        else clearServeStopRequest(context.home);
-      })
-    : undefined;
+  const releaseRequest = runtime.watch(context.home, (pids) => {
+    if (serveRequestAction(pids, process.pid, process.ppid) === "stop") stop();
+    else runtime.clearRequest(context.home);
+  });
 
   let rules: readonly TriggerRule[] = [];
   let rulesLoaded = true;
@@ -2641,7 +2648,7 @@ async function commandServe(
       registry: context.registry,
       lockRoot: context.storeRoot,
       kernel,
-      spawnRun: spawnChild(context.home, context.storeRoot),
+      spawnRun: spawnChild(context.home, context.storeRoot, runtime.startDetached),
       onLog: (message) => io.error(`${message}\n`),
       intervalMs: Number.isFinite(parsed) && parsed > 0 ? parsed : 1_000,
       signal: controller.signal,
@@ -4189,10 +4196,12 @@ export async function main(
 
     if (command === "serve") {
       if (args.length > 1) throw new UsageError("serve takes no arguments");
+      const serveRuntime = options.serveRuntime ?? realServeRuntime();
       // The pipe is listened on before the lock or the supervisor's record: a
       // pid is a live serve exactly when its pipe answers (ADR 0041 D11). A
-      // process that cannot listen does not start.
-      if (process.platform === "win32") await startServePresence({ home });
+      // process that cannot listen does not start, and every return closes it.
+      const presence = await serveRuntime.listen(home);
+      try {
       // The home lock comes first, before the store, the plugins or the port:
       // a second serve fails here, with exit 4, and touches nothing. The lock
       // is handed to `serve`, so there is no check and then act.
@@ -4234,11 +4243,25 @@ export async function main(
             opened.code === undefined
               ? opened
               : { ...opened, code: snapshotOf(opened.code, restored) };
+          let outcome: "stopped" | "reload";
           try {
-            return await commandServe(context, io, lock, isSupervised, retryBind, options.pluginInstall);
+            outcome = await commandServe(
+              context,
+              io,
+              lock,
+              isSupervised,
+              retryBind,
+              options.pluginInstall,
+              serveRuntime,
+            );
           } finally {
             await closeServeContext(context, closePluginStore);
           }
+          // About to become the supervisor: record it before the lock is
+          // released, so the lock or the record names this serve through the
+          // reload (ADR 0041 D11).
+          recordReloadSupervisor(home, isSupervised, outcome);
+          return outcome;
         } finally {
           unguard();
           lock.release();
@@ -4246,7 +4269,7 @@ export async function main(
       };
       const startReplacement = (): void => {
         // The replacement outlives this serve (ADR 0041 D10).
-        startDetachedProcess({
+        serveRuntime.startDetached({
           command: process.execPath,
           args: process.argv.slice(1),
           cwd: process.cwd(),
@@ -4309,6 +4332,9 @@ export async function main(
             );
       }
       return 0;
+      } finally {
+        presence?.close();
+      }
     }
 
     if (command === "trigger") {

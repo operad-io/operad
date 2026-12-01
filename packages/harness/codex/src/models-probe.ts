@@ -7,6 +7,7 @@
 
 import { spawn } from "node:child_process";
 
+import { hiddenWindowOptions } from "@operad-io/engine/platform";
 const args = process.argv.slice(2);
 
 /** How long the app-server has to answer `model/list`. */
@@ -30,7 +31,10 @@ if (program === undefined) {
   process.exit(2);
 }
 
-const child = spawn(program, args.slice(1), { stdio: ["pipe", "pipe", "ignore"] });
+const child = spawn(program, args.slice(1), {
+  stdio: ["pipe", "pipe", "ignore"],
+  ...hiddenWindowOptions(),
+});
 let buffered = "";
 let finished = false;
 
