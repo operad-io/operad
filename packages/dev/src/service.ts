@@ -14,6 +14,7 @@ import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { ViewError } from "@operad-io/engine";
 import { isBusy, type GitFinderHost } from "@operad-io/engine/platform";
 import type { FlowDefinition, ObjectStore, StoredObject } from "@operad-io/engine";
+import { TASK_PUT_OPTIONS } from "./content-facts.ts";
 import { git } from "./git.ts";
 import { assertCanCreateTask, GitStateError, gitStateOf, type GitState } from "./git-state.ts";
 import { withdrawIntegration } from "./integration-queue.ts";
@@ -777,7 +778,13 @@ export async function putTaskKeepingPlanCost(
   cause: string,
 ): Promise<StoredObject> {
   const before = await store.get(TASK_TYPE, id);
-  const written = await store.put(TASK_TYPE, id, markWaiting(data, data.phase === "proposed"), cause);
+  const written = await store.put(
+    TASK_TYPE,
+    id,
+    markWaiting(data, data.phase === "proposed"),
+    cause,
+    TASK_PUT_OPTIONS,
+  );
   const previous = before === undefined ? undefined : taskData(before.data);
   const a = previous === undefined ? undefined : taskCostShare(previous);
   const b = taskCostShare(data);

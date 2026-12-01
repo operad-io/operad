@@ -12,7 +12,7 @@ A worker that runs a step reopens the same store from `store.location`, so the s
 
 | Call | Returns | What it does |
 |---|---|---|
-| `put(type, id, data, cause)` | the stored object | Stores a new **version** of the object and appends the change as a fact. `data` is JSON-shaped; `cause` names what made the change (`notes/draft`, `action:notes/publish`). A change is never an update in place: `version` counts up. A put whose data changed nothing writes an empty change, `{ changed: {}, removed: [] }`, so its cause is still in the history |
+| `put(type, id, data, cause, options?)` | the stored object | Stores a new **version** of the object and appends the change as a fact. `data` is JSON-shaped; `cause` names what made the change (`notes/draft`, `action:notes/publish`). A change is never an update in place: `version` counts up. A put whose data changed nothing writes an empty change, `{ changed: {}, removed: [] }`, so its cause is still in the history. `options` (`PutOptions`) can name facts to write with the change; see [Facts written with a put](#facts-written-with-a-put) |
 | `get(type, id)` | the object or `undefined` | `{ type, id, data, version, cause, at }` |
 | `remove(type, id)` | | Removes the object and its index entries; its facts stay in the history. Removing a missing object does nothing |
 | `list(type, { where?, cursor?, limit?, index? })` | `{ objects, next? }` | One page of objects of `type`, **ordered by id**, filtered by `where`. `next` is the cursor of the next page |
@@ -31,6 +31,12 @@ A fact's `cause` is the one you give; when you give none the kernel fills the ca
 A fact written by `put` holds the object's **changed top-level fields** and the names of the fields it removed, not the whole object: `{ changed: { state: "done" }, removed: ["brief"] }`; its type is `OBJECT_CHANGE_FACT` (`"object.changed"`). The first put writes every field in `changed`. The object table always holds the complete current value. An appended fact is not a version and has its own type.
 
 `foldObjectFacts(facts, start?)` yields `{ fact, data }` for each version in order, where `data` is the whole object after that fact; it returns the final value. A reader that needs a field at a fact uses it instead of reading `fact.data`. It also reads a fact written before changes existed, whose type equals the object type and whose data is the whole object. `objectValueAfter(fact, previous)` does one fact, for a reader rebuilding several objects; `diffObject(previous, data)`, `applyObjectChange(previous, change)`, `objectChangeOf(data)` and `isObjectFact(fact)` are the same rules, one step at a time.
+
+## Facts written with a put
+
+`put(type, id, data, cause, { facts })` also writes facts of your own with the object, in the same transaction: the object, its change and these facts are stored together or not at all. The store calls `facts(previous, data)` under its write lock, with the object's value before this put (`undefined` for a new object) and the value the put stores, and appends each `PutFact` (`{ type, data }`) it returns after the change fact, with the put's object and cause. When `facts` throws, nothing is written.
+
+A put fact's type begins with `PUT_FACT_PREFIX` (`"object."`), for example `object.notes.summary`; any other type, or `object.changed`, is refused. The store keeps that prefix for these facts, so `append` refuses a type that begins with it, and `isPutFact(fact)` tells a fact written with a change from one appended alone. An object's history in its own words lists the change and leaves its put facts out. Use them for content a reader would otherwise rebuild by folding every change, written once, when it changes.
 
 ## Filters, pages and cursors
 

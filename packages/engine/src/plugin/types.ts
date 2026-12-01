@@ -507,12 +507,17 @@ export interface ObjectStore {
     listener: (fact: PluginFact) => void,
   ): () => void;
 
-  /** Stores a new version of an object and appends the change as a fact. */
+  /**
+   * Stores a new version of an object and appends the change as a fact. The
+   * facts `options.facts` returns are appended after the change in the same
+   * transaction: either all of them and the object are stored, or none.
+   */
   put(
     type: string,
     id: string,
     data: ObjectData,
     cause: string,
+    options?: PutOptions,
   ): MaybePromise<StoredObject>;
 
   get(type: string, id: string): MaybePromise<StoredObject | undefined>;
@@ -530,6 +535,23 @@ export interface ObjectStore {
 /** Appends facts that are not an object change, such as a step's output path. */
 export interface FactWriter {
   append(input: FactInput): MaybePromise<PluginFact>;
+}
+
+/** A fact a `put` writes with the object: it belongs to that object and has the put's cause. */
+export interface PutFact {
+  readonly type: string;
+  readonly data: ObjectData;
+}
+
+/** What a `put` writes besides the object and its change. */
+export interface PutOptions {
+  /**
+   * The facts to write with the object, made from its value before the put
+   * (undefined for a new object) and the value the put stores. The store calls
+   * it under the write lock, so `previous` is the version this put replaces.
+   * When it throws, nothing is written.
+   */
+  readonly facts?: ((previous: ObjectData | undefined, data: ObjectData) => readonly PutFact[]) | undefined;
 }
 
 /** A fact as a store takes it: the cause is always known by then. */

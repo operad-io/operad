@@ -3,7 +3,8 @@
  * top-level fields whose value changed and the names of the fields it removed;
  * the object table keeps the whole current value. A fact written before this
  * rule is still read: its type equals the object's type and its data is the
- * whole object.
+ * whole object. A put may also write facts of its own with the change, in the
+ * same transaction; their types begin with `PUT_FACT_PREFIX`.
  */
 
 import { isRecord } from "../util.ts";
@@ -17,6 +18,22 @@ export type ObjectChange = ObjectData & {
   readonly changed: ObjectData;
   readonly removed: readonly string[];
 };
+
+/**
+ * Facts a `put` writes with its object have types that begin with this. The
+ * store owns the prefix: a plugin's own appended fact cannot use it, so a
+ * reader can tell a fact that is part of a change from one appended alone.
+ */
+export const PUT_FACT_PREFIX = "object.";
+
+/** Whether a fact was written by a `put` together with its object's change. */
+export function isPutFact(fact: PluginFact): boolean {
+  return (
+    fact.object !== undefined &&
+    fact.type !== OBJECT_CHANGE_FACT &&
+    fact.type.startsWith(PUT_FACT_PREFIX)
+  );
+}
 
 /** One object fact and the object's whole value after it. */
 export interface ObjectFactVersion {

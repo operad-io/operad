@@ -29,6 +29,7 @@ import type {
   PluginFact,
   PluginStore,
   PluginStoreLocation,
+  PutOptions,
   StoredObject,
 } from "./types.ts";
 import { isRecord, requireName } from "../util.ts";
@@ -43,6 +44,7 @@ import {
   type ObjectChange,
   objectChangeOf,
 } from "./object-facts.ts";
+import { assertAppendableType, putFactsOf } from "./put-facts.ts";
 
 export interface SqlitePluginStoreOptions extends FollowOptions {
   readonly root: string;
@@ -350,7 +352,13 @@ export class SqlitePluginStore implements PluginStore {
     });
   }
 
-  put(type: string, id: string, data: ObjectData, cause: string): StoredObject {
+  put(
+    type: string,
+    id: string,
+    data: ObjectData,
+    cause: string,
+    options: PutOptions = {},
+  ): StoredObject {
     requireName(type, "object type");
     requireName(id, "object id");
     requireName(cause, "cause");
@@ -359,6 +367,8 @@ export class SqlitePluginStore implements PluginStore {
       // Read the previous version under the write lock, so a put another
       // process committed since this call began is the base of this change.
       const previous = this.get(type, id);
+      // Made before the first write: a throw rolls back a transaction with nothing in it.
+      const extra = putFactsOf(options, previous?.data, data);
       let change: ObjectChange;
       if (previous === undefined) {
         change = { changed: { ...data }, removed: [] };
@@ -394,6 +404,7 @@ export class SqlitePluginStore implements PluginStore {
           object.at,
         );
       this.insertFact({ type: OBJECT_CHANGE_FACT, object: { type, id }, data: change, cause });
+      for (const fact of extra) this.insertFact({ ...fact, object: { type, id }, cause });
       return object;
     });
     this.listedMeta.delete(type);
@@ -619,6 +630,7 @@ export class SqlitePluginStore implements PluginStore {
   }
 
   append(input: StoreFactInput): PluginFact {
+    assertAppendableType(input.type);
     return writeImmediate(this.db, () => this.insertFact(input));
   }
 

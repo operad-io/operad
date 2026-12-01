@@ -2018,3 +2018,13 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | T-0919-M13 | packages/harness/pi/src/worker.ts | the fallback in `settleRuntimeCredentials` no longer awaited `credentials.settled()`, so a runtime without `settleCredentialWrites` could return first | `the credential fallback waits for settled()` (`packages/harness/pi/test/heavy/model-choice.test.ts`) |
 | T-0919-M14 | packages/harness/pi/src/worker.ts | `runWorker` no longer awaited an async `registerProviders`, so the provider hook was still waiting when the run went on. Replaces T-0919-M11. | `runWorker waits for an async provider hook before it goes on` (`packages/harness/pi/test/heavy/model-choice.test.ts`) |
 | T-0937-M1 | packages/engine/src/testing/fs.ts | `endEnvCarriers` returned without killing the processes it listed | `the testing helpers' temporary directories > endEnvCarriers ends a process in a group of its own before it returns` (`packages/engine/test/testing-temp-roots.test.ts`) |
+
+## FACTS — step 1: a put writes facts with its change
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| FACTS-M1 | packages/engine/src/plugin/sqlite-store.ts | a put's own facts were inserted in a second transaction after the object and its change committed | `facts written with a put > a fact that fails to store rolls back the object and its change (sqlite)` (`packages/engine/test/plugin/put-facts.test.ts`) |
+| FACTS-M2 | packages/engine/src/plugin/store.ts | the in-process store dropped the facts a put returned | `facts written with a put > follow the change in order, with the put's object and cause (memory)` (`packages/engine/test/plugin/put-facts.test.ts`) |
+| FACTS-M3 | packages/engine/src/plugin/sqlite-store.ts | `append` accepted a type with the store's `object.` prefix | `facts written with a put > append refuses a type the store keeps for put facts (sqlite)` (`packages/engine/test/plugin/put-facts.test.ts`) |
+| FACTS-M4 | packages/engine/src/views/presentation.ts | an object's history listed the facts written with a put as changes of their own | `facts written with a put > an object's history leaves out the facts written with a put` (`packages/engine/test/plugin/put-facts.test.ts`) |
+| FACTS-M5 | packages/engine/src/plugin/object-facts.ts | a put fact's type was not checked against the `object.` prefix and the change fact's type | `facts written with a put > a fact type outside the store's prefix is refused and writes nothing` (memory and sqlite, `packages/engine/test/plugin/put-facts.test.ts`) |

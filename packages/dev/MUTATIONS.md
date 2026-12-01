@@ -1911,3 +1911,14 @@ the row fields.
 |---|---|---|---|
 | T-0931-M2 | packages/dev/test/dogfood-config.test.ts | the check looked only at the default pool, so a worker in its own pool was not counted | `this repository's committed dev.json > validates as it is, with a default pool and every worker in a pool` |
 | T-0931-M3 | packages/dev/test/dogfood-config.test.ts | the single-worker form kept a flow that names a pool the form no longer has | `this repository's dev.json with the pi worker > worker.use pi/agent validates and the dev flow resolves it` |
+
+## FACTS — step 1: dev writes a task's content facts
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| FACTS-M6 | packages/dev/src/followups.ts | the follow-ups write of a task left out `TASK_PUT_OPTIONS` | `every task write in the dev source passes the content facts option` (`packages/dev/test/heavy/content-facts.test.ts`) |
+| FACTS-M7 | packages/dev/src/service.ts | the central task write (`putTaskKeepingPlanCost`) left out `TASK_PUT_OPTIONS` | `content facts of a task's writes > creating, moving, reworking and cancelling a task record each brief change once`, `> the reject action's rework is recorded with the task's write`, `> an answer and a review round are each recorded once, after the change that wrote them`, `every task write in the dev source passes the content facts option` (`packages/dev/test/heavy/content-facts.test.ts`), `dev/work > the worker's final message is kept whole on the attempt (T-0317)` (`packages/dev/test/heavy/work.test.ts`) |
+| FACTS-M8 | packages/dev/src/content-facts.ts | an answer was recorded on every write instead of only when it differs from the version before | `task content facts > an answer is recorded once, cleared once, and again for a new attempt` (`packages/dev/test/content-facts.test.ts`), `content facts of a task's writes > an answer and a review round are each recorded once, after the change that wrote them` (`packages/dev/test/heavy/content-facts.test.ts`) |
+| FACTS-M9 | packages/dev/src/content-facts.ts | a review round's record was never recorded | `task content facts > a review round is recorded when its record changes, keyed by attempt and round` (`packages/dev/test/content-facts.test.ts`), `dev/review fallback and retry > a 429 falls back once, and the round passes without a rework` (`packages/dev/test/heavy/gate.test.ts`) |
+| FACTS-M10 | packages/dev/src/content-facts.ts | the brief replacement's start could fall between the two UTF-16 units of one character | `brief splice > a character of two UTF-16 units is never cut in half` (`packages/dev/test/content-facts.test.ts`) |
+| FACTS-M11 | packages/dev/src/followups.ts | the follow-ups write of a task left out `TASK_PUT_OPTIONS` (the scan now covers every package's `src`) | `every task write in packages/*/src passes TASK_PUT_OPTIONS` (`packages/dev/test/task-puts.test.ts`) |
