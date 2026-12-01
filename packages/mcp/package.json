@@ -16,8 +16,12 @@
     "directory": "packages/mcp"
   },
   "license": "MIT",
+  "scripts": {
+    "prepack": "bun src/docs-pack.ts"
+  },
   "files": [
     "src",
+    "docs",
     "LICENSE"
   ]
 }

@@ -57,6 +57,17 @@ describe("plugin registry validation", () => {
     expect(error.message).toContain("stdin: must be a boolean or a function");
   });
 
+  test("rejects a command agentMayRun that is not a boolean or a function", () => {
+    const error = errorOf(
+      () =>
+        new PluginRegistry([
+          def({ name: "a", commands: [{ ...command, agentMayRun: "list" as unknown as boolean }] }),
+        ]),
+    );
+    expect(error.message).toContain('plugin "a"');
+    expect(error.message).toContain("agentMayRun: must be a boolean or a function");
+  });
+
   test("rejects an unknown plugin kind", () => {
     const error = errorOf(
       () =>

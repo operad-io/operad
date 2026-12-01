@@ -4,11 +4,11 @@
   "concurrency": 3,
   "maxAutoRework": 4,
   "workers": {
-    "claude": {
-      "use": "claude/agent",
+    "pi": {
+      "use": "pi/agent",
       "args": [
         "--model",
-        "sonnet"
+        "opencode-go/deepseek-v4.1-flash"
       ],
       "count": 3,
       "stallSecs": 900,
@@ -17,7 +17,7 @@
   },
   "pools": {
     "default": [
-      "claude"
+      "pi"
     ]
   },
   "reviewer": {

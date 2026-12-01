@@ -481,22 +481,28 @@ export const commands: readonly CommandDefinition[] = [
   {
     name: "repo",
     args: "add <path> [--name <name>] | list | remove <name>",
+    agentMayRun: (argv) => argv[0] === "list",
     run: runRepo,
   },
   {
     name: "plan",
     args: "add --slug <slug> --title <title> [--concurrency <n>] [--flow <name>] [--repo <name>]",
+    // A new plan is a draft: nothing starts until a person confirms it.
+    agentMayRun: (argv) => argv[0] === "add",
     run: runPlan,
   },
   {
     name: "task",
     args:
       "add --plan <plan> --slug <slug> --title <title> [--after <task>]... [--area <area>] [--flow <name>] [--repo <name>] [--chat <id>] | edit <id> [--repo <name>] (the new brief on stdin, or $EDITOR) | update <id> [--title <title>] [--after <task>]... [--area <area>] [--flow <name>] [--repo <name>]",
+    // A new task is proposed; `edit` and `update` change one a person may have confirmed.
+    agentMayRun: (argv) => argv[0] === "add",
     run: runTask,
   },
   {
     name: "reruns",
     args: "",
+    agentMayRun: true,
     run: runReruns,
   },
   {
