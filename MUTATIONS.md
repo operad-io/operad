@@ -258,3 +258,14 @@ passing after it.
 | T-0914-M5 | scripts/windows-job-spike.ts | the check did not wait for the shell to exit | `the Windows spike's check of what Git's sh leaves behind > does not look into the job before the shell has exited` (scripts/test/windows-job-spike.test.ts) |
 | T-0914-M6 | scripts/windows-job-spike.ts | the check looked once, without waiting for a `sleep` that was still starting | `the Windows spike's check of what Git's sh leaves behind > waits for a sleep that is still starting` (scripts/test/windows-job-spike.test.ts) |
 | T-0914-M7 | scripts/windows-job-spike.ts | the `reporter` role wrote its line without waiting for the program to exit | `the Windows spike's check of what Git's sh leaves behind > its reporter writes the line only after the program has exited` (scripts/test/windows-job-spike.test.ts) |
+
+## T-0920 — the checkout write guard follows more ways a path is built
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0920-M1 | scripts/test/repo-writes.test.ts | a path held in an object literal's property was not followed, so `CHECKOUT.engine` passed | `no test writes into the checkout > a write to a path of the checkout is found` |
+| T-0920-M2 | scripts/test/repo-writes.test.ts | `openSync`'s writing flag was ignored, so an open for `"w"` passed | `no test writes into the checkout > a write to a path of the checkout is found` |
+| T-0920-M3 | scripts/test/repo-writes.test.ts | `Bun.file(path).writer()` and `.delete()` were not counted as writes | `no test writes into the checkout > a write to a path of the checkout is found` |
+| T-0920-M4 | scripts/test/repo-writes.test.ts | a `function` helper that returns the path was not followed | `no test writes into the checkout > a write to a path of the checkout is found` |
+| T-0920-M5 | scripts/test/repo-writes.test.ts | a relative string inside `join` was not read as the start of the path | `no test writes into the checkout > a write to a path of the checkout is found` |
+| T-0920-M6 | scripts/test/repo-writes.test.ts | a `.replace()` on a checkout path was not followed | `no test writes into the checkout > a write to a path of the checkout is found` |
