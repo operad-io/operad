@@ -1,7 +1,11 @@
 import { afterAll, expect, test } from "bun:test";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { JobHandle, JobKernel } from "@operad-io/engine/platform";
+import {
+  WINDOWS_NO_JOB_NOTICE,
+  type JobHandle,
+  type JobKernel,
+} from "@operad-io/engine/platform";
 import { runAgent } from "../src/index.ts";
 import { alive, cleanupTempRoots, tempRoot, waitForPid, waitUntil } from "@operad-io/engine/testing";
 
@@ -81,6 +85,48 @@ test("runAgent's Windows branch starts the harness through the launcher and read
   expect(outcome.exitCode).toBe(4);
   expect(kernel.jobs.size).toBe(1);
   expect([...kernel.jobs.values()][0]?.closed).toBe(true);
+}, 20_000);
+
+test("a Windows harness program keeps its own exit number and names no signal", async () => {
+  const kernel = new FakeKernel();
+  const outcome = await runAgent({
+    command: process.execPath.replaceAll("\\", "/"),
+    args: ["-e", "process.exit(130)"],
+    cwd: process.cwd(),
+    wallMs: 30_000,
+    stallMs: 30_000,
+    signal: new AbortController().signal,
+    onLine() {},
+    platform: "win32",
+    jobKernel: kernel,
+    launcherPath: FAKE_LAUNCHER,
+  });
+  expect(outcome.exitCode).toBe(130);
+  expect(outcome.signal).toBeNull();
+}, 20_000);
+
+test("a Windows harness run says once when the launcher cannot join its job", async () => {
+  process.env.FAKE_LAUNCHER_FALLBACK = "1";
+  const warnings: string[] = [];
+  try {
+    const outcome = await runAgent({
+      command: process.execPath.replaceAll("\\", "/"),
+      args: ["-e", "process.exit(0)"],
+      cwd: process.cwd(),
+      wallMs: 30_000,
+      stallMs: 30_000,
+      signal: new AbortController().signal,
+      onLine() {},
+      platform: "win32",
+      jobKernel: new FakeKernel(),
+      launcherPath: FAKE_LAUNCHER,
+      warn: (message) => warnings.push(message),
+    });
+    expect(outcome.exitCode).toBe(0);
+    expect(warnings).toEqual([WINDOWS_NO_JOB_NOTICE]);
+  } finally {
+    delete process.env.FAKE_LAUNCHER_FALLBACK;
+  }
 }, 20_000);
 
 const windowsOnly = test.skipIf(process.platform !== "win32");

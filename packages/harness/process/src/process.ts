@@ -39,6 +39,7 @@ import {
   realJobKernel,
   startWindowsHarness,
   trackRoot,
+  WINDOWS_NO_JOB_NOTICE,
   systemClock,
   type Clock,
   type Ended,
@@ -221,6 +222,8 @@ export interface AgentRunOptions {
   readonly jobKernel?: JobKernel | undefined;
   /** The launcher a Windows run starts; a test supplies its own. */
   readonly launcherPath?: string | undefined;
+  /** Where a warning goes when Windows cannot make the run's job. */
+  readonly warn?: ((message: string) => void) | undefined;
 }
 
 export interface AgentRunOutcome {
@@ -542,6 +545,7 @@ export async function runAgent(
 
   const clock = options.clock ?? systemClock;
   const platform = options.platform ?? process.platform;
+  const warn = options.warn ?? ((message: string): void => console.error(message));
   const windowsKill =
     platform === "win32"
       ? (pid: number, signal: NodeJS.Signals | 0): boolean =>
@@ -604,6 +608,7 @@ export async function runAgent(
         env: { ...process.env, ...markerEnv() },
         kernel: options.jobKernel,
         launcherPath: options.launcherPath,
+        warn,
       });
       child = started.child;
     }
@@ -692,11 +697,18 @@ export async function runAgent(
   };
   watch.start();
 
+  const startupControl = (async (): Promise<Startup> => {
+    for (;;) {
+      const line = await nextControl();
+      if (line === "fallback") {
+        warn(WINDOWS_NO_JOB_NOTICE);
+        continue;
+      }
+      return line === "ready" ? { kind: "ready" } : { kind: "closed" };
+    }
+  })();
   const startup = await Promise.race<Startup>([
-    nextControl().then(
-      (line): Startup =>
-        line === "ready" ? { kind: "ready" } : { kind: "closed" },
-    ),
+    startupControl,
     failed.then((message): Startup => ({ kind: "error", message })),
     exited.then((exit): Startup => ({ kind: "exit", exit })),
   ]);
@@ -753,12 +765,23 @@ export async function runAgent(
   reportWorkerStarted();
   watch.listenInbox();
 
+  const endedRead = (async (): Promise<string | null> => {
+    for (;;) {
+      const line = await nextControl();
+      if (line !== "fallback") return line;
+      warn(WINDOWS_NO_JOB_NOTICE);
+    }
+  })();
   const ended = await Promise.race<Ended>([
-    nextControl().then((line): Ended => {
+    endedRead.then((line): Ended => {
       const status = endStatus(line);
-      return status === undefined
-        ? { kind: "closed" }
-        : { kind: "end", exit: exitFromStatus(status) };
+      if (status === undefined) return { kind: "closed" };
+      // A shell line reads 128 and above as a signal; another program keeps
+      // Windows' number and names no signal (ADR 0041 D3).
+      return {
+        kind: "end",
+        exit: platform === "win32" ? { code: status, signal: null } : exitFromStatus(status),
+      };
     }),
     exited.then((exit): Ended => ({ kind: "exit", exit })),
   ]);
