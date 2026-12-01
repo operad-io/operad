@@ -28,6 +28,7 @@ import {
   ACCESS_FACT,
   ACCESS_LEVEL_INFO,
   accessLevelPath,
+  agentChangePending,
   agentHandover,
   ANSWER_FACT,
   answeredOfFact,
@@ -63,6 +64,7 @@ import {
   startsAfterNew,
   ENTRY_FACT,
   latestRunOf,
+  runAgentOf,
   MESSAGE_FACT,
   sessionHoldsPrivate,
   RUN_FACT,
@@ -1591,7 +1593,8 @@ export async function keepInterrupted(ctx: StepContext, _params: unknown): Promi
     return { result: "done", data: { kept: false } };
   }
   const chat = chatData(stored.data);
-  const read = foldLogTail(agentLogPath(ctx.store.root, chat.harness, ctx.runId));
+  const logAgent = runAgentOf(facts, ctx.runId) ?? chat.harness;
+  const read = foldLogTail(agentLogPath(ctx.store.root, logAgent, ctx.runId));
   const folded = read?.state ?? emptyFold;
   // The log holds every round of the run; a round whose reply is already in
   // the record is a prefix of it and is not recorded again.
@@ -1727,6 +1730,13 @@ async function recordCompactionLine(
   await ctx.facts.append({ type: COMMAND_FACT, object: chatRef(chat), data });
 }
 
+/** Roughly the tokens a text uses, at four characters per token. */
+const TRANSCRIPT_CHARS_PER_TOKEN = 4;
+
+function transcriptTokens(text: string): number {
+  return Math.ceil(text.length / TRANSCRIPT_CHARS_PER_TOKEN);
+}
+
 /** The context window of the model the chat's current agent uses, when the agent declares it. */
 async function contextWindowOf(ctx: StepContext, chat: ChatData): Promise<number | undefined> {
   const models =
@@ -1763,7 +1773,7 @@ async function replyOnce(
     const window = await contextWindowOf(ctx, chat);
     // A transcript longer than half the new agent's window, or one whose window
     // is unknown, is handed over as the brief `/new <goal>` makes instead.
-    if (window === undefined || dueHandover.text.length > window / 2) {
+    if (window === undefined || transcriptTokens(dueHandover.text) > window / 2) {
       if (ctx.runStep === undefined) return failedReply(ctx, object.id, "host", "the agent could not be started", undefined);
       await makeBrief(ctx, object, chat, ctx.runStep, read.facts, {
         goal: "",
@@ -1851,7 +1861,8 @@ async function replyOnce(
   // carry it; an agent that cannot refuses the reply by name, never ignores it.
   const level = chat.accessLevel ?? "ask";
   const capabilities = ctx.harnessCapabilities?.(chat.harness);
-  if (capabilities !== undefined && !(capabilities.accessLevels ?? []).includes(level)) {
+  const repositoryChat = chat.parent?.startsWith("repo:") === true;
+  if ((repositoryChat || capabilities !== undefined) && !(capabilities?.accessLevels ?? []).includes(level)) {
     return failedReply(
       ctx,
       object.id,
@@ -1904,8 +1915,12 @@ async function replyOnce(
   };
 
   const resumed = isRecord(params) ? params : {};
-  const session =
-    typeof resumed.resumeSession === "string" ? resumed.resumeSession : currentSession(chat, messages, read.facts);
+  const pendingAgentChange = agentChangePending(chat, messages, read.facts);
+  const session = pendingAgentChange
+    ? currentSession(chat, messages, read.facts)
+    : typeof resumed.resumeSession === "string"
+      ? resumed.resumeSession
+      : currentSession(chat, messages, read.facts);
   // The context the last reply in this session ended with; a smaller one after
   // this reply means the agent compacted the session.
   const previousUsed = lastContextUsed(messages, session);
@@ -1960,9 +1975,11 @@ async function replyOnce(
     await rememberAlways(ctx, lateCall, live.cwd);
   }
   const askAnswer =
-    lateAction === undefined
-      ? resumed.askAnswer
-      : {
+    pendingAgentChange
+      ? undefined
+      : lateAction === undefined
+        ? resumed.askAnswer
+        : {
           prompt: late?.prompt ?? "",
           choice:
             lateAction === "allow_once"
@@ -2066,12 +2083,18 @@ async function replyOnce(
 
   // The run is a fact before the agent starts: a view finds the step's log by it.
   if (locked === undefined || latestRunOf(locked.facts) !== ctx.runId) {
-    await ctx.facts.append({ type: RUN_FACT, object: chatRef(object.id), data: { runId: ctx.runId } });
+    await ctx.facts.append({ type: RUN_FACT, object: chatRef(object.id), data: { runId: ctx.runId, agent: chat.harness } });
   }
 
   const sessionFacts = (locked as ChatRead | undefined)?.facts ?? read.facts;
   const handover = session === undefined ? agentHandover(messages, sessionFacts, chat) : undefined;
-  const context = handover !== undefined && handover.text.length > 0 ? handover.text : contextFor(chat, live, session);
+  const sessionContext = contextFor(chat, live, session);
+  const context =
+    handover !== undefined && handover.text.length > 0
+      ? [sessionContext, handover.text]
+          .filter((part): part is string => part !== undefined && part.length > 0)
+          .join("\n\n")
+      : sessionContext;
   const carried =
     live.notes === undefined ? [] : notesToAttach(noteContents, chat.noteHashes, session);
   const noteText = carried.length === 0 ? undefined : noteBlock(carried);

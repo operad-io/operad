@@ -542,6 +542,23 @@ const effortAction: ActionTypeDefinition = {
   },
 };
 
+/** Whether this is a repository chat, which offers only agents that can carry its level. */
+function isRepositoryChat(chat: ChatData): boolean {
+  return chat.parent?.startsWith("repo:") === true;
+}
+
+/** The loaded agents a chat may change to: a repository chat keeps the ones that can carry its level. */
+function agentsForChat(
+  chat: ChatData,
+  harnesses: readonly string[] | undefined,
+  capabilities: Readonly<Record<string, HarnessCapabilities>> | undefined,
+): readonly string[] {
+  const loaded = harnesses ?? [];
+  if (!isRepositoryChat(chat)) return loaded;
+  const level = chat.accessLevel ?? chat.accessDefault ?? "ask";
+  return loaded.filter((agent) => (capabilities?.[agent]?.accessLevels ?? []).includes(level));
+}
+
 /** The agents the loaded harness plugins offer, as the enum of `chat:agent`. */
 function agentArgs(harnesses: readonly string[] | undefined): ActionArgsSchema {
   const list = harnesses ?? [];
@@ -564,20 +581,26 @@ const agentAction: ActionTypeDefinition = {
   on: CHAT_TYPE,
   command: "Change the agent the next reply uses; the new session starts with this chat's transcript.",
   args: agentArgs(undefined),
-  argsFor: (_object, env) => agentArgs(env.harnesses),
-  when: (state, env) => !chatData(state).closed && (env.harnesses?.length ?? 0) > 0,
+  argsFor: (object, env) => agentArgs(agentsForChat(chatData(object.data), env.harnesses, env.capabilities)),
+  when: (state, env) => {
+    const chat = chatData(state);
+    return !chat.closed && agentsForChat(chat, env.harnesses, env.capabilities).length > 0;
+  },
   why: (object, env) => {
     const chat = chatData(object.data);
     if (chat.closed) return `${object.id} is closed; its agent cannot change`;
     if ((env.harnesses?.length ?? 0) === 0) return "no agent is loaded";
+    if (agentsForChat(chat, env.harnesses, env.capabilities).length === 0) {
+      return `no loaded agent can carry the access level "${chat.accessLevel ?? chat.accessDefault ?? "ask"}" in this repository chat`;
+    }
     return undefined;
   },
   async run(ctx, args) {
-    await openChat(ctx, "its agent cannot change");
+    const stored = await openChat(ctx, "its agent cannot change");
     const agent = (args as { readonly agent: string }).agent;
-    const offered = ctx.harnesses;
+    const offered = agentsForChat(chatData(stored.data), ctx.harnesses, ctx.capabilities);
     if (!offered.includes(agent)) {
-      throw new Error(`the agent "${agent}" is not loaded; the loaded ones are: ${offered.join(", ") || "none"}`);
+      throw new Error(`the agent "${agent}" is not offered for this chat; the offered ones are: ${offered.join(", ") || "none"}`);
     }
     const models =
       ctx.harnessModelsReady !== undefined ? await ctx.harnessModelsReady(agent) : ctx.models[agent];

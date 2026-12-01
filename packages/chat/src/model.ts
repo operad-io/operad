@@ -1447,6 +1447,16 @@ export function latestRunOf(facts: readonly PluginFact[]): string | undefined {
   return found;
 }
 
+/** The agent that ran a reply, from its `chat.run` fact; old facts leave it to the chat. */
+export function runAgentOf(facts: readonly PluginFact[], runId: string): string | undefined {
+  let found: string | undefined;
+  for (const fact of facts) {
+    if (fact.type !== RUN_FACT || fact.data.runId !== runId) continue;
+    if (typeof fact.data.agent === "string" && fact.data.agent.length > 0) found = fact.data.agent;
+  }
+  return found;
+}
+
 /** A reply run that is being written: its run id and when it began. */
 export interface WritingReply {
   readonly runId: string;
@@ -1608,23 +1618,14 @@ function lastNewAt(facts: readonly PluginFact[]): number {
   return at;
 }
 
-/** The sequence of the `/new` or agent change before `sequence`, or -1 when there is none. */
-function sessionStartBefore(facts: readonly PluginFact[], sequence: number): number {
-  let at = -1;
-  for (const fact of facts) {
-    if (fact.type !== NEW_FACT && fact.type !== AGENT_FACT) continue;
-    if (fact.sequence < sequence && fact.sequence > at) at = fact.sequence;
-  }
-  return at;
-}
-
 /**
  * Whether the session in force holds a message of a stretch that is not
  * remembered: a private message after the latest `/new`. The memory flush
- * before a compaction summarises the whole session, so it is skipped then.
+ * before a compaction summarises the whole session, so it is skipped then; a
+ * change of agent carries those messages into its new session too.
  */
 export function sessionHoldsPrivate(messages: readonly Message[], facts: readonly PluginFact[]): boolean {
-  const since = newSessionAt(facts);
+  const since = lastNewAt(facts);
   return messages.some((message) => message.private === true && message.sequence > since);
 }
 
@@ -1693,8 +1694,6 @@ export function agentHandover(
   if (start.kind !== "agent") return undefined;
   const change = [...facts].reverse().find((fact) => fact.type === AGENT_FACT && fact.sequence === start.sequence);
   if (change === undefined) return undefined;
-  const fromAgent = typeof change.data.from === "string" && change.data.from.length > 0 ? change.data.from : undefined;
-  const fromSession = fromAgent === undefined ? undefined : chat?.session?.[fromAgent];
   const to = typeof change.data.to === "string" ? change.data.to : "";
   // A reply of the old agent may be recorded after the change; only a reply of
   // the new agent means the handover has been made.
@@ -1707,12 +1706,59 @@ export function agentHandover(
     return undefined;
   }
   if (facts.some((fact) => fact.type === BRIEF_FACT && fact.sequence > start.sequence)) return undefined;
-  const transcriptStart = sessionStartBefore(facts, start.sequence);
-  const text = messages
-    .filter((message) => message.sequence > transcriptStart && (message.role === "user" || message.role === "assistant"))
-    .map((message) => message.text)
-    .join(PROMPT_MESSAGE_SEPARATOR);
+  // The session in force is the one before the first of a run of changes since
+  // the last `/new`; a change that had no reply does not start a new one.
+  const sinceNew = lastNewAt(facts);
+  let lastReply: Message | undefined;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message === undefined || message.sequence <= sinceNew) break;
+    if (message.sequence >= start.sequence) continue;
+    if (message.role === "assistant") {
+      lastReply = message;
+      break;
+    }
+  }
+  const firstChange = facts.find((fact) => fact.type === AGENT_FACT && fact.sequence > sinceNew);
+  const firstFrom =
+    firstChange !== undefined && typeof firstChange.data.from === "string" && firstChange.data.from.length > 0
+      ? firstChange.data.from
+      : undefined;
+  const changeFrom = typeof change.data.from === "string" && change.data.from.length > 0 ? change.data.from : undefined;
+  const fromAgent = lastReply?.from.via || firstFrom || changeFrom;
+  const fromSession = (fromAgent === undefined ? undefined : chat?.session?.[fromAgent]) ?? lastReply?.session;
+  const pending = new Set(unanswered(messages, facts).map((message) => message.id));
+  const said = messages.filter(
+    (message) =>
+      message.sequence > sinceNew &&
+      (message.role === "user" || message.role === "assistant") &&
+      !(message.role === "user" && pending.has(message.id)),
+  );
+  const text =
+    said.length === 0
+      ? ""
+      : [
+          "[Earlier conversation in this chat]",
+          ...said.map((message) => `${message.role === "assistant" ? "Assistant" : "Person"}:\n${message.text}`),
+          "[End of earlier conversation]",
+        ].join("\n\n");
   return { sequence: start.sequence, fromAgent, fromSession, to, text };
+}
+
+/** Whether a change of agent has not had its first reply by the chat's current agent yet. */
+export function agentChangePending(
+  chat: Pick<ChatData, "harness">,
+  messages: readonly Message[],
+  facts: readonly PluginFact[],
+): boolean {
+  const start = sessionStart(facts);
+  if (start.kind !== "agent") return false;
+  return !messages.some(
+    (message) =>
+      message.role === "assistant" &&
+      message.sequence > start.sequence &&
+      message.from.via === chat.harness,
+  );
 }
 
 /**
@@ -1728,7 +1774,7 @@ export function deliveriesToCarry(
   for (const fact of facts) {
     if (fact.type === RUN_FACT && typeof fact.data.runId === "string") started.set(fact.data.runId, fact.sequence);
   }
-  let seen = newSessionAt(facts);
+  let seen = lastNewAt(facts);
   for (const message of messages) {
     if (message.role !== "assistant" || message.runId === undefined) continue;
     const at = started.get(message.runId);
