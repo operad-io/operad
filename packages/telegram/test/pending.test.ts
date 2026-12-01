@@ -184,7 +184,7 @@ async function setup(options: { pending?: readonly string[]; bind?: boolean; wai
 
 describe("pending items go to Telegram", () => {
   test("an item that covers a bound chat goes to that chat, and a review there shows its text and keeps the buttons", async () => {
-    const { w, api, chat, client, sender, source } = await setup();
+    const { w, api, chat, client, sender, source } = await setup({ wait: async () => undefined });
     const proposal = item({
       runId: "bot:p-1",
       flow: "bot",
