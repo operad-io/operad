@@ -777,6 +777,12 @@ changes for bots, in the order they were recorded. The root
 | T-0925-M4 | packages/bot/src/proposals.ts | a switch was not checked again when it was approved | `approving is refused when the switch changed after it was proposed` |
 | T-0925-M5 | packages/bot/src/plugin-proposals.ts | a long value was cut in the title, and so in the chat's `Pending:` line | `a long value is whole in the title and in the pending text` |
 
+## T-0930 — Dreaming runs without asking by default
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0930-M1 | packages/bot/src/tidy.ts | a bot with no `runWithoutAsking` set counted as off, so the night made the asking card | `Run without asking > a bot that does not set the setting runs the tidy with no pending item` |
+
 ## T-0929 — follow-ups of the Windows server review
 
 | id | file | mutation | failing test |

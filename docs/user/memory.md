@@ -90,11 +90,13 @@ Once a night, at the bot's `bot.bots.<name>.tidyTime` (`03:30` by default), the 
 whether its memory changed since the last tidy and whether `index.md` is over
 its limit. The check costs no model call. A night with nothing to do ends there.
 
-When there is work, the bot has one pending item with how many notes and chats
-need checking and whether the index is over its limit. Run (运行) starts it;
-Skip (跳过) closes it until the next check finds work. With `bot.bots.<name>.runWithoutAsking`
-on, the tidy runs without the item. A tidy waits while any chat of the bot is
-writing a reply.
+When there is work, the bot has one pending item only if `bot.bots.<name>.runWithoutAsking`
+is `false`: it shows how many notes and chats need checking and whether the index
+is over its limit. Run (运行) starts it; Skip (跳过) closes it until the next
+check finds work. The setting is on by default, so a bot that does not set it,
+or sets it to `true`, runs the tidy without the item. A card already waiting
+from before stays until the next nightly check, which then runs the tidy. A
+tidy waits while any chat of the bot is writing a reply.
 
 A tidy started from Run leaves no pending item when it finishes. Like an
 automatic run, it sends one line through the configured

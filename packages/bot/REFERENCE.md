@@ -330,7 +330,9 @@ link index and asks `linkReport` for the wiki and this bot's memory. Those lists
 never decide whether a run happens; when every list is empty the prompt gains
 nothing about links.
 
-With work and `runWithoutAsking` off, the object becomes a pending card. Its
+With work and `runWithoutAsking` set to `false`, the object becomes a pending
+card (`runWithoutAsking` is on by default, so a bot that does not set it runs
+without asking). Its
 actions are `run` and `skip`, offered by the plugin on `TIDY_TYPE`; `tidyItems`
 turns the pending and failed states into the bot's pending items, because a card
 is only for a decision. `run` only marks the card requested, because an action

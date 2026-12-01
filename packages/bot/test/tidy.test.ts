@@ -36,7 +36,7 @@ interface SetupOptions {
 }
 
 async function setup(
-  bots: Readonly<Record<string, JsonValue>> = { default: { tidyTime: "03:30" } },
+  bots: Readonly<Record<string, JsonValue>> = { default: { tidyTime: "03:30", runWithoutAsking: false } },
   clockAt = "2026-01-01T02:00:00Z",
   capabilities: (harness: string) => { readonly backgroundModel?: string; readonly accessLevels?: readonly string[] } = () => ({}),
   options: SetupOptions = {},
@@ -190,7 +190,7 @@ describe("the nightly memory check", () => {
 
   test("the first check only sets a baseline", async () => {
     const s = await setup(
-      { default: { tidyTime: "03:30" } },
+      { default: { tidyTime: "03:30", runWithoutAsking: false } },
       "2026-01-01T03:31:00Z",
       () => ({}),
       { prepare: (memory) => note(memory, "tea.md", "likes tea\n") },
@@ -796,6 +796,33 @@ describe("Run and Skip", () => {
 });
 
 describe("Run without asking", () => {
+  test("a bot that does not set the setting runs the tidy with no pending item", async () => {
+    const s = await setup({ default: { tidyTime: "03:30" } });
+    try {
+      note(s.memory, "tea.md", "likes tea\n");
+      s.clock.value = Date.parse("2026-01-01T03:31:00Z");
+      await s.source.poll();
+      expect(await chats(s.r)).toHaveLength(1);
+      expect(await s.r.registry.standing()).toEqual([]);
+    } finally {
+      s.views.close();
+    }
+  });
+
+  test("a bot that sets the setting to false still gets the pending card", async () => {
+    const s = await setup({ default: { tidyTime: "03:30", runWithoutAsking: false } });
+    try {
+      note(s.memory, "tea.md", "likes tea\n");
+      s.clock.value = Date.parse("2026-01-01T03:31:00Z");
+      await s.source.poll();
+      expect(await chats(s.r)).toEqual([]);
+      expect((await tidy(s.r))?.state).toBe("pending");
+      expect(await s.r.registry.standing()).toHaveLength(1);
+    } finally {
+      s.views.close();
+    }
+  });
+
   test("a run that changes nothing makes the memory commit but sends no notice", async () => {
     const s = await setup({ default: { tidyTime: "03:30", runWithoutAsking: true } });
     try {

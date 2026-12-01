@@ -357,7 +357,7 @@ MCP servers.
 | `bot.bots.<name>.accessLevel` | string | `edits` | `plan`, `ask`, `edits`, `full` | The level a new chat on the bot starts at. Next reply of a chat that chose no level, and every new chat. Unlike `access`, it can loosen the profile: `full` asks nothing but the deny rules. A chat a routine run opens starts at `full`; a chat that chose a level with `/access` keeps it. A bot that sets none, in a new home or an existing one, starts at `edits`. See [Access level](#access-level). |
 | `bot.bots.<name>.writeWiki` | boolean | `true` for `default`, `false` for every other bot | `true`, `false` | At the next reply: `true` lets the bot write the shared wiki; read access is always there. See [Memory and the wiki](memory.md). |
 | `bot.bots.<name>.tidyTime` | string | `03:30` | `HH:MM` from `00:00` to `23:59`, in the machine's local time zone | The next nightly memory check of the bot. |
-| `bot.bots.<name>.runWithoutAsking` | boolean | `false` | `true`, `false` | The next nightly check: `true` runs the bot's Dreaming (memory tidy) with no pending item; `false` waits for Run or Skip. |
+| `bot.bots.<name>.runWithoutAsking` | boolean | `true` | `true`, `false` | The next nightly check: `true` runs the bot's Dreaming (memory tidy) with no pending item; `false` waits for Run or Skip. |
 | `chat.speaker` | string | `"Operad Bot"` | Any non-empty string | Every reply of a chat that does not use a bot's `speaker`; editable with `operad settings set chat.speaker <value>`. |
 | `chat.awayMinutes` | integer | `240` | 0 or more; 0 turns it off | A message written after this many minutes without a message or command of yours: the chat adds one recap of the routine results and replies that came meanwhile; editable with `operad settings set chat.awayMinutes <value>`. |
 
@@ -555,7 +555,10 @@ Each bot also has **Dreaming** (Chinese 梦境整理), a built-in routine for it
 nightly memory tidy (see [Memory](memory.md)). It is in the list with its next
 night, last result and runs, and it is not edited, paused or removed there: its
 time is the bot's `tidyTime`, and the setting `runWithoutAsking` chooses whether
-it first shows a pending card and waits for Run or Skip.
+it first shows a pending card and waits for Run or Skip. It is on by default:
+a bot that sets no `runWithoutAsking`, or `true`, runs without a pending item.
+A card already waiting from before stays until the next nightly check, which
+then runs the tidy.
 
 To schedule something from a chat, say it in words ("every morning at 8, collect
 the day's news"). The bot writes a proposal with the name, the schedule in words
