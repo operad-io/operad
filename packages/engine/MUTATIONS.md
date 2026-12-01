@@ -1832,3 +1832,13 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | T-0906-M1 | packages/engine/src/http/server.ts | `/v1/act` did not pass `startedIn` to the action | `the folder the person started operad in > rides on a new chat's first message and on a later message of the same session` (`packages/bot/test/started-in.test.ts`) |
 | T-0906-M2 | packages/engine/src/http/server.ts | a relative `startedIn` was accepted | `the folder the person started operad in > must be an absolute path` (`packages/bot/test/started-in.test.ts`) |
 | T-0909-M5 | packages/engine/src/plugin/registry.ts | a `noGrant` function counted as true whatever the arguments | `the command tool > keeps a repository the owner did not let it remove` |
+
+## T-0915 — the Windows process layer, part 1
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0915-M1 | packages/engine/src/platform/job-object.ts | every signal ended the tree instead of only `SIGKILL` | `a Windows tree > SIGKILL ends its job; every other signal sends nothing and only reports liveness` |
+| T-0915-M2 | packages/engine/src/platform/process-group.ts | a Windows stop sent `SIGTERM` instead of ending the job at once | `a Windows stop > ends the tree at once with SIGKILL, with no TERM and no grace` |
+| T-0915-M3 | packages/engine/src/platform/step-reap.ts | `trackRoot` no longer remembered a Windows job tree for the step | `a Windows step > ends the jobs it started and logs their processes without a process table` |
+| T-0915-M4 | packages/engine/src/platform/process-group.ts | `runLine` did not take the Windows launcher path | `a Windows tree > runLine's Windows branch starts the launcher and reads its control lines` |
+| T-0915-M5 | packages/engine/src/platform/job-object.ts | a tree with no job was ended without `taskkill` | `a Windows tree > a tree with no job is ended with taskkill, and only by SIGKILL` |

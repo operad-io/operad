@@ -14,6 +14,8 @@ import { Readable } from "node:stream";
 import { messageOf } from "../plugin/errors.ts";
 import type { PluginLogger } from "../plugin/types.ts";
 import { markerEnv, trackRoot } from "./step-reap.ts";
+import { killWindowsTree, realJobKernel, type JobKernel } from "./job-object.ts";
+import { startWindowsLine } from "./windows-run.ts";
 
 /** How long a group gets to end after SIGTERM before SIGKILL. */
 export const KILL_GRACE_MS = 500;
@@ -102,6 +104,14 @@ export interface LineRunOptions {
   readonly killGroup?:
     | ((pgid: number, signal: NodeJS.Signals | 0) => boolean)
     | undefined;
+  /** The system this run is for; a test can ask for the Windows path. */
+  readonly platform?: NodeJS.Platform | undefined;
+  /** The kernel32 calls a Windows run uses; a test supplies a fake. */
+  readonly jobKernel?: JobKernel | undefined;
+  /** The launcher a Windows run starts; a test supplies its own. */
+  readonly launcherPath?: string | undefined;
+  /** The Git for Windows `sh` a Windows line runs with; found when not given. */
+  readonly shell?: string | undefined;
 }
 
 export interface LineOutcome {
@@ -313,6 +323,9 @@ export function killProcessGroup(
   pgid: number,
   signal: NodeJS.Signals | 0,
 ): boolean {
+  if (process.platform === "win32") {
+    return killWindowsTree(realJobKernel(), pgid, signal);
+  }
   try {
     process.kill(-pgid, signal);
     return true;
@@ -341,6 +354,8 @@ export interface GroupStopOptions {
   readonly groupExists?: ((pgid: number) => boolean) | undefined;
   /** Waits a moment, in real time, between two sweeps of the group. Blocks. */
   readonly pause?: (() => void) | undefined;
+  /** The system this stop is for; a test can ask for the Windows path. */
+  readonly platform?: NodeJS.Platform | undefined;
 }
 
 /** How often the last SIGKILL is repeated for a straggler, and the wait between. */
@@ -396,6 +411,20 @@ export function createGroupStop(options: GroupStopOptions): () => Promise<void> 
       // A spawn that never produced a process has no group to signal or wait
       // for; returning here keeps a failed spawn from paying the grace.
       if (pid === undefined) return;
+      if ((options.platform ?? process.platform) === "win32") {
+        // Windows has no signal that asks a tree to stop. Wait only until the
+        // launcher has joined its job, then end the job; there is no TERM and
+        // no grace.
+        if (!options.readySeen()) {
+          await Promise.race<"ready" | "grace">([
+            options.ready.then(() => "ready"),
+            options.clock.sleep(KILL_GRACE_MS).then(() => "grace"),
+          ]);
+        }
+        if (options.sentinelExited()) return;
+        options.killGroup(pid, "SIGKILL");
+        return;
+      }
       let ready = true;
       if (!options.readySeen()) {
         const outcome = await Promise.race<"ready" | "grace">([
@@ -450,26 +479,44 @@ export async function runLine(options: LineRunOptions): Promise<LineOutcome> {
   }
 
   const clock = options.clock ?? systemClock;
+  const platform = options.platform ?? process.platform;
+  const windowsKill =
+    platform === "win32"
+      ? (pid: number, signal: NodeJS.Signals | 0): boolean =>
+          killWindowsTree(options.jobKernel ?? realJobKernel(), pid, signal)
+      : undefined;
   let resetStallForOutput = (): void => {};
   const output = new Output(options.logger, () => resetStallForOutput());
   let child: ChildProcess;
   try {
-    child = spawn(
-      "sh",
-      [
-        "-c",
-        options.sentinelScript ?? SENTINEL,
-        "operad-shell",
-        options.line,
-        String(process.pid),
-      ],
-      {
+    if (windowsKill === undefined) {
+      child = spawn(
+        "sh",
+        [
+          "-c",
+          options.sentinelScript ?? SENTINEL,
+          "operad-shell",
+          options.line,
+          String(process.pid),
+        ],
+        {
+          cwd: options.cwd,
+          env: { ...process.env, ...markerEnv(), ...options.env },
+          detached: true,
+          stdio: ["ignore", "pipe", "pipe"],
+        },
+      );
+    } else {
+      const started = startWindowsLine({
+        line: options.line,
         cwd: options.cwd,
         env: { ...process.env, ...markerEnv(), ...options.env },
-        detached: true,
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
+        kernel: options.jobKernel,
+        launcherPath: options.launcherPath,
+        shell: options.shell,
+      });
+      child = started.child;
+    }
   } catch (error) {
     const spawnError = messageOf(error);
     await output.end();
@@ -513,13 +560,15 @@ export async function runLine(options: LineRunOptions): Promise<LineOutcome> {
   });
 
   let readySeen = false;
+  const sendGroup = options.killGroup ?? windowsKill ?? killProcessGroup;
   const group: GroupStopOptions = {
     clock,
-    killGroup: options.killGroup ?? killProcessGroup,
+    killGroup: sendGroup,
     pid: () => child.pid,
     sentinelExited: () => sentinelExited,
     readySeen: () => readySeen,
     ready: readyGate,
+    platform,
   };
   const stop = createGroupStop(group);
 
@@ -655,13 +704,13 @@ export async function runLine(options: LineRunOptions): Promise<LineOutcome> {
   // line pay 500 ms. A cancellation or timeout still takes the TERM path.
   if (ended.kind === "end" && !cancelled && !timedOut && !stalled) {
     const pid = child.pid;
-    if (pid !== undefined && (options.killGroup ?? killProcessGroup)(pid, "SIGKILL")) {
+    if (pid !== undefined && sendGroup(pid, "SIGKILL")) {
       // A child forked as the group was signaled missed the signal, and the
       // sentinel's own `sleep` is forked right about now. The killed leader is
       // a zombie until the event loop reaps it, so its id is still ours: look
       // again, as the TERM path does, before taking the straggler for the
-      // step's work to stop later.
-      sweep(pid, group);
+      // step's work to stop later. A Windows job already ended as one.
+      if (windowsKill === undefined) sweep(pid, group);
     }
   } else {
     await stop();

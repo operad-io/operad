@@ -18,3 +18,5 @@ export * from "./worker-reports.ts";
 export * from "./kept-workers.ts";
 export * from "./git-program.ts";
 export * from "./path-program.ts";
+export * from "./job-object.ts";
+export * from "./windows-run.ts";
