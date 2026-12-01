@@ -1,24 +1,12 @@
 /** Scratch directories, file and process waits, and a free port, for a test only. */
 
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname } from "node:path";
 import { waitForChange } from "../platform/index.ts";
 
 const roots: string[] = [];
-/** Every root ever made, so a late write cannot survive the process. */
-const allRoots = new Set<string>();
-
-process.once("exit", () => {
-  for (const root of allRoots) {
-    try {
-      rmSync(root, { recursive: true, force: true });
-    } catch {
-      // The process is leaving; there is no one to report a failure to.
-    }
-  }
-});
 
 /** Whether a scratch directory is removed by `cleanupTempRoots`. */
 export interface TempRootOptions {
@@ -36,7 +24,6 @@ export async function tempRoot(
   options: TempRootOptions = {},
 ): Promise<string> {
   const root = await mkdtemp(`${realpathSync(tmpdir())}/${prefix}`);
-  allRoots.add(root);
   if (options.track !== false) roots.push(root);
   return root;
 }
@@ -47,7 +34,6 @@ export async function tempRoot(
  */
 export function tempRootSync(prefix = "operad-test-"): string {
   const root = mkdtempSync(`${realpathSync(tmpdir())}/${prefix}`);
-  allRoots.add(root);
   roots.push(root);
   return root;
 }
