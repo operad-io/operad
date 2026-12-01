@@ -36,6 +36,7 @@ const plugin = definePlugin({
           id: object.id,
           title: String(object.data.title ?? ""),
           state: "open",
+          ...(object.data.selfRunning === true ? { running: true } : {}),
           ...(object.data.mark === "integrating" ? { mark: "integrating" as const } : {}),
         };
       },
@@ -265,5 +266,14 @@ describe("the running view names the object and times the step", () => {
     expect(marked?.mark).toBe("integrating");
     expect(plain).toBeDefined();
     expect(plain !== undefined && "mark" in plain).toBe(false);
+  });
+
+  test("a plugin's own running flag marks a row running although no run is on the object", async () => {
+    seq = new Map();
+    const e = await env();
+    e.store.put("item", "self", { title: "Self", selfRunning: true }, "seed");
+    const listed = (await e.views.list("item")).rows.find((row) => row.id === "self");
+    expect(listed).toMatchObject({ state: "open", running: true });
+    expect((await e.views.get("item:self")).row.running).toBe(true);
   });
 });

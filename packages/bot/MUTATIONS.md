@@ -693,3 +693,12 @@ changes for bots, in the order they were recorded. The root
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0899-M8 | packages/bot/src/schedule.ts | a bot chat's starting text left the docs index out | `the assistant description (ADR 0030 D17) > a chat's first message says where the docs are, which page answers what, and to read before guessing` |
+
+## T-0918
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0918-M1 | packages/bot/src/routine.ts | the routine row never said it was running while one of its runs was active | `scheduled prompts > run now marks the routine running until its run ends, with that run first on its page` |
+| T-0918-M2 | packages/bot/src/routine.ts | the run in progress was not the first page section, and was not live | `scheduled prompts > run now marks the routine running until its run ends, with that run first on its page` |
+| T-0918-M3 | packages/bot/src/routine.ts | the routine's page left out the agent, model and effort | `scheduled prompts > run now marks the routine running until its run ends, with that run first on its page` |
+| T-0918-M4 | packages/bot/src/schedule.ts | the run-now answer did not say where to follow the run | `scheduled prompts > run now marks the routine running until its run ends, with that run first on its page` |

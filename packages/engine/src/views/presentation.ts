@@ -128,7 +128,7 @@ export interface ViewRow {
   readonly after?: readonly string[] | undefined;
   /** A person wait is open on this object. */
   readonly waiting: boolean;
-  /** The object's run is working. */
+  /** The object's work is running, by a run on it or by the plugin's own flag. */
   readonly running: boolean;
   /** Structured data the plugin defines for its clients, passed through unchanged. */
   readonly data?: Readonly<Record<string, JsonValue>> | undefined;
@@ -1323,7 +1323,7 @@ export class Views {
       ...(withScope && scope !== undefined ? { scope } : {}),
       // A plugin's own `waiting` is an object a person must act on that has no run.
       waiting: row.waiting || flag.waiting,
-      running: flag.running,
+      running: row.running === true || flag.running,
     };
   }
 
@@ -1413,7 +1413,12 @@ export class Views {
         resolved.type,
         object,
       );
-      row = { ...guarded, ...flags, waiting: guarded.waiting || flags.waiting };
+      row = {
+        ...guarded,
+        ...flags,
+        waiting: guarded.waiting || flags.waiting,
+        running: guarded.running || flags.running,
+      };
       try {
         sections = this.sectionDirectory(owner.plugin, object);
       } catch (error) {
@@ -2624,7 +2629,7 @@ export class Views {
       ...(typeof badge === "string" ? { badge } : {}),
       ...(data === undefined ? {} : { data: data as Readonly<Record<string, JsonValue>> }),
       waiting: outcome.waiting === true,
-      running: false,
+      running: outcome.running === true,
     };
   }
 

@@ -680,6 +680,59 @@ describe("scheduled prompts", () => {
     }
   });
 
+  test("run now marks the routine running until its run ends, with that run first on its page", async () => {
+    const r = await rig();
+    const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });
+    const notices: ScheduleNotice[] = [];
+    const clock = { value: Date.parse("2026-01-01T07:00:10Z") };
+    const source = sourceFor(r, views as unknown as ClientApi, clock, notices);
+    try {
+      await add(r, {
+        name: "Morning",
+        schedule: "0 8 * * *",
+        prompt: "Digest.",
+        agent: "claude",
+        model: "claude-a",
+        effort: "claude-high",
+      });
+      await source.begin();
+      const answer = await r.act("bot-routine", "RT-0001", "bot/run-now", {});
+      expect(String(answer)).toContain("follow it on the routine's page");
+      clock.value = Date.parse("2026-01-01T07:10:10Z");
+      await source.poll();
+      const [runId] = await chats(r);
+      if (runId === undefined) throw new Error("no run");
+
+      const row = (await views.list("bot-routine")).rows.find((item) => item.id === "RT-0001");
+      expect(row).toMatchObject({
+        state: "open",
+        running: true,
+        mark: "running",
+        data: { running: true, agent: "claude", model: "claude-a", effort: "claude-high" },
+      });
+      const detail = await views.get("bot-routine:RT-0001");
+      expect(detail.sections.map((section) => section.id)).toEqual([`run-${runId}`, "routine", "history"]);
+      expect(detail.sections[0]?.live).toBe(true);
+      const page = await views.section("bot-routine:RT-0001", "routine", undefined, { full: true });
+      expect(page.markdown).toContain("Agent: claude");
+      expect(page.markdown).toContain("Model: claude-a");
+      expect(page.markdown).toContain("Effort: claude-high");
+
+      await r.reply(runId);
+      await source.settled();
+      const after = (await views.list("bot-routine")).rows.find((item) => item.id === "RT-0001");
+      expect(after).toMatchObject({ state: "open", running: false, data: { running: false } });
+      expect(after?.mark).toBeUndefined();
+      expect((await views.get("bot-routine:RT-0001")).sections.map((section) => section.id)).toEqual([
+        "routine",
+        `run-${runId}`,
+        "history",
+      ]);
+    } finally {
+      views.close();
+    }
+  });
+
   test("run now of an unknown entry is refused with a reason and opens no chat", async () => {
     const r = await rig();
     const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });
@@ -825,11 +878,12 @@ describe("scheduled prompts", () => {
         prompt: "Digest.",
         model: "claude-a",
         effort: "claude-high",
+        agent: null,
         paused: false,
         lastResult: null,
       });
       expect(typeof (rows[0]?.data as { nextRun?: unknown }).nextRun).toBe("string");
-      expect(rows[1]).toMatchObject({ state: "paused", data: { paused: true, nextRun: null, model: null, effort: null } });
+      expect(rows[1]).toMatchObject({ state: "paused", data: { paused: true, nextRun: null, agent: null, model: null, effort: null } });
       // The bot row no longer carries them.
       const botRow = (await views.list("bot")).rows.find((entry) => entry.id === "default");
       expect(botRow?.data).not.toHaveProperty("scheduled");

@@ -113,6 +113,12 @@ export interface ObjectRow {
    */
   readonly waiting?: boolean | undefined;
   /**
+   * The object's work is running although no run is on the object itself, as a
+   * routine's run is started on the run's record. The kernel draws it running
+   * like an object with a run of its own.
+   */
+  readonly running?: boolean | undefined;
+  /**
    * Structured data the plugin defines for its clients, passed through
    * unchanged. The kernel reads no field of it; a client that does not know
    * a plugin's shape ignores it.

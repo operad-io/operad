@@ -498,9 +498,11 @@ A bot can hold routines. The user word is **Routine** (Chinese 定时任务). A
 routine has a name, a five-field cron schedule in the machine's local time zone,
 the prompt, an optional agent, model and effort, and whether it is paused. Routines are
 their own list, **Routines**: each row shows the routine's name, its bot's name,
-the next run and the last result (done, nothing to report or failed). A
-routine's page shows the prompt, the schedule, the agent and its runs as history; each run
-is a section with its process and result. The bot page lists its routines too.
+the next run and the last result (done, nothing to report or failed), and while
+one of its runs is active the row is also running. A routine's page shows the
+prompt, the schedule, the agent, model and effort, and its runs as history; the
+run in progress is the first section, live, and each run is a section with its
+process and result. The bot page lists its routines too.
 
 Each bot also has **Dreaming** (Chinese 梦境整理), a built-in routine for its
 nightly memory tidy (see [Memory](memory.md)). It is in the list with its next
@@ -537,7 +539,7 @@ operad bot:schedule-remove default --name Morning
 | `bot:schedule-edit` | `name`, optional `schedule`, `prompt`, `agent`, `model`, `effort` | Changes a routine. A changed schedule starts fresh, so no time missed under the old schedule is caught up. |
 | `bot:schedule-pause` | `name` | Stops it running; a paused routine collects no missed times. |
 | `bot:schedule-resume` | `name` | Lets it run again at its next planned time. |
-| `bot:schedule-run-now` | `name` | Runs it once now, as a timed run would (clients label it "Run now", 立即运行): the prompt with the recent results and the quiet-ending line, a notification unless it ends quietly. The next timed run is unchanged. An unknown name is refused, and so is a routine whose previous run is still replying. |
+| `bot:schedule-run-now` | `name` | Runs it once now, as a timed run would (clients label it "Run now", 立即运行): the prompt with the recent results and the quiet-ending line, a notification unless it ends quietly. The answer says to follow the run on the routine's page, where it is the first section. The next timed run is unchanged. An unknown name is refused, and so is a routine whose previous run is still replying. |
 | `bot:schedule-remove` | `name` | Removes it. |
 
 #### A routine's agent and model

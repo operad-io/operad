@@ -271,10 +271,12 @@ result in the history. When the plugin starts,
 memory tidies opened.
 
 `routineViews` gives the row (`title` the name, `note` the bot, `parent`
-`bot:<bot>`, `data` with `schedule`, `nextRun`, `lastResult`, `lastSummary`,
+`bot:<bot>`, `running` and `mark: "running"` while one of its runs is active,
+`data` with `schedule`, `nextRun`, `lastResult`, `lastSummary`, `running`,
 `paused`, `builtin`, `timeZone`, and for a routine a person made `prompt`,
 `agent`, `model`, `effort`), the `routine` section and one `run-<id>` section per run,
-which renders the run record's transcript. Actions on a routine: `edit`,
+which renders the run record's transcript; a run in progress is the first
+section and is `live`. Actions on a routine: `edit`,
 `pause`, `resume`, `run-now`, `remove` (none on the built-in one). Actions on a
 bot, kept under their old names because the command line, MCP and the clients
 call them: `schedule-add`, `schedule-edit`, `schedule-pause`, `schedule-resume`,
@@ -285,7 +287,8 @@ call them: `schedule-add`, `schedule-edit`, `schedule-pause`, `schedule-resume`,
 `run-now` (an unknown name is refused) stores `runNow` on the routine; the
 source's next check clears it first and fires the routine once as a timed firing
 does, with `last.manual` set. `last.plannedAt` and `last.schedule` stay, so the
-next timed run is unchanged, and the lateness line is not added. A name is unique
+next timed run is unchanged, and the lateness line is not added. Its answer says
+the run is on the routine's page. A name is unique
 on the bot. A changed schedule drops the old last time, so the next run is
 calculated fresh.
 

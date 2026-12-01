@@ -1828,3 +1828,10 @@ resume window`. Rows are append-only, so the old lines stay as history.
 
 | T-0895-M4 | packages/engine/src/plugin/object-facts.ts | a field set to undefined was not recorded as removed (the old code) | `a flow hold that cleared leaves no waiting note in the rebuilt history` (`packages/dev/test/heavy/replay.test.ts`), `object facts hold changes > a field set to undefined is recorded as removed (sqlite)` |
 | T-0895-M5 | packages/engine/src/plugin/validate.ts | a command's `agentMayRun` of any type was accepted | `plugin registry validation > rejects a command agentMayRun that is not a boolean or a function` |
+
+## T-0918
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0918-M1 | packages/engine/src/views/presentation.ts | a plugin's own running flag was dropped from a list row | `the running view names the object and times the step > a plugin's own running flag marks a row running although no run is on the object` (`packages/engine/test/views/running.test.ts`) |
+| T-0918-M2 | packages/engine/src/views/presentation.ts | a plugin's own running flag was dropped from a page row | `the running view names the object and times the step > a plugin's own running flag marks a row running although no run is on the object` (`packages/engine/test/views/running.test.ts`) |

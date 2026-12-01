@@ -852,7 +852,7 @@ export async function runRoutineNow(store: ObjectStore, bot: string, name: strin
     "action:bot/schedule-run-now",
   );
   if (changed === undefined) throw new BotError(`bot ${bot} has no routine "${name}"`);
-  return `running routine "${name}" of bot ${bot} now; its next timed run is unchanged`;
+  return `running routine "${name}" of bot ${bot} now; follow it on the routine's page; its next timed run is unchanged`;
 }
 
 /** Removes a routine. */
