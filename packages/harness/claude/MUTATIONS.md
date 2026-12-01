@@ -455,3 +455,4 @@ setup it depends on, in the order they were recorded. The root
 |---|---|---|---|
 | T-0916-M9 | packages/harness/claude/src/worker.ts | claude on Windows started through the `sh` sentinel instead of a job the launcher joins | `claude on Windows starts through the launcher in a job and the job closes when claude exits` (`packages/harness/claude/test/windows-watch.test.ts`) |
 | T-0916-M10 | packages/harness/claude/src/worker.ts | a kill asked of the process claude was handed signalled the launcher instead of ending its job | `a kill asked of the process claude was handed ends its job` (`packages/harness/claude/test/windows-watch.test.ts`) |
+| T-0937-M3 | packages/harness/claude/test/windows-watch.test.ts | the test no longer told its stub claude to leave, which its wait for the stub's exit must catch before the root is removed | `a kill asked of the process claude was handed ends its job` (`packages/harness/claude/test/windows-watch.test.ts`) |
