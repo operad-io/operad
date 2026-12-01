@@ -253,7 +253,7 @@ function options(
   return { positional, given };
 }
 
-/** Refuses an agent that changes follow-ups outside its own chat (ADR 0013 D5); a person's command has no caller. */
+/** Refuses an agent that changes follow-ups outside its own chat (ADR 0013 D7); a person's command has no caller. */
 function requireOwnChat(ctx: CommandContext, chat: string): void {
   if (ctx.caller === undefined || ctx.caller === `${CHAT_TYPE}:${chat}`) return;
   throw new BotError(`an agent sets and cancels follow-ups in its own chat only, not in chat ${chat}; nothing was changed`);

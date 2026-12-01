@@ -22,6 +22,7 @@ import {
   DEFAULT_BOT,
   BOT_TYPE,
   BotError,
+  agentRefusal,
   botDir,
   newChatAgent,
   defaultBotHomeMigrated,
@@ -245,21 +246,6 @@ export interface OpenChat {
   readonly cause: string;
 }
 
-/**
- * Why `agent` is not among the ones offered: a loaded harness whose agent is
- * not on this machine is not set up, and says how to set it up.
- */
-export function agentRefusal(
-  agent: string,
-  harnesses: readonly string[],
-  missing: Readonly<Record<string, string>> | undefined,
-): string {
-  const setup = missing?.[agent];
-  return setup === undefined
-    ? `agent "${agent}" is not loaded; the loaded ones are: ${harnesses.join(", ") || "none"}`
-    : `agent "${agent}" is not set up: ${setup}`;
-}
-
 /** Opens a chat on a bot and returns its id. Refuses with a plain message. */
 export async function openChat(input: OpenChat): Promise<string> {
   const written = readBots(input.home, input.settings);
@@ -288,11 +274,15 @@ export async function openChat(input: OpenChat): Promise<string> {
     throw new BotError(agentRefusal(harness, input.harnesses, input.missingAgents));
   }
   // The bot's configured model and effort must be ones the agent lists; an unlisted one is refused by name.
+  // A routine that names another agent takes them only when that agent lists them (ADR 0030 D10).
+  const otherAgent = input.scheduled !== undefined && input.harness !== undefined && input.harness !== bot.harness;
+  const preferred = (value: string | null, list: readonly string[]): string | undefined =>
+    value === null || (otherAgent && !list.includes(value)) ? undefined : value;
   let model: string | undefined;
   let effort: string | undefined;
   try {
-    model = startingModel(harness, input.models?.[harness], input.model, bot.model ?? undefined);
-    effort = startingEffort(harness, input.efforts?.[harness], input.effort, bot.effort ?? undefined);
+    model = startingModel(harness, input.models?.[harness], input.model, preferred(bot.model, modelIds(input.models?.[harness])));
+    effort = startingEffort(harness, input.efforts?.[harness], input.effort, preferred(bot.effort, input.efforts?.[harness]?.list ?? []));
   } catch (error) {
     throw new BotError(messageOf(error));
   }
@@ -778,7 +768,7 @@ export async function runSettings(ctx: StepContext, params: unknown): Promise<Pl
         // The memory plugin records what this reply wrote, once the round ends.
         ...(ctx.stepLoaded !== undefined && ctx.stepLoaded(MEMORY_COMMIT_STEP) ? { after: MEMORY_COMMIT_STEP } : {}),
         // A run of a routine is not a chat: it proposes no schedule and sets no follow-up.
-        ...(chatData(stored.data).run === true ? {} : { context: scheduledChatContext(stored.id, bot.speaker ?? undefined) }),
+        ...(chatData(stored.data).run === true ? {} : { context: scheduledChatContext(stored.id, bot.speaker ?? undefined, name) }),
       },
     };
   } catch (error) {
@@ -901,7 +891,7 @@ export function createBotPlugin() {
     check: checkBot,
     guide: BOT_SETUP_GUIDE,
     actions: [chatAction, setupDevAction, setupAction, chatSetupAction, createAction, loginAction, ...proposalActions, ...scheduleActions, ...routineActions, ...followUpActions, ...tidyActions],
-    // Each is open to agents: it proposes, reads, or handles the agent's own follow-ups (ADR 0013 D5).
+    // Each is open to agents: it proposes, reads, or handles the agent's own follow-ups (ADR 0013 D7).
     commands: [
       {
         name: "skill",
@@ -947,7 +937,7 @@ export function createBotPlugin() {
       },
       {
         name: "schedule",
-        args: "<bot> add|edit|remove <name> [--words <text>] [--schedule <cron>] [--prompt <text>] [--model <model>] [--effort <effort>]",
+        args: "<bot> add|edit|remove <name> [--words <text>] [--schedule <cron>] [--prompt <text>] [--agent <agent>] [--model <model>] [--effort <effort>]",
         agentMayRun: true,
         run: runScheduleCommand,
       },

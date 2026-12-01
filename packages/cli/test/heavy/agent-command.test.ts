@@ -1,6 +1,6 @@
 /**
  * A chat's agent runs through the `command` tool only what a plugin opens to
- * it (ADR 0013 D5); a person's command line and a lead are not affected.
+ * it (ADR 0013 D7); a person's command line and a lead are not affected.
  */
 
 import { afterAll, describe, expect, test } from "bun:test";
@@ -108,7 +108,7 @@ describe("the command tool of a chat's agent", () => {
 });
 
 describe("the commands open to an agent", () => {
-  test("are those of ADR 0013 D5", async () => {
+  test("are those of ADR 0013 D7", async () => {
     const root = await tempRoot();
     const store = new SqlitePluginStore({ root: join(root, "store") });
     const plugins = [createChatPlugin(), dev, pool, createShellPlugin(), createMemoryPlugin(), createBotPlugin(), cron];

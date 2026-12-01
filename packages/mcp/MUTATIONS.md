@@ -215,4 +215,38 @@ All fail in `packages/mcp/test/web-proxy.test.ts`. M6 also stands for a redirect
 | T-0888-M18 | packages/mcp/src/web-proxy.ts | an https proxy was spoken to without TLS | `a web read through the environment's proxy > reaches a proxy that speaks TLS` |
 | T-0888-M19 | packages/mcp/src/web-proxy.ts | the certificate of an https proxy was not checked | `a web read through the environment's proxy > checks the certificate of a proxy that speaks TLS` |
 | T-0888-M20 | packages/mcp/src/web-proxy.ts | the tunnelled request said `connection: close`, as Bun does by itself | `a web read through the environment's proxy > closes its connections when the page is read` |
+
+## T-0893: the web read through a SOCKS5 proxy, and `NO_PROXY` ranges
+
+All fail in `packages/mcp/test/web-proxy.test.ts`.
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0893-M1 | packages/mcp/src/web-proxy.ts | a SOCKS proxy was refused | `a web read through a SOCKS5 proxy > gives the proxy the host's name and reads the page over its connection` |
+| T-0893-M2 | packages/mcp/src/web-proxy.ts | only `socks5` was taken, not `socks5h` or `socks` | `a web read through a SOCKS5 proxy > gives the proxy the host's name and reads the page over its connection` |
+| T-0893-M3 | packages/mcp/src/web-proxy.ts | a SOCKS proxy without a port was reached on port 80 | `a web read through a SOCKS5 proxy > is on port 1080 unless its address names another` |
+| T-0893-M4 | packages/mcp/src/web-socks.ts | an IPv6 address was sent as a name | `a web read through a SOCKS5 proxy > sends an IP address as one` |
+| T-0893-M5 | packages/mcp/src/web-socks.ts | the groups after `::` of an IPv6 address were put in the wrong place | `a web read through a SOCKS5 proxy > sends an IP address as one` |
+| T-0893-M6 | packages/mcp/src/web-socks.ts | the password sign-in was not offered | `a web read through a SOCKS5 proxy > gives the proxy its user name and password, and nobody else` |
+| T-0893-M7 | packages/mcp/src/web-proxy.ts | the password was sent still percent-encoded | `a web read through a SOCKS5 proxy > gives the proxy its user name and password, and nobody else` |
+| T-0893-M8 | packages/mcp/src/web-socks.ts | a refused password was passed over | `a web read through a SOCKS5 proxy > says when the proxy refuses or cannot be reached, without the password` |
+| T-0893-M9 | packages/mcp/src/web-socks.ts | a failed request was taken for an open connection | `a web read through a SOCKS5 proxy > says when the proxy refuses or cannot be reached, without the password` |
+| T-0893-M10 | packages/mcp/src/web-socks.ts | the connection was used before the whole answer had arrived | `a web read through a SOCKS5 proxy > takes an answer in pieces, with any kind of address` |
+| T-0893-M11 | packages/mcp/src/web-socks.ts | the answer's version was not checked | `a web read through a SOCKS5 proxy > says when what answers is no SOCKS5 proxy` |
+| T-0893-M12 | packages/mcp/src/web-socks.ts | a stop during the SOCKS5 exchange was ignored | `a web read through a SOCKS5 proxy > ends a read that is stopped at any stage` |
+| T-0893-M13 | packages/mcp/src/web-proxy.ts | the connection through a proxy was not closed | `a web read through the environment's proxy > closes its connections when the page is read` |
+| T-0893-M14 | packages/mcp/src/web-proxy.ts | an https page over a connection was asked for without TLS | `a web read through a SOCKS5 proxy > gives the proxy the host's name and reads the page over its connection` |
+| T-0893-M15 | packages/mcp/src/web.ts | a host read through a SOCKS5 proxy was not checked | `a web read through a SOCKS5 proxy > refuses a local or private target as it is written, before asking the proxy` |
+| T-0893-M16 | packages/mcp/src/web-socks.ts | a user name or password too long to send was accepted | `a web read through a SOCKS5 proxy > says when the proxy refuses or cannot be reached, without the password` |
+| T-0893-M17 | packages/mcp/src/web-socks.ts | the opened connection was left paused, which Bun's HTTP client never reads | `a web read through a SOCKS5 proxy > gives the proxy the host's name and reads the page over its connection` |
+| T-0893-M18 | packages/mcp/src/web-proxy.ts | a `NO_PROXY` range was ignored | `NO_PROXY > which hosts it lists` |
+| T-0893-M19 | packages/mcp/src/web-proxy.ts | a `NO_PROXY` prefix longer than the address was not refused | `NO_PROXY > which hosts it lists` |
+| T-0893-M20 | packages/mcp/src/web-proxy.ts | a SOCKS proxy address without a host was accepted | `a web read through the environment's proxy > refuses a proxy it cannot use instead of passing it over` |
+| T-0893-M21 | packages/mcp/src/web-socks.ts | a host name too long to send was accepted | `a web read through a SOCKS5 proxy > refuses a host name too long to send, also from a redirect` |
+| T-0893-M22 | packages/mcp/src/web-socks.ts | an answer with an unknown kind of address was taken for an IPv4 one | `a web read through a SOCKS5 proxy > refuses a success answer with an unknown kind of address or with more after it` |
+| T-0893-M23 | packages/mcp/src/web-socks.ts | bytes after the proxy's answer were accepted | `a web read through a SOCKS5 proxy > refuses a success answer with an unknown kind of address or with more after it` |
+| T-0898-M16 | packages/mcp/src/tools.ts | an unknown verb's refusal did not list the plugin's verbs | `the command tool and a verb it does not know > is refused with the plugin's verbs, each with its usage` |
+| T-0898-M17 | packages/mcp/src/tools.ts | `help` was refused like any unknown verb | `the command tool and a verb it does not know > help, --help and -h answer the verbs without an error` |
+| T-0898-M18 | packages/mcp/src/tools.ts | `--help` as a declared verb's argument ran the command | `the command tool and a verb it does not know > --help as a declared verb's only argument answers its usage and runs nothing` |
+
 | T-0895-M1 | packages/mcp/src/tools.ts | the `command` tool did not ask whether a command is open to agents | `the command tool of a chat's agent > refuses to remove a repository, and the person's command line still removes it` (`packages/cli/test/heavy/agent-command.test.ts`) |
