@@ -45,7 +45,7 @@ function row(object: StoredObject): ObjectRow {
   const queued = queuedOf(object.data.queued);
   const data: Record<string, JsonValue> = {
     ...(chat.channels.length === 0 ? {} : { channels: [...chat.channels] }),
-    ...(chat.scheduled === undefined ? {} : { scheduled: chat.scheduled }),
+    ...(chat.scheduled === undefined ? {} : { scheduled: chat.scheduled as unknown as JsonValue }),
     ...(queued.length === 0
       ? {}
       : { queued: queued as unknown as JsonValue, queuedCount: queued.length }),
@@ -64,6 +64,13 @@ function row(object: StoredObject): ObjectRow {
 
 function sections(): readonly ViewSection[] {
   return [{ id: TRANSCRIPT, title: "Transcript", live: true }];
+}
+
+/** The routine page shows this run's transcript while it runs, so its growth reaches the routine too. */
+function growthObjects(_ctx: ViewContext, object: StoredObject): readonly ObjectRef[] {
+  const scheduled = chatData(object.data).scheduled;
+  const ref = scheduled?.routineId === undefined ? undefined : parseObjectId(scheduled.routineId);
+  return ref === undefined ? [] : [ref];
 }
 
 /** The context the chat's detail page and transcript show: its last finished reply's. */
@@ -1822,6 +1829,7 @@ export const chatViews: ObjectViews = {
   skills: async (ctx, object) =>
     skillSummaries(await readChatSkills(chatData(object.data), objectReader(ctx))),
   file,
+  growthObjects,
   tail: tailPush,
   load,
 };

@@ -616,8 +616,8 @@ has none.
 A run of a routine is not a chat. Its record has an `R-` id and `state`
 `run`, so it is in neither the open nor the closed chat list, and a client shows
 it only as a section of the routine's page. The record carries `data.scheduled`,
-which names its bot and the routine, and `data.run`. Every chat a person has has
-neither.
+which names its bot, the routine's name and the routine object's id
+(`routineId`), and `data.run`. Every chat a person has has neither.
 
 A chat bound to channels carries `data.channels`, the list of channel names as strings (for example `telegram:<id>`); a client shows a Telegram badge when one starts with `telegram:`. An unbound chat has no `data.channels`.
 

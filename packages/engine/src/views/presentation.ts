@@ -706,7 +706,7 @@ export class Views {
   /** When each object's live growth was last announced, for the rate limit. */
   private readonly growthAnnouncedAt = new Map<string, number>();
   /** Objects whose growth was held back in the current rate window. */
-  private readonly growthPending = new Set<string>();
+  private readonly growthPending = new Map<string, ObjectRef>();
   /** The timer that announces an object when its rate window ends. */
   private readonly growthTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** The same window for a live section's pushed part, keyed by type and id. */
@@ -2959,7 +2959,7 @@ export class Views {
    * own stored change is always announced. A type that opts into `live` also
    * pushes its live section's changing part, on its own faster window.
    */
-  private publish(ref: ObjectRef, growth = false): void {
+  private publish(ref: ObjectRef, growth = false, follow = true): void {
     const key = `${ref.type}:${ref.id}`;
     const live = this.registry.viewsFor(ref.type)?.views.tail;
     if (live !== undefined && growth) {
@@ -2971,7 +2971,7 @@ export class Views {
       const now = this.clock();
       const last = this.growthAnnouncedAt.get(ref.id);
       if (last !== undefined && now - last < GROWTH_EVENT_INTERVAL_MS) {
-        this.growthPending.add(ref.id);
+        this.growthPending.set(ref.id, ref);
         this.scheduleGrowth(ref.id, GROWTH_EVENT_INTERVAL_MS - (now - last));
         return;
       }
@@ -2980,6 +2980,55 @@ export class Views {
       this.growthAnnouncedAt.set(ref.id, now);
     }
     this.announce({ id: ref.id });
+    if (follow) this.followObjects(ref);
+  }
+
+  /**
+   * Announces the other objects whose pages show this one's live content. They
+   * are announced as changes only, and their own `growthObjects` are not
+   * followed, so two objects that name each other cannot loop.
+   */
+  private followObjects(ref: ObjectRef): void {
+    const owner = this.registry.viewsFor(ref.type);
+    const follow = owner?.views.growthObjects;
+    if (owner === undefined || follow === undefined) return;
+    void (async () => {
+      let object: StoredObject | undefined;
+      try {
+        object = await this.store.get(ref.type, ref.id);
+      } catch (error) {
+        this.onLog(`growth of "${ref.type}:${ref.id}": ${messageOf(error)}`);
+        return;
+      }
+      if (object === undefined || this.closed) return;
+      let found: readonly ObjectRef[] | undefined;
+      try {
+        found = await follow(
+          this.viewContext(owner.plugin, new AbortController().signal),
+          object,
+        );
+      } catch (error) {
+        this.onLog(
+          `plugin "${owner.plugin}": growthObjects for "${ref.type}:${ref.id}" failed: ${messageOf(error)}`,
+        );
+        return;
+      }
+      if (found === undefined || this.closed) return;
+      if (!Array.isArray(found)) {
+        this.onLog(
+          `plugin "${owner.plugin}": growthObjects for "${ref.type}:${ref.id}" must return an array`,
+        );
+        return;
+      }
+      for (const target of found) {
+        if (!isRecord(target)) continue;
+        const type = textOf(target.type);
+        const id = textOf(target.id);
+        if (type === undefined || id === undefined) continue;
+        if (type === ref.type && id === ref.id) continue;
+        this.publish({ type, id }, false, false);
+      }
+    })();
   }
 
   private announce(event: ViewEvent): void {
@@ -2988,7 +3037,8 @@ export class Views {
 
   /** Announces a held-back growth once its window has passed, or waits again. */
   private flushGrowth(id: string): void {
-    if (!this.growthPending.has(id)) return;
+    const ref = this.growthPending.get(id);
+    if (ref === undefined) return;
     const now = this.clock();
     const last = this.growthAnnouncedAt.get(id);
     if (last !== undefined && now - last < GROWTH_EVENT_INTERVAL_MS) {
@@ -2999,11 +3049,12 @@ export class Views {
     this.clearGrowthTimer(id);
     this.growthAnnouncedAt.set(id, now);
     this.announce({ id });
+    this.followObjects(ref);
   }
 
   /** Announces every held-back growth whose window has passed by the clock. */
   private flushDueGrowth(): void {
-    for (const id of [...this.growthPending]) {
+    for (const id of [...this.growthPending.keys()]) {
       const last = this.growthAnnouncedAt.get(id);
       if (last === undefined || this.clock() - last >= GROWTH_EVENT_INTERVAL_MS) {
         this.flushGrowth(id);

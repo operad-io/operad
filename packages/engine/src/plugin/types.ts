@@ -339,6 +339,18 @@ export interface ObjectViews {
       ) => MaybePromise<boolean>)
     | undefined;
   /**
+   * The other objects whose pages show this object's live content, so the
+   * kernel announces them too when this object changes or grows. The kernel
+   * announces each once and follows none of them further. Absent: no other
+   * object follows this one.
+   */
+  readonly growthObjects?:
+    | ((
+        ctx: ViewContext,
+        object: StoredObject,
+      ) => MaybePromise<readonly ObjectRef[] | undefined>)
+    | undefined;
+  /**
    * The changing part of a live section, pushed on the event stream as it
    * grows. The kernel passes `section`, `tail`, `status` and `data` through
    * without reading them, in the same shapes a section read uses. Absent: the

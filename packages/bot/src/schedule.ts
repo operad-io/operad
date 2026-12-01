@@ -1085,6 +1085,9 @@ export class BotScheduleSource {
       }
       return;
     }
+    // A run that is still replying owns the routine: the next firing waits, and
+    // the latest missed time is caught up once the run ends.
+    if (isReplying(entry.last)) return;
     const last =
       entry.last !== undefined && entry.last.schedule === entry.schedule ? entry.last : undefined;
     if (last === undefined) {
@@ -1282,16 +1285,34 @@ export class BotScheduleSource {
           bot,
           name,
           (entry) => {
-            if (entry.last?.runId !== runId) return undefined;
-            const finished: RoutineRun = { id: runId, at: entry.runs?.find((item) => item.id === runId)?.at ?? now, status, result, ...(entry.last.manual === true ? { manual: true } : {}) };
+            const recorded = entry.runs?.find((item) => item.id === runId);
+            // A firing superseded by a later one still closes when its own reply
+            // ends; only the last firing carries the result and recent summary.
+            if (recorded === undefined && entry.last?.runId !== runId) return undefined;
+            const current = entry.last?.runId === runId;
+            const finished: RoutineRun = {
+              id: runId,
+              at: recorded?.at ?? now,
+              status,
+              result,
+              ...(recorded?.manual === true || (current && entry.last?.manual === true)
+                ? { manual: true }
+                : {}),
+            };
             dropped.push(...droppedRuns(entry.runs, finished, now));
             return {
               ...entry,
-              last: { ...entry.last, result, notified: quiet, ...(failed ? { failed: true } : {}) },
-              recent: [
-                ...(entry.recent ?? []).filter((item) => item.plannedAt !== plannedAt),
-                { plannedAt, result },
-              ].slice(-SCHEDULE_RECENT_COUNT),
+              ...(current && entry.last !== undefined
+                ? { last: { ...entry.last, result, notified: quiet, ...(failed ? { failed: true } : {}) } }
+                : {}),
+              ...(current
+                ? {
+                    recent: [
+                      ...(entry.recent ?? []).filter((item) => item.plannedAt !== plannedAt),
+                      { plannedAt, result },
+                    ].slice(-SCHEDULE_RECENT_COUNT),
+                  }
+                : {}),
               runs: withRun(entry.runs, finished, now),
             };
           },
@@ -1322,14 +1343,29 @@ export class BotScheduleSource {
     );
   }
 
-  /** Watches a firing that was already started, such as one from before a restart. */
+  /** Watches every firing that was already started, such as one from before a restart. */
   private async resumeWatches(): Promise<void> {
     for (const object of await this.bots()) {
       if (object.data.removed === true) continue;
       for (const entry of await routinesOf(this.ctx.store, object.id)) {
+        const watching = new Set<string>();
         const last = entry.last;
-        if (last?.runId === undefined || last.notified === true) continue;
-        await this.watch(object.id, entry.name, last.manual === true && last.firedAt !== undefined ? last.firedAt : last.plannedAt, last.runId);
+        if (last?.runId !== undefined && last.notified !== true) {
+          watching.add(last.runId);
+          await this.watch(
+            object.id,
+            entry.name,
+            last.manual === true && last.firedAt !== undefined ? last.firedAt : last.plannedAt,
+            last.runId,
+          );
+        }
+        // A run a later firing superseded is still in the history as running;
+        // its own reply closes it even though `last` no longer names it.
+        for (const run of entry.runs ?? []) {
+          if (run.status !== "running" || watching.has(run.id)) continue;
+          watching.add(run.id);
+          await this.watch(object.id, entry.name, run.at, run.id);
+        }
       }
     }
   }

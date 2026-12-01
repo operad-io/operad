@@ -41,3 +41,7 @@ The result of `load` may carry `retry`, an object `{ "attempt": number, "maxAtte
 ### D8: A section can carry data beside its text
 
 `load` may return `data`, an object the plugin defines for its clients, such as a chat's queued messages or the replies in its transcript. The kernel checks only that it is an object and leaves a value that is not an object out; it does not read any field. It passes the object through unchanged on every read, including a read with `after`, on a pushed `tail` event (D2), and serves it by the HTTP section read and the MCP `section` tool. The size cap counts it with `markdown` and `tail`; a plugin that carries data cuts its own parts before the kernel shortens Markdown. A client that does not know the plugin's shape ignores it.
+
+### D9: An object can name another page that shows its live content
+
+A type's views may supply `growthObjects(ctx, object)`, returning the other objects whose pages show this object's finished or changing content. When the object changes or grows, the kernel announces each returned object as changed too, and follows none of their `growthObjects`, so a pair that names each other cannot loop. This is how a run of a routine keeps the routine page's first section live: the run's record names its routine, and its change or growth announces the routine as well.

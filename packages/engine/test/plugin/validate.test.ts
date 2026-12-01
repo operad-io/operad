@@ -126,6 +126,27 @@ describe("plugin registry validation", () => {
     expect(error.message).toContain("views.thing: file: must be a function");
   });
 
+  test("rejects a views growthObjects that is not a function", () => {
+    const error = errorOf(
+      () =>
+        new PluginRegistry([
+          def({
+            name: "a",
+            objects: [{ name: "thing" }],
+            views: {
+              thing: {
+                row: (object) => ({ id: object.id, title: "Thing", state: "new" }),
+                sections: () => [],
+                load: () => ({ markdown: "" }),
+                growthObjects: "no" as unknown as NonNullable<ObjectViews["growthObjects"]>,
+              },
+            },
+          }),
+        ]),
+    );
+    expect(error.message).toContain("views.thing: growthObjects: must be a function");
+  });
+
   test("rejects an object type another plugin already owns", () => {
     const error = errorOf(
       () =>

@@ -848,3 +848,9 @@ The rows above reused ids that other packages hold for T-0790 (T-0790-M1, T-0790
 | T-0882-M12 | packages/chat/src/pending.ts | a run of a routine counted as a calling chat | `what a chat's agent asks dev for > what a person or a run of a routine adds shows in no chat and is not announced` |
 | T-0895-M6 | packages/chat/src/reply.ts | the title call's tools did not name the chat | `segments of a long chat > a /new and a compaction each start a segment; the transcript marks it with its date and a generated title` |
 | T-0895-M7 | packages/chat/src/reply.ts | the brief call's tools did not name the chat | `/new > with a goal > one call builds the brief from the old session; the new session starts with it; the cost is recorded` |
+
+## T-0918
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0918-M1 | packages/chat/src/views.ts | a run of a routine named no object whose page shows it live | `scheduled prompts > a routine's page hears its run while the run is still writing` (`packages/bot/test/schedule.test.ts`) |
