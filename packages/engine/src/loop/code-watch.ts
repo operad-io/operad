@@ -44,9 +44,13 @@ const SKIPPED_DIRECTORIES: ReadonlySet<string> = new Set([
   "fixtures",
 ]);
 
-/** Docs and tests are not code a process loads. */
+/**
+ * Docs, tests and hidden files are not code a process loads. A hidden file is
+ * often a temporary name a writer renames into place (a packed page writes
+ * `.page.md.<pid>` and renames it), never a file a process imported.
+ */
 function isCodeFile(name: string): boolean {
-  return !name.endsWith(".md") && !name.endsWith(".test.ts");
+  return !name.startsWith(".") && !name.endsWith(".md") && !name.endsWith(".test.ts");
 }
 
 /**
