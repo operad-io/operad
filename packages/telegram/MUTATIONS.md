@@ -284,3 +284,9 @@ T-0588 added the `bot-tidy` type, which stores one object per bot under the bot'
 | T-0892-M16 | packages/telegram/src/pending.ts | the first message of a form showed a prompt that holds every question's text | `free-text questions in Telegram > a message of a form whose prompt joins the questions asks only its own` |
 | T-0892-M17 | packages/telegram/src/pending.ts | an answer was shown whole after "answered:" | `free-text questions in Telegram > a long answer is cut to 200 characters wherever it is shown` |
 | T-0892-M18 | packages/telegram/src/pending.ts | a message of a multi-question form answered elsewhere was labelled from the object's history | `free-text questions in Telegram > a form of several questions answered elsewhere takes no message's words from the history` |
+
+## T-0890 — a bot proposes plugin switches and settings
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0890-M15 | packages/telegram/src/settings.ts | `users` lost its `personOnly` mark | `the telegram settings > the schema file in the package says what the plugin's settings schema says` |

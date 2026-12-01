@@ -135,6 +135,14 @@ object with the fields to change (`speaker`, `harness`, `skills`, `access`, and
 so on); the fields it does not name keep their value. The kernel validates the
 result against `bot.schema.json` before the proposal exists.
 
+`bot plugin <bot> <plugin> on|off` and `bot plugin <bot> <plugin> set
+<setting>` (the value as JSON on stdin, `null` to remove it) propose a change to
+a plugin's entry in `config.json`. The engine checks it first, and again on
+approval: the plugin exists, the value fits its settings schema, and the setting
+is not one only a person changes (`personOnly` in the schema, or a name that says
+access, grants or secrets). The `bot` plugin's settings are refused, as is turning
+off `bot` or `chat`.
+
 `bot schedule <bot> add|edit|remove <name> [--words <text>] [--schedule <cron>]
 [--prompt <text>] [--agent <agent>] [--model <model>] [--effort <effort>]` proposes adding,
 changing or removing a routine. `add` needs the cron expression, the

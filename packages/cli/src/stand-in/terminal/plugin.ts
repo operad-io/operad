@@ -7,7 +7,7 @@ import { definePlugin, ENGINE_VERSION } from "@operad-io/engine";
 import { fileURLToPath } from "node:url";
 
 const NOT_INSTALLED =
-  "the terminal package is not installed; `operad serve` installs it when it starts, or run `operad plugin enable terminal`";
+  "the terminal package is not installed; operad installs it when it starts, or turn the `terminal` plugin on again";
 
 export default definePlugin({
   name: "terminal",

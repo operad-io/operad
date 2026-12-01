@@ -345,3 +345,9 @@ Fails in `packages/harness/codex/test/plugin.test.ts`.
 | T-0888-M22 | packages/harness/process/src/operad-tools.ts | operad's tools server named no variable to pass on | `codex/agent: a prompt run > operad's tools and mounted servers reach Codex as mcp_servers config` |
 | T-0903-M12 | packages/harness/process/src/probe-cache.ts | a probe asked again took the kept answer or the running probe | `a cached probe > asked again, takes neither the kept answer nor a running probe, and keeps the newer one` |
 | T-0903-M13 | packages/harness/process/src/probe-cache.ts | an older probe that ended late replaced the newer answer | `a cached probe > asked again, takes neither the kept answer nor a running probe, and keeps the newer one` |
+
+## T-0890 — a bot proposes plugin switches and settings
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0890-M18 | packages/harness/process/src/operad-tools.ts | the tools server was started without what each plugin needs | `a plugin change a bot's chat proposes > the tools server a harness starts names the plugins that are turned on with one` |

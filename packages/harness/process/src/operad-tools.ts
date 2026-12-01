@@ -7,7 +7,7 @@
  */
 
 import { fileURLToPath } from "node:url";
-import { isRecord, sharedOptionalPlugins, sharedStandInPlugins } from "@operad-io/engine";
+import { isRecord, sharedOptionalPlugins, sharedPluginNeeds, sharedStandInPlugins } from "@operad-io/engine";
 import { PROXY_VARIABLES } from "@operad-io/mcp";
 
 /** The name the tools go by in a harness: the server's name, and the prefix claude gives its tools. */
@@ -34,7 +34,7 @@ export function operadToolsOf(value: unknown): OperadTools | undefined {
 
 /**
  * The program that serves the tools on stdio, and its arguments. The offered
- * plugins and the stand-ins go as arguments: a harness may start a server with
+ * plugins, the stand-ins and what each plugin needs go as arguments: a harness may start a server with
  * its own environment only. `envVars` names the variables such a harness must
  * still pass on from its own environment: the proxy the `read` tool reads a web
  * page through (ADR 0025 D14).
@@ -49,10 +49,12 @@ export function serverCommand(tools: OperadTools): {
   const offered = optional === undefined ? [] : ["--optional", JSON.stringify(optional)];
   const standIns = sharedStandInPlugins();
   const standing = standIns === undefined ? [] : ["--stand-ins", JSON.stringify(standIns)];
+  const needs = sharedPluginNeeds();
+  const needed = needs === undefined ? [] : ["--needs", JSON.stringify(needs)];
   const caller = tools.caller === undefined ? [] : ["--caller", tools.caller];
   return {
     command: process.execPath,
-    args: [script, ...offered, ...standing, ...caller, "--home", tools.home],
+    args: [script, ...offered, ...standing, ...needed, ...caller, "--home", tools.home],
     envVars: PROXY_VARIABLES,
   };
 }

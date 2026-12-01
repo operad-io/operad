@@ -625,8 +625,8 @@ fault on your machine, such as a `plugins/package.json` that is not valid or a
 refused permission, does fail `operad init`. The oldest pi it
 accepts is `1.5.0`. With neither a `pi` on `PATH` nor the one operad installed
 in the home, `pi` is not set up: it is not offered as an agent, and
-`operad doctor` says that `operad serve` installs it when it starts, or to run
-`operad plugin enable pi`. When your pi is older, it is not set up either, and
+`operad doctor` says that operad installs it when it starts, or to turn the
+`pi` plugin on again. When your pi is older, it is not set up either, and
 `operad doctor` names both versions. To use another pi, set `command` in the
 `pi` section of `config.json` to its path. A `pi` that is a shell wrapper script
 is refused with its path; point `command` at the package's bin instead
