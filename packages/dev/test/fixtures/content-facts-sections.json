@@ -1,0 +1,108 @@
+{
+  "answer": [
+    {
+      "markdown": "Answer three.",
+      "pages": [
+        {
+          "label": "attempt 3"
+        },
+        {
+          "label": "attempt 2",
+          "cursor": "1"
+        },
+        {
+          "label": "attempt 1",
+          "cursor": "2"
+        }
+      ],
+      "next": "1"
+    },
+    {
+      "markdown": "Answer two, again.",
+      "pages": [
+        {
+          "label": "attempt 3"
+        },
+        {
+          "label": "attempt 2",
+          "cursor": "1"
+        },
+        {
+          "label": "attempt 1",
+          "cursor": "2"
+        }
+      ],
+      "next": "2"
+    },
+    {
+      "markdown": "Answer one.",
+      "pages": [
+        {
+          "label": "attempt 3"
+        },
+        {
+          "label": "attempt 2",
+          "cursor": "1"
+        },
+        {
+          "label": "attempt 1",
+          "cursor": "2"
+        }
+      ]
+    }
+  ],
+  "review": [
+    {
+      "markdown": "### Attempt 3, round 2\n\n- Result: pass\n- Model: `gpt`",
+      "pages": [
+        {
+          "label": "attempt 3, round 2"
+        },
+        {
+          "label": "attempt 3, round 1",
+          "cursor": "1"
+        },
+        {
+          "label": "attempt 1, round 1",
+          "cursor": "2"
+        }
+      ],
+      "next": "1"
+    },
+    {
+      "markdown": "### Attempt 3, round 1\n\n- Result: findings (1 major)\n- Model: `gpt`\n\n**Findings**\n\n- `src/a.ts:3` major: The writer races. — two writers",
+      "pages": [
+        {
+          "label": "attempt 3, round 2"
+        },
+        {
+          "label": "attempt 3, round 1",
+          "cursor": "1"
+        },
+        {
+          "label": "attempt 1, round 1",
+          "cursor": "2"
+        }
+      ],
+      "next": "2"
+    },
+    {
+      "markdown": "### Attempt 1, round 1\n\n- Result: findings (1 major, 1 minor)\n- Fix level: major (findings at or above it need a fix)\n- Model: `gpt`\n- Commit reviewed: `0123456789ab`\n\nTwo things.\n\n**Findings**\n\n- `src/a.ts:3` major: The writer races. — two writers\n- `src/b.ts:9` minor: A name is unclear. — reading it (already there before this change)\n\n**Checked**\n\n- ran the tests",
+      "pages": [
+        {
+          "label": "attempt 3, round 2"
+        },
+        {
+          "label": "attempt 3, round 1",
+          "cursor": "1"
+        },
+        {
+          "label": "attempt 1, round 1",
+          "cursor": "2"
+        }
+      ]
+    }
+  ],
+  "metrics": "| # | time | cost | result |\n| --- | --- | --- | --- |\n| 1 | 4m | $1.50 | review: 2 findings |\n| 2 | 5m | ~$2.00 | verify failed |\n| 3 | 8m | $0.50 | merged |\n| total | 17m | ~$4.00 | |\n\n**#3** worktree 1m · work 1m · verify 1m · review 2m · integrate 3m\n\n**#2** worktree 1m · work 3m · verify 1m · 20.0k in / 4000 out tokens\n\n**#1** worktree 1m · work 1m · verify 1m · review 1m · 1200 in / 300 out tokens\n\n**Waiting for a person** 1m\n\n| worker | attempts | cost | time | first pass |\n| --- | --- | --- | --- | --- |\n| w1 | 2 | $2.00 | 12m | 0/2 |\n| w2 | 1 | $2.00 | 5m | - |",
+  "throughput": "**Last 24 hours** 1 merged · $4.00 per merge\n\n| hour (UTC) | merged | cost per merge |\n| --- | --- | --- |\n| 11-08 14:30 | 0 | - |\n| 11-08 15:30 | 0 | - |\n| 11-08 16:30 | 0 | - |\n| 11-08 17:30 | 0 | - |\n| 11-08 18:30 | 0 | - |\n| 11-08 19:30 | 0 | - |\n| 11-08 20:30 | 0 | - |\n| 11-08 21:30 | 0 | - |\n| 11-08 22:30 | 0 | - |\n| 11-08 23:30 | 0 | - |\n| 11-09 00:30 | 0 | - |\n| 11-09 01:30 | 0 | - |\n| 11-09 02:30 | 0 | - |\n| 11-09 03:30 | 0 | - |\n| 11-09 04:30 | 0 | - |\n| 11-09 05:30 | 0 | - |\n| 11-09 06:30 | 0 | - |\n| 11-09 07:30 | 0 | - |\n| 11-09 08:30 | 0 | - |\n| 11-09 09:30 | 0 | - |\n| 11-09 10:30 | 0 | - |\n| 11-09 11:30 | 1 | $4.00 |\n| 11-09 12:30 | 0 | - |\n| 11-09 13:30 | 0 | - |\n\n**Last 7 days** 1 merged · $4.00 per merge\n\n| day (UTC) | merged | cost per merge |\n| --- | --- | --- |\n| 2026-11-03 | 0 | - |\n| 2026-11-04 | 0 | - |\n| 2026-11-05 | 0 | - |\n| 2026-11-06 | 0 | - |\n| 2026-11-07 | 0 | - |\n| 2026-11-08 | 0 | - |\n| 2026-11-09 | 1 | $4.00 |\n\n**Time per step** 1 tasks merged in the last 7 days\n\n| step | median | 90th percentile |\n| --- | --- | --- |\n| work | 5m | 5m |\n| verify | 3m | 3m |\n| review | 3m | 3m |\n| wait for a person | 1m | 1m |\n| waiting to integrate | 1m | 1m |\n| integrate | 2m | 2m |\n| rework rounds | 2 | 2 |\n\n**Stopped for a person** 1 of 1 tasks (100%)\n\n| reason | tasks |\n| --- | --- |\n| review: findings | 1 |\n| verify failed | 1 |"
+}

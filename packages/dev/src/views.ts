@@ -1,8 +1,8 @@
 /** How a plan and a task appear in a list and a detail page. */
 
 import { isRecord, messageOf } from "@operad-io/engine";
+import { foldTaskFacts } from "./content-facts.ts";
 import {
-  foldObjectFacts,
   type ObjectRow,
   type ObjectViews,
   type StoredObject,
@@ -775,7 +775,7 @@ async function answerSection(
 }> {
   const byAttempt = new Map<number, string>();
   const facts = await allFactsOf(ctx.store, object);
-  for (const version of foldObjectFacts(facts)) {
+  for (const version of foldTaskFacts(facts)) {
     const attempt = taskData(version.data).attempt;
     if (attempt === undefined) continue;
     if (typeof attempt.finalMessage === "string" && attempt.finalMessage.length > 0) {
@@ -899,7 +899,7 @@ async function reviewSection(
     const round = typeof record.round === "number" ? record.round : 1;
     rounds.set(`${attempt.number}.${round}`, { attempt: attempt.number, round, record });
   };
-  for (const version of foldObjectFacts(await allFactsOf(ctx.store, object))) keep(taskData(version.data));
+  for (const version of foldTaskFacts(await allFactsOf(ctx.store, object))) keep(taskData(version.data));
   keep(taskData(object.data));
   const ordered = [...rounds.values()].sort((a, b) => b.attempt - a.attempt || b.round - a.round);
   if (ordered.length === 0) return { markdown: "_No review yet._" };
@@ -1215,7 +1215,7 @@ export async function metrics(
 ): Promise<string> {
   const byAttempt = new Map<number, AttemptMetrics>();
   const facts = await allFactsOf(ctx.store, object);
-  for (const version of foldObjectFacts(facts)) {
+  for (const version of foldTaskFacts(facts)) {
     const attempt = taskData(version.data).attempt;
     if (attempt === undefined) continue;
     let entry = byAttempt.get(attempt.number);

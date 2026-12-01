@@ -7,7 +7,16 @@
  * store's write lock, and stored in the same transaction as the task.
  */
 
-import { isRecord, type ObjectData, type PutFact, type PutOptions } from "@operad-io/engine";
+import {
+  isPutFact,
+  isRecord,
+  objectValueAfter,
+  type ObjectData,
+  type ObjectFactVersion,
+  type PluginFact,
+  type PutFact,
+  type PutOptions,
+} from "@operad-io/engine";
 import { taskData, type ReviewRecord } from "./model.ts";
 
 /** An attempt's final answer: set, or cleared when `finalMessage` is null. */
@@ -138,3 +147,74 @@ export function taskContentFacts(
 
 /** The options every task write passes to the store's `put`. */
 export const TASK_PUT_OPTIONS: PutOptions = { facts: taskContentFacts };
+
+function answerFactOf(data: ObjectData): AnswerFactData | undefined {
+  const message = data.finalMessage;
+  if (typeof data.attempt !== "number") return undefined;
+  if (typeof message !== "string" && message !== null) return undefined;
+  return { attempt: data.attempt, finalMessage: message };
+}
+
+function reviewFactOf(data: ObjectData): ReviewFactData | undefined {
+  const record = data.record;
+  if (typeof data.attempt !== "number" || typeof data.round !== "number" || !isRecord(record)) {
+    return undefined;
+  }
+  if (typeof record.result !== "string") return undefined;
+  return { attempt: data.attempt, round: data.round, record: record as ReviewRecord };
+}
+
+/**
+ * The task's whole value after each of its versions, in order, like
+ * `foldObjectFacts`, with an attempt's final answer and review record taken
+ * from the content facts when the task has them. A version's attempt that
+ * holds an answer or a review gets the latest one its content facts recorded
+ * for that attempt, up to and including the facts written with that version;
+ * one with no content fact for it keeps what its changes hold. A task written
+ * before content facts existed folds exactly as its changes say. The
+ * generator returns the final value.
+ */
+export function* foldTaskFacts(
+  facts: Iterable<PluginFact>,
+  start: ObjectData = {},
+): Generator<ObjectFactVersion, ObjectData> {
+  const answers = new Map<number, string | null>();
+  const reviews = new Map<number, ReviewRecord>();
+  let current: ObjectData = { ...start };
+  let pending: PluginFact | undefined;
+  const settle = (fact: PluginFact): ObjectFactVersion => {
+    const attempt = current.attempt;
+    if (!isRecord(attempt) || typeof attempt.number !== "number") return { fact, data: current };
+    let next: Record<string, unknown> = attempt;
+    const answer = answers.get(attempt.number);
+    if (answer !== undefined && attempt.finalMessage !== undefined && attempt.finalMessage !== null) {
+      next = { ...next, finalMessage: answer };
+    }
+    const review = reviews.get(attempt.number);
+    if (review !== undefined && attempt.review !== undefined && attempt.review !== null) {
+      next = { ...next, review };
+    }
+    if (next !== attempt) current = { ...current, attempt: next };
+    return { fact, data: current };
+  };
+  for (const fact of facts) {
+    if (isPutFact(fact)) {
+      if (fact.type === ANSWER_FACT) {
+        const answer = answerFactOf(fact.data);
+        if (answer !== undefined) answers.set(answer.attempt, answer.finalMessage);
+      } else if (fact.type === REVIEW_FACT) {
+        const review = reviewFactOf(fact.data);
+        if (review !== undefined) reviews.set(review.attempt, review.record);
+      }
+      continue;
+    }
+    const next = objectValueAfter(fact, current);
+    if (next === undefined) continue;
+    // A version's content facts follow it: settle it once they are read.
+    if (pending !== undefined) yield settle(pending);
+    current = next;
+    pending = fact;
+  }
+  if (pending !== undefined) yield settle(pending);
+  return current;
+}
