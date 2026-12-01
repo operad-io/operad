@@ -1,15 +1,24 @@
 /** Scratch directories, file and process waits, and a free port, for a test only. */
 
-import { existsSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname } from "node:path";
-import { afterAll } from "bun:test";
 import { waitForChange } from "../platform/index.ts";
 
 const roots: string[] = [];
-/** Every root ever made, so one an earlier cleanup missed still goes. */
+/** Every root ever made, so a late write cannot survive the process. */
 const allRoots = new Set<string>();
+
+process.once("exit", () => {
+  for (const root of allRoots) {
+    try {
+      rmSync(root, { recursive: true, force: true });
+    } catch {
+      // The process is leaving; there is no one to report a failure to.
+    }
+  }
+});
 
 /** Whether a scratch directory is removed by `cleanupTempRoots`. */
 export interface TempRootOptions {
@@ -65,29 +74,18 @@ async function unlock(path: string): Promise<void> {
   }
 }
 
-async function removeRoot(root: string): Promise<void> {
-  try {
-    await rm(root, { recursive: true, force: true });
-  } catch {
-    // A test that timed out can leave a directory it locked; unlock and retry.
-    await unlock(root);
-    await rm(root, { recursive: true, force: true });
-  }
-}
-
 /** Removes every scratch directory made by `tempRoot`. */
 export async function cleanupTempRoots(): Promise<void> {
-  for (const root of roots.splice(0)) await removeRoot(root);
+  for (const root of roots.splice(0)) {
+    try {
+      await rm(root, { recursive: true, force: true });
+    } catch {
+      // A test that timed out can leave a directory it locked; unlock and retry.
+      await unlock(root);
+      await rm(root, { recursive: true, force: true });
+    }
+  }
 }
-
-/** Removes every root ever made, including one whose owner skipped its cleanup. */
-async function cleanupAllTempRoots(): Promise<void> {
-  for (const root of allRoots) await removeRoot(root);
-  allRoots.clear();
-  roots.length = 0;
-}
-
-afterAll(cleanupAllTempRoots);
 
 /**
  * Resolves when the file exists. A directory watch is the fast path; a look
