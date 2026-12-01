@@ -252,3 +252,17 @@ The four rows above reused the ids T-0775-M1 to M4, which the chat package alrea
 | T-0874-M6 | packages/memory/src/memory.ts | a diff ran the configured external diff | `operad's git calls in a memory directory > an external diff and a text conversion do not run` |
 | T-0874-M7 | packages/memory/src/memory.ts | the repository's own filters stayed on | `operad's git calls in a memory directory > a filter of the repository's own settings does not run, and its file is not stored unfiltered` |
 | T-0895-M9 | packages/memory/src/index.ts | `score` was open to agents | `the commands open to an agent > are those of ADR 0013 D7` (`packages/cli/test/heavy/agent-command.test.ts`) |
+
+## T-0909 — which calls need no grant
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0909-M26 | packages/memory/src/index.ts | `memory search` needed a grant | `the command tool > asks a lead no grant for exactly the shipped calls that are open to agents` (`packages/mcp/test/command-grant.test.ts`) |
+| T-0909-M27 | packages/memory/src/index.ts | `memory read` needed a grant | `the command tool > asks a lead no grant for exactly the shipped calls that are open to agents` (`packages/mcp/test/command-grant.test.ts`) |
+| T-0909-M28 | packages/memory/src/index.ts | `memory propose` needed a grant | `the command tool > asks a lead no grant for exactly the shipped calls that are open to agents` (`packages/mcp/test/command-grant.test.ts`) |
+
+## T-0890 — a bot proposes plugin switches and settings
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0890-M16 | packages/memory/src/memory.ts | `wikiDir` lost its `personOnly` mark | `the memory settings > the wiki directory is an editable setting with a title` |

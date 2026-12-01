@@ -80,7 +80,8 @@ starts from: the credential and keychain paths, `.git/config` and `.git/hooks` i
 `denyPaths`; `sudo`, `su`, destructive disk and shutdown commands,
 `git push --force*`, `git push --delete`, `curl … | sh`, `wget … | sh`,
 `pkill` and `killall` in `denyCommands`; `git push`, `brew install`,
-`npm install -g`, `pip install`, `osascript` and `open` in `askCommands`; and
+`npm install -g`, `pip install`, `osascript`, `open` and the `operad` commands
+that remove something (`operad *remove`, `operad delete`, `operad cancel`, `operad *:cancel` and `operad plugin disable`; ADR 0025 D15) in `askCommands`; and
 `~/.zshrc` and `~/.*profile` in `askPaths` (ADR 0025 D9).
 
 `defaultDenies()` returns only the default's `denyPaths` and `denyCommands`.

@@ -8,6 +8,7 @@ import {
   openPluginStore,
   PluginRegistry,
   definePlugin,
+  type PluginRegistryOptions,
   type JsonValue,
   type PluginStepResult,
   type StepContext,
@@ -111,6 +112,7 @@ export async function rig(
   extraPlugins: readonly unknown[] = [],
   /** `sqlite` keeps the store on disk; `root` reuses a directory an earlier rig (maybe in another process) made. */
   disk: { readonly sqlite?: boolean; readonly root?: string } = {},
+  options: Partial<PluginRegistryOptions> = {},
 ) {
   const root = disk.root ?? (await mkdtemp(join(tmpdir(), "bot-test-")));
   if (disk.root === undefined) roots.push(root);
@@ -130,6 +132,7 @@ export async function rig(
       settings: { bot: { bots } },
       onLog: () => undefined,
       ...(onEvent === undefined ? {} : { onEvent }),
+      ...options,
     },
   );
   await syncBots(store, home, { bots: bots as Record<string, JsonValue> });

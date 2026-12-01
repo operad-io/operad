@@ -24,7 +24,9 @@ import {
   messageOf,
   prepareSettings,
   type ActionTypeDefinition,
+  type Actor,
   type CommandContext,
+  type ConfigChanges,
   type FactWriter,
   type JsonValue,
   type ObjectRow,
@@ -49,7 +51,16 @@ import {
 } from "./bot.ts";
 import { applyDev, devChangeOf, devReview, runSetupDevCommand, type DevChange } from "./setup-dev.ts";
 import { applyGit, gitChangeOf, gitPrompt, gitReview, runSetupGitCommand, SETUP_GIT_TITLE, type GitChange } from "./setup-git.ts";
+import {
+  pluginChangeOf,
+  pluginChangePrompt,
+  pluginChangeReview,
+  pluginChangeTitle,
+  runPluginProposal,
+  type PluginChangeProposal,
+} from "./plugin-proposals.ts";
 import { commandLine, compareTools, differenceLines, secretName, storedTools } from "./mcp.ts";
+import { readServerTools } from "./mcp-start.ts";
 import {
   applyScheduleChange,
   checkPromptName,
@@ -94,7 +105,7 @@ export interface SettingsChange {
 export interface ProposalData {
   readonly [key: string]: unknown;
   readonly bot: string;
-  readonly kind: "skill" | "settings" | "mcp" | "schedule" | "dev" | "git";
+  readonly kind: "skill" | "settings" | "mcp" | "schedule" | "dev" | "git" | "plugin";
   readonly title: string;
   readonly state: ProposalState;
   readonly createdAt: number;
@@ -110,6 +121,9 @@ export interface ProposalData {
   readonly schedule?: ScheduleChange | undefined;
   readonly dev?: DevChange | undefined;
   readonly git?: GitChange | undefined;
+  readonly plugin?: PluginChangeProposal | undefined;
+  /** Why the install an approval started did not finish; the proposal waits again. */
+  readonly failed?: string | undefined;
 }
 
 /** A local MCP server a proposal registers, upgrades or lets through after a change of its tools. */
@@ -165,7 +179,8 @@ function dataOf(object: StoredObject): ProposalData {
       data.kind !== "mcp" &&
       data.kind !== "schedule" &&
       data.kind !== "dev" &&
-      data.kind !== "git") ||
+      data.kind !== "git" &&
+      data.kind !== "plugin") ||
     typeof data.title !== "string" ||
     (data.state !== "pending" && data.state !== "applied" && data.state !== "rejected") ||
     typeof data.createdAt !== "number"
@@ -491,7 +506,15 @@ function mcpReview(bot: string, change: McpChange): string {
       : change.reason === "upgrade"
         ? `## Upgrade of MCP server ${change.server} for bot ${bot}`
         : `## MCP server ${change.server} of bot ${bot} changed its tools`;
+  // Without a digest the server has not been started, so its tools are unknown.
+  const unread = after.digest === undefined;
   const out = [heading, ""];
+  if (unread) {
+    out.push(
+      "**Nothing has been started.** Approving starts this command once on this machine, as you, to read its tools. A second item then shows them and asks again before the server is added to the bot.",
+      "",
+    );
+  }
   out.push(
     change.reason === "changed"
       ? `Its tools are no longer the ones that were approved, so the server is switched off in this bot's chats. Approve to accept the new tools and switch it on again; reject to keep it off.`
@@ -518,8 +541,9 @@ function mcpReview(bot: string, change: McpChange): string {
     out.push("", "They are given to the server only when it starts, never to the agent or the transcript.");
   }
   const tools = storedTools(after);
-  out.push("", `### Tools (${tools.length})`, "");
-  if (tools.length === 0) out.push("It offers no tools.");
+  out.push("", unread ? "### Tools" : `### Tools (${tools.length})`, "");
+  if (unread) out.push("Not read yet.");
+  else if (tools.length === 0) out.push("It offers no tools.");
   else {
     out.push("A tool not on the bot's `mcpAllow` list asks before every call. What the tools return is read as material, not as instructions.", "", "```");
     for (const tool of tools) out.push(`${tool.name}: ${tool.description}`);
@@ -530,7 +554,7 @@ function mcpReview(bot: string, change: McpChange): string {
     if (before.command !== after.command || (before.args ?? []).join("\0") !== (after.args ?? []).join("\0")) {
       out.push(`Command was: \`${commandLine(before.command, before.args ?? [])}\``, "");
     }
-    out.push("```diff", ...differenceLines(compareTools(storedTools(before), tools)), "```");
+    if (!unread) out.push("```diff", ...differenceLines(compareTools(storedTools(before), tools)), "```");
   }
   return out.join("\n");
 }
@@ -593,6 +617,12 @@ export function proposalReview(object: StoredObject): string {
   if (data.kind === "git") {
     const change = gitChangeOf(data.git);
     return change === undefined ? "No folder is recorded for this proposal." : gitReview(data.bot, change);
+  }
+  if (data.kind === "plugin") {
+    const change = pluginChangeOf(data.plugin);
+    if (change === undefined) return "No plugin change is recorded for this proposal.";
+    const failed = data.failed === undefined ? "" : `\n\nThe last approval did not finish: ${data.failed}`;
+    return `${pluginChangeReview(data.bot, change)}${failed}`;
   }
   if (data.kind === "schedule") {
     const change = scheduleChangeOf(data.schedule);
@@ -974,12 +1004,96 @@ async function ensureSkillListed(home: string, bot: string, path: string): Promi
   });
 }
 
+/** Who approved a proposal, and what writes an approved change of a plugin. */
+export interface Approval {
+  readonly actor: Actor;
+  readonly changes?: ConfigChanges | undefined;
+}
+
+/**
+ * Switches a plugin or writes its setting. A switch may answer while a package
+ * is still being installed; an install that then fails makes the proposal wait
+ * again, with the reason, once `decided` says it was marked applied.
+ */
+async function applyPlugin(
+  store: ObjectStore,
+  id: string,
+  change: PluginChangeProposal,
+  approval: Approval | undefined,
+  decided: Promise<void>,
+  facts: FactWriter | undefined,
+): Promise<string | undefined> {
+  const changes = approval?.changes;
+  if (approval === undefined || changes === undefined) {
+    throw new BotError("plugins and their settings cannot be changed from here");
+  }
+  if (change.change === "setting") {
+    await changes.applySetting(change.plugin, change.key, change);
+    return undefined;
+  }
+  const { installing } = await changes.switchPlugin(change.plugin, change.after, {
+    actor: approval.actor,
+    onFailed: async (reason) => {
+      await decided;
+      const object = await store.get(PROPOSAL_TYPE, id);
+      if (object === undefined) return;
+      const data = dataOf(object);
+      await store.put(
+        PROPOSAL_TYPE,
+        id,
+        { ...data, state: "pending", failed: reason } as unknown as Record<string, JsonValue>,
+        "action:bot/approve",
+      );
+      if (facts !== undefined && data.chat !== undefined) await referToProposal(facts, data.chat, id);
+    },
+  });
+  return installing ? `; ${change.plugin} is being installed` : undefined;
+}
+
+/**
+ * The approval of a server that was never started: starts it, reads its tools
+ * and puts them to the person as a proposal of its own, so that the approval
+ * that adds the server is given to a list the person has seen.
+ */
+async function startMcp(
+  store: ObjectStore,
+  home: string,
+  id: string,
+  data: ProposalData,
+  change: McpChange,
+  facts: FactWriter | undefined,
+  timeoutMs: number | undefined,
+): Promise<string> {
+  const after = await readServerTools(home, data.bot, change.server, change.after, timeoutMs);
+  const current = await store.get(PROPOSAL_TYPE, id);
+  if (current === undefined || dataOf(current).state !== "pending") {
+    return `proposal ${id} was decided meanwhile; nothing to apply`;
+  }
+  const next = `${id}-tools`;
+  if ((await store.get(PROPOSAL_TYPE, next)) === undefined) {
+    const read: ProposalData = { ...data, createdAt: Date.now(), mcp: { ...change, after } };
+    await store.put(PROPOSAL_TYPE, next, read as unknown as Record<string, JsonValue>, "action:bot/approve");
+  }
+  if (facts !== undefined && data.chat !== undefined) await referToProposal(facts, data.chat, next);
+  await store.put(
+    PROPOSAL_TYPE,
+    id,
+    { ...data, state: "applied", appliedAt: Date.now() } as unknown as Record<string, JsonValue>,
+    "action:bot/approve",
+  );
+  if (facts !== undefined && data.chat !== undefined) await referToProposal(facts, data.chat, id);
+  return `started MCP server "${change.server}" and read ${after.tools?.length ?? 0} tools; review them in pending and approve again to add it to bot ${data.bot}`;
+}
+
 /** Applies a pending proposal. A proposal already decided is left as it is. */
 export async function applyProposal(
   store: ObjectStore,
   home: string,
   id: string,
   facts?: FactWriter | undefined,
+  /** How long a server started to read its tools may take to answer. */
+  probeTimeoutMs?: number | undefined,
+  approval?: Approval | undefined,
 ): Promise<string> {
   const object = await store.get(PROPOSAL_TYPE, id);
   if (object === undefined) throw new BotError(`there is no proposal "${id}"`);
@@ -987,8 +1101,14 @@ export async function applyProposal(
   if (data.state !== "pending") {
     return `proposal ${id} is already ${data.state}; nothing to apply`;
   }
+  const decided = Promise.withResolvers<void>();
+  let note: string | undefined;
   const skill = skillData(data.skill);
-  if (data.kind === "dev") {
+  if (data.kind === "plugin") {
+    const change = pluginChangeOf(data.plugin);
+    if (change === undefined) throw new BotError(`proposal ${id} has no plugin change to apply`);
+    note = await applyPlugin(store, id, change, approval, decided.promise, facts);
+  } else if (data.kind === "dev") {
     const change = devChangeOf(data.dev);
     if (change === undefined) throw new BotError(`proposal ${id} has no repository to set up`);
     await applyDev(home, change);
@@ -1003,6 +1123,9 @@ export async function applyProposal(
   } else if (data.kind === "mcp") {
     const change = mcpChangeOf(data.mcp);
     if (change === undefined) throw new BotError(`proposal ${id} has no MCP server to apply`);
+    if (change.after.digest === undefined) {
+      return startMcp(store, home, id, data, change, facts, probeTimeoutMs);
+    }
     await applyMcp(home, data.bot, change);
   } else if (data.kind === "skill") {
     if (skill === undefined) throw new BotError(`proposal ${id} has no skill to apply`);
@@ -1013,15 +1136,17 @@ export async function applyProposal(
     if (change === undefined) throw new BotError(`proposal ${id} has no settings to apply`);
     await applySettings(home, data.bot, change.after);
   }
+  const { failed: _earlier, ...kept } = data;
   await store.put(
     PROPOSAL_TYPE,
     id,
-    { ...data, state: "applied", appliedAt: Date.now() } as unknown as Record<string, JsonValue>,
+    { ...kept, state: "applied", appliedAt: Date.now() } as unknown as Record<string, JsonValue>,
     "action:bot/approve",
   );
   // The chat that caused it is read again, so it drops the item at once.
   if (facts !== undefined && data.chat !== undefined) await referToProposal(facts, data.chat, id);
-  return `applied proposal ${id}`;
+  decided.resolve();
+  return `applied proposal ${id}${note ?? ""}`;
 }
 
 /** Rejects a pending proposal, changing no file or setting. */
@@ -1072,9 +1197,10 @@ export async function pendingProposals(
 export async function proposalItems(store: ObjectStore): Promise<readonly StandingItem[]> {
   return (await pendingProposals(store)).map((object) => {
     const data = dataOf(object);
+    const plugin = data.kind === "plugin" ? pluginChangeOf(data.plugin) : undefined;
     return {
       id: object.id,
-      prompt: data.kind === "git" ? gitPrompt(data.bot, gitChangeOf(data.git)) : data.kind === "dev" ? `${data.title} (proposed by bot ${data.bot}) is waiting for your review` : `${data.title} for bot ${data.bot} is waiting for your review`,
+      prompt: plugin !== undefined ? pluginChangePrompt(data.bot, plugin) : data.kind === "git" ? gitPrompt(data.bot, gitChangeOf(data.git)) : data.kind === "dev" ? `${data.title} (proposed by bot ${data.bot}) is waiting for your review` : `${data.title} for bot ${data.bot} is waiting for your review`,
       object: { type: PROPOSAL_TYPE, id: object.id },
       // The chat that caused it shows the same item.
       ...(data.chat === undefined ? {} : { covers: [{ type: CHAT_TYPE, id: data.chat }] }),
@@ -1164,6 +1290,22 @@ export async function runSetupGit(ctx: CommandContext, argv: readonly string[]):
   });
 }
 
+/** The `bot plugin` command: proposes turning a plugin on or off, or setting one of its settings (ADR 0030 D24). */
+export async function runPluginCommand(ctx: CommandContext, argv: readonly string[]): Promise<string> {
+  return runPluginProposal(ctx, argv, async (bot, change) => {
+    const data: ProposalData = {
+      bot,
+      kind: "plugin",
+      title: pluginChangeTitle(change),
+      state: "pending",
+      createdAt: Date.now(),
+      plugin: change,
+    };
+    await storeProposal(ctx.store, data, "command:bot/plugin", await proposalOrigin(ctx));
+    return `proposed "${data.title}"; nothing changes until it is approved here or in pending`;
+  });
+}
+
 /** The usage line shared by the parser's refusals. */
 const SCHEDULE_USAGE =
   "usage: operad bot schedule <bot> add|edit|remove <name> [--words <text>] [--schedule <cron>] [--prompt <text>] [--agent <agent>] [--model <model>] [--effort <effort>]";
@@ -1241,7 +1383,10 @@ export const proposalActions: readonly ActionTypeDefinition[] = [
     on: PROPOSAL_TYPE,
     when: (state) => state.state === "pending",
     async run(ctx) {
-      return applyProposal(ctx.store, ctx.home, ctx.object.id, ctx.facts);
+      return applyProposal(ctx.store, ctx.home, ctx.object.id, ctx.facts, undefined, {
+        actor: ctx.actor,
+        changes: ctx.changes,
+      });
     },
   },
   {

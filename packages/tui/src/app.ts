@@ -96,6 +96,8 @@ export interface TuiRunOptions {
   readonly noStart?: boolean | undefined;
   /** Open this parent's new chat when the screen starts; a bare `operad` passes it. */
   readonly startChat?: string | undefined;
+  /** The folder the person started operad in; sent with each action. */
+  readonly startedIn?: string | undefined;
   /** The `operad` entry file a started serve runs; without it none is started. */
   readonly serveEntry?: string | undefined;
   /** Prints a line before the full screen opens. */
@@ -1580,7 +1582,10 @@ export async function runTui(options: TuiRunOptions = {}): Promise<number> {
     url: options.url ?? answered,
     token: options.token,
   });
-  const client = new TuiClient(location);
+  const client = new TuiClient({
+    ...location,
+    ...(options.startedIn === undefined ? {} : { startedIn: options.startedIn }),
+  });
   const messages: string[] = [];
   const logs: string[] = [];
   let renderer: CliRenderer | undefined;

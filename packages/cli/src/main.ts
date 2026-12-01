@@ -14,12 +14,12 @@ import {
   pluginOffer,
   standInPlugins,
 } from "./defaults.ts";
-import { awaitedPlugins, installAfterStart } from "./after-start.ts";
+import { arrivedPlugins, awaitedPlugins, installAfterStart } from "./after-start.ts";
 import { handOnEnded, PluginInstalls, takeEnded, type InstallReport } from "./plugin-installs.ts";
 import { pluginDescription } from "./plugin-description.ts";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeSync } from "node:fs";
-import { userInfo } from "node:os";
-import { join, resolve } from "node:path";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, writeSync } from "node:fs";
+import { homedir, userInfo } from "node:os";
+import { join, resolve, sep } from "node:path";
 import { isatty } from "node:tty";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
@@ -100,6 +100,8 @@ import {
   addOfferedPlugin,
   setPluginEnabled,
   shareOptionalPlugins,
+  sharePluginNeeds,
+  type PluginSwitch,
   shareStandInPlugins,
   skippedPluginNote,
   splitActionName,
@@ -300,6 +302,10 @@ export interface MainOptions {
   readonly pluginInstall?: InstallRunner | undefined;
   /** Replaces the timer of `bot login`'s wait for its question in a test. */
   readonly loginTimer?: AskTimer | undefined;
+  /** The folder a bare `operad` was started in; defaults to the process's own. */
+  readonly cwd?: string | undefined;
+  /** The person's home directory; defaults to `$HOME`. */
+  readonly userHome?: string | undefined;
 }
 
 /** What the CLI hands the terminal app. */
@@ -315,6 +321,8 @@ export interface TuiCommand {
   readonly serveEntry?: string | undefined;
   /** The parent whose new chat opens first: `bot:default` for a bare `operad`. */
   readonly startChat?: string | undefined;
+  /** The folder a bare `operad` was started in, told to the server with what the person does. */
+  readonly startedIn?: string | undefined;
   /** Prints a line before the full screen opens. */
   readonly write?: ((line: string) => void) | undefined;
   readonly onError?: ((message: string) => void) | undefined;
@@ -585,6 +593,26 @@ interface Context extends OpenedHome {
   readonly code: CodeSnapshot | undefined;
   /** The plugins that were to load as a stand-in, by name (ADR 0029 D4). */
   readonly standingIn: ReadonlySet<string>;
+  /** Hands the switch of an approved change to `serve`'s plugin switch, as `useKernelForEvents` does. */
+  usePluginSwitch(next: PluginSwitch): void;
+}
+
+/**
+ * An approved plugin switch (ADR 0030 D24) through the switch a client of
+ * `serve` uses: an install goes on after the answer, and one that fails is told.
+ */
+export function switchThroughAdmin(admin: Pick<PluginAdmin, "set">): PluginSwitch {
+  return async (name, enabled, request) => {
+    const answer = await admin.set(name, enabled, {
+      // The person's approval is the confirmation.
+      confirmed: true,
+      actor: request.actor,
+      onLater: async (outcome) => {
+        if (outcome.error !== undefined) await request.onFailed(messageOf(outcome.error));
+      },
+    });
+    return { installing: answer.install !== undefined };
+  };
 }
 
 interface OpenContextOptions {
@@ -623,9 +651,11 @@ export async function openContext(
   // a kernel with rules hands it over, so serve does not build a second one.
   let eventKernel: Kernel | undefined;
   let opened: OpenedHome | undefined;
+  let serveSwitch: PluginSwitch | undefined;
   const { optional } = pluginOffer(home);
-  // The tools server a harness opens for an agent reads the same list.
+  // The tools server a harness opens for an agent reads the same lists.
   shareOptionalPlugins(optional);
+  sharePluginNeeds(PLUGIN_NEEDS);
   const standIns = standInPlugins();
   shareStandInPlugins(standIns);
   // Also before anything loads: a package that arrives while loading is then
@@ -643,6 +673,22 @@ export async function openContext(
     ...(viewsCwd === undefined ? {} : { viewsCwd }),
     cancelSource: "cli",
     onLog: (message) => io.error(`${message}\n`),
+    switchPlugin: async (name, enabled, request) => {
+      if (serveSwitch !== undefined) return serveSwitch(name, enabled, request);
+      if (opened === undefined) throw new StateError("the home is not open yet");
+      // A command waits for the install and says its lines, as `plugin enable` does.
+      const fresh: Context = {
+        ...opened,
+        config: await readConfig(home),
+        code,
+        standingIn,
+        usePluginSwitch: () => undefined,
+      };
+      await changePlugin(fresh, name, enabled, COMMAND_REFUSALS, undefined, {
+        onProgress: (plugin, line) => io.write(`${plugin}: ${line}\n`),
+      });
+      return { installing: false };
+    },
     afterAnswer: async () => {
       if (!lockHeld(serveLockPath(home))) {
         io.write("recorded; it runs when `operad serve` is running\n");
@@ -677,6 +723,9 @@ export async function openContext(
     standingIn,
     useKernelForEvents(kernel: Kernel): void {
       eventKernel = kernel;
+    },
+    usePluginSwitch(next: PluginSwitch): void {
+      serveSwitch = next;
     },
   };
 }
@@ -2397,6 +2446,7 @@ async function commandServe(
   let unreleased: HttpStopError | undefined;
   let watch: CodeWatch | undefined;
   let stopAgentWatch: (() => void) | undefined;
+  let stopArrivalWatch: (() => void) | undefined;
   const installStop = new AbortController();
   let installing: Promise<void> | undefined;
   // What clients asked to install. A reload would end it, so a reload waits.
@@ -2406,6 +2456,8 @@ async function commandServe(
   // The ended installs a reloading serve leaves for the one that follows it.
   const endedFile = join(context.storeRoot, "ended-installs.json");
   const plugins = pluginAdminFor(context, loadPlugin, installRun, {}, clientInstalls);
+  // An approval answered in this process switches as a client's request does.
+  context.usePluginSwitch(switchThroughAdmin(plugins));
   const olderNotice = olderCodeNotice(context.home);
   olderNotice.clear();
   const afterStart = context.config.plugins.filter(installsAfterStart);
@@ -2413,6 +2465,24 @@ async function commandServe(
   const awaited = new Set(
     afterStart.flatMap(({ name }) => (name !== undefined && context.standingIn.has(name) ? [name] : [])),
   );
+  /** A package that arrived is loaded by a fresh process, as changed code is. */
+  const reloadFor = (installed: readonly string[]): void => {
+    io.write(`reloading: installed ${installed.join(", ")}\n`);
+    outcome = "reload";
+    controller.abort();
+  };
+  const watchArrivals = (): void => {
+    const every = watchTimer();
+    if (every === undefined || context.standingIn.size === 0 || controller.signal.aborted) return;
+    const arrived = (): readonly string[] =>
+      arrivedPlugins(context.home, context.config.plugins, standInPlugins(), context.standingIn);
+    stopArrivalWatch = watchForAgent({
+      every,
+      // A reload would end an install under way, so it waits for them.
+      present: () => !clientInstalls.busy() && arrived().length > 0,
+      adopt: () => reloadFor(arrived()),
+    });
+  };
   try {
     await clientInstalls.takeOver(takeEnded(endedFile));
     serveStage("starting the http server");
@@ -2523,13 +2593,11 @@ async function commandServe(
         await createPluginLogger(context.storeRoot, name, "install").write(`${state}: ${reason}`);
       },
     }).then(async (installed) => {
-      if (installed.length === 0) return;
+      // Only then, so a package this install brings is reloaded for once.
+      if (installed.length === 0) return watchArrivals();
       await clientInstalls.settled();
-      // The new package is loaded by a fresh process, as changed code is.
       if (controller.signal.aborted) return;
-      io.write(`reloading: installed ${installed.join(", ")}\n`);
-      outcome = "reload";
-      controller.abort();
+      reloadFor(installed);
     });
     const every = watchTimer();
     const namesAgent = context.config.plugins.some(
@@ -2573,6 +2641,7 @@ async function commandServe(
     await installing?.catch((error: unknown) => {
       io.error(`operad: ${messageOf(error)}\n`);
     });
+    stopArrivalWatch?.();
     await clientInstalls.settled();
     watch?.stop();
     olderNotice.clear();
@@ -3789,14 +3858,39 @@ export async function loadTui(home: string, options: LoadTuiOptions = {}): Promi
   return loaded.runTui;
 }
 
+/**
+ * The folder the person started operad in, when it says something: not their
+ * home directory, and neither the operad home nor a folder in it.
+ */
+function startedFolder(cwd: string | undefined, userHome: string | undefined, home: string): string | undefined {
+  const real = (path: string): string => {
+    try {
+      return realpathSync(path);
+    } catch {
+      return resolve(path);
+    }
+  };
+  let folder: string;
+  try {
+    folder = real(cwd ?? process.cwd());
+  } catch {
+    // The shell's folder was removed: there is nothing to tell.
+    return undefined;
+  }
+  if (folder === real(userHome ?? process.env.HOME ?? homedir())) return undefined;
+  const own = real(home);
+  return folder === own || folder.startsWith(`${own}${sep}`) ? undefined : folder;
+}
+
 /** `operad tui [--url <url>] [--token <token>] [--no-start] [--theme <name>]`. */
 async function commandTui(
+
   home: string,
   io: CliIo,
   argv: readonly string[],
   tty: boolean,
   injected: TuiRunner | undefined,
-  startChat?: string,
+  bare: Pick<TuiCommand, "startChat" | "startedIn"> = {},
 ): Promise<number> {
   let url: string | undefined;
   let token: string | undefined;
@@ -3838,7 +3932,8 @@ async function commandTui(
     ...(token === undefined ? {} : { token }),
     ...(noStart ? { noStart } : {}),
     ...(theme === undefined ? {} : { theme }),
-    ...(startChat === undefined ? {} : { startChat }),
+    ...(bare.startChat === undefined ? {} : { startChat: bare.startChat }),
+    ...(bare.startedIn === undefined ? {} : { startedIn: bare.startedIn }),
     serveEntry: CLI_ENTRY,
     write: (line) => io.write(`${line}\n`),
     onError: (message) => {
@@ -3908,7 +4003,11 @@ export async function main(
       )
         ? "bot:default"
         : undefined;
-      return await commandTui(home, io, [], tty, options.tui, startChat);
+      const startedIn = startedFolder(options.cwd, options.userHome, home);
+      return await commandTui(home, io, [], tty, options.tui, {
+        ...(startChat === undefined ? {} : { startChat }),
+        ...(startedIn === undefined ? {} : { startedIn }),
+      });
     }
     if (command === "help" || command === "--help") {
       io.write(HELP);

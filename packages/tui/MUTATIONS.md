@@ -639,3 +639,5 @@ The rows above reused ids that other packages hold for T-0790 (T-0790-M1); they 
 |---|---|---|---|
 | T-0900-M5 | packages/tui/src/autostart.ts | without an injected fetch, `ensureServer` did not ask over the network | `a real serve > a fresh home on a free port: tui starts serve, connects, and the child is stopped after` |
 | T-0900-M6 | packages/tui/src/client.ts | a refused connection was not reported as unreachable | `TuiClient > reports a refused connection as unreachable` |
+
+| T-0906-M10 | packages/tui/src/app.ts | `runTui` did not give its client the folder | `a terminal client started in a folder > names the folder when it sends the chat's first message` |

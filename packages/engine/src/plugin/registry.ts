@@ -25,6 +25,9 @@ import { FileSecretStore } from "./secrets.ts";
 import { satisfiesRange } from "./semver.ts";
 import { enterStep, reapStep, withStepMarker, type StepMarker } from "../platform/step-reap.ts";
 import { prepareSettings } from "./settings.ts";
+import { readConfig } from "../config/config.ts";
+import { sharedPluginNeeds } from "./offer.ts";
+import { applySetting, previewSetting } from "../views/settings.ts";
 import { MemoryPluginStore } from "./store.ts";
 import {
   PLUGIN_API_VERSION,
@@ -66,6 +69,9 @@ import {
   type PluginCheck,
   type SetupGuide,
   type SetupReader,
+  type ConfigChanges,
+  type PluginSwitch,
+  type PluginSwitchPreview,
   type PluginStepResult,
   type PluginStore,
   type ResolvedCommand,
@@ -209,6 +215,10 @@ export interface PluginRegistryOptions {
    * when it has none. Absent: an off plugin's guide is not readable.
    */
   readonly disabledGuide?: ((plugin: string) => Promise<string | undefined>) | undefined;
+  /** Turns a plugin on or off for an approved change; absent, this process switches none. */
+  readonly switchPlugin?: PluginSwitch | undefined;
+  /** The plugins each plugin needs; absent, the ones this process was handed. */
+  readonly needs?: Readonly<Record<string, readonly string[]>> | undefined;
   /** Whether to resolve `requires` against the loaded plugins. */
   readonly requireDependencies?: boolean | undefined;
   /** Whether to validate each plugin's settings section. */
@@ -346,6 +356,8 @@ export class PluginRegistry {
   private readonly disabledNames: ReadonlySet<string>;
   private readonly offNames: ReadonlySet<string>;
   private readonly disabledGuide: ((plugin: string) => Promise<string | undefined>) | undefined;
+  private readonly pluginSwitch: PluginSwitch | undefined;
+  private readonly needs: Readonly<Record<string, readonly string[]>>;
 
   constructor(
     definitions: readonly unknown[],
@@ -386,6 +398,8 @@ export class PluginRegistry {
     this.skippedList = options.skipped ?? [];
     this.disabledNames = new Set(options.disabled ?? []);
     this.disabledGuide = options.disabledGuide;
+    this.pluginSwitch = options.switchPlugin;
+    this.needs = options.needs ?? sharedPluginNeeds() ?? {};
     this.offNames = new Set(options.off ?? options.disabled ?? []);
 
     const settingsByPlugin = new Map<
@@ -1670,10 +1684,12 @@ export class PluginRegistry {
       settings: this.settingsFor(found.plugin.name),
       secrets: this.secretsFor(found.plugin.name),
       setup: this.setupReader(),
+      changes: this.configChanges(),
       runId,
       // A targetless action has no object; it runs from its arguments alone.
       object: object ?? { type: "", id: "", data: {} },
       actor,
+      ...(options.startedIn === undefined ? {} : { startedIn: options.startedIn }),
       answer,
       harnesses: this.loadedHarnesses(),
       missingAgents: this.missingAgentSentences(),
@@ -1851,6 +1867,50 @@ export class PluginRegistry {
   }
 
   /**
+   * The changes to `config.json` a person approves (ADR 0030 D24). The file is
+   * read at each call, because it changes while this process runs.
+   */
+  configChanges(): ConfigChanges {
+    const options = { registry: this, home: this.home };
+    return {
+      previewSwitch: (plugin, enabled) => this.previewSwitch(plugin, enabled),
+      switchPlugin: async (plugin, enabled, request) => {
+        if (this.pluginSwitch === undefined) {
+          throw new PluginError("a plugin is turned on or off by approving in a client of operad, not from this process");
+        }
+        return this.pluginSwitch(plugin, enabled, request);
+      },
+      previewSetting: (plugin, key, value) => previewSetting(options, plugin, key, value),
+      applySetting: (plugin, key, change) => applySetting(options, plugin, key, change),
+    };
+  }
+
+  private async previewSwitch(name: string, enabled: boolean): Promise<PluginSwitchPreview> {
+    const entries = (await readConfig(this.home)).plugins;
+    const entry = entries.find((item) => item.name === name);
+    if (entry === undefined && !this.offNames.has(name)) {
+      const known = [...new Set([...entries.flatMap((item) => item.name ?? []), ...this.offNames])];
+      throw new PluginError(`there is no plugin "${name}"; the plugins: ${known.join(", ")}`);
+    }
+    const current = entry?.enabled ?? false;
+    if (!enabled && !current) throw new PluginError(`the plugin "${name}" is already off`);
+    if (enabled && current) {
+      // Turning on a plugin that is on installs what it misses again, so it is
+      // proposed only for one that is not set up.
+      const loaded = this.plugins.find((item) => item.name === name);
+      const check = loaded === undefined ? undefined : await this.runCheck(loaded);
+      if (loaded !== undefined && (check === undefined || (check.ok && (check.missing?.length ?? 0) === 0))) {
+        throw new PluginError(`the plugin "${name}" is already on`);
+      }
+    }
+    const on = new Set(entries.filter((item) => item.enabled).map((item) => item.name));
+    return {
+      enabled: current,
+      also: enabled ? (this.needs[name] ?? []).filter((needed) => !on.has(needed)) : [],
+    };
+  }
+
+  /**
    * The short form `<command>`: offered only when exactly one plugin declares
    * the name and it is not a kernel verb. A command left without a short form
    * logs nothing; `<plugin> <command>` still reaches it.
@@ -1926,23 +1986,31 @@ export class PluginRegistry {
 
   /** True when the command a CLI verb resolves to takes stdin with these arguments. */
   commandTakesStdin(argv: readonly string[]): boolean {
-    return this.commandDeclares(argv, "stdin");
+    const found = this.declaringCommand(argv);
+    const stdin = found?.command.stdin;
+    return (typeof stdin === "function" ? stdin(found?.argv ?? []) : stdin) === true;
   }
 
-  /** True when the command a CLI verb resolves to is open to agents with these arguments. */
-  commandOpenToAgents(argv: readonly string[]): boolean {
-    return this.commandDeclares(argv, "agentMayRun");
+  /**
+   * True when the command a CLI verb resolves to is open to agents with these
+   * arguments. `caller` is the object whose agent calls, absent for a lead.
+   */
+  commandOpenToAgents(argv: readonly string[], caller?: string): boolean {
+    const found = this.declaringCommand(argv);
+    const open = found?.command.agentMayRun;
+    return (typeof open === "function" ? open(found?.argv ?? [], caller) : open) === true;
   }
 
-  /** Whether a command's yes-or-no declaration holds for these arguments; false when none resolves. */
-  private commandDeclares(argv: readonly string[], key: "stdin" | "agentMayRun"): boolean {
+  /** The command a CLI verb resolves to and the arguments after the verb. */
+  private declaringCommand(
+    argv: readonly string[],
+  ): { readonly command: CommandDefinition; readonly argv: readonly string[] } | undefined {
     const resolved = this.resolveCommand(argv);
-    if (resolved === undefined) return false;
+    if (resolved === undefined) return undefined;
     const command = this.byName
       .get(resolved.plugin)
       ?.commands.find((item) => item.name === resolved.command);
-    const declared = command?.[key];
-    return (typeof declared === "function" ? declared(resolved.argv) : declared) === true;
+    return command === undefined ? undefined : { command, argv: resolved.argv };
   }
 
   /** Resolves and runs a CLI verb. Returns undefined when none matches. */
@@ -1982,6 +2050,7 @@ export class PluginRegistry {
       settings: this.settingsFor(plugin.name),
       secrets: this.secretsFor(plugin.name),
       setup: this.setupReader(),
+      changes: this.configChanges(),
       flows: this.flows().map((entry) => entry.flow.name),
       ...(options.input === undefined ? {} : { input: options.input }),
       ...(options.caller === undefined ? {} : { caller: options.caller }),

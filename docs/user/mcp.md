@@ -25,9 +25,9 @@ It is deliberately limited. It never starts a step and never takes an owner deci
 
 1. The client starts `operad mcp` from an entry in `.mcp.json` ([Setting it up](#setting-it-up)). The server reads the home named by `$OPERAD_HOME`, or `~/.operad`, and speaks JSON-RPC on stdio ([Transport](#transport)).
 2. The client sends `initialize`, then calls tools. The read tools (`types`, `list`, `show`, `section`, `pending`, `running`, `history`) return the same data as the matching commands and `/v1` calls ([Tools](#tools)).
-3. `command` runs a plugin verb as `operad <plugin> <verb>` would, with `input` standing in for stdin. `act` runs an action through the same path as `POST /v1/act`, recorded with the actor `{ "via": "mcp", "id": "lead" }`.
+3. `command` runs a plugin verb as `operad <plugin> <verb>` would, with `input` standing in for stdin; a call its plugin does not open to agents is refused to a chat's agent and needs [your grant](#command) from a lead. `act` runs an action through the same path as `POST /v1/act`, recorded with the actor `{ "via": "mcp", "id": "lead" }`.
 4. Before `act` runs anything, the server checks [`mcp.actions`](#lead-permissions) from `config.json`. An action not listed is refused with a message that says the owner runs it. An action that asks to confirm also needs `mcp.confirmActions`. `show` lists the refused actions under `ownerActions`, so the lead can tell you what to run.
-5. `answer` replies to a pending item for a run that waits. When every choice is also an action on the object, the answer runs through that action, so the same allow list and confirmation apply.
+5. `answer` never answers a question for you. Only when every choice of a question is also an action on its object does it run that action, under the same allow list and confirmation as `act`; every other question waits for you.
 6. A malformed request gets a JSON-RPC error; a refusal from the data itself comes back as a normal result with `"isError": true` ([Errors](#errors)).
 
 With `operad mcp --claude-channel` the server also sends `notifications/claude/channel`:
@@ -236,7 +236,8 @@ claude --dangerously-load-development-channels server:operad
 
 ## Lead permissions
 
-The server may run only the actions `mcp.actions` names; every other action is
+The server may run only the actions `mcp.actions` names, and the same list
+grants [`command`](#command) calls; every other action is
 the owner's, and `show` lists it under `ownerActions` instead. An action that
 carries `confirm: true` also needs `mcp.confirmActions` to name it. The
 settings are in `config.json` and are read when `operad mcp` starts:
@@ -244,7 +245,7 @@ settings are in `config.json` and are read when `operad mcp` starts:
 | Key | Type | Default | Allowed values | When it takes effect |
 |---|---|---|---|---|
 | `mcp` | object | see the keys below | `channel`, `actions`, `confirmActions` | When `operad mcp` starts. |
-| `mcp.actions` | array of strings | `[]` (`operad init` writes `["chat:close"]` into a new file) | `plugin:action` names | When `operad mcp` starts: the actions the lead may run. Any other action is refused with a message naming it and saying the owner runs it. |
+| `mcp.actions` | array of strings | `[]` (`operad init` writes `["chat:close"]` into a new file) | `plugin:action` names, and `plugin:verb` names for `command` | When `operad mcp` starts: the actions the lead may run, and the verbs whose changing calls it may make. Any other is refused with a message naming it and saying the owner runs it. |
 | `mcp.confirmActions` | array of strings | `[]` (`operad init` writes `["chat:close"]` into a new file) | `plugin:action` names | When `operad mcp` starts: the allowed actions that also carry `confirm: true`. An action that is only in `actions` and asks to confirm is refused; one only in this list is refused too. |
 | `mcp.channel` | object | see the two keys below | `notify`, `loopAfter` | When `operad mcp --claude-channel` starts. |
 | `mcp.channel.notify` | array of strings | `["waiting", "ended", "loop"]` | `waiting`, `ended`, `loop`, `changes` | When the channel starts: what sends a block. `waiting` is a wait opening; `ended` a final state; `loop` the same state reached `loopAfter` times with no wait or end between; `changes` every state change. An unknown value is a config error naming it. |
@@ -268,7 +269,7 @@ a plugin later does not add its actions; list them by hand.
 | `show` | `id` | The object with its row, sections, skills, allowed actions and `ownerActions`. A chat's `skills` are the ones it can type as `/name`, each `{ name, description? }`, beside the actions a client already reads. |
 | `section` | `id`, `section` | `{ "markdown", "next", "mark", "tail", "delta" }`, the same read as the HTTP section call; optional `cursor`, `after`, `full`. |
 | `pending` | none | `{ "items": [...] }`, with only the actions the lead may run. |
-| `answer` | `runId`, `waitId`, `choice` | `{ "runId", "waitId", "choice" }`; optional `note`, `confirmed`. |
+| `answer` | `runId`, `waitId`, `choice` | The action record, for a question that stands for an allowed action; optional `note`, `confirmed`. |
 | `running` | none | `{ "items": [...], "load": { "load1", "cores" } }`. |
 | `history` | `id` | `{ "id", "markdown", "next" }`, the History section. |
 | `command` | `plugin`, `verb` | The plugin verb's value, the same as `operad <plugin> <verb>`; optional `args` and `input`. A verb the plugin does not declare is refused with the list of its verbs and their arguments; the verb `help` answers that list, and `--help` as a declared verb's only argument answers its usage without running it. |
@@ -431,19 +432,22 @@ Input:
 }
 ```
 
-Result: `{ "runId", "waitId", "choice" }`, plus `note` when one was given. It
-records the actor `{ "via": "mcp", "id": "lead" }`. A question that is already
-closed, or a choice the question does not offer, is a tool error with the
-view's message. When every choice is also an action on the item's object (a
-`dev` wait), the choice runs through that action, so its confirmation and the
-`mcp.actions` allow list still apply, and the result is the action record. A
-confirmed action needs `"confirmed": true`.
+A question that waits for a person is the person's. A permission question, a
+question an agent asked, a form and any other question whose choices are not all
+actions of its object get a tool error saying that the owner answers it, and
+nothing is recorded, whichever run asked. This holds for a chat agent's tools
+too.
 
-The tool takes one `choice`; it has no `answers` field, which is the form of
-[`POST /v1/answer`](http.md). A form of one question with choices lists that
-question's labels as the item's `choices`, so `answer` can answer it with one of
-them. A form with more than one question, or one the person answers in their own
-words, is answered in the app or over HTTP.
+When every choice is an action on the item's object (a `dev` wait), the choice
+runs through that action, as [`act`](#act) does: the action must be in
+`mcp.actions`, one that asks to confirm also needs `mcp.confirmActions` and
+`"confirmed": true`, and the actor is `{ "via": "mcp", "id": "lead" }`. The
+result is the action record. A question that is already closed, or a choice it
+does not offer, is a tool error.
+
+An action you allow may answer questions itself: `chat:access` answers a chat's
+open permission questions that the new level would not ask. Allowing it lets the
+agent do that.
 
 ### `running`
 
@@ -515,23 +519,33 @@ without an error, and `--help` or `-h` as a declared verb's only argument answer
 its line without running it. Each of these answers ends with the plugin's docs
 page for `read`, or the index for a plugin that has none of its own.
 
-An agent that operad gave these tools while it works on a chat or another object
-runs fewer commands than a lead, at every [access level](access.md). It runs the
-ones that read, and the ones that make something that waits for your
-approval:
+Which calls run depends on who calls. Each command says which of its uses are
+open to agents: the ones that read, and the ones that make something that waits
+for your approval.
 
-| Plugin | A chat's agent may run | Only you (or a lead) |
+| Plugin | Open to agents | Closed |
 |---|---|---|
-| `dev` | `repo list`, `plan add`, `task add`, `reruns` | `repo add`, `repo remove`, `task edit`, `task update`, `start` |
-| `bot` | every command: each reads, proposes, or handles the agent's own follow-ups | none |
+| `dev` | `repo list`, `plan add`, `task add` (a new plan or task waits for you), `reruns` | `repo add`, `repo remove`, `task edit`, `task update`, `start` |
+| `bot` | `skill`, `mcp`, `setting`, `schedule`, `setup-dev`, `setup-git` (each a proposal), `setup`, `follow-ups` (listing), and, for a chat's agent in its own chat only, `follow-up` and `follow-ups --cancel` | for a lead, `follow-up` and `follow-ups --cancel` |
 | `memory` | `search`, `read`, `propose` | `score` |
-| `cron` | `routines list` | the other uses of `routines` |
+| `cron` | `routines list` | every other use of `routines` |
 
-Anything else, a command of another plugin that does not open itself to agents
-included, is refused and changes nothing. The tool error gives the command line
-for you to run. This does not cover the agent's own shell: a shell command,
-`operad` among them, follows the chat's access level. `operad mcp`, which serves
-a lead and no chat, runs every command.
+An agent that operad gave these tools while it works on a chat or another object
+runs only the open calls, at every [access level](access.md), whatever
+`mcp.actions` lists. Anything else, a command of another plugin that does not
+open itself to agents included, is refused and changes nothing. The tool error
+gives the command line for you to run.
+
+A lead, whose `operad mcp` serves no object, runs the open calls too. Any other
+call is refused unless `mcp.actions` names `<plugin>:<verb>`, such as
+`dev:repo`. The name grants every closed use of that verb: `dev:repo` allows both
+`repo add` and `repo remove`. When an action of the same name asks to confirm,
+`mcp.confirmActions` must name it too.
+
+A plugin of your own opens its calls with the command's `agentMayRun` field;
+without it, agents run none of them and a lead needs the grant. The command line
+asks no grant. None of this covers an agent's own shell: a shell command,
+`operad` among them, follows the access level.
 
 ### `act`
 

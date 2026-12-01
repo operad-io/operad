@@ -244,7 +244,7 @@ export function findPi(command: string = DEFAULT_PI_COMMAND, options: FindPiOpti
       `no ${command === DEFAULT_PI_COMMAND ? "pi command" : `"${command}"`} was found on PATH` +
         (options.home === undefined ? "" : " and the home has no pi installed") +
         `; pi needs ${PI_PACKAGE} ${floor} or newer installed (bun add -g ${PI_PACKAGE}, or npm i -g ${PI_PACKAGE}), ` +
-        "or run `operad plugin enable pi` to install operad's own",
+        "or turn the `pi` plugin on again to install operad's own",
     );
   }
   let real: string;

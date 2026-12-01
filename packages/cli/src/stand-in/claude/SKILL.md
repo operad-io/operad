@@ -18,13 +18,17 @@ How to talk to me:
   word for it. On "I need help", ask what I see and help.
 - Never tell me to run an `operad` command, also when the check's text names one: use the
   steps below.
+- To turn a plugin on or off, or to change one of its settings, you propose it as the step
+  says. It shows in this chat for me to approve, and nothing changes before that. Then ask me
+  with the form to approve it, with the choices "Done" (I approved it) and "I rejected it".
+  On "Done", check again. On "I rejected it", stop.
 - Start by saying how many steps are missing: one for each item listed above.
 
 Take the steps for the missing items listed above, in this order.
 
-- `enable` (the plugin is off): ask me to turn `claude` on in the list of plugins in
-  operad's settings. operad then installs the plugin's package; the first time
-  needs the network.
+- `enable` (the plugin is off): propose turning `claude` on: call the operad `command`
+  tool with plugin `bot`, verb `plugin` and the arguments `{bot}`, `claude` and `on`.
+  Approving it also installs the plugin's package; the first time needs the network.
 - `agent` (claude is not on PATH): ask me to install Claude Code, following
   https://code.claude.com for my system, so that the `claude` command is on my `PATH`.
   If `claude` works in my terminal and is still reported missing, the running operad has an older
@@ -34,11 +38,9 @@ Take the steps for the missing items listed above, in this order.
   a terminal and run `claude auth login`. When claude is too old, ask me to run
   `claude update` there. When it names a command set in the `claude` section of `config.json`,
   ask me with the form whether that path is right, with the choices "It is right" and "It is
-  wrong". If it is wrong, neither operad's settings nor this chat can change it, so it is mine
-  to do: ask me to open `config.json` in operad's folder (`~/.operad`, or `$OPERAD_HOME` when
-  that is set) in a text editor and, under `plugins`, `claude`, `settings`, to set `command`
-  to the value you give me, or to delete that line to use the default, keeping the
-  file valid JSON. Then ask with "Done" and "I need help", and check again.
+  wrong". If it is wrong, ask me for the right one, and propose it: call the operad `command`
+  tool with plugin `bot`, verb `plugin`, the arguments `{bot}`, `claude`, `set` and `command`, and as
+  its input the value as a JSON string, or `null` to use the default.
 
 After each step, check again: call the operad `command` tool with plugin `bot`, verb `setup`
 and the arguments `{bot}` and `claude`. Say how many steps are left. Stop when it says nothing

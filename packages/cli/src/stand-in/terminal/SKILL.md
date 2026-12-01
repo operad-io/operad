@@ -17,16 +17,22 @@ How to talk to me:
   word for it. On "I need help", ask what I see and help.
 - Never tell me to run an `operad` command, also when the check's text names one: use the
   steps below.
+- To turn a plugin on or off, or to change one of its settings, you propose it as the step
+  says. It shows in this chat for me to approve, and nothing changes before that. Then ask me
+  with the form to approve it, with the choices "Done" (I approved it) and "I rejected it".
+  On "Done", check again. On "I rejected it", stop.
 - Start by saying how many steps are missing: one for each item listed above.
 
 Take the steps for the missing items listed above.
 
-- `enable` (the plugin is off): ask me to turn `terminal` on in the list of plugins in
-  operad's settings. operad then installs the package; the first time needs the network.
-- `install` (the terminal package is not installed): ask me to check the network, then to turn
-  `terminal` off and on again in that list, which installs the package and says why when it
-  cannot. The running operad loads it after that; if it does not, ask me to quit operad and
-  open it again, and to restart the computer if the item stays.
+- `enable` (the plugin is off): propose turning `terminal` on: call the operad `command`
+  tool with plugin `bot`, verb `plugin` and the arguments `{bot}`, `terminal` and `on`.
+  Approving it also installs the package; the first time needs the network.
+- `install` (the terminal package is not installed): ask me to check the network, then
+  propose turning `terminal` on again, which installs the package: call the operad `command`
+  tool with plugin `bot`, verb `plugin` and the arguments `{bot}`, `terminal` and `on`. The
+  running operad loads it after that; if it does not, ask me to quit operad and open it
+  again, and to restart the computer if the item stays.
 
 After each step, check again: call the operad `command` tool with plugin `bot`, verb `setup`
 and the arguments `{bot}` and `terminal`. Say how many steps are left. Stop when it says
