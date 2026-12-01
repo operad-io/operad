@@ -44,10 +44,11 @@ within a few seconds, and the approval makes it read the settings again.
 
 The accounts offered in step 3 are those that wrote to the bot while
 `telegram.users` was empty. Anyone who finds the bot can write to it, so pick
-only your own. To allow another account later, have it write to the bot and ask
-the bot to allow it, or add its id to `telegram.users` in `config.json`.
-`telegram.users` is person-only: the one proposal that changes it adds an account
-that wrote to the bot, and nothing else.
+only your own. To allow another account later, add its id to `telegram.users` in
+`config.json`: sender names are kept only while nobody is listed, so the
+proposal path is for setting up the first account. `telegram.users` is
+person-only: the one proposal that changes it adds a sender kept during setup,
+and nothing else.
 
 To set it up by hand instead, run `operad secret set telegram token` and write
 your user id in `config.json`:
