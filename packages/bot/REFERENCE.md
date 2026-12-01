@@ -250,7 +250,7 @@ and the actions read and write the same place without a `serve` reload. It is
 optional `agent`, `model` and `effort`, `paused`, the last firing (`plannedAt`, `firedAt`,
 `schedule`, `runId`, `result`, `failed`, `notified`), the last three results
 (`recent`) and `runs`: the runs of the last 30 days (`id`, `at`, `status` of
-`running`, `done`, `quiet` or `failed`, `result`, `manual`). A removed routine
+`running`, `done`, `quiet`, `failed` or `stopped`, `result`, `manual`). A removed routine
 keeps its object with `removed: true`. A bot object that still has a `scheduled`
 field has its entries moved to routine objects by `syncBots`.
 
@@ -267,22 +267,29 @@ Its first message has the event source `bot`, which the bot's own rule sends to
 follow-up instruction. At `full` the background flag adds no outward question. A
 catch-up firing appends `latenessLine` to the prompt.
 
-The source watches the run's facts. On the first assistant message, or on a
-failure entry, it records `replySummary` as the routine's `result`, updates the
+The source watches the run's facts. On the first assistant message or a failure
+entry it records `replySummary` as the routine's `result`, updates the
 run in `runs` (pruning those older than `ROUTINE_HISTORY_DAYS`), delivers the
 result with `deliverToMainChat` (a `delivery` message in the chat `mainChatOf`
-names, ADR 0026 D19; a quiet ending delivers nothing, a failure always does) and
-marks `notified`. A firing whose reply ended before `serve` stopped is found the
+names, ADR 0026 D19; a quiet ending or a stopped run delivers nothing, a failure
+always does) and
+marks `notified`. A run whose flow has ended with no reply and no failure is
+recorded as stopped, with its stopped entry's text, or `Stopped.` when none
+wrote one; this check runs at each poll and before run now, because the stop or
+attempt-end fact can arrive while the flow is still active. A run interrupted
+before its `chat.run` fact is named by its stopped entry. A firing whose reply ended before `serve` stopped is found the
 same way at the next start; a bot with no open chat logs it and leaves the
 result in the history. When the plugin starts,
 `closeOldScheduledChats` closes once the chats that earlier scheduled prompts and
 memory tidies opened.
 
 `routineViews` gives the row (`title` the name, `note` the bot, `parent`
-`bot:<bot>`, `data` with `schedule`, `nextRun`, `lastResult`, `lastSummary`,
+`bot:<bot>`, `running` and `mark: "running"` while one of its runs is active,
+`data` with `schedule`, `nextRun`, `lastResult`, `lastSummary`, `running`,
 `paused`, `builtin`, `timeZone`, and for a routine a person made `prompt`,
 `agent`, `model`, `effort`), the `routine` section and one `run-<id>` section per run,
-which renders the run record's transcript. Actions on a routine: `edit`,
+which renders the run record's transcript; a run in progress is the first
+section and is `live`. Actions on a routine: `edit`,
 `pause`, `resume`, `run-now`, `remove` (none on the built-in one). Actions on a
 bot, kept under their old names because the command line, MCP and the clients
 call them: `schedule-add`, `schedule-edit`, `schedule-pause`, `schedule-resume`,
@@ -293,7 +300,8 @@ call them: `schedule-add`, `schedule-edit`, `schedule-pause`, `schedule-resume`,
 `run-now` (an unknown name is refused) stores `runNow` on the routine; the
 source's next check clears it first and fires the routine once as a timed firing
 does, with `last.manual` set. `last.plannedAt` and `last.schedule` stay, so the
-next timed run is unchanged, and the lateness line is not added. A name is unique
+next timed run is unchanged, and the lateness line is not added. Its answer says
+the run is on the routine's page. A name is unique
 on the bot. A changed schedule drops the old last time, so the next run is
 calculated fresh.
 
@@ -360,3 +368,10 @@ An entry (`id`, `chat`, `at`, `text`, `setAt`) is stored on its bot object
 (`followUps`); `bot:follow-up-cancel` (`id`) removes one. The bot's source sends
 a due one into its chat with the event source `bot`, after removing it, and adds
 a lateness line when it is a minute or more late.
+
+## `bot telegram-user <bot> <user id>`
+
+A command for a bot's agent in Setup Telegram: it proposes adding the account to
+`telegram.users`. Only an account the `telegram` plugin saw write to the bot is
+taken, and the review shows the names kept for it. Nothing changes until a
+person approves it.

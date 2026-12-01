@@ -8,6 +8,7 @@ import {
   runTimes,
   listRunning,
   openLog,
+  parseObjectId,
   scanAsks,
   scanLimits,
   type LogBackend,
@@ -38,11 +39,17 @@ const plugin = definePlugin({
           id: object.id,
           title: String(object.data.title ?? ""),
           state: "open",
+          ...(object.data.selfRunning === true ? { running: true } : {}),
           ...(object.data.mark === "integrating" ? { mark: "integrating" as const } : {}),
         };
       },
       sections() {
         return [];
+      },
+      growthObjects: (_ctx, object) => {
+        const follow = object.data.follow;
+        const ref = typeof follow === "string" ? parseObjectId(follow) : undefined;
+        return ref === undefined ? [] : [ref];
       },
       load() {
         return { markdown: "" };
@@ -297,6 +304,35 @@ describe("the running view names the object and times the step", () => {
     expect(plain).toBeDefined();
     expect(plain !== undefined && "mark" in plain).toBe(false);
   });
+
+  test("a plugin's own running flag marks a row running although no run is on the object", async () => {
+    seq = new Map();
+    const e = await env();
+    e.store.put("item", "self", { title: "Self", selfRunning: true }, "seed");
+    const listed = (await e.views.list("item")).rows.find((row) => row.id === "self");
+    expect(listed).toMatchObject({ state: "open", running: true });
+    expect((await e.views.get("item:self")).row.running).toBe(true);
+  });
+
+  test("a change of one object announces the other object its view names", async () => {
+    seq = new Map();
+    const e = await env();
+    e.store.put("item", "child", { title: "Child", follow: "item:parent" }, "seed");
+    const stream = e.views.events()[Symbol.asyncIterator]();
+    try {
+      await e.store.append({
+        type: "test.growth",
+        object: { type: "item", id: "child" },
+        cause: "test",
+        data: {},
+      });
+      const first = await stream.next();
+      const second = await stream.next();
+      expect([first.value?.id, second.value?.id]).toContain("parent");
+    } finally {
+      await stream.return?.();
+    }
+  });
 });
 
 describe("a view of an active run reads its history once", () => {
@@ -355,7 +391,6 @@ describe("a view of an active run reads its history once", () => {
     expect(await scanLimits(counted.log)).toEqual([]);
     expect(counted.facts() - beforeAppend).toBe(1);
   });
-});
 
   test("a repeated question scan reads no facts, and a new fact costs only itself", async () => {
     seq = new Map();
@@ -391,3 +426,4 @@ describe("a view of an active run reads its history once", () => {
     expect(scanned.asks.size).toBe(1);
     expect(counted.facts() - beforeAppend).toBe(1);
   });
+});

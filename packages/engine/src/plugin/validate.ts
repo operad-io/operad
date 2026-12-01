@@ -205,6 +205,9 @@ function normalizeViews(
     if (raw.file !== undefined && typeof raw.file !== "function") {
       throw new PluginError(`${at}.${type}: file: must be a function`);
     }
+    if (raw.growthObjects !== undefined && typeof raw.growthObjects !== "function") {
+      throw new PluginError(`${at}.${type}: growthObjects: must be a function`);
+    }
     if (raw.tail !== undefined && typeof raw.tail !== "function") {
       throw new PluginError(`${at}.${type}: tail: must be a function`);
     }
@@ -224,6 +227,9 @@ function normalizeViews(
       ...(raw.file === undefined
         ? {}
         : { file: raw.file as NonNullable<ObjectViews["file"]> }),
+      ...(raw.growthObjects === undefined
+        ? {}
+        : { growthObjects: raw.growthObjects as NonNullable<ObjectViews["growthObjects"]> }),
       ...(raw.tail === undefined
         ? {}
         : { tail: raw.tail as NonNullable<ObjectViews["tail"]> }),
