@@ -156,7 +156,10 @@ An action's context has every field of [the base context](define-plugin.md#the-c
 A command verb's context also carries the loaded agents, as an action's does:
 `harnesses`, `missingAgents`, `signedIn(harness)`, and the readers
 `harnessModels(harness)`, `harnessEfforts(harness)` and
-`harnessCapabilities(harness)`. A command that proposes something an agent will
+`harnessCapabilities(harness)`. A command and an action also get
+`harnessModelsReady(harness)`, which waits for a first read when a harness keeps
+no list yet; use it before refusing a model, since the other readers answer at
+once and may be empty in a new process. A command that proposes something an agent will
 run can refuse at once what could not run. `PluginRegistry.commandUsages()`
 lists every declared verb with its `args`; the MCP `command` tool answers a verb
 it does not know with them.

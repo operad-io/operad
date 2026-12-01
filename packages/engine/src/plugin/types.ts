@@ -1464,6 +1464,11 @@ export interface ActionContext extends PluginBaseContext {
   readonly stepLoaded?: ((use: string) => boolean) | undefined;
   /** The models each loaded harness plugin declares, by plugin name. */
   readonly models: Readonly<Record<string, HarnessModels>>;
+  /**
+   * One harness's models, waiting for a first read when it keeps no list yet;
+   * `models` answers at once and may still be empty in a new process.
+   */
+  readonly harnessModelsReady?: ((harness: string) => Promise<HarnessModels | undefined>) | undefined;
   /** The efforts each loaded harness plugin declares, by plugin name. */
   readonly efforts: Readonly<Record<string, HarnessEfforts>>;
   /** Sends an event through the kernel's rules; set when the host can route events. */
@@ -1536,7 +1541,7 @@ export interface CommandContext extends PluginBaseContext {
   readonly caller?: string | undefined;
   /**
    * The names of the loaded plugins of kind `harness`; the kernel always sets
-   * it and the five fields below, as an action reads them.
+   * it and the six fields below, as an action reads them.
    */
   readonly harnesses?: readonly string[] | undefined;
   /** As `ActionContext.missingAgents`. */
@@ -1545,6 +1550,8 @@ export interface CommandContext extends PluginBaseContext {
   readonly harnessCapabilities?: ((harness: string) => HarnessCapabilities | undefined) | undefined;
   /** The models one loaded harness plugin declares. */
   readonly harnessModels?: ((harness: string) => HarnessModels | undefined) | undefined;
+  /** As `ActionContext.harnessModelsReady`. */
+  readonly harnessModelsReady?: ((harness: string) => Promise<HarnessModels | undefined>) | undefined;
   /** The efforts one loaded harness plugin declares. */
   readonly harnessEfforts?: ((harness: string) => HarnessEfforts | undefined) | undefined;
   /** As `StandingContext.signedIn`. */

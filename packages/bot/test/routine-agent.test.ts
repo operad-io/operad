@@ -196,6 +196,49 @@ describe("a model is checked when it is set (ADR 0030 D10)", () => {
   });
 });
 
+describe("a model list that is only there after a wait (ADR 0030 D10)", () => {
+  /** As codex in a new process: nothing is kept until a read is waited for. */
+  const later = (read: () => Promise<{ list: string[]; default: string | null }>) =>
+    definePlugin({
+      name: "codex",
+      kind: "harness",
+      version: "0.0.0",
+      capabilities: { accessLevels: ["full"] },
+      models: { list: [], default: null },
+      modelsReady: read,
+      steps: [{ name: "agent", results: ["done"], run: () => ({ result: "done" }) }],
+    });
+  const listed = later(async () => ({ list: ["codex-a"], default: "codex-a" }));
+  const refusal = 'the agent "codex" cannot use the model "sonnet"; it offers: codex-a';
+
+  test("is waited for by a proposal, which refuses a model it lacks", async () => {
+    const r = await rig(PI_BOT, ["claude", "pi"], undefined, [listed]);
+    await expect(proposeAdd(r, "--agent", "codex", "--model", "sonnet")).rejects.toThrow(refusal);
+    expect(await r.registry.standing()).toEqual([]);
+    expect(String(await proposeAdd(r, "--agent", "codex", "--model", "codex-a"))).not.toContain("not checked");
+  });
+
+  test("is waited for by the owner's add and edit", async () => {
+    const r = await rig(PI_BOT, ["claude", "pi"], undefined, [listed]);
+    await expect(ownerAdd(r, { agent: "codex", model: "sonnet" })).rejects.toThrow(refusal);
+    await ownerAdd(r, { agent: "codex" });
+    await expect(r.act("bot-routine", "RT-0001", "bot/edit", { model: "sonnet" })).rejects.toThrow(refusal);
+  });
+
+  test("is waited for when the bot names no agent and the model picks one", async () => {
+    const r = await rig({}, ["claude", "pi"], undefined, [listed]);
+    expect(String(await proposeAdd(r, "--model", "codex-a"))).not.toContain("not checked");
+  });
+
+  test("that fails to be read leaves the model accepted and said to be unchecked", async () => {
+    const broken = later(async () => {
+      throw new Error("codex does not answer");
+    });
+    const r = await rig(PI_BOT, ["claude", "pi"], undefined, [broken]);
+    expect(String(await proposeAdd(r, "--agent", "codex", "--model", "sonnet"))).toContain("was not checked");
+  });
+});
+
 describe("a routine names its agent (ADR 0030 D10)", () => {
   const missing = definePlugin({
     name: "codex",

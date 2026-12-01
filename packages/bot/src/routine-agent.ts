@@ -21,7 +21,8 @@ export interface AgentHost {
   readonly harnesses: readonly string[];
   readonly missingAgents?: Readonly<Record<string, string>> | undefined;
   readonly capabilities: Readonly<Record<string, HarnessCapabilities>>;
-  readonly models: (harness: string) => HarnessModels | undefined;
+  /** An agent's models, waiting for a first read when no list is kept yet. */
+  readonly models: (harness: string) => HarnessModels | undefined | Promise<HarnessModels | undefined>;
   readonly efforts: (harness: string) => HarnessEfforts | undefined;
   readonly signedIn?: ((harness: string) => boolean | undefined | Promise<boolean | undefined>) | undefined;
 }
@@ -56,6 +57,20 @@ export async function checkRoutineAgent(
   const { model } = routine;
   if (model === undefined) return undefined;
   const settings = readBots(host.home)[bot];
+  // A list that fails to be read counts as none.
+  const read = new Map<string, HarnessModels | undefined>();
+  const listOf = async (name: string): Promise<HarnessModels | undefined> => {
+    if (!read.has(name)) {
+      try {
+        read.set(name, await host.models(name));
+      } catch {
+        read.set(name, undefined);
+      }
+    }
+    return read.get(name);
+  };
+  // Choosing an agent compares the lists, so all of them are read first.
+  if (routine.agent === undefined && settings?.harness === undefined) await Promise.all(host.harnesses.map(listOf));
   // The same choice a run makes (ADR 0030 D20).
   const agent =
     routine.agent ??
@@ -66,12 +81,12 @@ export async function checkRoutineAgent(
       model,
       effort: routine.effort ?? settings?.effort,
       capabilities,
-      models: host.models,
+      models: (name) => read.get(name),
       efforts: host.efforts,
       signedIn: host.signedIn,
     }));
   if (agent === undefined) return `the model "${model}" was not checked: no agent is on this machine to ask`;
-  const models = host.harnesses.includes(agent) ? host.models(agent) : undefined;
+  const models = host.harnesses.includes(agent) ? await listOf(agent) : undefined;
   if (modelIds(models).length === 0) {
     return `the model "${model}" was not checked: the models of agent "${agent}" cannot be read now`;
   }
@@ -94,6 +109,7 @@ interface ToldAboutAgents {
   readonly harnessCapabilities?: ((harness: string) => HarnessCapabilities | undefined) | undefined;
   readonly harnessModels?: ((harness: string) => HarnessModels | undefined) | undefined;
   readonly harnessEfforts?: ((harness: string) => HarnessEfforts | undefined) | undefined;
+  readonly harnessModelsReady?: ((harness: string) => Promise<HarnessModels | undefined>) | undefined;
   readonly signedIn?: AgentHost["signedIn"];
 }
 
@@ -111,7 +127,8 @@ export function agentHostOf(ctx: ToldAboutAgents): AgentHost | undefined {
     harnesses,
     missingAgents: ctx.missingAgents,
     capabilities,
-    models: (name) => ctx.models?.[name] ?? ctx.harnessModels?.(name),
+    models: (name) =>
+      ctx.harnessModelsReady !== undefined ? ctx.harnessModelsReady(name) : (ctx.models?.[name] ?? ctx.harnessModels?.(name)),
     efforts: (name) => ctx.efforts?.[name] ?? ctx.harnessEfforts?.(name),
     signedIn: ctx.signedIn,
   };
