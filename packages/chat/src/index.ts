@@ -16,6 +16,7 @@ import {
   ACCESS_ACTION_REQUEST,
   ACCESS_FACT,
   ACCESS_LEVEL_INFO,
+  AGENT_FACT,
   accessLevelPath,
   CLOSED_FACT,
   COMMAND_FACT,
@@ -42,8 +43,10 @@ import {
   stoppedRunAfter,
   takenIds,
   unanswered,
+  withoutSession,
   writingReplyNow,
   type AccessChangedData,
+  type AgentChangedData,
   type ChatData,
   type ClosedData,
   type CommandData,
@@ -539,6 +542,79 @@ const effortAction: ActionTypeDefinition = {
   },
 };
 
+/** The agents the loaded harness plugins offer, as the enum of `chat:agent`. */
+function agentArgs(harnesses: readonly string[] | undefined): ActionArgsSchema {
+  const list = harnesses ?? [];
+  return {
+    type: "object",
+    properties: {
+      agent: {
+        type: "string",
+        ...(list.length === 0 ? {} : { enum: [...list] }),
+        description: "The agent the next reply uses.",
+      },
+    },
+    required: ["agent"],
+    additionalProperties: false,
+  };
+}
+
+const agentAction: ActionTypeDefinition = {
+  name: "agent",
+  on: CHAT_TYPE,
+  command: "Change the agent the next reply uses; the new session starts with this chat's transcript.",
+  args: agentArgs(undefined),
+  argsFor: (_object, env) => agentArgs(env.harnesses),
+  when: (state, env) => !chatData(state).closed && (env.harnesses?.length ?? 0) > 0,
+  why: (object, env) => {
+    const chat = chatData(object.data);
+    if (chat.closed) return `${object.id} is closed; its agent cannot change`;
+    if ((env.harnesses?.length ?? 0) === 0) return "no agent is loaded";
+    return undefined;
+  },
+  async run(ctx, args) {
+    await openChat(ctx, "its agent cannot change");
+    const agent = (args as { readonly agent: string }).agent;
+    const offered = ctx.harnesses;
+    if (!offered.includes(agent)) {
+      throw new Error(`the agent "${agent}" is not loaded; the loaded ones are: ${offered.join(", ") || "none"}`);
+    }
+    const models =
+      ctx.harnessModelsReady !== undefined ? await ctx.harnessModelsReady(agent) : ctx.models[agent];
+    const efforts = ctx.efforts[agent];
+    const model = models?.default ?? undefined;
+    const effort = efforts?.default ?? undefined;
+    // A reply that updates the chat's sessions holds the same lock, so the
+    // change and its first reply are ordered.
+    return withQueueLock(ctx.home, ctx.object.id, async () => {
+      const fresh = await openChat(ctx, "its agent cannot change");
+      const chat = chatData(fresh.data);
+      if (chat.harness === agent) return `chat ${ctx.object.id} already uses agent ${agent}`;
+      const changed: AgentChangedData = {
+        by: { via: ctx.actor.via, id: ctx.actor.id },
+        from: chat.harness,
+        to: agent,
+      };
+      await ctx.facts.append({ type: AGENT_FACT, object: chatRef(ctx.object.id), data: changed });
+      // The model, effort and last reply's model belong to the agent that is
+      // leaving; the new agent starts at its own defaults.
+      await changeChat(ctx, "action:chat/agent", (data) => {
+        const next: Record<string, unknown> = { ...data, harness: agent };
+        delete next.model;
+        delete next.effort;
+        delete next.effortDefault;
+        delete next.lastModel;
+        return {
+          ...next,
+          ...(model === undefined || model.length === 0 ? {} : { model }),
+          ...(effort === undefined || effort.length === 0 ? {} : { effort, effortDefault: effort }),
+        };
+      });
+      return `chat ${ctx.object.id} now uses agent ${agent}; the next reply starts a new session`;
+    });
+  },
+};
+
 function accessArgs(): ActionArgsSchema {
   return {
     type: "object",
@@ -713,7 +789,13 @@ const newAction: ActionTypeDefinition = {
         ...(goal.length === 0 || from === undefined ? {} : { from }),
       },
     });
-    await changeChat(ctx, "action:chat/new", (data) => ({ ...data, session: null }));
+    await changeChat(ctx, "action:chat/new", (data) => {
+      const next = { ...data };
+      const sessions = withoutSession(chatData(data).session, chat.harness);
+      if (sessions === undefined) delete next.session;
+      else next.session = sessions;
+      return next;
+    });
     // A kept worker holds the old session in memory; the next reply starts its own.
     await endKeptWorker(ctx.home, chat, ctx.object.id);
     if (goal.length > 0 && ctx.emit !== undefined) {
@@ -1090,7 +1172,7 @@ export function createChatPlugin() {
         mode: "auto" as const,
       },
     ],
-    actions: [sendAction, withdrawAction, editAction, modelAction, effortAction, accessAction, stopAction, newAction, privateAction, retryAction, compactAction, statusAction, closeAction, helpAction],
+    actions: [sendAction, withdrawAction, editAction, agentAction, modelAction, effortAction, accessAction, stopAction, newAction, privateAction, retryAction, compactAction, statusAction, closeAction, helpAction],
     views: { [CHAT_TYPE]: chatViews },
   });
 }

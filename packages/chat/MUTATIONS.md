@@ -865,3 +865,15 @@ The rows above reused ids that other packages hold for T-0790 (T-0790-M1, T-0790
 |---|---|---|---|
 | T-0925-M1 | packages/chat/src/reply.ts | the hidden title call was not told it cannot ask a person | `the hidden title call cannot ask a person` |
 | T-0925-M2 | packages/chat/src/reply.ts | the hidden brief call was not told it cannot ask a person | `the hidden brief call cannot ask a person` |
+
+## T-0933 — a chat's agent can change
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0933-M1 | packages/chat/src/model.ts | the handover transcript began at the change instead of at the session it inherits | `chat:agent > /agent claude starts claude on the transcript of the pi session, and keeps pi's session reference` (`packages/chat/test/agent-change.test.ts`) |
+| T-0933-M2 | packages/chat/src/reply.ts | the transcript was compared against the whole window instead of half of it | `chat:agent > a transcript over half the new agent's window uses the /new brief instead` (`packages/chat/test/agent-change.test.ts`) |
+| T-0933-M3 | packages/chat/src/index.ts | a closed chat still offered the change of agent | `chat:agent > a closed chat does not offer it and refuses it; an unknown agent is refused` (`packages/chat/test/agent-change.test.ts`) |
+| T-0933-M4 | packages/chat/src/reply.ts | a reply of the old agent recorded its session under the new agent | `chat:agent > a reply being written is not interrupted, and the change takes effect at the next reply` (`packages/chat/test/agent-change.test.ts`) |
+| T-0933-M5 | packages/chat/src/index.ts | a change of agent left the old model in place instead of using the new agent's default | `chat:agent > the model and effort go back to the new agent's defaults, and the fact names who, from and to` (`packages/chat/test/agent-change.test.ts`) |
+| T-0933-M6 | packages/chat/src/reply.ts | the access-level check let through an agent that declares it cannot carry the level | `chat:agent > an agent that cannot carry the access level refuses at the start and names the level` (`packages/chat/test/agent-change.test.ts`) |
+| T-0933-M7 | packages/chat/src/model.ts | a chat's old single session reference was not read as its current agent's | `chat:agent > a chat stored with the old single session field still resumes it` (`packages/chat/test/agent-change.test.ts`) |
