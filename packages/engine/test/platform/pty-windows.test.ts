@@ -255,9 +255,32 @@ describe("a terminal on Windows", () => {
     expect(kernel.jobs.get(jobName)?.terminated).toBe(true);
   });
 
-  // The fake Git shell is a POSIX executable under a backslash file name;
-  // Windows runs the real Git shell in the tests above.
-  test.skipIf(process.platform === "win32")("a POSIX shell name finds Git's shell when none was given", async () => {
+  test("a POSIX shell name finds Git's shell when none was given", async () => {
+    if (process.platform === "win32") {
+      const shell = findGitShell();
+      if (shell === undefined) throw new Error("this test needs Git for Windows' sh");
+      const kernel = new PtyJobKernel();
+      let output = "";
+      const pty = spawnPty({
+        argv: ["sh", "-c", 'printf %s "$0"'],
+        cwd: directory(),
+        cols: 80,
+        rows: 24,
+        platform: "win32",
+        jobKernel: kernel,
+        launcherPath: FAKE_LAUNCHER,
+        clock: instantClock(),
+        onData: (bytes) => {
+          output += new TextDecoder().decode(bytes, { stream: true });
+        },
+      });
+      started.push(pty);
+      expect(await pty.exited).toEqual({ code: 0, signal: null });
+      expect(plain(output)).toBe(shell);
+      return;
+    }
+    // Off Windows a fake Git shell under a backslash name proves the fallback
+    // is used; on Windows the real Git shell above does the same.
     const cwd = directory();
     const shell = "Git\\bin\\sh.exe";
     const path = join(cwd, shell);
