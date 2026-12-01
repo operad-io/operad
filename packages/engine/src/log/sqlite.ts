@@ -84,6 +84,8 @@ const SCHEMA = `
   );
   CREATE UNIQUE INDEX IF NOT EXISTS runs_one_active
     ON runs (flow, object) WHERE ended_at IS NULL;
+  CREATE INDEX IF NOT EXISTS runs_active_started
+    ON runs (started_at, run_id) WHERE ended_at IS NULL;
   CREATE INDEX IF NOT EXISTS runs_object ON runs (object);
   CREATE TABLE IF NOT EXISTS facts (
     run_id  TEXT NOT NULL REFERENCES runs (run_id),
@@ -130,6 +132,23 @@ interface RunRow {
   readonly last_seq: number;
   readonly access: string | null;
   readonly start_input_id: string | null;
+}
+
+interface SnapshotRow {
+  readonly run_id: string;
+  readonly object: string;
+  readonly last_seq: number;
+}
+
+interface NewRunRow {
+  readonly row_id: number;
+  readonly run_id: string;
+  readonly object: string;
+}
+
+interface SnapshotPass {
+  readonly runs: Map<string, RunSnapshot>;
+  readonly newRuns: readonly { readonly runId: string; readonly object: string }[];
 }
 
 interface InputRow {
@@ -295,6 +314,7 @@ function schemaNeedsWork(database: Database): boolean {
     !hasTable(database, "global_facts") ||
     !hasTable(database, "outcomes") ||
     !hasIndex(database, "runs_one_active") ||
+    !hasIndex(database, "runs_active_started") ||
     !hasIndex(database, "runs_object") ||
     !hasIndex(database, "runs_start_input") ||
     inputsNeedMigration(database) ||
@@ -408,11 +428,13 @@ class SqliteLogBackend implements LogBackend {
   readonly #path: string;
   readonly #subscriptionWatch: SubscriptionWatch;
   readonly #onSnapshot: (() => void) | undefined;
+  readonly #onQuery: ((sql: string) => void) | undefined;
   readonly #listeners = new Set<(change: LogChange) => void>();
   #stopWatch: (() => void) | undefined;
   #stopPoll: (() => void) | undefined;
   #dataVersion: number | undefined;
   #snapshot: Map<string, RunSnapshot> | undefined;
+  #snapshotRowId: number | undefined;
   #closed = false;
 
   constructor(
@@ -422,9 +444,11 @@ class SqliteLogBackend implements LogBackend {
     path: string,
     subscriptionWatch: SubscriptionWatch,
     onSnapshot?: () => void,
+    onQuery?: (sql: string) => void,
     immediateWriter?: (database: Database) => ImmediateWriter,
   ) {
     this.#onSnapshot = onSnapshot;
+    this.#onQuery = onQuery;
     this.#database = database;
     this.#immediateWriter = immediateWriter;
     this.#clock = clock;
@@ -588,19 +612,27 @@ class SqliteLogBackend implements LogBackend {
 
   async runs(options: RunsOptions = {}): Promise<RunInfo[]> {
     this.#assertOpen();
-    const activeOnly = options.active === true ? 1 : 0;
-    const object = options.object ?? null;
-    const startInputId = options.startInputId ?? null;
+    const where: string[] = [];
+    const params: (string | number)[] = [];
+    if (options.active === true) where.push("r.ended_at IS NULL");
+    if (options.object !== undefined) {
+      where.push("r.object = ?");
+      params.push(options.object);
+    }
+    if (options.startInputId !== undefined) {
+      where.push("r.start_input_id = ?");
+      params.push(options.startInputId);
+    }
+    const sql =
+      "SELECT r.run_id, r.flow, r.object, r.started_at, r.ended_at, r.start_input_id, r.access, " +
+      "COALESCE((SELECT MAX(seq) FROM facts WHERE run_id = r.run_id), 0) AS last_seq " +
+      "FROM runs r " +
+      (where.length === 0 ? "" : `WHERE ${where.join(" AND ")} `) +
+      "ORDER BY r.started_at, r.run_id";
+    this.#onQuery?.(sql);
     const rows = this.#database
-      .query<RunRow, [number, string | null, string | null, string | null, string | null]>(
-        "SELECT r.run_id, r.flow, r.object, r.started_at, r.ended_at, r.start_input_id, r.access, " +
-          "COALESCE((SELECT MAX(seq) FROM facts WHERE run_id = r.run_id), 0) AS last_seq " +
-          "FROM runs r " +
-          "WHERE (? = 0 OR r.ended_at IS NULL) AND (? IS NULL OR r.object = ?) " +
-          "AND (? IS NULL OR r.start_input_id = ?) " +
-          "ORDER BY r.started_at, r.run_id",
-      )
-      .all(activeOnly, object, object, startInputId, startInputId);
+      .query<RunRow, (string | number)[]>(sql)
+      .all(...params);
     return rows.map((row) => this.#toRunInfo(row));
   }
 
@@ -829,7 +861,7 @@ class SqliteLogBackend implements LogBackend {
       // Read the version before the snapshot: a write between the two is
       // already in the snapshot and needs no event.
       this.#dataVersion = this.#readDataVersion();
-      this.#snapshot = this.#takeSnapshot();
+      this.#snapshot = this.#takeSnapshot().runs;
       this.#stopWatch = this.#subscriptionWatch.watch(dirname(this.#path), () => {
         // The plugin store shares this directory: its writes fire the watch
         // too, so look at the data version before taking a snapshot.
@@ -851,6 +883,7 @@ class SqliteLogBackend implements LogBackend {
     this.#stopPoll?.();
     this.#stopPoll = undefined;
     this.#snapshot = undefined;
+    this.#snapshotRowId = undefined;
     this.#dataVersion = undefined;
   }
 
@@ -886,16 +919,22 @@ class SqliteLogBackend implements LogBackend {
   /** Reports runs another connection changed since the last event. */
   #notifyExternal(): void {
     if (this.#closed) return;
-    let next: Map<string, RunSnapshot>;
+    let next: SnapshotPass;
     try {
       next = this.#takeSnapshot();
     } catch {
       return;
     }
     const previous = this.#snapshot;
-    this.#snapshot = next;
+    this.#snapshot = next.runs;
     if (previous === undefined) return;
-    for (const [runId, run] of next) {
+    const changed = new Map<string, string>();
+    // A run inserted and ended between two snapshots never reached the active
+    // map, so its new row is the only record that it appeared.
+    for (const run of next.newRuns) {
+      if (!previous.has(run.runId)) changed.set(run.runId, run.object);
+    }
+    for (const [runId, run] of next.runs) {
       const before = previous.get(runId);
       if (
         before !== undefined &&
@@ -905,28 +944,58 @@ class SqliteLogBackend implements LogBackend {
       ) {
         continue;
       }
-      this.#notify({ runId, object: run.object });
+      changed.set(runId, run.object);
     }
+    for (const [runId, run] of previous) {
+      if (!next.runs.has(runId)) changed.set(runId, run.object);
+    }
+    for (const [runId, object] of changed) this.#notify({ runId, object });
   }
 
-  #takeSnapshot(): Map<string, RunSnapshot> {
+  #takeSnapshot(): SnapshotPass {
     this.#onSnapshot?.();
+    // The first snapshot starts at the newest run row: no run is new yet, and
+    // the ended history does not have to be read once at subscribe.
+    if (this.#snapshotRowId === undefined) {
+      const row = this.#database
+        .query<{ readonly row_id: number | null }, []>(
+          "SELECT MAX(rowid) AS row_id FROM runs",
+        )
+        .get();
+      this.#snapshotRowId = row?.row_id ?? 0;
+    }
+    const activeSql =
+      "SELECT r.run_id, r.object, " +
+      "COALESCE((SELECT MAX(seq) FROM facts WHERE run_id = r.run_id), 0) AS last_seq " +
+      "FROM runs r WHERE r.ended_at IS NULL ORDER BY r.started_at, r.run_id";
+    this.#onQuery?.(activeSql);
     const rows = this.#database
-      .query<RunRow, []>(
-        "SELECT r.run_id, r.flow, r.object, r.started_at, r.ended_at, " +
-          "COALESCE((SELECT MAX(seq) FROM facts WHERE run_id = r.run_id), 0) AS last_seq " +
-          "FROM runs r",
-      )
+      .query<SnapshotRow, []>(activeSql)
       .all();
-    const snapshot = new Map<string, RunSnapshot>();
+    const runs = new Map<string, RunSnapshot>();
     for (const row of rows) {
-      snapshot.set(row.run_id, {
+      runs.set(row.run_id, {
         object: row.object,
         lastSeq: row.last_seq,
-        ended: row.ended_at !== null,
+        ended: false,
       });
     }
-    return snapshot;
+
+    // Only runs inserted since the last pass can be new; their rowid range
+    // finds them without walking the ended history.
+    const newSql =
+      "SELECT rowid AS row_id, run_id, object FROM runs " +
+      "WHERE rowid > ? ORDER BY rowid";
+    this.#onQuery?.(newSql);
+    const newRows = this.#database
+      .query<NewRunRow, [number]>(newSql)
+      .all(this.#snapshotRowId);
+    const last = newRows[newRows.length - 1];
+    if (last !== undefined) this.#snapshotRowId = last.row_id;
+    return {
+      runs,
+      newRuns: newRows.map((row) => ({ runId: row.run_id, object: row.object })),
+    };
   }
 
   async *#read(runId: string, after: number): AsyncGenerator<Fact> {
@@ -1048,6 +1117,7 @@ export function openSqliteLogBackend(
     path,
     resolveSubscriptionWatch(options),
     options.onSnapshot,
+    options.onQuery,
     options.immediateWriter,
   );
 }

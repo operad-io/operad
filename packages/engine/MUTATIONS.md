@@ -1866,3 +1866,10 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | T-0921-M1 | packages/engine/src/views/running.ts | the running view reset its kept read to sequence 0 on every call, so it read the whole run history again | `a view of an active run reads its history once > a repeated running view reads no facts, and a new fact costs only itself` |
 | T-0921-M2 | packages/engine/src/runner/limits.ts | the limit scan reset its kept read to sequence 0 on every call, so a grant pass read every active run's whole history again | `a view of an active run reads its history once > a repeated limit scan reads no facts, and a new fact costs only itself` |
 | T-0921-M3 | packages/engine/src/runner/ask.ts | the question scan reset its kept read to sequence 0 on every call, so the pending view read every running run's whole history again | `a view of an active run reads its history once > a repeated question scan reads no facts, and a new fact costs only itself` |
+
+## T-0921 — rework 1: run listing and snapshots follow history
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0921-M4 | packages/engine/src/log/sqlite.ts | the active run list kept the parameter that made SQLite unable to use the active partial index, so it scanned every run | `the active run list and change snapshot read indexes, not every run` |
+| T-0921-M5 | packages/engine/src/log/sqlite.ts | a change snapshot read every run again instead of only the active runs and the rows newer than the last snapshot | `the active run list and change snapshot read indexes, not every run` |
