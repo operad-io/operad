@@ -13,7 +13,7 @@ import { query, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { writeJsonAtomic } from "@operad-io/engine/platform";
 import { findClaude } from "./claude-install.ts";
 import { writeFailedAsk, type KeptClaudeModels } from "./models.ts";
-import { ISOLATION_ENV } from "./worker.ts";
+import { ISOLATION_ENV, spawnWatched } from "./worker.ts";
 
 const [, timeout, , at, , out, command] = process.argv.slice(2);
 if (out === undefined) process.exit(2);
@@ -50,6 +50,9 @@ try {
       tools: [],
       strictMcpConfig: true,
       env: { ...process.env, ...ISOLATION_ENV },
+      ...(process.platform === "win32"
+        ? { spawnClaudeCodeProcess: spawnWatched }
+        : {}),
     },
   });
   const models = await session.supportedModels();

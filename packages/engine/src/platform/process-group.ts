@@ -358,6 +358,11 @@ export interface GroupStopOptions {
   readonly groupExists?: ((pgid: number) => boolean) | undefined;
   /** Waits a moment, in real time, between two sweeps of the group. Blocks. */
   readonly pause?: (() => void) | undefined;
+  /**
+   * Asks a Windows program to stop over a channel it reads, such as a `stop`
+   * line on its stdin. True when the request was sent (ADR 0041 D5).
+   */
+  readonly askStop?: (() => boolean) | undefined;
   /** The system this stop is for; a test can ask for the Windows path. */
   readonly platform?: NodeJS.Platform | undefined;
 }
@@ -426,6 +431,10 @@ export function createGroupStop(options: GroupStopOptions): () => Promise<void> 
           ]);
         }
         if (options.sentinelExited()) return;
+        if (options.askStop?.() === true) {
+          await options.clock.sleep(KILL_GRACE_MS);
+          if (options.sentinelExited()) return;
+        }
         options.killGroup(pid, "SIGKILL");
         return;
       }
@@ -574,6 +583,16 @@ export async function runLine(options: LineRunOptions): Promise<LineOutcome> {
     sentinelExited: () => sentinelExited,
     readySeen: () => readySeen,
     ready: readyGate,
+    ...(windowsKill === undefined
+      ? {}
+      : {
+          askStop: (): boolean => {
+            const stdin = child.stdin;
+            if (stdin === null || stdin.destroyed || stdin.writableEnded) return false;
+            stdin.write("stop\n");
+            return true;
+          },
+        }),
     platform,
   };
   const stop = createGroupStop(group);

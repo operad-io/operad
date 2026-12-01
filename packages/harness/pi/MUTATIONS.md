@@ -592,3 +592,9 @@ _The second "## T-0766" section above repeats the rows of the first; the rows of
 |---|---|---|---|
 | T-0925-M1 | packages/harness/pi/src/index.ts | `modelsPath` lost its personOnly mark | `the models file is personOnly` |
 | T-0925-M2 | packages/harness/pi/src/index.ts | a caller that cannot wait still got forms (the step was told `forms: true`) | `a caller that cannot wait is offered no form` (`packages/harness/pi/test/heavy/plugin.test.ts`) |
+## T-0916 — the Windows process layer, part 2: pi's npm shim
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0916-M17 | packages/harness/pi/src/pi-install.ts | a located npm `.cmd` shim was started by its own name instead of the script entry and interpreter it names | `an npm .cmd shim is followed with an injected Windows lookup` (`packages/harness/pi/test/pi-install.test.ts`) |
+

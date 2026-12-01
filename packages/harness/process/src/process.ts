@@ -6,11 +6,10 @@
  */
 
 import { spawn, type ChildProcess } from "node:child_process";
-import { access, mkdtemp, open, rm } from "node:fs/promises";
-import { constants as fsConstants } from "node:fs";
+import { mkdtemp, open, rm } from "node:fs/promises";
 import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
-import { basename, delimiter, dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { messageLine, type MessageInbox } from "./inbox.ts";
 import {
@@ -41,9 +40,12 @@ import {
   trackRoot,
   WINDOWS_NO_JOB_NOTICE,
   systemClock,
+  findProgram,
   type Clock,
+  type CommandProgram,
   type Ended,
   type Exit,
+  type FindProgramOptions,
   type JobKernel,
   type Startup,
 } from "@operad-io/engine/platform";
@@ -125,26 +127,19 @@ export function skippedLineRecord(chars: number): string {
 }
 
 /** Finds an executable on PATH, or returns undefined. */
-export async function findCommand(command: string): Promise<string | undefined> {
-  if (command.includes("/")) {
-    return (await executable(command)) ? command : undefined;
-  }
-  const path = process.env.PATH ?? "";
-  for (const directory of path.split(delimiter)) {
-    if (directory.length === 0) continue;
-    const candidate = join(directory, command);
-    if (await executable(candidate)) return candidate;
-  }
-  return undefined;
+export async function findCommand(
+  command: string,
+  options: FindProgramOptions = {},
+): Promise<string | undefined> {
+  return (await findCommandProgram(command, options))?.path;
 }
 
-async function executable(path: string): Promise<boolean> {
-  try {
-    await access(path, fsConstants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
+/** The real program and the words before the caller's arguments. */
+export async function findCommandProgram(
+  command: string,
+  options: FindProgramOptions = {},
+): Promise<CommandProgram | undefined> {
+  return findProgram(command, options);
 }
 
 /** What a caller gives when a reply's worker may stay for the next reply. */
@@ -177,6 +172,13 @@ export interface AgentRunOptions {
    * it exits.
    */
   readonly interactive?: boolean | undefined;
+  /**
+   * True when the program speaks the operad worker protocol and reads a
+   * `stop` line on stdin. On Windows such a run keeps stdin open and is asked
+   * before its job is ended (ADR 0041 D5); a program with no such channel is
+   * ended at once.
+   */
+  readonly stopLine?: boolean | undefined;
   /**
    * Messages from the host, written to stdin as `message` lines while the
    * command runs. Needs `interactive`; without it nothing is written.
@@ -538,14 +540,18 @@ export async function runAgent(
     return emptyOutcome({ cancelled: true });
   }
 
-  const executablePath = await findCommand(options.command);
-  if (executablePath === undefined) {
+  const platform = options.platform ?? process.platform;
+  const found = await findCommandProgram(options.command, { platform });
+  const program = found?.argv[0];
+  if (found === undefined || program === undefined) {
     return emptyOutcome({ missing: true });
   }
+  const programArgs = found.argv.slice(1);
+  const executablePath = found.path;
 
   const clock = options.clock ?? systemClock;
-  const platform = options.platform ?? process.platform;
   const warn = options.warn ?? ((message: string): void => console.error(message));
+  const stopOnStdin = platform === "win32" && options.stopLine === true;
   const windowsKill =
     platform === "win32"
       ? (pid: number, signal: NodeJS.Signals | 0): boolean =>
@@ -589,7 +595,8 @@ export async function runAgent(
           "operad-harness",
           errorPath,
           String(process.pid),
-          executablePath,
+          program,
+          ...programArgs,
           ...options.args,
         ],
         {
@@ -601,8 +608,8 @@ export async function runAgent(
       );
     } else {
       const started = startWindowsHarness({
-        program: executablePath,
-        args: options.args,
+        program,
+        args: [...programArgs, ...options.args],
         errorPath,
         cwd: options.cwd,
         env: { ...process.env, ...markerEnv() },
@@ -648,11 +655,13 @@ export async function runAgent(
   const nextControl = (): Promise<string | null> =>
     control === undefined ? Promise.resolve(null) : control.next();
 
-  // The prompt travels on stdin; the harness reads it with `-p -`.
+  // The prompt travels on stdin; the harness reads it with `-p -`. Only an
+  // interactive program and a Windows worker that reads a `stop` line need the
+  // pipe open; every other program gets EOF after its prompt (ADR 0041 D5).
   const stdin = child.stdin;
   if (stdin !== null) {
     stdin.on("error", () => undefined);
-    if (options.interactive === true) {
+    if (options.interactive === true || stopOnStdin) {
       stdin.write(`${options.stdin ?? ""}\n`);
     } else if (options.stdin === undefined) stdin.end();
     else stdin.end(options.stdin);
@@ -673,6 +682,16 @@ export async function runAgent(
     sentinelExited: () => sentinelExited,
     readySeen: () => readySeen,
     ready: readyGate,
+    ...(windowsKill === undefined || !stopOnStdin
+      ? {}
+      : {
+          askStop: (): boolean => {
+            const pipe = child.stdin;
+            if (pipe === null || pipe.destroyed || pipe.writableEnded) return false;
+            pipe.write("stop\n");
+            return true;
+          },
+        }),
     platform,
   });
 
@@ -726,6 +745,7 @@ export async function runAgent(
     if (drainTimer !== undefined) clock.clearTimeout(drainTimer);
     if (stdout !== null) stdout.destroy();
     control?.destroy();
+    if (stdin !== null && !stdin.destroyed) stdin.end();
     await drainedOutput;
     await stdoutLines.end();
     const exit = await settled;
@@ -997,8 +1017,10 @@ async function runKeptFresh(
   keep: KeptRunOptions,
   clock: Clock,
 ): Promise<AgentRunOutcome> {
-  const executablePath = await findCommand(options.command);
-  if (executablePath === undefined) return emptyOutcome({ missing: true });
+  const platform = options.platform ?? process.platform;
+  const found = await findCommandProgram(options.command, { platform });
+  const program = found?.argv[0];
+  if (found === undefined || program === undefined) return emptyOutcome({ missing: true });
   const slot = newKeptWorkerSlot(keep.home, keep.name);
   const env: NodeJS.ProcessEnv = { ...process.env };
   // A kept worker is not a left-over of the run that started it: no run marker.
@@ -1007,10 +1029,11 @@ async function runKeptFresh(
 
   let child: ChildProcess;
   try {
-    child = spawn(executablePath, [...options.args, keptWorkerArgument(slot.token)], {
+    child = spawn(program, [...found.argv.slice(1), ...options.args, keptWorkerArgument(slot.token)], {
       cwd: options.cwd,
       env,
       detached: true,
+      windowsHide: platform === "win32",
       stdio: ["pipe", "pipe", "pipe"],
     });
   } catch (error) {
@@ -1038,23 +1061,35 @@ async function runKeptFresh(
   const stopWorker = async (): Promise<void> => {
     const pid = child.pid;
     if (pid === undefined) return;
+    const record = {
+      pid,
+      token: slot.token,
+      scope: keep.scope,
+      key: keep.key,
+      socket: slot.socket,
+      meta: slot.meta,
+      session: null,
+      startedAt: 0,
+      lastUsedAt: 0,
+    };
+    if (platform === "win32") {
+      // The first reply has no socket yet: its stop is a `stop` line on stdin,
+      // as for any harness run. Then the worker's job, named from its token,
+      // is found by name, never by pid (ADR 0041 D5, D8).
+      if (child.stdin !== null && !child.stdin.destroyed && !child.stdin.writableEnded) {
+        child.stdin.write("stop\n");
+      }
+      await stopKeptWorker(record, {
+        clock,
+        platform,
+        jobKernel: options.jobKernel,
+      });
+      return;
+    }
     killProcessGroup(pid, "SIGTERM");
     await clock.sleep(KILL_GRACE_MS);
     killProcessGroup(pid, "SIGKILL");
-    await stopKeptWorker(
-      {
-        pid,
-        token: slot.token,
-        scope: keep.scope,
-        key: keep.key,
-        socket: slot.socket,
-        meta: slot.meta,
-        session: null,
-        startedAt: 0,
-        lastUsedAt: 0,
-      },
-      { clock },
-    );
+    await stopKeptWorker(record, { clock });
   };
   const reply = (text: string): void => {
     if (child.stdin !== null && !child.stdin.destroyed) child.stdin.write(`${text}\n`);

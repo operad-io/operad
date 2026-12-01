@@ -449,3 +449,9 @@ setup it depends on, in the order they were recorded. The root
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0925-M1 | packages/harness/claude/src/index.ts | a caller that cannot wait still got forms (the step was told `forms: true`) | `a caller that cannot wait is offered no form` (`packages/harness/claude/test/heavy/keep.test.ts`) |
+## T-0916 — the Windows process layer, part 2
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0916-M9 | packages/harness/claude/src/worker.ts | claude on Windows started through the `sh` sentinel instead of a job the launcher joins | `claude on Windows starts through the launcher in a job and the job closes when claude exits` (`packages/harness/claude/test/windows-watch.test.ts`) |
+| T-0916-M10 | packages/harness/claude/src/worker.ts | a kill asked of the process claude was handed signalled the launcher instead of ending its job | `a kill asked of the process claude was handed ends its job` (`packages/harness/claude/test/windows-watch.test.ts`) |

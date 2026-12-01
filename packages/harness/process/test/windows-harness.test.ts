@@ -1,4 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -6,8 +7,8 @@ import {
   type JobHandle,
   type JobKernel,
 } from "@operad-io/engine/platform";
-import { runAgent } from "../src/index.ts";
-import { alive, cleanupTempRoots, tempRoot, waitForPid, waitUntil } from "@operad-io/engine/testing";
+import { findCommand, runAgent } from "../src/index.ts";
+import { alive, cleanupTempRoots, manualClock, tempRoot, waitForPid, waitUntil } from "@operad-io/engine/testing";
 
 afterAll(cleanupTempRoots);
 
@@ -19,6 +20,12 @@ const FAKE_LAUNCHER = fileURLToPath(
 class FakeKernel implements JobKernel {
   readonly jobs = new Map<string, { terminated: boolean; closed: boolean }>();
   readonly taskkills: number[] = [];
+  readonly opened: string[] = [];
+  readonly #openEveryName: boolean;
+
+  constructor(options: { readonly openEveryName?: boolean } = {}) {
+    this.#openEveryName = options.openEveryName === true;
+  }
 
   create(name: string): JobHandle {
     this.jobs.set(name, { terminated: false, closed: false });
@@ -26,6 +33,10 @@ class FakeKernel implements JobKernel {
   }
 
   open(name: string): JobHandle | undefined {
+    this.opened.push(name);
+    if (!this.jobs.has(name) && this.#openEveryName) {
+      this.jobs.set(name, { terminated: false, closed: false });
+    }
     return this.jobs.has(name) ? { name } : undefined;
   }
 
@@ -129,7 +140,172 @@ test("a Windows harness run says once when the launcher cannot join its job", as
   }
 }, 20_000);
 
+test("a Windows agent that is a script entry starts on Bun instead of a .cmd shim", async () => {
+  const kernel = new FakeKernel();
+  const root = await tempRoot();
+  const marker = join(root, "ran");
+  const script = join(root, "agent.js");
+  writeFileSync(
+    script,
+    `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "yes");\nprocess.exit(0);\n`,
+  );
+  const outcome = await runAgent({
+    command: script,
+    args: [],
+    cwd: root,
+    wallMs: 30_000,
+    stallMs: 30_000,
+    signal: new AbortController().signal,
+    platform: "win32",
+    jobKernel: kernel,
+    launcherPath: FAKE_LAUNCHER,
+    onLine() {},
+  });
+  expect(outcome.spawnError).toBeUndefined();
+  expect(outcome.exitCode).toBe(0);
+  expect(readFileSync(marker, "utf8")).toBe("yes");
+}, 20_000);
+
+test("a Windows stop asks over stdin before the job is ended", async () => {
+  const kernel = new FakeKernel();
+  const root = await tempRoot();
+  const marker = join(root, "stopped");
+  const script = [
+    'const { writeFileSync } = require("node:fs");',
+    "const reader = Bun.stdin.stream().getReader();",
+    "let text = '';",
+    "const next = async () => { for (;;) { const i = text.indexOf('\\n'); if (i !== -1) { const l = text.slice(0, i); text = text.slice(i + 1); return l; } const c = await reader.read(); if (c.done) return null; text += new TextDecoder().decode(c.value); } };",
+    "await next();",
+    "console.log(JSON.stringify({ ready: true }));",
+    "const line = await next();",
+    `writeFileSync(${JSON.stringify(marker)}, line ?? "none");`,
+    "process.exit(0);",
+  ].join("\n");
+  const controller = new AbortController();
+  const outcome = await runAgent({
+    command: process.execPath.replaceAll("\\", "/"),
+    args: ["-e", script],
+    cwd: root,
+    stdin: "the prompt",
+    stopLine: true,
+    wallMs: 30_000,
+    stallMs: 30_000,
+    signal: controller.signal,
+    platform: "win32",
+    jobKernel: kernel,
+    launcherPath: FAKE_LAUNCHER,
+    onLine(line) {
+      if (line.includes("ready")) controller.abort();
+    },
+  });
+  expect(outcome.cancelled).toBe(true);
+  expect(readFileSync(marker, "utf8").trim()).toBe("stop");
+  expect([...kernel.jobs.values()][0]?.terminated).toBe(true);
+}, 20_000);
+
+test("a Windows program with no stop line gets EOF after its prompt instead of hanging", async () => {
+  const kernel = new FakeKernel();
+  const root = await tempRoot();
+  const marker = join(root, "prompt");
+  const script = [
+    'const { writeFileSync } = require("node:fs");',
+    "const text = await Bun.stdin.text();",
+    `writeFileSync(${JSON.stringify(marker)}, text);`,
+    "process.exit(0);",
+  ].join("\n");
+  const outcome = await runAgent({
+    command: process.execPath.replaceAll("\\", "/"),
+    args: ["-e", script],
+    cwd: root,
+    stdin: "the prompt",
+    wallMs: 1_000,
+    stallMs: 0,
+    signal: new AbortController().signal,
+    platform: "win32",
+    jobKernel: kernel,
+    launcherPath: FAKE_LAUNCHER,
+    onLine() {},
+  });
+  expect(outcome.wall).toBe(false);
+  expect(outcome.exitCode).toBe(0);
+  expect(readFileSync(marker, "utf8")).toBe("the prompt");
+}, 20_000);
+
+test("a Windows kept worker's first reply is stopped by a stop line and its job opened by token name", async () => {
+  const kernel = new FakeKernel({ openEveryName: true });
+  const root = await tempRoot();
+  const ready = join(root, "ready");
+  const stopped = join(root, "stopped");
+  const script = join(root, "kept-worker.js");
+  writeFileSync(
+    script,
+    [
+      'const { writeFileSync } = require("node:fs");',
+      "const reader = Bun.stdin.stream().getReader();",
+      "let text = '';",
+      "const next = async () => { for (;;) { const i = text.indexOf('\\n'); if (i !== -1) { const l = text.slice(0, i); text = text.slice(i + 1); return l; } const c = await reader.read(); if (c.done) return null; text += new TextDecoder().decode(c.value); } };",
+      "await next();",
+      `writeFileSync(${JSON.stringify(ready)}, "1");`,
+      "const line = await next();",
+      `writeFileSync(${JSON.stringify(stopped)}, line ?? "none");`,
+      'console.log(JSON.stringify({ type: "result", result: "cancelled" }));',
+      "process.exit(143);",
+    ].join("\n"),
+  );
+  const controller = new AbortController();
+  const running = runAgent({
+    command: process.execPath.replaceAll("\\", "/"),
+    args: [script],
+    cwd: root,
+    stdin: JSON.stringify({ prompt: "hello" }),
+    keep: { home: join(root, "home"), name: "pi", scope: "chat:C", key: "k" },
+    wallMs: 30_000,
+    stallMs: 0,
+    signal: controller.signal,
+    clock: manualClock(),
+    platform: "win32",
+    jobKernel: kernel,
+    onLine() {},
+  });
+  await waitUntil(() => existsSync(ready), 10_000);
+  controller.abort();
+  const outcome = await running;
+  expect(outcome.cancelled).toBe(true);
+  expect(readFileSync(stopped, "utf8").trim()).toBe("stop");
+  expect(kernel.opened.some((name) => name.startsWith("Global\\operad-kept-"))).toBe(true);
+  expect([...kernel.jobs.values()].some((job) => job.terminated)).toBe(true);
+}, 20_000);
+
 const windowsOnly = test.skipIf(process.platform !== "win32");
+
+windowsOnly(
+  "findCommand follows PATHEXT and an npm .cmd shim to the script entry",
+  async () => {
+    const root = await tempRoot();
+    const script = join(root, "agent.js");
+    writeFileSync(script, "process.exit(0);");
+    writeFileSync(
+      join(root, "agent.cmd"),
+      `@ECHO off\r\n"${process.execPath}" "%~dp0\\agent.js" %*\r\n`,
+    );
+    expect(
+      await findCommand("agent", {
+        platform: "win32",
+        path: root,
+        env: { PATHEXT: ".CMD" },
+        scriptRunner: process.execPath,
+      }),
+    ).toBe(script);
+    expect(
+      await findCommand(join(root, "agent"), {
+        platform: "win32",
+        env: { PATHEXT: ".CMD" },
+        scriptRunner: process.execPath,
+      }),
+    ).toBe(script);
+  },
+  20_000,
+);
 
 windowsOnly(
   "a harness run through the launcher reports ready and ends its whole job",

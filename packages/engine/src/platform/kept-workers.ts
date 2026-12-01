@@ -23,6 +23,13 @@ import { connect } from "node:net";
 import { dirname, join } from "node:path";
 import { writeJsonAtomicSync } from "./atomic-write.ts";
 import { withLockFile } from "./file-lock.ts";
+import {
+  endJob,
+  realJobKernel,
+  TREE_END_WAIT_MS,
+  type JobHandle,
+  type JobKernel,
+} from "./job-object.ts";
 import { killProcessGroup, systemClock, type Clock } from "./process-group.ts";
 import { readProcessTable } from "./step-reap.ts";
 import { isRecord } from "../util.ts";
@@ -98,6 +105,47 @@ export function newKeptWorkerSlot(home: string, name: string): KeptWorkerSlot {
 /** The argument a kept worker carries, so a record's pid can be checked before it is signalled. */
 export function keptWorkerArgument(token: string): string {
   return `${KEPT_WORKER_FLAG}=${token}`;
+}
+
+/** The job a kept worker holds, named from its record's token (ADR 0041 D8). */
+export function keptWorkerJobName(token: string): string {
+  return `Global\\operad-kept-${token}`;
+}
+
+/** The job a kept worker makes and joins before it starts anything. */
+export interface KeptWorkerJob {
+  readonly name: string;
+  close(): void;
+}
+
+/**
+ * Makes the kept worker's job and puts this process in it. Undefined when
+ * Windows refuses, and then the worker is not kept (ADR 0041 D8).
+ */
+export function joinKeptWorkerJob(
+  token: string,
+  options: { readonly kernel?: JobKernel | undefined; readonly pid?: number | undefined } = {},
+): KeptWorkerJob | undefined {
+  const kernel = options.kernel ?? realJobKernel();
+  const pid = options.pid ?? process.pid;
+  const name = keptWorkerJobName(token);
+  let handle: JobHandle | undefined;
+  try {
+    handle = kernel.create(name);
+    kernel.assign(handle, pid);
+  } catch {
+    if (handle !== undefined) kernel.close(handle);
+    return undefined;
+  }
+  let closed = false;
+  return {
+    name,
+    close: () => {
+      if (closed) return;
+      closed = true;
+      kernel.close(handle);
+    },
+  };
 }
 
 /** Writes a record whole: a reader sees the old one or the new one, never a half. */
@@ -216,16 +264,40 @@ function requestStop(socketPath: string, timeoutMs: number): Promise<boolean> {
   });
 }
 
-/** Ends one kept worker: ask it over its socket, then signal only its own verified process. */
+export interface StopKeptWorkerOptions {
+  readonly clock?: Clock | undefined;
+  /** The system this stop is for; a test can ask for the Windows path. */
+  readonly platform?: NodeJS.Platform | undefined;
+  /** The kernel32 calls a Windows stop uses; a test supplies a fake. */
+  readonly jobKernel?: JobKernel | undefined;
+  /** How long ending the job may take to leave no live process. */
+  readonly treeWaitMs?: number | undefined;
+}
+
+/**
+ * Ends one kept worker: ask it over its socket, then end what it started. On
+ * Windows that is the job named from its token, never a pid (ADR 0041 D8).
+ */
 export async function stopKeptWorker(
   record: KeptWorkerRecord,
-  options: { readonly clock?: Clock | undefined } = {},
+  options: StopKeptWorkerOptions = {},
 ): Promise<void> {
   const clock = options.clock ?? systemClock;
   const answered = await requestStop(record.socket, KEPT_STOP_GRACE_MS);
   if (answered) {
     // Give the worker its grace to remove the record and leave.
     await clock.sleep(KEPT_STOP_GRACE_MS);
+  }
+  if ((options.platform ?? process.platform) === "win32") {
+    // A worker with no socket still gets the grace before its job is ended.
+    if (!answered) await clock.sleep(KEPT_STOP_GRACE_MS);
+    const kernel = options.jobKernel ?? realJobKernel();
+    const job = kernel.open(keptWorkerJobName(record.token));
+    if (job !== undefined) {
+      endJob(kernel, job, { waitMs: options.treeWaitMs ?? TREE_END_WAIT_MS });
+    }
+    removeKeptWorker(record);
+    return;
   }
   // A worker that answered may already be gone; a dead one never is signalled.
   if (await isWorkerProcess(record.pid, record.token)) {

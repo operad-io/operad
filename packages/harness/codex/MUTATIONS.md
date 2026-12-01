@@ -277,3 +277,10 @@ recorded. The root [MUTATIONS.md](../../../MUTATIONS.md) explains the format and
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0925-M3 | packages/harness/codex/src/index.ts | a caller that cannot wait still got `askForm` | `a caller that cannot wait is offered no form` (`packages/harness/codex/test/ask-form.test.ts`) |
+## T-0916 — the Windows process layer, part 2: codex's npm shim
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0916-M18 | packages/harness/codex/src/install.ts | the app-server lookup ignored the injected Windows file system and platform, so an npm `.cmd` shim was not followed | `the command that starts codex app-server > an npm .cmd shim is followed with an injected Windows lookup` (`packages/harness/codex/test/install.test.ts`) |
+| T-0916-M19 | packages/harness/codex/src/install.ts | the sign-in and probe lookup ignored the injected Windows file system and platform, so it returned no script entry for an npm `.cmd` shim | `the command that starts codex app-server > an npm .cmd shim is followed with an injected Windows lookup` (`packages/harness/codex/test/install.test.ts`) |
+
