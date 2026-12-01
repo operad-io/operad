@@ -42,6 +42,14 @@ The types a plugin imports, by the page that explains them. The values these ent
 | `PluginCheckReturn` | What a `check` may return: a note, nothing, or `{ note?, missing }`. | [define-plugin](define-plugin.md) |
 | `SetupGuide` | A plugin's setup guide text with what its check finds missing now. | [define-plugin](define-plugin.md) |
 | `SetupReader` | `ctx.setup` on a command or action: `list()` the plugins that have a guide, `get(name)` one guide. | [define-plugin](define-plugin.md) |
+| `ConfigChanges` | `ctx.changes` on a command or action: previews and applies the changes to `config.json` a person approves, a plugin switch or one setting. | [Settings](settings.md#editing-a-setting) |
+| `PluginSwitch` | Turns one plugin on or off for an approved change; the distribution supplies it. | [Settings](settings.md#the-entry-in-configjson) |
+| `PluginSwitchPreview` | Whether a plugin is on now, and the plugins that turning it on would also turn on. | [Settings](settings.md#the-entry-in-configjson) |
+| `PluginSwitchRequest` | Who approved a switch, and `onFailed`, called when its install fails after the answer. | [Settings](settings.md#the-entry-in-configjson) |
+| `PluginSwitchResult` | Whether a package install goes on after a switch was answered. | [Settings](settings.md#the-entry-in-configjson) |
+| `SettingChange` | One setting's value before and after; an absent value is a setting not written. | [Settings](settings.md#editing-a-setting) |
+| `SettingPreview` | A `SettingChange` with the schema's default. | [Settings](settings.md#editing-a-setting) |
+| `ProposedSettingOptions` | The registry and home `previewSetting` and `applySetting` work on. | [Settings](settings.md#editing-a-setting) |
 | `PluginCheck` | The result of one plugin's optional `check`. | [define-plugin](define-plugin.md) |
 | `PluginDefinition` | A plugin definition ready for the registry. | [define-plugin](define-plugin.md) |
 | `PluginKind` | The plugin kinds the kernel recognises. These names are internal: user text never names a kind. | [define-plugin](define-plugin.md) |

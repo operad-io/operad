@@ -41,7 +41,8 @@ noted below; a plugin verb receives its arguments unchanged. `operad --help`
 and `operad help` print the whole table.
 
 `memory search`, `memory read`, `bot skill` (without `--from`), `bot mcp` (with
-no command), `bot setting`, `bot setup-dev` and `bot setup-git` take text on
+no command), `bot setting`, `bot plugin` (with `set`), `bot setup-dev` and
+`bot setup-git` take text on
 stdin when it is not a terminal. They wait 2 seconds for its first bytes: when
 none arrive, the command says so on stderr and goes on without input, and what
 arrives later is not read. So a program that is slow to start writing needs its
@@ -100,6 +101,7 @@ output saved to a file first, then `< file`.
 | `operad bot skill <bot> <name>` | `--from <dir>` | Proposes a new or changed skill; a person approves it. |
 | `operad bot mcp <bot> <name> [<command> [args…]]` | none of its own; the command's words are the server's | Proposes a local MCP server after reading its tools. With no command, reads a pasted `mcpServers` entry from stdin. |
 | `operad bot setting <bot>` | none | Proposes a settings change for one bot from JSON on stdin; a person approves it. |
+| `operad bot plugin <bot> <plugin> on\|off`, `operad bot plugin <bot> <plugin> set <setting>` | `< value.json` with `set` | Proposes turning a plugin on or off, or changing one of its settings to the JSON value on stdin (`null` removes it); a person approves it. See [Turn a plugin on or off, or change its setting](chats-and-bots.md#turn-a-plugin-on-or-off-or-change-its-setting). |
 | `operad bot setup-dev <bot> <repository directory> [--work-in branch\|worktree]` | `< dev.json` | Setup Dev: with no input it prints the steps for the agent; with the repository's `dev.json` on stdin it proposes turning `dev` on for that repository, and a person approves it. `--work-in` sets where work is done, when the person asked for it. |
 | `operad bot setup-git <bot> <folder>` | `< {"gitignore", "identity"}` | Set up git here, for a bot's agent: with no input it prints the steps (install git when it is missing, with each command an approved pending item, then the proposal); with a JSON object on stdin (`{}` for the defaults) it proposes the first commit of a folder that has no git or no commit: the `.gitignore`, the list of files and the name and email (prefilled from the computer account), and a person approves it in Pending. A folder inside another git repository, the home folder and a disk root are refused. |
 | `operad bot setup <bot> <plugin> [target]` | | Setup <name>: prints what the plugin's own check finds missing and the steps of its setup guide, for a bot's agent to follow. In a bot chat, `/setup <plugin> [target]` sends the same to the chat. |
