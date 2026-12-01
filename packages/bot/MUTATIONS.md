@@ -765,3 +765,14 @@ changes for bots, in the order they were recorded. The root
 | T-0915-M2 | packages/bot/src/mcp-client.ts | a Windows server that ignored its closed input was not ended after the grace | `a Windows MCP server that ignores its closed input is ended after the grace` |
 | T-0915-M3 | packages/bot/src/mcp-client.ts | a Windows MCP server was started directly instead of through the launcher's job | `a Windows MCP server starts through the launcher in a job and is stopped by closing its input` |
 | T-0915-M4 | packages/bot/src/mcp-client.ts | the last kill after the program ended was left out, so the job was not closed | `a Windows MCP server that ignores its closed input is ended after the grace` |
+
+## T-0925 — follow-ups of the guide questions in the chat
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0872-M17 | packages/bot/src/proposals.ts | an approval did not write to the chat again | `a proposal from a chat > approving it from the chat applies it and removes it from Pending and the chat` |
+| T-0925-M1 | packages/bot/src/setup-dev.ts | a file that works in a branch kept the text's `concurrency` | `a file that works in a branch leaves out the text's concurrency` |
+| T-0925-M2 | packages/bot/src/setup-dev.ts | an unreadable `dev.json` fell back to the text's branch instead of separate folders | `a dev.json that cannot be read keeps separate folders, not the text's branch` |
+| T-0925-M3 | packages/bot/src/setup-dev.ts | another invalid field hid a requested branch's worker count | `a requested branch with workers adding up to more than one is refused, and one worker is proposed` |
+| T-0925-M4 | packages/bot/src/proposals.ts | a switch was not checked again when it was approved | `approving is refused when the switch changed after it was proposed` |
+| T-0925-M5 | packages/bot/src/plugin-proposals.ts | a long value was cut in the title, and so in the chat's `Pending:` line | `a long value is whole in the title and in the pending text` |

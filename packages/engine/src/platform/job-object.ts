@@ -347,6 +347,13 @@ export function waitForJobEnd(kernel: JobKernel, job: JobHandle, options: EndTre
   }
 }
 
+/** Ends one opened job and closes the handle: `TerminateJobObject`, a bounded wait, close. */
+export function endJob(kernel: JobKernel, job: JobHandle, options: EndTreeOptions = {}): void {
+  kernel.terminate(job);
+  waitForJobEnd(kernel, job, options);
+  kernel.close(job);
+}
+
 export interface EndJobOptions extends EndTreeOptions {
   readonly kernel?: JobKernel | undefined;
 }
@@ -360,13 +367,8 @@ export function endJobByName(name: string, options: EndJobOptions = {}): boolean
   const kernel = options.kernel ?? realJobKernel();
   const job = kernel.open(name);
   if (job === undefined) return false;
-  try {
-    kernel.terminate(job);
-    waitForJobEnd(kernel, job, options);
-    return true;
-  } finally {
-    kernel.close(job);
-  }
+  endJob(kernel, job, options);
+  return true;
 }
 
 /**
@@ -388,9 +390,7 @@ export function killWindowsTree(
   if (tree.job === undefined) {
     kernel.taskkillTree(pid);
   } else {
-    kernel.terminate(tree.job);
-    waitForJobEnd(kernel, tree.job, options);
-    kernel.close(tree.job);
+    endJob(kernel, tree.job, options);
     // A launcher that could not join the job is not in it; taskkill follows
     // the parent links from the launcher while it lives (ADR 0041 D12).
     if (kernel.isProcessLive(pid)) kernel.taskkillTree(pid);

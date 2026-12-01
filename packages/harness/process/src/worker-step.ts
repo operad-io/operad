@@ -75,6 +75,9 @@ export async function runWorkerStep(spec: WorkerStepSpec): Promise<PluginStepRes
     stdin: JSON.stringify(spec.stdin),
     // An answer to the agent's own question travels on stdin too.
     interactive: access.interactive || spec.forms === true,
+    // This worker reads the operad worker protocol, so a Windows stop is a
+    // `stop` line on its stdin (ADR 0041 D5).
+    stopLine: true,
     inbox,
     ...(spec.keep === undefined ? {} : { keep: spec.keep }),
     wallMs: values.wallTimeSecs * 1000,

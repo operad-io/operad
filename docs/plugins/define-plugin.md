@@ -61,6 +61,7 @@ A plugin that is well formed but cannot be used is *refused* instead: the other 
 | `rules` | list of [trigger rules](events.md#rules) | `[]` | The same shape as `triggers.json`; each `start.flow` names a loaded flow | At load | the rule's own message; `rules: rule <i>: start.flow: unknown flow "<f>"` |
 | `onTick` | function | not set | `(ctx: TickContext) => void` | Called on each pass of `serve`; code at load | `onTick: must be a function`; a throw is logged as `onTick failed: <message>` and the pass goes on |
 | `standing` | function | not set | `(ctx: StandingContext) => StandingItem[]` | Each time the pending view is built | `standing: must be a function`; a throw is logged as `standing failed: <message>` and the plugin adds no items |
+| `waitCovers` | function | not set | `(ctx: StandingContext, wait: CoveredWait) => ObjectRef[]`; names the objects a waiting run's item shows with | Each time the pending view is built | `waitCovers: must be a function`; a throw is logged as `waitCovers failed: <message>` and that plugin names none |
 | `settings` | [settings schema](settings.md) | not set | An object schema in the [args subset](actions.md#the-args-schema) | At load; values at each use | `settings: <path>: <what>` |
 | `objectsUnderSettings` | boolean | `false` | `true`, `false` | At load | `objectsUnderSettings: must be a boolean` |
 | `projectSettings` | `{ repositories, files }` | not set | `repositories` a function; `files` a list of `{ name, path, schema }` (see [Settings](settings.md#project-settings)) | At load | `projectSettings: files[<i>]: path: must be a relative .json path under .operad/ without ".."` |
@@ -129,7 +130,7 @@ The context is the [base context](#the-context-every-hook-gets) plus `input`, th
 
 ## The context every hook gets
 
-Each hook (`run` of a step, action or command, `load`, `onTick`, `standing`, `start`, `check`) receives these fields:
+Each hook (`run` of a step, action or command, `load`, `onTick`, `standing`, `waitCovers`, `start`, `check`) receives these fields:
 
 | Field | Type | What it holds |
 |---|---|---|

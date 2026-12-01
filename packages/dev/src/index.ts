@@ -178,6 +178,7 @@ export function createDevPlugin() {
           title: "Test host",
           minLength: 1,
           editable: true,
+          personOnly: true,
           description:
             "The ssh destination, such as user@host, that gate, integration and rerun commands run on through remote-check.sh. Unset runs them here. An OPERAD_CHECK_HOST already in serve's own environment wins over this setting.",
         },

@@ -116,6 +116,28 @@ describe("segments of a long chat", () => {
     }
   });
 
+  test("the hidden title call cannot ask a person", async () => {
+    let titleForms: boolean | undefined;
+    let replyForms: boolean | undefined;
+    const script = (ctx: { readonly forms?: boolean | undefined }, call: { params: Record<string, unknown> }) => {
+      if (titling(call)) {
+        titleForms = ctx.forms;
+        return reply("Pasta night plans");
+      }
+      replyForms = ctx.forms;
+      return reply("an answer");
+    };
+    const r = await rig(script);
+    const chat = await r.chat();
+    await r.say(chat, "alpha question");
+    await r.round(chat);
+    await slashNew(r, chat);
+    await r.say(chat, "bravo question");
+    await r.round(chat);
+    expect(titleForms).toBe(false);
+    expect(replyForms).toBeUndefined();
+  });
+
   test("the title call asks for the agent's background model when it declares one", async () => {
     const r = await rig(scripted(() => "Named"), undefined, undefined, "fake", [], { backgroundModel: "small" });
     const chat = await r.chat();

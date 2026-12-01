@@ -86,6 +86,14 @@ switch (mode) {
     process.exit(0);
     break;
   }
+  case "form": {
+    line({ type: "ask_form", id: 1, questions: [{ id: "q", text: "Which folder?", freeText: true }], session: null });
+    const ack = await stdinLine();
+    if (recordPath !== undefined) writeFileSync(`${recordPath}.form-ack`, ack);
+    line(result());
+    process.exit(0);
+    break;
+  }
   case "always": {
     // The real worker's access check lets an exact user-layer command through
     // without asking. This mode proves the entry reached the worker.

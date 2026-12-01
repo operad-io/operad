@@ -14,8 +14,11 @@ import { createHash } from "node:crypto";
 import { chmodSync, rmSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import {
+  joinKeptWorkerJob,
   removeKeptWorker,
   writeKeptWorker,
+  type JobKernel,
+  type KeptWorkerJob,
 } from "@operad-io/engine/platform";
 import { messageText } from "./inbox.ts";
 import type { AskQuestion, AskQuestionAnswer, OutwardWrite } from "@operad-io/engine";
@@ -256,6 +259,7 @@ export class Channel<TLine = unknown> {
   private readonly forms = new Map<number, (answer: FormAnswer) => void>();
   private readonly early: string[] = [];
   private readonly onGone: (() => void) | undefined;
+  private readonly onStop: (() => void) | undefined;
   private onMessage: ((text: string) => void) | undefined;
   private nextAsk = 1;
   private nextGrant = 1;
@@ -266,9 +270,11 @@ export class Channel<TLine = unknown> {
     stream: AsyncIterable<Uint8Array>,
     ports: WorkerPorts,
     onGone?: (() => void) | undefined,
+    onStop?: (() => void) | undefined,
   ) {
     this.lines = new StdinLines(stream);
     this.onGone = onGone;
+    this.onStop = onStop;
     const write = ports.write;
     this.io = {
       line: (line) => write(`${JSON.stringify(line)}\n`),
@@ -341,6 +347,10 @@ export class Channel<TLine = unknown> {
     for (;;) {
       const line = await this.lines.next();
       if (line === undefined) break;
+      if (line.trim() === "stop") {
+        this.onStop?.();
+        continue;
+      }
       const said = messageText(line);
       if (said !== undefined) {
         if (this.onMessage === undefined) this.early.push(said);
@@ -349,6 +359,10 @@ export class Channel<TLine = unknown> {
       }
       try {
         const ack: unknown = JSON.parse(line);
+        if (typeof ack === "object" && ack !== null && Reflect.get(ack, "type") === "stop") {
+          this.onStop?.();
+          continue;
+        }
         if (typeof ack === "object" && ack !== null && Reflect.get(ack, "type") === "ask_ack") {
           const id: unknown = Reflect.get(ack, "id");
           const decision: unknown = Reflect.get(ack, "decision");
@@ -405,6 +419,19 @@ export class Channel<TLine = unknown> {
   }
 }
 
+/** What a worker entry needs beyond its adapter, for a test or a Windows job. */
+export interface WorkerServeOptions {
+  /** The system this worker runs on; a test can ask for the Windows path. */
+  readonly platform?: NodeJS.Platform | undefined;
+  /** The kernel32 calls a kept worker's job uses; a test supplies a fake. */
+  readonly jobKernel?: JobKernel | undefined;
+}
+
+/** The signal one reply reads: the host's cancel and its `stop` line. */
+function replySignal(cancel: AbortSignal, stopped: AbortController): AbortSignal {
+  return AbortSignal.any([cancel, stopped.signal]);
+}
+
 /** Runs one reply from stdin and stops; the program is not kept. */
 export async function serveOne<TInput>(
   stdinStream: AsyncIterable<Uint8Array>,
@@ -412,7 +439,8 @@ export async function serveOne<TInput>(
   cancel: AbortSignal,
   adapter: WorkerAdapter<TInput>,
 ): Promise<number> {
-  const channel = new Channel(stdinStream, ports);
+  const stopped = new AbortController();
+  const channel = new Channel(stdinStream, ports, undefined, () => stopped.abort());
   let code: number;
   try {
     const text = await channel.next();
@@ -422,7 +450,7 @@ export async function serveOne<TInput>(
       code = EXIT_INVALID_INPUT;
     } else {
       channel.start();
-      code = await adapter.run(parsed.input, channel.io, cancel);
+      code = await adapter.run(parsed.input, channel.io, replySignal(cancel, stopped));
     }
   } catch (error) {
     channel.io.log(error instanceof Error ? (error.stack ?? error.message) : String(error));
@@ -438,15 +466,20 @@ export async function serveOne<TInput>(
  * Runs the first reply from stdin and, when the reply was done and asked for
  * keeping, serves later replies from a socket in the operad home. The worker's
  * own timer ends it after the kept time; a failed, stopped or interrupted reply
- * leaves no kept worker.
+ * leaves no kept worker. On Windows the kept worker makes and joins its job
+ * before it starts anything, and is not kept when it cannot (ADR 0041 D8).
  */
 export async function serveKeptWorker<TInput>(
   stdinStream: AsyncIterable<Uint8Array>,
   ports: WorkerPorts,
   cancel: AbortSignal,
   adapter: WorkerAdapter<TInput>,
+  options: WorkerServeOptions = {},
 ): Promise<number> {
-  const channel = new Channel(stdinStream, ports);
+  const platform = options.platform ?? process.platform;
+  const stopped = new AbortController();
+  const channel = new Channel(stdinStream, ports, undefined, () => stopped.abort());
+  let job: KeptWorkerJob | undefined;
   let code: number;
   try {
     const text = await channel.next();
@@ -455,15 +488,18 @@ export async function serveKeptWorker<TInput>(
       channel.io.line(adapter.invalidInput(parsed.message));
       code = EXIT_INVALID_INPUT;
     } else {
+      const keep = adapter.keep(parsed.input);
+      if (keep !== undefined && platform === "win32") {
+        job = joinKeptWorkerJob(keep.token, { kernel: options.jobKernel });
+      }
       channel.start();
       const capture = new Capture(channel.io);
-      code = await adapter.run(parsed.input, capture, cancel);
+      code = await adapter.run(parsed.input, capture, replySignal(cancel, stopped));
       channel.close();
-      const keep = adapter.keep(parsed.input);
       const result = capture.result;
-      if (keep !== undefined && result?.result === "done") {
+      if (keep !== undefined && result?.result === "done" && (platform !== "win32" || job !== undefined)) {
         adapter.setSession?.(result.sessionId);
-        return await serveKept(keep, ports, cancel, adapter);
+        return await serveKept(keep, ports, cancel, adapter, job);
       }
     }
   } catch (error) {
@@ -473,6 +509,9 @@ export async function serveKeptWorker<TInput>(
   }
   channel.close();
   adapter.close?.();
+  // Do not close the job here: this worker is in it, so closing the last
+  // handle would end the worker before runWorkerMain can flush its Result and
+  // exit with the code. Process exit closes the handle and ends the tree.
   return code;
 }
 
@@ -482,6 +521,7 @@ async function serveKept<TInput>(
   ports: WorkerPorts,
   cancel: AbortSignal,
   adapter: WorkerAdapter<TInput>,
+  job: KeptWorkerJob | undefined,
 ): Promise<number> {
   const startedAt = Date.now();
   let session = adapter.session?.() ?? null;
@@ -518,6 +558,9 @@ async function serveKept<TInput>(
     server?.close();
     removeKeptWorker({ meta: keep.meta, socket: keep.socket });
     adapter.close?.();
+    // The job's handle is held until this process exits; Windows then ends
+    // everything still in it, claude included (ADR 0041 D4, D8).
+    void job;
     process.exit(code);
   };
   const idle = (): void => {
@@ -547,6 +590,7 @@ async function serveKept<TInput>(
         },
         log: ports.log,
       },
+      () => connection.abort(),
       () => connection.abort(),
     );
     try {

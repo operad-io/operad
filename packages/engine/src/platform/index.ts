@@ -5,6 +5,7 @@
  */
 
 export * from "./atomic-write.ts";
+export * from "./command-program.ts";
 export * from "./file-lock.ts";
 export * from "./folder-holds.ts";
 export * from "./process-group.ts";

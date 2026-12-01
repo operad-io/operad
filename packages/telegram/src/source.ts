@@ -211,11 +211,14 @@ export class TelegramSource {
         if (failed) await this.wait(this.pollIntervalMs, this.controller.signal);
       }
     };
-    void loop();
+    const running = loop();
     return {
-      stop: () => {
+      // Waiting for the loop is what keeps an old source from writing its
+      // offset after a new source, on another token, has started.
+      stop: async () => {
         stopped = true;
         this.controller.abort();
+        await running;
       },
     };
   }

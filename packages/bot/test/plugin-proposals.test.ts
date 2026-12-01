@@ -36,6 +36,7 @@ function gadget() {
         accessLevel: { type: "string" },
         denyPaths: { type: "array", items: { type: "string" } },
         apiKey: { type: "string" },
+        apiTokens: { type: "string" },
         authPath: { type: "string" },
         maxTurns: { type: "integer" },
         sandbox: { type: "object", properties: { allow: { type: "array", items: { type: "string" } } } },
@@ -282,14 +283,13 @@ describe("a bot proposes a plugin's setting", () => {
     expect(s.config().gadget?.settings).toEqual({ limits: { a: 1, b: 3 } });
   });
 
-  test("a long value is cut in the title and whole in the pending text", async () => {
+  test("a long value is whole in the title and in the pending text", async () => {
     const s = await setup();
     const long = `/opt/${"x".repeat(80)}`;
     await s.proposes(["gadget", "set", "command"], JSON.stringify(long));
     const [proposal] = await s.proposals();
     if (proposal === undefined) throw new Error("no proposal");
-    expect(proposalData(proposal).title).not.toContain(long);
-    expect(proposalData(proposal).title).toContain("…");
+    expect(proposalData(proposal).title).toContain(long);
     expect((await s.waiting())[0]?.prompt).toContain(long);
   });
 
@@ -313,6 +313,7 @@ describe("a bot proposes a plugin's setting", () => {
       ["accessLevel", '"full"'],
       ["denyPaths", "[]"],
       ["apiKey", '"k"'],
+      ["apiTokens", '"t"'],
       ["authPath", '"/tmp/a"'],
       ["sandbox.allow", '["rm"]'],
       ["sandbox", '{"allow":["rm"]}'],
@@ -335,6 +336,31 @@ describe("a bot proposes a plugin's setting", () => {
     // A name that only holds such a word inside another is an ordinary setting.
     await s.proposes(["gadget", "set", "maxTurns"], "3");
     expect(await s.proposals()).toHaveLength(1);
+  });
+
+  test("a stored object that holds such a name cannot be removed or replaced either", async () => {
+    const s = await setup();
+    writePlugins(s.r.home, {
+      chat: { module: "@operad-io/chat", enabled: true },
+      bot: { module: "@operad-io/bot", enabled: true },
+      gadget: { module: "gadget", enabled: true, settings: { options: { inner: [{ token: "t" }] } } },
+      shell: { module: "@operad-io/shell", enabled: true },
+    });
+    for (const value of ["{}", "null"]) {
+      await expect(s.proposes(["gadget", "set", "options"], value)).rejects.toThrow(
+        'a proposal cannot change "gadget.options": it says who or what may be reached, or holds a secret, so only the person changes it',
+      );
+    }
+    expect(await s.proposals()).toEqual([]);
+  });
+
+  test("approving is refused when the switch changed after it was proposed", async () => {
+    const s = await setup();
+    await s.proposes(["codex", "on"]);
+    writePlugins(s.r.home, { codex: { module: "@operad-io/harness-codex", enabled: true } });
+    await expect(s.answer("approve")).rejects.toThrow('has changed since this was proposed');
+    expect(s.switched).toEqual([]);
+    expect(await s.waiting()).toHaveLength(1);
   });
 
   test("approving is refused when the setting changed after it was proposed", async () => {

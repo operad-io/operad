@@ -15,6 +15,8 @@ import { CHAT_TYPE, allMessages } from "@operad-io/chat";
 import { Runner, Secret, type SetupGuide } from "@operad-io/engine";
 import {
   BotApiError,
+  CONNECT_EVENT,
+  CONNECT_TYPE,
   SENDER_TYPE,
   TELEGRAM_SETUP_GUIDE,
   TOKEN_ATTEMPTS,
@@ -335,20 +337,42 @@ describe("Setup Telegram", () => {
   }, 30_000);
 
   test("a new token stops the old bot's reading and starts the new one from its beginning", async () => {
-    const s = await setup({ users: [42] });
+    const s = await setup({ users: [] });
     await s.w.ctx.secrets.set("token", "1:first");
     const handle = await s.start(s.w.ctx);
     const old = s.telegramOf("1:first");
     old.deliver(update(900, 5, 5, "hi"));
     await old.polled(901);
+    // An account that wrote to the first bot is not an account of the second.
+    expect((await s.w.store.list(SENDER_TYPE)).objects).toHaveLength(1);
     await s.w.ctx.secrets.set("token", "2:second");
     await s.looks.look();
     expect(old.aborted).toBe(1);
+    expect((await s.w.store.list(SENDER_TYPE)).objects).toEqual([]);
     const next = s.telegramOf("2:second");
     await next.polled(0);
     expect(next.offsets[0]).toBe(0);
     await handle.stop();
     expect(next.aborted).toBe(1);
+    await s.w.close();
+  });
+
+  test("a connect request that cannot be sent does not stop a new token", async () => {
+    const s = await setup();
+    await s.w.store.put(CONNECT_TYPE, "home", { request: "r1" }, "test");
+    const ctx = {
+      ...s.w.ctx,
+      emit: async (event: { readonly type: string }) => {
+        if (event.type === CONNECT_EVENT) throw new Error("offline");
+        return s.w.ctx.emit(event as never);
+      },
+    };
+    await s.w.ctx.secrets.set("token", "1:first");
+    const handle = await s.start(ctx);
+    const api = s.telegramOf("1:first");
+    await api.polled(0);
+    expect(api.offsets.length).toBeGreaterThan(0);
+    await handle.stop();
     await s.w.close();
   });
 
