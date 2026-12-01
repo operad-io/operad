@@ -1,8 +1,9 @@
 /** A plugin store backed by one SQLite file, in the same home as the log. */
 
 import { Database } from "bun:sqlite";
+import { Buffer } from "node:buffer";
 import { existsSync, mkdirSync } from "node:fs";
-import { enableWal, isBusy, setBusyTimeout, writeImmediate } from "../platform/index.ts";
+import { enableWal, isBusy, setBusyTimeout, setPageCache, writeImmediate } from "../platform/index.ts";
 import { dirname, join } from "node:path";
 import {
   followsChanges,
@@ -32,7 +33,7 @@ import type {
 } from "./types.ts";
 import { isRecord, requireName } from "../util.ts";
 import { repeatEvery } from "../util.ts";
-import { hasTable, readSchemaVersion } from "../platform/sqlite-schema.ts";
+import { hasIndex, hasTable, readSchemaVersion } from "../platform/sqlite-schema.ts";
 import { deepFreeze } from "./freeze.ts";
 import {
   applyObjectChange,
@@ -56,6 +57,19 @@ export interface SqlitePluginStoreOptions extends FollowOptions {
   readonly repeat?:
     | ((ms: number, callback: () => void) => () => void)
     | undefined;
+  /**
+   * Internal, for tests only: gets the SQL object reads run, so a test can
+   * count them. A caller outside the tests leaves it out.
+   */
+  readonly onQuery?: ((sql: string) => void) | undefined;
+}
+
+interface ObjectMetaRow {
+  readonly type: string;
+  readonly id: string;
+  readonly version: number;
+  readonly cause: string;
+  readonly at: number;
 }
 
 interface ObjectRow {
@@ -123,6 +137,18 @@ const SCHEMA = `
 `;
 
 const SCHEMA_FILE = "plugins.sqlite";
+
+/**
+ * A covering index for the list query. The object rows keep `data` before
+ * `version`, `cause` and `at`, so reading those columns from the table walks
+ * each row's overflow pages. The index holds every column the list reads.
+ */
+const OBJECTS_META_INDEX =
+  "CREATE INDEX IF NOT EXISTS objects_meta ON objects (type, id, version, cause, at)";
+
+/** The metadata columns `list` reads; `objects_meta` covers them. */
+const LIST_META_SQL =
+  "SELECT type, id, version, cause, at FROM objects WHERE type = ? ORDER BY id";
 
 /**
  * The plugin store's schema version. Version 1 wrote a whole object snapshot
@@ -222,6 +248,9 @@ function ensureSchema(database: Database, file: string): void {
   }
   // Repair a base table or index a store lost; every statement is IF NOT EXISTS.
   database.exec(SCHEMA);
+  if (!hasIndex(database, "objects_meta")) {
+    writeImmediate(database, () => database.exec(OBJECTS_META_INDEX));
+  }
   migrateObjectFacts(database);
   if (version < PLUGIN_STORE_SCHEMA_VERSION) {
     writeImmediate(database, () => {
@@ -257,6 +286,7 @@ export class SqlitePluginStore implements PluginStore {
   private readonly clock: () => number;
   private readonly follow: boolean;
   private readonly repeat: (ms: number, callback: () => void) => () => void;
+  private readonly onQuery: ((sql: string) => void) | undefined;
   private readonly listeners = new Set<(object: ObjectRef) => void>();
   private readonly factListeners = new Set<Subscription>();
   /** The last sequence any subscription has been told about. */
@@ -264,18 +294,24 @@ export class SqlitePluginStore implements PluginStore {
   private stopPoll: (() => void) | undefined;
   /** The objects `list` last read, by type and id; frozen, so sharing is safe. */
   private readonly listed = new Map<string, Map<string, StoredObject>>();
+  /** The metadata rows `list` last read, by object type, until a write. */
+  private readonly listedMeta = new Map<string, readonly ObjectMetaRow[]>();
+  /** The data version the metadata cache was read at. */
+  private listedDataVersion: number | undefined;
 
   constructor(options: SqlitePluginStoreOptions) {
     this.root = options.root;
     this.clock = options.clock ?? (() => Date.now());
     this.follow = followsChanges(options);
     this.repeat = options.repeat ?? repeatEvery;
+    this.onQuery = options.onQuery;
     const file = options.file ?? join(options.root, SCHEMA_FILE);
     this.location = { backend: "sqlite", root: options.root, file };
     mkdirSync(dirname(file), { recursive: true });
     this.db = new Database(file);
     try {
       setBusyTimeout(this.db);
+      setPageCache(this.db);
       enableWal(this.db);
       ensureSchema(this.db, file);
     } catch (error) {
@@ -319,7 +355,7 @@ export class SqlitePluginStore implements PluginStore {
     requireName(id, "object id");
     requireName(cause, "cause");
     const at = this.clock();
-    return writeImmediate(this.db, () => {
+    const written = writeImmediate(this.db, () => {
       // Read the previous version under the write lock, so a put another
       // process committed since this call began is the base of this change.
       const previous = this.get(type, id);
@@ -360,11 +396,16 @@ export class SqlitePluginStore implements PluginStore {
       this.insertFact({ type: OBJECT_CHANGE_FACT, object: { type, id }, data: change, cause });
       return object;
     });
+    this.listedMeta.delete(type);
+    return written;
   }
 
   get(type: string, id: string): StoredObject | undefined {
+    const sql =
+      "SELECT type, id, data, version, cause, at FROM objects WHERE type = ? AND id = ?";
+    this.onQuery?.(sql);
     const row = this.db
-      .query("SELECT type, id, data, version, cause, at FROM objects WHERE type = ? AND id = ?")
+      .query(sql)
       .get(type, id) as ObjectRow | null;
     return row === null ? undefined : this.objectOf(row);
   }
@@ -373,6 +414,7 @@ export class SqlitePluginStore implements PluginStore {
     writeImmediate(this.db, () => {
       this.db.query("DELETE FROM objects WHERE type = ? AND id = ?").run(type, id);
     });
+    this.listedMeta.delete(type);
     this.listed.get(type)?.delete(id);
   }
 
@@ -401,39 +443,36 @@ export class SqlitePluginStore implements PluginStore {
       after = cursor.after;
     }
 
-    // Read from the cursor on and stop once a page and one more are found. The
-    // scan reads each row's version, not its data: an object whose version,
-    // time and cause match the remembered copy is not read or parsed again, so
-    // a page costs what changed in it, not what it holds.
-    const statement = this.db.prepare(
-      "SELECT type, id, version, cause, at FROM objects WHERE type = ? AND id > ? ORDER BY id",
-    );
+    // The metadata scan is remembered per type until this store writes that
+    // type or another connection commits (PRAGMA data_version moves). The
+    // covering index makes that scan cheap, and a repeated idle pass does not
+    // scan at all. The scan reads each row's version, not its data: an object
+    // whose version, time and cause match the remembered copy is not read or
+    // parsed again, so a page costs what changed in it, not what it holds.
+    const rows = this.metaRows(type);
     const limit = pageLimit(options.limit);
     const objects: StoredObject[] = [];
     const remembered = this.listed.get(type) ?? new Map<string, StoredObject>();
     this.listed.set(type, remembered);
-    try {
-      for (const row of statement.iterate(type, after ?? "") as IterableIterator<
-        Omit<ObjectRow, "data">
-      >) {
-        let object = remembered.get(row.id);
-        if (
-          object === undefined ||
-          object.version !== row.version ||
-          object.at !== row.at ||
-          object.cause !== row.cause
-        ) {
-          const full = this.get(type, row.id);
-          if (full === undefined) continue;
-          object = deepFreeze(full);
-          remembered.set(row.id, object);
-        }
-        if (!matchesWhere(object.data, options.where)) continue;
-        objects.push(object);
-        if (objects.length > limit) break;
+    const start = after === undefined ? 0 : this.firstAfter(rows, after);
+    for (let index = start; index < rows.length; index += 1) {
+      const row = rows[index];
+      if (row === undefined) continue;
+      let object = remembered.get(row.id);
+      if (
+        object === undefined ||
+        object.version !== row.version ||
+        object.at !== row.at ||
+        object.cause !== row.cause
+      ) {
+        const full = this.get(type, row.id);
+        if (full === undefined) continue;
+        object = deepFreeze(full);
+        remembered.set(row.id, object);
       }
-    } finally {
-      statement.finalize();
+      if (!matchesWhere(object.data, options.where)) continue;
+      objects.push(object);
+      if (objects.length > limit) break;
     }
     const more = objects.length > limit;
     if (more) objects.length = limit;
@@ -721,6 +760,48 @@ export class SqlitePluginStore implements PluginStore {
       if (fact.sequence <= subscription.after) continue;
       subscription.listener(fact);
     }
+  }
+
+  /** The object metadata rows, read once per type until a write moves them. */
+  private metaRows(type: string): readonly ObjectMetaRow[] {
+    const version = this.currentDataVersion();
+    if (this.listedDataVersion !== version) {
+      this.listedDataVersion = version;
+      this.listedMeta.clear();
+    }
+    const cached = this.listedMeta.get(type);
+    if (cached !== undefined) return cached;
+    this.onQuery?.(LIST_META_SQL);
+    const statement = this.db.prepare(LIST_META_SQL);
+    try {
+      const rows = statement.all(type) as ObjectMetaRow[];
+      this.listedMeta.set(type, rows);
+      return rows;
+    } finally {
+      statement.finalize();
+    }
+  }
+
+  /** Moves when another connection commits; this connection's writes do not move it. */
+  private currentDataVersion(): number {
+    const row = this.db
+      .query<{ data_version: number }, []>("PRAGMA data_version")
+      .get();
+    return row?.data_version ?? 0;
+  }
+
+  /** The first row whose id is after the cursor in SQLite's text order. */
+  private firstAfter(rows: readonly ObjectMetaRow[], after: string): number {
+    let low = 0;
+    let high = rows.length;
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      const row = rows[middle];
+      if (row === undefined) return middle;
+      if (Buffer.compare(Buffer.from(row.id), Buffer.from(after)) > 0) high = middle;
+      else low = middle + 1;
+    }
+    return low;
   }
 
   private objectOf(row: ObjectRow): StoredObject {

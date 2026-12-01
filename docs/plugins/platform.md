@@ -280,10 +280,11 @@ Two processes open the same SQLite file: a long-running runner and a command tha
 
 ```ts
 import { Database } from "bun:sqlite";
-import { enableWal, setBusyTimeout, writeImmediate } from "@operad-io/engine/platform";
+import { enableWal, setBusyTimeout, setPageCache, writeImmediate } from "@operad-io/engine/platform";
 
 const db = new Database(file);
 setBusyTimeout(db);
+setPageCache(db);
 enableWal(db);
 writeImmediate(db, () => db.query("INSERT INTO t VALUES (1)").run());
 ```
@@ -291,7 +292,9 @@ writeImmediate(db, () => db.query("INSERT INTO t VALUES (1)").run());
 | Export | What it does |
 |---|---|
 | `BUSY_TIMEOUT_MS` | `5000`: how long a writer waits for another writer before `SQLITE_BUSY` |
+| `PAGE_CACHE_KIB` | `65536`: the page cache every database opens with, in KiB (64 MiB) |
 | `setBusyTimeout(database)` | Installs the busy handler (`PRAGMA busy_timeout`) so ordinary lock acquisition waits |
+| `setPageCache(database)` | Raises SQLite's page cache to 64 MiB (`PRAGMA cache_size = -65536`), so a list scan keeps its pages instead of reading every row's overflow chain again |
 | `enableWal(database, onBusy?)` | Switches the store to WAL, which lets a reader keep a snapshot while another process appends. Two processes opening a fresh store race for the lock the switch takes: the loser waits for the winner through an immediate transaction and then sees WAL. `onBusy` is told each time the switch met `SQLITE_BUSY`. A database that cannot be WAL (an in-memory one) is an error: `the database could not switch to WAL (journal mode stays <mode>)` |
 | `isBusy(error)` | `true` for an `SQLITE_BUSY` error |
 | `writeImmediate(database, work)` | Runs `work` in an immediate transaction and waits for other writers as long as they make progress. The busy handler gives up after `BUSY_TIMEOUT_MS`, but a writer that commits again the moment it releases can keep another connection waiting longer on a slow disk with nothing stuck; so `SQLITE_BUSY` is final only when no other connection committed while this one waited |

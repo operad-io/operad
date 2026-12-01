@@ -28,3 +28,14 @@ export function hasTable(database: Database, name: string): boolean {
       .get(name) !== null
   );
 }
+
+/** Whether the database has an index with this name. */
+export function hasIndex(database: Database, name: string): boolean {
+  return (
+    database
+      .query<{ name: string }, [string]>(
+        "SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?",
+      )
+      .get(name) !== null
+  );
+}

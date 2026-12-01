@@ -13,9 +13,17 @@ import type { Database } from "bun:sqlite";
 /** How long a writer waits for another writer before SQLITE_BUSY. */
 export const BUSY_TIMEOUT_MS = 5_000;
 
+/** The page cache every database opens with: 64 MiB, enough for a list scan. */
+export const PAGE_CACHE_KIB = 65_536;
+
 /** Install the busy handler, so ordinary lock acquisition waits. */
 export function setBusyTimeout(database: Database): void {
   database.run(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
+}
+
+/** Keep more of a store's pages in memory than SQLite's default 2 MiB. */
+export function setPageCache(database: Database): void {
+  database.run(`PRAGMA cache_size = -${PAGE_CACHE_KIB}`);
 }
 
 /**
