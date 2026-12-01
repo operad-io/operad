@@ -396,6 +396,7 @@ builds one flag per argument the action declares:
 operad dev:reject T-0003 --note "cover concurrent writers"
 operad dev confirm T-0003 --yes
 operad chat:send C-0001 --note "why does the gate fail on main?"
+operad chat:agent C-0001 --agent claude
 operad chat:model C-0001 --model sonnet
 ```
 

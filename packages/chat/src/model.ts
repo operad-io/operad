@@ -92,6 +92,9 @@ export const WORKTREE_NOTE = "This chat now works in a worktree.";
 /** The event type a new message is: its source is `ios`, `telegram`, `cli`, `tui` or `other`. */
 export const MESSAGE_EVENT = "message";
 
+/** The fact type of a change of a chat's agent: who changed it, from what, to what. */
+export const AGENT_FACT = "chat.agent";
+
 /** The fact type of a change of a chat's model: who changed it, from what, to what. */
 export const MODEL_FACT = "chat.model";
 
@@ -175,7 +178,7 @@ export const CHAT_TOO_FULL_LINE = "This chat is too full to continue: even compa
 export function chatTooFull(facts: readonly PluginFact[]): boolean {
   for (let index = facts.length - 1; index >= 0; index -= 1) {
     const fact = facts[index];
-    if (fact?.type === NEW_FACT) return false;
+    if (fact?.type === NEW_FACT || fact?.type === AGENT_FACT) return false;
     if (fact?.type === COMPACT_FACT && fact.data.kind === "compacted") return fact.data.full === true;
   }
   return false;
@@ -255,6 +258,9 @@ export function scheduledChatOf(value: unknown): ScheduledChat | undefined {
   };
 }
 
+/** The harness session references a chat keeps, one per agent it has used. */
+export type ChatSessions = Readonly<Record<string, string>>;
+
 /** The hashes of the notes a chat's session last saw, keyed by the note's name. */
 export interface ChatNoteHashes {
   /** The harness session the hashes belong to; absent for a session with no reference yet. */
@@ -267,7 +273,7 @@ export interface ChatData {
   readonly [key: string]: unknown;
   /** The object one level up (a repository, a bot); a full object id. */
   readonly parent?: string | undefined;
-  /** The harness plugin that answers, such as `claude`; fixed once the chat exists. */
+  /** The harness plugin that answers now, such as `claude`; `chat:agent` changes it. */
   readonly harness: string;
   /** Where the harness works. */
   readonly cwd: string;
@@ -286,8 +292,12 @@ export interface ChatData {
   readonly title: string;
   /** Whether the chat was closed; a closed chat takes no messages. */
   readonly closed: boolean;
-  /** The harness's own reference to its conversation; never shown. */
-  readonly session?: string | null | undefined;
+  /**
+   * The harness's own reference to each agent's conversation, by agent name;
+   * never shown. A chat stored before this was a map has one reference, which
+   * belongs to its current agent.
+   */
+  readonly session?: ChatSessions | undefined;
   /** The working directory the session's starting text was built for; never shown. */
   readonly contextCwd?: string | undefined;
   /** The hashes of the notes this session last saw; never shown. */
@@ -430,6 +440,14 @@ export function attachmentsOf(value: unknown): readonly Attachment[] {
     }
   }
   return found;
+}
+
+/** What an agent-change fact holds. */
+export interface AgentChangedData {
+  readonly [key: string]: unknown;
+  readonly by: { readonly via: string; readonly id: string };
+  readonly from: string;
+  readonly to: string;
 }
 
 /** What a model-change fact holds. */
@@ -935,6 +953,31 @@ function fallbackAccessLevel(data: Readonly<Record<string, unknown>>): AccessLev
   return isRecord(data.access) && data.access.readOnly === true ? "plan" : "ask";
 }
 
+/** The session references a chat stores, reading an old single reference as its current agent's. */
+function sessionsOf(value: unknown, harness: string): ChatSessions | undefined {
+  if (typeof value === "string" && value.length > 0) {
+    return harness.length === 0 ? undefined : { [harness]: value };
+  }
+  if (!isRecord(value)) return undefined;
+  const sessions: Record<string, string> = {};
+  for (const [agent, session] of Object.entries(value)) {
+    if (agent.length > 0 && typeof session === "string" && session.length > 0) sessions[agent] = session;
+  }
+  return Object.keys(sessions).length === 0 ? undefined : sessions;
+}
+
+/** A chat's session references without the one of `agent`. */
+export function withoutSession(sessions: ChatSessions | undefined, agent: string): ChatSessions | undefined {
+  if (sessions === undefined) return undefined;
+  const kept = Object.fromEntries(Object.entries(sessions).filter(([name]) => name !== agent));
+  return Object.keys(kept).length === 0 ? undefined : kept;
+}
+
+/** The session reference of one agent, the chat's current one when none is named. */
+export function sessionOf(chat: ChatData, agent: string = chat.harness): string | undefined {
+  return chat.session?.[agent];
+}
+
 function noteHashesOf(value: unknown): ChatNoteHashes | undefined {
   if (!isRecord(value) || !isRecord(value.files)) return undefined;
   const files: Record<string, string> = {};
@@ -949,9 +992,12 @@ function noteHashesOf(value: unknown): ChatNoteHashes | undefined {
 
 /** The chat fields of a stored object, with the lists and the access level defaulted. */
 export function chatData(data: Readonly<Record<string, unknown>>): ChatData {
+  const { session: storedSession, ...rest } = data;
   const tokens = usageTokensOf(data.tokens);
   const scheduled = scheduledChatOf(data.scheduled);
   const noteHashes = noteHashesOf(data.noteHashes);
+  const harness = typeof data.harness === "string" ? data.harness : "";
+  const sessions = sessionsOf(storedSession, harness);
   const accessDefault = isAccessLevel(data.accessDefault)
     ? data.accessDefault
     : fallbackAccessLevel(data);
@@ -959,8 +1005,9 @@ export function chatData(data: Readonly<Record<string, unknown>>): ChatData {
   // A chat stored before the flag existed chose a level when it differs from its starting one.
   const accessChosen = data.accessChosen === true || accessLevel !== accessDefault;
   return {
-    ...data,
-    harness: typeof data.harness === "string" ? data.harness : "",
+    ...rest,
+    harness,
+    ...(sessions === undefined ? {} : { session: sessions }),
     cwd: typeof data.cwd === "string" ? data.cwd : "",
     access: isRecord(data.access) ? (data.access as Record<string, JsonValue>) : {},
     accessLevel,
@@ -1202,7 +1249,6 @@ export async function createChat(
     skills: input.skills ?? [],
     title: input.title.trim(),
     closed: false,
-    session: null,
     channels: input.channels ?? [],
     ...(input.model === undefined ? {} : { model: input.model }),
     ...(input.effort === undefined ? {} : { effort: input.effort }),
@@ -1401,6 +1447,16 @@ export function latestRunOf(facts: readonly PluginFact[]): string | undefined {
   return found;
 }
 
+/** The agent that ran a reply, from its `chat.run` fact; old facts leave it to the chat. */
+export function runAgentOf(facts: readonly PluginFact[], runId: string): string | undefined {
+  let found: string | undefined;
+  for (const fact of facts) {
+    if (fact.type !== RUN_FACT || fact.data.runId !== runId) continue;
+    if (typeof fact.data.agent === "string" && fact.data.agent.length > 0) found = fact.data.agent;
+  }
+  return found;
+}
+
 /** A reply run that is being written: its run id and when it began. */
 export interface WritingReply {
   readonly runId: string;
@@ -1534,8 +1590,29 @@ export function unanswered(
   );
 }
 
-/** The sequence of the latest `/new` on a chat, or -1 when it has had none. */
+/** The start of the latest session in force: a `/new` or a change of agent, or -1 when there was none. */
+interface SessionStart {
+  readonly sequence: number;
+  readonly kind: "new" | "agent";
+}
+
+function sessionStart(facts: readonly PluginFact[]): SessionStart {
+  let start: SessionStart = { sequence: -1, kind: "new" };
+  for (const fact of facts) {
+    if (fact.type !== NEW_FACT && fact.type !== AGENT_FACT) continue;
+    if (fact.sequence <= start.sequence) continue;
+    start = { sequence: fact.sequence, kind: fact.type === NEW_FACT ? "new" : "agent" };
+  }
+  return start;
+}
+
+/** The sequence of the latest `/new` or agent change on a chat, or -1 when it has had none. */
 export function newSessionAt(facts: readonly PluginFact[]): number {
+  return sessionStart(facts).sequence;
+}
+
+/** The sequence of the latest `/new` on a chat, or -1 when it has had none. */
+function lastNewAt(facts: readonly PluginFact[]): number {
   let at = -1;
   for (const fact of facts) if (fact.type === NEW_FACT && fact.sequence > at) at = fact.sequence;
   return at;
@@ -1544,10 +1621,11 @@ export function newSessionAt(facts: readonly PluginFact[]): number {
 /**
  * Whether the session in force holds a message of a stretch that is not
  * remembered: a private message after the latest `/new`. The memory flush
- * before a compaction summarises the whole session, so it is skipped then.
+ * before a compaction summarises the whole session, so it is skipped then; a
+ * change of agent carries those messages into its new session too.
  */
 export function sessionHoldsPrivate(messages: readonly Message[], facts: readonly PluginFact[]): boolean {
-  const since = newSessionAt(facts);
+  const since = lastNewAt(facts);
   return messages.some((message) => message.private === true && message.sequence > since);
 }
 
@@ -1592,6 +1670,109 @@ export function briefToCarry(messages: readonly Message[], facts: readonly Plugi
   return goal.length === 0 ? body : `${body}\n\nGoal for this session: ${goal}`;
 }
 
+/** A change of agent whose new session has not had its first reply yet. */
+export interface AgentHandover {
+  readonly sequence: number;
+  readonly fromAgent: string | undefined;
+  readonly fromSession: string | undefined;
+  readonly to: string;
+  /** The chat's messages and replies since the session in force began, verbatim. */
+  readonly text: string;
+}
+
+/**
+ * The handover of a change of agent, while its new session still needs one: the
+ * transcript of the session in force, until a reply or a brief follows the
+ * change. Undefined after another `/new`, after a reply, or once a brief exists.
+ */
+export function agentHandover(
+  messages: readonly Message[],
+  facts: readonly PluginFact[],
+  chat?: Pick<ChatData, "session"> | undefined,
+): AgentHandover | undefined {
+  const start = sessionStart(facts);
+  if (start.kind !== "agent") return undefined;
+  const change = [...facts].reverse().find((fact) => fact.type === AGENT_FACT && fact.sequence === start.sequence);
+  if (change === undefined) return undefined;
+  const to = typeof change.data.to === "string" ? change.data.to : "";
+  // A reply of the old agent may be recorded after the change; only a reply of
+  // the new agent means the handover has been made.
+  if (
+    messages.some(
+      (message) =>
+        message.role === "assistant" && message.sequence > start.sequence && message.from.via === to,
+    )
+  ) {
+    return undefined;
+  }
+  if (facts.some((fact) => fact.type === BRIEF_FACT && fact.sequence > start.sequence)) return undefined;
+  // The session in force is the one before the first of a run of changes since
+  // the last `/new`; a change that had no reply does not start a new one.
+  const sinceNew = lastNewAt(facts);
+  let lastReply: Message | undefined;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message === undefined || message.sequence <= sinceNew) break;
+    if (message.sequence >= start.sequence) continue;
+    if (message.role === "assistant") {
+      lastReply = message;
+      break;
+    }
+  }
+  const firstChange = facts.find((fact) => fact.type === AGENT_FACT && fact.sequence > sinceNew);
+  const firstFrom =
+    firstChange !== undefined && typeof firstChange.data.from === "string" && firstChange.data.from.length > 0
+      ? firstChange.data.from
+      : undefined;
+  const changeFrom = typeof change.data.from === "string" && change.data.from.length > 0 ? change.data.from : undefined;
+  const fromAgent = lastReply?.from.via || firstFrom || changeFrom;
+  const fromSession = (fromAgent === undefined ? undefined : chat?.session?.[fromAgent]) ?? lastReply?.session;
+  const pending = new Set(unanswered(messages, facts).map((message) => message.id));
+  const said = messages.filter(
+    (message) =>
+      message.sequence > sinceNew &&
+      (message.role === "user" || message.role === "assistant") &&
+      !(message.role === "user" && pending.has(message.id)),
+  );
+  const text =
+    said.length === 0
+      ? ""
+      : [
+          "[Earlier conversation in this chat]",
+          ...said.map((message) => `${message.role === "assistant" ? "Assistant" : "Person"}:\n${message.text}`),
+          "[End of earlier conversation]",
+        ].join("\n\n");
+  return { sequence: start.sequence, fromAgent, fromSession, to, text };
+}
+
+/** Whether a change of agent has not had its first reply by the chat's current agent yet. */
+export function agentChangePending(
+  chat: Pick<ChatData, "harness">,
+  messages: readonly Message[],
+  facts: readonly PluginFact[],
+): boolean {
+  const start = sessionStart(facts);
+  if (start.kind !== "agent") return false;
+  if (
+    messages.some(
+      (message) =>
+        message.role === "assistant" &&
+        message.sequence > start.sequence &&
+        message.from.via === chat.harness,
+    )
+  ) {
+    return false;
+  }
+  // A first reply that has begun has its own run fact, even while it waits for
+  // a person and has recorded no assistant message yet.
+  return !facts.some(
+    (fact) =>
+      fact.type === RUN_FACT &&
+      fact.sequence > start.sequence &&
+      fact.data.agent === chat.harness,
+  );
+}
+
 /**
  * The results delivered to a chat that its agent has not seen: those recorded
  * after the latest reply's run began (a reply's prompt carried what was there
@@ -1605,7 +1786,7 @@ export function deliveriesToCarry(
   for (const fact of facts) {
     if (fact.type === RUN_FACT && typeof fact.data.runId === "string") started.set(fact.data.runId, fact.sequence);
   }
-  let seen = newSessionAt(facts);
+  let seen = lastNewAt(facts);
   for (const message of messages) {
     if (message.role !== "assistant" || message.runId === undefined) continue;
     const at = started.get(message.runId);
@@ -1644,7 +1825,7 @@ export function deliveryBlock(deliveries: readonly { readonly delivery: Delivery
  * so the retry still carries the pointer the agent has not yet seen.
  */
 export function startsAfterNew(facts: readonly PluginFact[], messages: readonly Message[]): boolean {
-  const since = newSessionAt(facts);
+  const since = lastNewAt(facts);
   if (since < 0) return false;
   return !messages.some((message) => message.role === "assistant" && message.sequence > since);
 }
@@ -1658,20 +1839,25 @@ export function currentSession(
   messages: readonly Message[],
   facts: readonly PluginFact[] = [],
 ): string | undefined {
-  const since = newSessionAt(facts);
+  const start = sessionStart(facts);
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
-    if (message === undefined || message.sequence < since) break;
-    if (message.role === "assistant" && message.session !== undefined) return message.session;
+    if (message === undefined || message.sequence < start.sequence) break;
+    if (message.role === "assistant" && message.session !== undefined && message.from.via === chat.harness) {
+      return message.session;
+    }
   }
-  return typeof chat.session === "string" && chat.session.length > 0 ? chat.session : undefined;
+  // A change of agent starts a new session at its next reply; an earlier
+  // reference for that agent is kept for the later switch-back step.
+  if (start.kind === "agent") return undefined;
+  return sessionOf(chat);
 }
 
 /**
  * The context a chat's view shows: the last finished reply's numbers, and the
- * model that gave it. A reply from before the chat's current session is left
- * out, so `/new` or a model change that starts a session clears the view until
- * the next reply.
+ * model that gave it. A reply from another agent or from before the chat's
+ * current session is left out, so `/new` or a change of agent clears the view
+ * until the next reply.
  */
 export function lastReplyContext(
   chat: ChatData,
@@ -1681,12 +1867,12 @@ export function lastReplyContext(
   let last: Message | undefined;
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
-    if (message?.role !== "assistant") continue;
+    if (message?.role !== "assistant" || message.from.via !== chat.harness) continue;
     last = message;
     break;
   }
   if (last?.context === undefined || last.sequence < newSessionAt(facts)) return undefined;
-  if ((chat.session ?? undefined) !== (last.session ?? undefined)) return undefined;
+  if (sessionOf(chat) !== (last.session ?? undefined)) return undefined;
   const model = last.model ?? chat.model ?? chat.lastModel;
   return {
     used: last.context.used,
