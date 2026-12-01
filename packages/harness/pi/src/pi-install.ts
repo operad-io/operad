@@ -9,7 +9,13 @@
  */
 
 import { messageOf, readVersionText } from "@operad-io/engine";
-import { findOnPath, isDesktopWrapper, type PathProgram } from "@operad-io/engine/platform";
+import {
+  findOnPath,
+  findProgram,
+  isDesktopWrapper,
+  type CommandProgram,
+  type PathProgram,
+} from "@operad-io/engine/platform";
 import { shellWord, strictVersionCompare } from "@operad-io/harness-process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { devNull } from "node:os";
@@ -101,6 +107,29 @@ function locate(command: string, options: FindPiOptions): PathProgram | undefine
 /** What runs a located command: its name, or its path when the name would start a wrapper. */
 function runAs(command: string, located: PathProgram): string {
   return located.pastWrapper ? located.path : command;
+}
+
+/** The real program behind a located command; a Windows npm shim names a script entry. */
+function programOfLocated(located: PathProgram, options: FindPiOptions): CommandProgram | undefined {
+  return findProgram(located.path, {
+    platform: process.platform,
+    path: options.path ?? process.env.PATH ?? "",
+    cwd: options.cwd ?? process.cwd(),
+  });
+}
+
+/** The words that start a located pi: the shim's interpreter and script when it has them. */
+function wordsOfLocated(
+  command: string,
+  located: PathProgram,
+  options: FindPiOptions,
+): Pick<PiInstall, "command" | "args"> {
+  const program = programOfLocated(located, options);
+  if (program === undefined) return { command: runAs(command, located), args: [] };
+  if (program.argv.length > 1 || program.path !== located.path) {
+    return { command: program.argv[0] ?? program.path, args: program.argv.slice(1) };
+  }
+  return { command: runAs(command, located), args: [] };
 }
 
 /** `exports["."]` as a file path relative to the package; undefined if none. */
@@ -197,7 +226,7 @@ function unusableHomePi(home: string): Pick<PiInstall, "command" | "args"> {
  */
 export function unfoundCommand(command: string, options: FindPiOptions = {}): Pick<PiInstall, "command" | "args"> {
   const located = locate(command, options);
-  if (located !== undefined) return { command: runAs(command, located), args: [] };
+  if (located !== undefined) return wordsOfLocated(command, located, options);
   if (command === DEFAULT_PI_COMMAND && options.home !== undefined && startsWrapper(command, options)) {
     return unusableHomePi(options.home);
   }
@@ -247,11 +276,13 @@ export function findPi(command: string = DEFAULT_PI_COMMAND, options: FindPiOpti
         "or turn the `pi` plugin on again to install operad's own",
     );
   }
+  const program = programOfLocated(located, options);
+  const realPath = program?.path ?? located.path;
   let real: string;
   try {
-    real = realpathSync(located.path);
+    real = realpathSync(realPath);
   } catch (error) {
-    throw new PiInstallError(`${located.path}: ${messageOf(error)}`);
+    throw new PiInstallError(`${realPath}: ${messageOf(error)}`);
   }
 
   let dir = dirname(real);
@@ -272,7 +303,7 @@ export function findPi(command: string = DEFAULT_PI_COMMAND, options: FindPiOpti
         `(a shell wrapper cannot be followed); set the pi "command" setting to the package's bin`,
     );
   }
-  return { command: runAs(command, located), args: [], realPath: real, ...installAt(packageDir, floor) };
+  return { ...wordsOfLocated(command, located, options), realPath: real, ...installAt(packageDir, floor) };
 }
 
 /**
@@ -300,7 +331,10 @@ export function commandLine(pi: Pick<PiInstall, "command" | "args">): string {
  */
 function typedCommand(command: string, options: FindPiOptions): string {
   const located = locate(command, options);
-  if (located !== undefined) return shellWord(runAs(command, located));
+  if (located !== undefined) {
+    const words = wordsOfLocated(command, located, options);
+    return [words.command, ...words.args].map(shellWord).join(" ");
+  }
   if (command === DEFAULT_PI_COMMAND && options.home !== undefined) {
     try {
       const own = findHomePi(options.home);

@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { PluginRegistry, MemoryPluginStore } from "@operad-io/engine";
 import { createPiHarnessPlugin } from "../src/index.ts";
@@ -216,6 +216,38 @@ describe("the desktop app's pi wrapper on PATH", () => {
     expect(await typedByPlugin(user.bin, join(root, "home"))).toBeUndefined();
   });
 });
+
+test.skipIf(process.platform !== "win32")(
+  "an npm .cmd shim is followed to the pi package's script entry",
+  async () => {
+    const root = await fresh();
+    const dir = join(root, "npm", "node_modules", "@earendil-works", "pi-coding-agent");
+    mkdirSync(join(dir, "dist", "bundle"), { recursive: true });
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({
+        name: PI_PACKAGE,
+        version: PI_VERSION,
+        exports: { ".": { import: "./dist/index.js" } },
+        bin: { pi: "dist/bundle/cli.js" },
+      }),
+    );
+    writeFileSync(join(dir, "dist", "index.js"), 'export const marker = "shim-pi";\n');
+    const script = join(dir, "dist", "bundle", "cli.js");
+    writeFileSync(script, "#!/usr/bin/env node\n");
+    const bin = join(root, "npm", "bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(
+      join(bin, "pi.cmd"),
+      `@ECHO off\r\n"%dp0%\\..\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\bundle\\cli.js" %*\r\n`,
+    );
+    const found = findPi("pi", { path: bin });
+    expect(found.dir).toBe(dir);
+    expect(found.realPath).toBe(realpathSync(script));
+    expect(found.command).not.toMatch(/\.cmd$/i);
+    expect(found.args.at(-1)).toBe(realpathSync(script));
+  },
+);
 
 test("the pinned pi version is the package's optional peer", () => {
   const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {

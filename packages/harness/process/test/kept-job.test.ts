@@ -72,6 +72,13 @@ const KEEP: WorkerKeep = {
   timeoutMs: 60_000,
 };
 
+/** A socket path under no folder at all, so a worker that tried to keep itself would fail. */
+const NOT_KEPT: WorkerKeep = {
+  ...KEEP,
+  socket: "/operad-no-such-directory-T-0916/kept.sock",
+  meta: "/operad-no-such-directory-T-0916/kept.json",
+};
+
 function stdinOf(line: string): AsyncIterable<Uint8Array> {
   const bytes = new TextEncoder().encode(`${line}\n`);
   return (async function* () {
@@ -94,7 +101,7 @@ function adapter(calls: string[], keep: WorkerKeep | undefined): WorkerAdapter<I
   };
 }
 
-test("a kept worker joins its job before it starts the reply, and closes it when not kept", async () => {
+test("a kept worker joins its job before it starts the reply, and leaves it for process exit when not kept", async () => {
   const kernel = new FakeKernel();
   const calls: string[] = [];
   const run = adapter(calls, KEEP);
@@ -108,22 +115,32 @@ test("a kept worker joins its job before it starts the reply, and closes it when
     jobKernel: kernel,
   });
   expect(code).toBe(EXIT_FAILED);
-  expect(kernel.calls).toEqual(["create", "assign", "run", "close"]);
-  expect(kernel.jobs.get("Global\\operad-kept-kept123")?.closed).toBe(true);
+  // Closing the only handle here would end the worker before it could flush
+  // its Result; process exit closes it instead.
+  expect(kernel.calls).toEqual(["create", "assign", "run"]);
+  expect(kernel.jobs.get("Global\\operad-kept-kept123")?.closed).toBe(false);
 });
 
-test("a worker whose job cannot be made still answers one reply and is not kept", async () => {
+test("a worker whose job cannot be made is not kept, even when its reply was done", async () => {
   const kernel = new FakeKernel({ createFails: true });
-  const calls: string[] = [];
+  const done: WorkerAdapter<Input> = {
+    parse: () => ({ ok: true, input: {} }),
+    invalidInput: () => ({ type: "result", result: "failed" }),
+    error: () => ({ type: "result", result: "failed" }),
+    keep: () => NOT_KEPT,
+    async run(_input, io) {
+      io.line({ type: "result", result: "done", sessionId: null });
+      return 0;
+    },
+  };
   const code = await serveKeptWorker(
     stdinOf("{}"),
     { write: () => undefined, log: () => undefined },
     new AbortController().signal,
-    adapter(calls, KEEP),
+    done,
     { platform: "win32", jobKernel: kernel },
   );
-  expect(code).toBe(EXIT_FAILED);
-  expect(calls).toEqual(["run"]);
+  expect(code).toBe(0);
   expect(kernel.calls).toEqual(["create"]);
   expect(kernel.jobs.size).toBe(0);
 });

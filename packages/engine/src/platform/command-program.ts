@@ -125,15 +125,15 @@ export function programBehindShim(shim: string, host: CommandHost): CommandProgr
   const words = shimWords(text, shim, host).filter(
     (word) => word !== shim && host.exists(word) && !hasExtension(word, SHIM, host.platform),
   );
-  const native = words.find(
-    (word) => hasExtension(word, NATIVE, host.platform) && !/(^|[/\\])node\.exe$/i.test(word),
-  );
-  if (native !== undefined) return { path: native, argv: [native] };
   const script = words.find((word) => hasExtension(word, SCRIPT, host.platform));
   if (script !== undefined) {
     const node = words.find((word) => /(^|[/\\])node\.exe$/i.test(word));
     return { path: script, argv: [node ?? host.scriptRunner, script] };
   }
+  const native = words.find(
+    (word) => hasExtension(word, NATIVE, host.platform) && !/(^|[/\\])node\.exe$/i.test(word),
+  );
+  if (native !== undefined) return { path: native, argv: [native] };
   const other = words.find((word) => host.executable(word));
   return other === undefined ? undefined : { path: other, argv: [other] };
 }

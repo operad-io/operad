@@ -173,6 +173,13 @@ export interface AgentRunOptions {
    */
   readonly interactive?: boolean | undefined;
   /**
+   * True when the program speaks the operad worker protocol and reads a
+   * `stop` line on stdin. On Windows such a run keeps stdin open and is asked
+   * before its job is ended (ADR 0041 D5); a program with no such channel is
+   * ended at once.
+   */
+  readonly stopLine?: boolean | undefined;
+  /**
    * Messages from the host, written to stdin as `message` lines while the
    * command runs. Needs `interactive`; without it nothing is written.
    */
@@ -544,6 +551,7 @@ export async function runAgent(
 
   const clock = options.clock ?? systemClock;
   const warn = options.warn ?? ((message: string): void => console.error(message));
+  const stopOnStdin = platform === "win32" && options.stopLine === true;
   const windowsKill =
     platform === "win32"
       ? (pid: number, signal: NodeJS.Signals | 0): boolean =>
@@ -647,13 +655,13 @@ export async function runAgent(
   const nextControl = (): Promise<string | null> =>
     control === undefined ? Promise.resolve(null) : control.next();
 
-  // The prompt travels on stdin; the harness reads it with `-p -`. Windows
-  // keeps the pipe open for the whole run so a stop can be a `stop` line
-  // (ADR 0041 D5); elsewhere only an interactive run needs it.
+  // The prompt travels on stdin; the harness reads it with `-p -`. Only an
+  // interactive program and a Windows worker that reads a `stop` line need the
+  // pipe open; every other program gets EOF after its prompt (ADR 0041 D5).
   const stdin = child.stdin;
   if (stdin !== null) {
     stdin.on("error", () => undefined);
-    if (options.interactive === true || platform === "win32") {
+    if (options.interactive === true || stopOnStdin) {
       stdin.write(`${options.stdin ?? ""}\n`);
     } else if (options.stdin === undefined) stdin.end();
     else stdin.end(options.stdin);
@@ -674,7 +682,7 @@ export async function runAgent(
     sentinelExited: () => sentinelExited,
     readySeen: () => readySeen,
     ready: readyGate,
-    ...(windowsKill === undefined
+    ...(windowsKill === undefined || !stopOnStdin
       ? {}
       : {
           askStop: (): boolean => {

@@ -368,3 +368,13 @@ Fails in `packages/harness/codex/test/plugin.test.ts`.
 | T-0916-M6 | packages/harness/process/src/process.ts | a Windows run ended stdin after the prompt, so the host had no channel for a stop | `a Windows stop asks over stdin before the job is ended` (`packages/harness/process/test/windows-harness.test.ts`) |
 | T-0916-M7 | packages/harness/process/src/process.ts | `runAgent` started the found script entry directly instead of using the interpreter before it | `a Windows agent that is a script entry starts on Bun instead of a .cmd shim` (`packages/harness/process/test/windows-harness.test.ts`) |
 | T-0916-M8 | packages/harness/process/src/keep.ts | a worker did not read a `stop` line on stdin as a cancel | `a worker reads a stop line on stdin as a cancel and writes its cancelled Result` (`packages/harness/process/test/stdin-stop.test.ts`) |
+
+## T-0916 — rework 1: kept jobs and the stop line
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0916-M11 | packages/harness/process/src/keep.ts | a worker that is not kept closed the job's only handle, ending itself before it could flush its Result | `a kept worker joins its job before it starts the reply, and leaves it for process exit when not kept` (`packages/harness/process/test/kept-job.test.ts`) |
+| T-0916-M12 | packages/harness/process/src/keep.ts | a Windows worker whose job could not be made was kept anyway, so no name could end its tree | `a worker whose job cannot be made is not kept, even when its reply was done` (`packages/harness/process/test/kept-job.test.ts`) |
+| T-0916-M13 | packages/harness/process/src/process.ts | every Windows run kept stdin open and was asked with a `stop` line, so a program with no such channel never got EOF | `a Windows program with no stop line gets EOF after its prompt instead of hanging` (`packages/harness/process/test/windows-harness.test.ts`) |
+| T-0916-M14 | packages/harness/process/src/process.ts | a first kept reply on Windows used the pid-based stop instead of a `stop` line and the job named from its token | `a Windows kept worker's first reply is stopped by a stop line and its job opened by token name` (`packages/harness/process/test/windows-harness.test.ts`) |
+

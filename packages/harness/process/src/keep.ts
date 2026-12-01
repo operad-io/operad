@@ -509,7 +509,9 @@ export async function serveKeptWorker<TInput>(
   }
   channel.close();
   adapter.close?.();
-  job?.close();
+  // Do not close the job here: this worker is in it, so closing the last
+  // handle would end the worker before runWorkerMain can flush its Result and
+  // exit with the code. Process exit closes the handle and ends the tree.
   return code;
 }
 
