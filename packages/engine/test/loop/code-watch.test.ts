@@ -89,6 +89,25 @@ describe("code fingerprints", () => {
     ]);
   });
 
+  test("a hidden temporary file beside a page is not code; a .ts change still is", async () => {
+    const { root } = await project();
+    const roots = [{ label: "pkg", path: root }];
+    const page = join(root, "docs", "cli.md");
+    mkdirSync(join(root, "docs"), { recursive: true });
+    writeFileSync(page, "# cli\n");
+    const before = fingerprintCode(roots);
+    // A packed page is replaced through a hidden temporary name beside it.
+    writeFileSync(join(root, "docs", ".cli.md.1234"), "# cli\n");
+    expect(diffFingerprints(before, fingerprintCode(roots))).toBeUndefined();
+    writeFileSync(join(root, "docs", ".other.md.5678"), "# other\n");
+    expect(diffFingerprints(before, fingerprintCode(roots))).toBeUndefined();
+    // A normal file of the package is still code.
+    writeFileSync(join(root, "src", "b.ts"), "export const b = 1;\n");
+    expect(diffFingerprints(before, fingerprintCode(roots))?.files).toEqual([
+      join(root, "src", "b.ts"),
+    ]);
+  });
+
   test("a line names the roots that changed", async () => {
     const { root, file } = await project();
     const roots = [{ label: "plugin demo", path: root }];

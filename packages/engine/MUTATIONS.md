@@ -1944,3 +1944,9 @@ resume window`. Rows are append-only, so the old lines stay as history.
 |---|---|---|---|
 | T-0916-M16 | packages/engine/src/platform/command-program.ts | a shim's `%dp0%\node.exe` interpreter was used without checking that the file exists, so a standard npm shim started a missing node | `finding a command > a shim's node.exe is used only when that file exists` (`packages/engine/test/platform/command-program.test.ts`) |
 
+
+## T-0926 — a hidden file is not code a serve watches
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0926-M1 | packages/engine/src/loop/code-watch.ts | `isCodeFile` counted a hidden file such as `.page.md.<pid>` as code, so a page packed through a temporary name looked like a code change | `a hidden temporary file beside a page is not code; a .ts change still is` (`packages/engine/test/loop/code-watch.test.ts`) |
