@@ -20,20 +20,22 @@ function file(): Record<string, unknown> {
 }
 
 /**
- * The committed file without its `workers` and `pools`, so a test can switch to
- * the old single `worker` form (a file may not hold both).
+ * The committed file without its `workers`, `pools` and `flows`, so a test can
+ * switch to the old single `worker` form: a file may not hold both, and a flow
+ * may name a pool the old form does not have.
  */
 function committed(): Record<string, unknown> {
-  const { workers: _workers, pools: _pools, ...rest } = file();
+  const { workers: _workers, pools: _pools, flows: _flows, ...rest } = file();
   return rest;
 }
 
 describe("this repository's committed dev.json", () => {
-  test("validates as it is, with its workers in the default pool", () => {
+  test("validates as it is, with every worker in a pool", () => {
     const settings = validateDevSettings(file());
     const names = settings.workers?.workers.map((worker) => worker.name) ?? [];
     expect(names.length).toBeGreaterThan(0);
-    expect(settings.workers?.pools.default).toEqual(names);
+    const pooled = Object.values(settings.workers?.pools ?? {}).flat();
+    expect(pooled).toEqual(expect.arrayContaining(names));
   });
 });
 
