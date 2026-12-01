@@ -929,7 +929,7 @@ interface Live {
   readonly after?: string | undefined;
   /** The directories that are the bot's memory; a stretch that is not remembered reads them and writes none. */
   readonly memoryPaths?: readonly string[] | undefined;
-  /** True when the agent is told the folder the person started their client in (ADR 0030 D21). */
+  /** True when the agent is told the folder the person started their client in (ADR 0030 D22). */
   readonly startedIn?: boolean | undefined;
 }
 

@@ -87,6 +87,7 @@ import {
   type WaitingRun,
   type CoveredWait,
   type StandingContext,
+  type SignInAsk,
 } from "./types.ts";
 import type {
   SourceEvent,
@@ -1501,7 +1502,7 @@ export class PluginRegistry {
    * `signedIn`, or the check fails. This is the one answer a client receives;
    * a credential is never read out.
    */
-  async signedInFor(plugin: string): Promise<boolean | undefined> {
+  async signedInFor(plugin: string, ask?: SignInAsk): Promise<boolean | undefined> {
     const found = this.byName.get(plugin);
     if (found === undefined || found.kind !== "harness" || found.signedIn === undefined) {
       return undefined;
@@ -1509,7 +1510,7 @@ export class PluginRegistry {
     // An agent that is not there is not set up, which is not "signed out".
     if (this.agentMissing(found) !== undefined) return undefined;
     try {
-      return await found.signedIn(this.settingsFor(plugin));
+      return await found.signedIn(this.settingsFor(plugin), ask);
     } catch {
       return undefined;
     }
@@ -1683,7 +1684,7 @@ export class PluginRegistry {
       harnessModelsReady: (name) => this.loadedModelsReadyFor(name),
       efforts: this.loadedEfforts(),
       capabilities: this.loadedCapabilities(),
-      signedIn: (harness) => this.signedInFor(harness),
+      signedIn: (harness, ask) => this.signedInFor(harness, ask),
       actions: object === undefined ? [] : await this.actionInfosFor(object),
       ...(object === undefined
         ? {}

@@ -143,7 +143,10 @@ describe("serve on a new home with nothing set up", () => {
     ["signed-out", "2.1.319", false, "claude auth login"],
     ["too old", "2.1.318", true, "claude update"],
   ] as const) {
-    test(`with only a ${title} claude, serve starts with nothing waiting and doctor names the next command`, async () => {
+    // A signed-out claude is the bot's own sign-in item (ADR 0030 D21); an old one is only doctor's.
+    const waits = loggedIn ? [] : ["bot:claude-sign-in:default"];
+    const what = loggedIn ? "nothing waiting" : "the bot's sign-in waiting";
+    test(`with only a ${title} claude, serve starts with ${what} and doctor names the next command`, async () => {
       const claude = [
         "#!/bin/sh",
         `if [ "$1" = "--version" ]; then echo "${version} (Claude Code)"; exit 0; fi`,
@@ -153,8 +156,8 @@ describe("serve on a new home with nothing set up", () => {
       ].join("\n");
       const started = await freshHome({ claude }, () => undefined);
       expect(started.serveErrors).toBe("");
-      // claude declares no login step, so not even a bot's login waits.
-      expect(started.pending).toEqual([]);
+      // claude declares no login step, so no bot's login waits.
+      expect(started.pending.map((item) => item.runId)).toEqual(waits);
       const agent = started.doctor.split("\n").find((line) => line.startsWith("problem  agent claude "));
       expect(agent).toEndWith(` -> ${next}`);
     });

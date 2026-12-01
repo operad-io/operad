@@ -83,6 +83,18 @@ exit 1`);
     expect(await plugin.signedIn?.({ command })).toBe(true);
     expect(readFileSync(counter, "utf8").length).toBe(2);
   });
+
+  test("asks claude again inside the cache period when a fresh answer is asked for", async () => {
+    const root = await tempRoot();
+    const command = join(root, "claude");
+    script(command, `printf '%s\\n' '{"loggedIn":false}'\nexit 1`);
+    const plugin = createClaudeHarnessPlugin({ now: () => 1_000 });
+    expect(await plugin.signedIn?.({ command })).toBe(false);
+    script(command, `printf '%s\\n' '{"loggedIn":true}'`);
+    expect(await plugin.signedIn?.({ command })).toBe(false);
+    expect(await plugin.signedIn?.({ command }, { fresh: true })).toBe(true);
+    expect(await plugin.signedIn?.({ command })).toBe(true);
+  });
 });
 
 describe("a claude whose interpreter is in a folder added to PATH while operad runs", () => {
