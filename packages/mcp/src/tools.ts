@@ -407,6 +407,14 @@ function structuredValue(value: unknown): object {
   return { value };
 }
 
+/** The refusal of a command that is closed to agents, with the line a person types. */
+function agentRefusal(argv: readonly string[]): string {
+  const line = argv
+    .map((word) => (/^[A-Za-z0-9_.:=@%+,/-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`))
+    .join(" ");
+  return `an agent may not run this command, and nothing was changed; ask the person to run it: operad ${line}`;
+}
+
 /** The verbs that ask which verbs there are. */
 const HELP_WORDS: readonly string[] = ["help", "--help", "-h"];
 
@@ -704,6 +712,10 @@ export async function runTool(
         return { content: [text(`${help}\n`)], structuredContent: { value: help } };
       }
       try {
+        // An agent working on an object runs only what the plugin opens to it (ADR 0013 D7).
+        if (context.caller !== undefined && !context.registry.commandOpenToAgents(argv)) {
+          return toolError(agentRefusal(argv));
+        }
         const run = await context.registry.runCommand(
           argv,
           {

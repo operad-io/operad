@@ -1927,13 +1927,23 @@ export class PluginRegistry {
 
   /** True when the command a CLI verb resolves to takes stdin with these arguments. */
   commandTakesStdin(argv: readonly string[]): boolean {
+    return this.commandDeclares(argv, "stdin");
+  }
+
+  /** True when the command a CLI verb resolves to is open to agents with these arguments. */
+  commandOpenToAgents(argv: readonly string[]): boolean {
+    return this.commandDeclares(argv, "agentMayRun");
+  }
+
+  /** Whether a command's yes-or-no declaration holds for these arguments; false when none resolves. */
+  private commandDeclares(argv: readonly string[], key: "stdin" | "agentMayRun"): boolean {
     const resolved = this.resolveCommand(argv);
     if (resolved === undefined) return false;
     const command = this.byName
       .get(resolved.plugin)
       ?.commands.find((item) => item.name === resolved.command);
-    const stdin = command?.stdin;
-    return (typeof stdin === "function" ? stdin(resolved.argv) : stdin) === true;
+    const declared = command?.[key];
+    return (typeof declared === "function" ? declared(resolved.argv) : declared) === true;
   }
 
   /** Resolves and runs a CLI verb. Returns undefined when none matches. */
