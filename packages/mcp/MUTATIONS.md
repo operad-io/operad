@@ -215,3 +215,11 @@ All fail in `packages/mcp/test/web-proxy.test.ts`. M6 also stands for a redirect
 | T-0888-M18 | packages/mcp/src/web-proxy.ts | an https proxy was spoken to without TLS | `a web read through the environment's proxy > reaches a proxy that speaks TLS` |
 | T-0888-M19 | packages/mcp/src/web-proxy.ts | the certificate of an https proxy was not checked | `a web read through the environment's proxy > checks the certificate of a proxy that speaks TLS` |
 | T-0888-M20 | packages/mcp/src/web-proxy.ts | the tunnelled request said `connection: close`, as Bun does by itself | `a web read through the environment's proxy > closes its connections when the page is read` |
+
+## T-0909 — an agent answers no question of a person
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0909-M1 | packages/mcp/src/tools.ts | the old code: `answer` recorded a choice for any question that stands for no action | `a question meant for the person > is not answered by the tools of a lead while its step waits` (and of `job:other`, `chat:C-0001`), `a question meant for the person > is not answered by the tools after it moved to a flow wait` |
+| T-0909-M2 | packages/mcp/src/tools.ts | `answer` ran a question's action without `actionMayRun` | `a question whose choices are the object's actions > runs only an action the owner keeps` |
+

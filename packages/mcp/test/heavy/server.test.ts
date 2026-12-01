@@ -628,12 +628,9 @@ describe("operad mcp", () => {
           note: "go ahead",
         },
       });
-      expect(structuredOf(answered)).toMatchObject({
-        runId: waitingRun,
-        waitId: "wait:1",
-        choice: "yes",
-        note: "go ahead",
-      });
+      // The question stands for no action, so it stays the person's.
+      expect(resultOf(answered).isError).toBe(true);
+      expect(textOf(answered)).toContain("the owner answers it");
       const answeredLog = openConfigLog(await readConfig(home));
       const inputs = [];
       try {
@@ -641,15 +638,7 @@ describe("operad mcp", () => {
       } finally {
         await answeredLog.close();
       }
-      expect(
-        inputs.find((input) => input.runId === waitingRun)?.payload,
-      ).toMatchObject({
-        kind: "person_answer",
-        waitId: "wait:1",
-        choice: "yes",
-        note: "go ahead",
-        actor: { via: "mcp", id: "lead" },
-      });
+      expect(inputs.filter((input) => input.runId === waitingRun)).toEqual([]);
 
       const running = await child.request(7, "tools/call", {
         name: "running",
@@ -1060,7 +1049,7 @@ describe("operad mcp", () => {
         arguments: { runId: "run-nope", waitId: "wait:1", choice: "yes" },
       });
       expect(resultOf(refused).isError).toBe(true);
-      expect(textOf(refused)).toContain('no run "run-nope"');
+      expect(textOf(refused)).toContain('no open question "wait:1" in run "run-nope"');
     } finally {
       const closed = await child.close();
       expect(closed.code).toBe(0);

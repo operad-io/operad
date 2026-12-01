@@ -41,6 +41,10 @@ export function ownerRefusal(name: string): string {
   return `action "${name}" is not allowed through MCP; the owner runs it`;
 }
 
+/** The refusal for a question that stands for no action: only the person answers it. */
+export const PERSON_ANSWERS =
+  "this question waits for the person, and these tools cannot answer it; the owner answers it";
+
 /** Finds an action by `<plugin>:<action>` or a unique plain action name. */
 export function actionInfoNamed(
   actions: readonly ActionInfo[],

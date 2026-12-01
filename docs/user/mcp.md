@@ -27,7 +27,7 @@ It is deliberately limited. It never starts a step and never takes an owner deci
 2. The client sends `initialize`, then calls tools. The read tools (`types`, `list`, `show`, `section`, `pending`, `running`, `history`) return the same data as the matching commands and `/v1` calls ([Tools](#tools)).
 3. `command` runs a plugin verb as `operad <plugin> <verb>` would, with `input` standing in for stdin. `act` runs an action through the same path as `POST /v1/act`, recorded with the actor `{ "via": "mcp", "id": "lead" }`.
 4. Before `act` runs anything, the server checks [`mcp.actions`](#lead-permissions) from `config.json`. An action not listed is refused with a message that says the owner runs it. An action that asks to confirm also needs `mcp.confirmActions`. `show` lists the refused actions under `ownerActions`, so the lead can tell you what to run.
-5. `answer` replies to a pending item for a run that waits. When every choice is also an action on the object, the answer runs through that action, so the same allow list and confirmation apply.
+5. `answer` never answers a question for you. Only when every choice of a question is also an action on its object does it run that action, under the same allow list and confirmation as `act`; every other question waits for you.
 6. A malformed request gets a JSON-RPC error; a refusal from the data itself comes back as a normal result with `"isError": true` ([Errors](#errors)).
 
 With `operad mcp --claude-channel` the server also sends `notifications/claude/channel`:
@@ -268,7 +268,7 @@ a plugin later does not add its actions; list them by hand.
 | `show` | `id` | The object with its row, sections, skills, allowed actions and `ownerActions`. A chat's `skills` are the ones it can type as `/name`, each `{ name, description? }`, beside the actions a client already reads. |
 | `section` | `id`, `section` | `{ "markdown", "next", "mark", "tail", "delta" }`, the same read as the HTTP section call; optional `cursor`, `after`, `full`. |
 | `pending` | none | `{ "items": [...] }`, with only the actions the lead may run. |
-| `answer` | `runId`, `waitId`, `choice` | `{ "runId", "waitId", "choice" }`; optional `note`, `confirmed`. |
+| `answer` | `runId`, `waitId`, `choice` | The action record, for a question that stands for an allowed action; optional `note`, `confirmed`. |
 | `running` | none | `{ "items": [...], "load": { "load1", "cores" } }`. |
 | `history` | `id` | `{ "id", "markdown", "next" }`, the History section. |
 | `command` | `plugin`, `verb` | The plugin verb's value, the same as `operad <plugin> <verb>`; optional `args` and `input`. |
@@ -422,19 +422,22 @@ Input:
 }
 ```
 
-Result: `{ "runId", "waitId", "choice" }`, plus `note` when one was given. It
-records the actor `{ "via": "mcp", "id": "lead" }`. A question that is already
-closed, or a choice the question does not offer, is a tool error with the
-view's message. When every choice is also an action on the item's object (a
-`dev` wait), the choice runs through that action, so its confirmation and the
-`mcp.actions` allow list still apply, and the result is the action record. A
-confirmed action needs `"confirmed": true`.
+A question that waits for a person is the person's. A permission question, a
+question an agent asked, a form and any other question whose choices are not all
+actions of its object get a tool error saying that the owner answers it, and
+nothing is recorded, whichever run asked. This holds for a chat agent's tools
+too.
 
-The tool takes one `choice`; it has no `answers` field, which is the form of
-[`POST /v1/answer`](http.md). A form of one question with choices lists that
-question's labels as the item's `choices`, so `answer` can answer it with one of
-them. A form with more than one question, or one the person answers in their own
-words, is answered in the app or over HTTP.
+When every choice is an action on the item's object (a `dev` wait), the choice
+runs through that action, as [`act`](#act) does: the action must be in
+`mcp.actions`, one that asks to confirm also needs `mcp.confirmActions` and
+`"confirmed": true`, and the actor is `{ "via": "mcp", "id": "lead" }`. The
+result is the action record. A question that is already closed, or a choice it
+does not offer, is a tool error.
+
+An action you allow may answer questions itself: `chat:access` answers a chat's
+open permission questions that the new level would not ask. Allowing it lets the
+agent do that.
 
 ### `running`
 
