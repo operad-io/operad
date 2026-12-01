@@ -2057,3 +2057,4 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0942-M1 | packages/engine/src/platform/pty.ts | the start gate was removed, so `Bun.spawn` started the command itself again | `a command starts only after its terminal has been returned` (`packages/engine/test/platform/pty.test.ts`) |
+| T-0942-M2 | packages/engine/src/platform/pty.ts | the version check was dropped, so a fixed macOS Bun still used the start gate | `a macOS Bun with the fix starts the command directly` (`packages/engine/test/platform/pty.test.ts`) |

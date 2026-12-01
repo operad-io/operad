@@ -68,6 +68,8 @@ export interface PtyOptions {
   readonly table?: ProcessTable | undefined;
   /** The system this terminal is for; a test can ask for the Windows path. */
   readonly platform?: NodeJS.Platform | undefined;
+  /** The Bun version the start gate checks; a test supplies its own. */
+  readonly bunVersion?: string | undefined;
   /** The kernel32 calls a Windows terminal uses; a test supplies a fake. */
   readonly jobKernel?: JobKernel | undefined;
   /** The launcher a Windows terminal starts; a test supplies its own. */
@@ -144,13 +146,15 @@ interface TerminalRuntime {
 }
 
 /**
- * Bun 1.4.3 on macOS can block in a synchronous `wait4` inside `Bun.spawn`
- * when an inline terminal's child writes and exits before the spawn returns:
- * the child cannot finish exiting until its terminal output is drained, and
- * the loop that drains it is the one blocked in `wait4` (oven-sh/bun#45300).
- * The gate starts the program only after the parent has the child and its exit
- * watch; it then `exec`s the program, so its pid, session and terminal stay the
- * same. A program that is not found is left to Bun, so spawn still reports it.
+ * Bun before 1.4.4 on macOS can block in a synchronous `wait4` inside
+ * `Bun.spawn` when an inline terminal's child writes and exits before the spawn
+ * returns: the child cannot finish exiting until its terminal output is
+ * drained, and the loop that drains it is the one blocked in `wait4`
+ * (oven-sh/bun#45300). The gate starts the program only after the parent has the
+ * child and its exit watch; it then `exec`s the program, so its pid, session and
+ * terminal stay the same. A program that is not found is left to Bun, so spawn
+ * still reports it. This gate can be removed once operad requires Bun 1.4.4 or
+ * newer.
  */
 const START_GATE = 'while [ ! -e "$1" ]; do sleep 0.001; done; shift; exec "$@"';
 
@@ -161,6 +165,9 @@ interface StartGate {
 }
 
 function startGateFor(options: PtyOptions): StartGate | undefined {
+  const platform = options.platform ?? process.platform;
+  const bunVersion = options.bunVersion ?? Bun.version;
+  if (platform !== "darwin" || Bun.semver.order(bunVersion, "1.4.4") >= 0) return undefined;
   const path = options.env?.["PATH"] ?? process.env["PATH"] ?? "";
   if (Bun.which(options.argv[0], { PATH: path }) === null) return undefined;
   const directory = mkdtempSync(join(tmpdir(), "operad-pty-start-"));
