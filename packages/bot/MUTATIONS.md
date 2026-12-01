@@ -693,3 +693,6 @@ changes for bots, in the order they were recorded. The root
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0899-M8 | packages/bot/src/schedule.ts | a bot chat's starting text left the docs index out | `the assistant description (ADR 0030 D17) > a chat's first message says where the docs are, which page answers what, and to read before guessing` |
+
+| T-0906-M6 | packages/bot/src/index.ts | every bot's chats were told the folder | `the folder the person started operad in > is not told to another bot's chat` |
+| T-0906-M7 | packages/bot/src/setup-dev.ts | the chat's opening line no longer said what "this folder" is | `the folder the person started operad in > an agent asked about "this folder" starts Setup Dev for that path` |
