@@ -23,6 +23,12 @@
 # when they end.
 # All steps run; the exit code is non-zero when any failed.
 #
+# The run has a temporary directory of its own (TMPDIR, a new ort.XXXXXX under
+# the caller's), which is removed when the script ends, also after a failure or
+# a stop. A test removes what it makes there: when anything is left after the
+# steps, the run names it and fails. Only a SIGKILL of the script leaves the
+# directory behind, as that one entry.
+#
 # Every run ends its output with the ten slowest tests of the run (file, test,
 # seconds; scripts/slowest-tests.ts). That only lists: it never fails the check.
 # A heartbeat line prints every OPERAD_TEST_HEARTBEAT_SECS seconds (default
@@ -97,7 +103,9 @@ if ! [[ "$heartbeat" =~ ^[0-9]+$ ]]; then
   echo "run-tests: OPERAD_TEST_HEARTBEAT_SECS must be a whole number of seconds, not '$heartbeat'" >&2
   exit 2
 fi
-reports=$(mktemp -d)
+reports=$(mktemp -d) || exit 2
+scratch_base=${TMPDIR:-/tmp}
+scratch=$(mktemp -d "${scratch_base%/}/ort.XXXXXX") || { rm -rf "$reports"; exit 2; }
 heartbeat_pid=
 parent=$$
 started=$(date +%s)
@@ -132,8 +140,12 @@ stop_heartbeat() {
 cleanup() {
   stop_heartbeat
   rm -rf "$reports"
+  # A test stopped half way may leave a directory it had made read-only.
+  rm -rf "$scratch" 2>/dev/null || { chmod -R u+rwx "$scratch" 2>/dev/null; rm -rf "$scratch"; }
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 if [ "$heartbeat" != 0 ]; then
   set -m
   (
@@ -172,6 +184,8 @@ step() {
   count=$(sed -n 's/^<testsuites [^>]*tests="\([0-9]*\)".*/\1/p' "$reports/$name.xml" 2>/dev/null | head -n 1)
   tests=$((tests + ${count:-0}))
 }
+# From here on, what a test makes in the temporary directory is in this one.
+export TMPDIR="$scratch"
 if [ ${#heavy[@]} -gt 0 ] && [ "$overlap" = 1 ]; then
   (
     began=$(date +%s)
@@ -203,6 +217,13 @@ if [ ${#heavy[@]} -gt 0 ] && [ "$overlap" = 1 ]; then
 fi
 total=$(($(date +%s) - started))
 bun scripts/slowest-tests.ts "$reports"/*.xml || true
+# Checked after the last bun process of the run, so nothing is still to be made.
+left=$(ls -A "$scratch")
+if [ -n "$left" ]; then
+  code=1
+  echo "run-tests: the tests left $(printf '%s\n' "$left" | wc -l | tr -d ' ') entries in the temporary directory; a test removes what it makes. By name, without the random end:" >&2
+  printf '%s\n' "$left" | sed -E 's/[-.][A-Za-z0-9]{6}$//; s/-[0-9]+$//' | sort | uniq -c | sort -rn >&2
+fi
 if [ $# -eq 0 ]; then
   commit=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)
   result=pass
