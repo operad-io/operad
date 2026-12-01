@@ -352,6 +352,14 @@ Fails in `packages/harness/codex/test/plugin.test.ts`.
 |---|---|---|---|
 | T-0890-M18 | packages/harness/process/src/operad-tools.ts | the tools server was started without what each plugin needs | `a plugin change a bot's chat proposes > the tools server a harness starts names the plugins that are turned on with one` |
 
+## T-0915 — the Windows process layer, part 1
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0915-M1 | packages/harness/process/src/process.ts | `runAgent` did not take the Windows launcher path | `runAgent's Windows branch starts the harness through the launcher and reads its control lines` (`packages/harness/process/test/windows-harness.test.ts`) |
+| T-0915-M2 | packages/harness/process/src/process.ts | a Windows harness program's status above 128 was read as a signal, as a shell line's is | `a Windows harness program keeps its own exit number and names no signal` (`packages/harness/process/test/windows-harness.test.ts`) |
+| T-0915-M3 | packages/harness/process/src/process.ts | a harness launcher that could not join its job said nothing to the run | `a Windows harness run says once when the launcher cannot join its job` (`packages/harness/process/test/windows-harness.test.ts`) |
+
 ## T-0925 — follow-ups of the guide questions in the chat
 
 | id | file | mutation | failing test |

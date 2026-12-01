@@ -757,6 +757,15 @@ changes for bots, in the order they were recorded. The root
 | T-0887-M15 | packages/bot/src/index.ts | `bot telegram-user` was not declared open to agents | `Setup Telegram > every command the guide has the agent call is declared open to agents` (`packages/telegram/test/setup.test.ts`) |
 | T-0887-M21 | packages/bot/src/telegram-user.ts | an account proposal used the English title and heading on a Chinese computer | `a bot proposes allowing a Telegram account > the item and its review use the Chinese words on a Chinese computer` (`packages/bot/test/proposals.test.ts`) |
 
+## T-0915 — the Windows process layer, part 1
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0915-M1 | packages/bot/src/mcp-client.ts | a Windows MCP server was signalled instead of stopped by closing its standard input | `a Windows MCP server starts through the launcher in a job and is stopped by closing its input` |
+| T-0915-M2 | packages/bot/src/mcp-client.ts | a Windows server that ignored its closed input was not ended after the grace | `a Windows MCP server that ignores its closed input is ended after the grace` |
+| T-0915-M3 | packages/bot/src/mcp-client.ts | a Windows MCP server was started directly instead of through the launcher's job | `a Windows MCP server starts through the launcher in a job and is stopped by closing its input` |
+| T-0915-M4 | packages/bot/src/mcp-client.ts | the last kill after the program ended was left out, so the job was not closed | `a Windows MCP server that ignores its closed input is ended after the grace` |
+
 ## T-0925 — follow-ups of the guide questions in the chat
 
 | id | file | mutation | failing test |
