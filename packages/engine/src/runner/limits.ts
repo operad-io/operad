@@ -45,15 +45,71 @@ function outerOf(effectId: string): string {
   return hash < 0 ? effectId : effectId.slice(0, hash);
 }
 
-/** The live entries of one run: places held and places waited for. */
-async function scanRun(
+/** Everything one run's facts have said so far, kept so a later read does only what is new. */
+interface RunScan {
+  lastSeq: number;
+  state: KernelState;
+  found: Map<string, LimitEntry & { released: boolean }>;
+  /** The scan in flight, so two callers never apply the same fact twice. */
+  updating: Promise<void> | undefined;
+}
+
+/** The last scan of each run, by log; a log's facts only grow. */
+const runScans = new WeakMap<LogBackend, Map<string, RunScan>>();
+
+function scanFor(log: LogBackend, runId: string): RunScan {
+  let kept = runScans.get(log);
+  if (kept === undefined) {
+    kept = new Map();
+    runScans.set(log, kept);
+  }
+  const found = kept.get(runId);
+  if (found !== undefined) return found;
+  const created: RunScan = {
+    lastSeq: 0,
+    state: initialState(),
+    found: new Map(),
+    updating: undefined,
+  };
+  kept.set(runId, created);
+  return created;
+}
+
+/** The live entries of one run's kept scan; the places it still holds and waits for. */
+function entriesOf(scan: RunScan): LimitEntry[] {
+  const entries: LimitEntry[] = [];
+  for (const entry of scan.found.values()) {
+    if (entry.released) continue;
+    if (scan.state.effects[outerOf(entry.effectId)] !== "outstanding") continue;
+    entries.push({
+      runId: entry.runId,
+      effectId: entry.effectId,
+      step: entry.step,
+      key: entry.key,
+      concurrent: entry.concurrent,
+      time: entry.time,
+      seq: entry.seq,
+      granted: entry.granted,
+      reported: entry.reported,
+      ...(entry.ahead === undefined ? {} : { ahead: entry.ahead }),
+    });
+  }
+  return entries;
+}
+
+/** Adds the facts after the last scan to one run's kept scan. */
+async function advanceScan(
   log: LogBackend,
   runId: string,
-): Promise<{ readonly entries: LimitEntry[]; readonly lastSeq: number }> {
-  let state: KernelState = initialState();
-  const found = new Map<string, LimitEntry & { released: boolean }>();
-  let lastSeq = 0;
-  for await (const fact of log.read(runId)) {
+  scan: RunScan,
+): Promise<void> {
+  const after = scan.lastSeq;
+  let state = scan.state;
+  const found = new Map(scan.found);
+  let lastSeq = after;
+  for await (const fact of log.read(runId, { after })) {
+    // A backend that ignores `after` must not evolve the same fact twice.
+    if (fact.seq <= after) continue;
     state = evolve(state, fact);
     lastSeq = fact.seq;
     if (
@@ -96,32 +152,60 @@ async function scanRun(
       );
     }
   }
-  const entries: LimitEntry[] = [];
-  for (const entry of found.values()) {
-    if (entry.released) continue;
-    if (state.effects[outerOf(entry.effectId)] !== "outstanding") continue;
-    entries.push({
-      runId: entry.runId,
-      effectId: entry.effectId,
-      step: entry.step,
-      key: entry.key,
-      concurrent: entry.concurrent,
-      time: entry.time,
-      seq: entry.seq,
-      granted: entry.granted,
-      reported: entry.reported,
-      ...(entry.ahead === undefined ? {} : { ahead: entry.ahead }),
-    });
+  scan.state = state;
+  scan.found = found;
+  scan.lastSeq = lastSeq;
+}
+
+/** Adds one run's new facts under its kept scan, waiting for a read already in flight. */
+async function advanceOnce(
+  log: LogBackend,
+  runId: string,
+  scan: RunScan,
+): Promise<void> {
+  while (scan.updating !== undefined) await scan.updating;
+  const work = advanceScan(log, runId, scan);
+  scan.updating = work;
+  try {
+    await work;
+  } finally {
+    if (scan.updating === work) scan.updating = undefined;
   }
-  return { entries, lastSeq };
+}
+
+/** The live entries of one run: places held and places waited for. */
+async function scanRun(
+  log: LogBackend,
+  runId: string,
+  /** The run's last sequence, when the caller already read it. */
+  lastSeq?: number,
+): Promise<{ readonly entries: LimitEntry[]; readonly lastSeq: number }> {
+  const scan = scanFor(log, runId);
+  if (lastSeq === undefined) {
+    // The caller named no target: read whatever is there now, covering a
+    // read that was in flight when this call began.
+    await advanceOnce(log, runId, scan);
+  } else {
+    while (scan.lastSeq < lastSeq) await advanceOnce(log, runId, scan);
+  }
+  return { entries: entriesOf(scan), lastSeq: scan.lastSeq };
 }
 
 /** Every live entry of every active run. */
 export async function scanLimits(log: LogBackend): Promise<LimitEntry[]> {
   const all: LimitEntry[] = [];
-  for (const run of await log.runs({ active: true })) {
+  const runs = await log.runs({ active: true });
+  // A run that is no longer active needs no kept scan.
+  const keptScans = runScans.get(log);
+  if (keptScans !== undefined) {
+    const activeIds = new Set(runs.map((run) => run.runId));
+    for (const runId of keptScans.keys()) {
+      if (!activeIds.has(runId)) keptScans.delete(runId);
+    }
+  }
+  for (const run of runs) {
     try {
-      all.push(...(await scanRun(log, run.runId)).entries);
+      all.push(...(await scanRun(log, run.runId, run.lastSeq)).entries);
     } catch {
       // A run that cannot be read holds nothing; its own runner reports it.
     }
