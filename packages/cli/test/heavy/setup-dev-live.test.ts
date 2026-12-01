@@ -141,8 +141,16 @@ describe("a repository Setup Dev registers in a running serve", () => {
         // Nothing but the confirmation: no `dev:auto`, no `start`.
         await cli(["dev:confirm", plan]);
 
+        // `run`, not `merge`: the passed task waits for the person.
+        // The announce step marks the task waiting before it asks, so the row
+        // can say waiting a moment before the wait reaches the log; its order
+        // keeps the item's actions right from the start. Wait for the item a
+        // person sees, then for the row that follows it.
+        await waitFor("the task to wait for the merge", async () =>
+          (await cli(["pending"])).includes("the task is ready to merge"),
+        );
         let state: string | undefined;
-        await waitFor(`the task to reach the merge, last seen ${state ?? "never"}`, async () => {
+        await waitFor(`the task row to say waiting, last seen ${state ?? "never"}`, async () => {
           const page = JSON.parse(await cli(["list", "task", "--filter", "all", "--json"])) as {
             rows: { id: string; state: string }[];
           };
@@ -151,8 +159,6 @@ describe("a repository Setup Dev registers in a running serve", () => {
         });
         // The same process served from before the proposal to the end.
         expect(serve.exitCode).toBeNull();
-        // `run`, not `merge`: the passed task waits for the person.
-        expect(await cli(["pending"])).toContain("the task is ready to merge");
         expect(await cli(["history", task])).toContain("verify pass");
       } finally {
         serve.kill("SIGTERM");
