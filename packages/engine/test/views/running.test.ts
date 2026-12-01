@@ -641,6 +641,41 @@ describe("a view of an active run reads its history once", () => {
     expect(item?.queued).toBeNull();
   });
 
+  test("a kept scan already past the run list does not add a queue", async () => {
+    seq = new Map();
+    const e = await env();
+    now = 1_000_000;
+    const run = await e.log.startRun("flow", "item:one");
+    now = 1_010_000;
+    await add(e.log, run.runId, [enter("a"), request("a", "a:1")]);
+    const earlier = await e.log.runs({ active: true });
+    now = 1_020_000;
+    await add(e.log, run.runId, [
+      request("b", "b:1"),
+      { kind: "step_queued", payload: { step: "b", effectId: "b:1", key: "k", concurrent: 1 } },
+    ]);
+    let active = await e.log.runs({ active: true });
+    const scanning = new Proxy(e.log, {
+      get(target, key, receiver) {
+        if (key === "runs") {
+          return async (options?: Parameters<LogBackend["runs"]>[0]) =>
+            options?.active === true ? active : target.runs(options);
+        }
+        const value: unknown = Reflect.get(target, key, receiver);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    }) as LogBackend;
+    // Another request, or a grant, scans the run past the earlier list.
+    await scanLimits(scanning);
+
+    active = earlier;
+    const [item] = await listRunning(scanning, () => 1_030_000);
+    expect(item?.step).toBe("a");
+    expect(item?.queued).toBeNull();
+    expect(item?.stepStartedAt).toBe(1_010_000);
+    expect(item?.stepElapsedMs).toBe(20_000);
+  });
+
   test("a queued step and its step time come from one snapshot", async () => {
     seq = new Map();
     const e = await env();

@@ -154,6 +154,20 @@ test("a question newer than the run list is one pending item", async () => {
   expect(items[0]).toMatchObject({ runId: run.runId, waitId: "w", prompt: "Approve?" });
 });
 
+test("a question newer than the scan's target is left out", async () => {
+  const e = await env();
+  const run = await e.log.startRun("flow", "item:one");
+  await add(e.log, run.runId, [
+    { kind: "trigger_received", payload: { at: 1 } },
+  ]);
+  const target = (await e.log.run(run.runId))?.lastSeq;
+  if (target === undefined) throw new Error("the run is gone");
+  await add(e.log, run.runId, [opened_]);
+  // The kept scan is read to the head, past the target it is asked about.
+  expect((await scanAsks(e.log, run.runId)).asks.size).toBe(1);
+  expect((await scanAsks(e.log, run.runId, target)).asks.size).toBe(0);
+});
+
 test("a run that is no longer active keeps no questions", async () => {
   const e = await env();
   const run = await e.log.startRun("flow", "item:one");

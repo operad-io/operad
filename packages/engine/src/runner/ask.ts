@@ -119,6 +119,8 @@ function answerOf(
 interface AskScan {
   lastSeq: number;
   asks: Map<string, AskRecord>;
+  /** The sequence that last decided each question, so a snapshot can cut them. */
+  seqs: Map<string, number>;
   /** The scan in flight, so two callers never apply the same fact twice. */
   updating: Promise<void> | undefined;
 }
@@ -137,6 +139,7 @@ function askScanFor(log: LogBackend, runId: string): AskScan {
   const created: AskScan = {
     lastSeq: 0,
     asks: new Map(),
+    seqs: new Map(),
     updating: undefined,
   };
   kept.set(runId, created);
@@ -151,6 +154,7 @@ async function advanceAsks(
 ): Promise<void> {
   const after = scan.lastSeq;
   const asks = new Map(scan.asks);
+  const seqs = new Map(scan.seqs);
   let lastSeq = after;
   for await (const fact of log.read(runId, { after })) {
     // A backend that ignores `after` must not apply the same fact twice.
@@ -192,20 +196,24 @@ async function advanceAsks(
         status: "open",
         answer: undefined,
       });
+      seqs.set(waitId, fact.seq);
       continue;
     }
     // The first of an answer and a timeout closes the question.
     if (existing === undefined || existing.status !== "open") continue;
     if (fact.kind === "ask_timed_out") {
       asks.set(waitId, { ...existing, status: "timed_out" });
+      seqs.set(waitId, fact.seq);
       continue;
     }
     const answer = answerOf(payload, existing.questions);
     if (answer !== undefined) {
       asks.set(waitId, { ...existing, status: "answered", answer });
+      seqs.set(waitId, fact.seq);
     }
   }
   scan.asks = asks;
+  scan.seqs = seqs;
   scan.lastSeq = lastSeq;
 }
 
@@ -243,7 +251,17 @@ export async function scanAsks(
   } else {
     while (scan.lastSeq < lastSeq) await advanceAskOnce(log, runId, scan);
   }
-  return { asks: scan.asks, lastSeq: scan.lastSeq };
+  // A kept scan may already be past the target. A question records the
+  // sequence that last decided it, so only questions the target covers stand.
+  const asks =
+    lastSeq === undefined
+      ? scan.asks
+      : new Map(
+          [...scan.asks].filter(
+            ([waitId]) => (scan.seqs.get(waitId) ?? 0) <= lastSeq,
+          ),
+        );
+  return { asks, lastSeq: scan.lastSeq };
 }
 
 /** Drops the kept questions of runs that are no longer active. */

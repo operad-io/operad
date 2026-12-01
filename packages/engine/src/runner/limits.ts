@@ -31,6 +31,7 @@ export interface LimitEntry {
   readonly concurrent: number;
   /** When and where `step_queued` was written; this orders each queue. */
   readonly time: number;
+  /** The sequence of `step_queued`; a run list snapshot cuts entries by it. */
   readonly seq: number;
   readonly granted: boolean;
   /** True for a wait a step reports for a place it manages itself; grants skip it. */
@@ -217,9 +218,18 @@ export async function scanLimits(
       if (!activeIds.has(runId)) keptScans.delete(runId);
     }
   }
+  // A kept scan may already be past a caller's run list. A queue entry
+  // records the sequence of its `step_queued`, so the view sees only the
+  // places that existed at the snapshot its run list names.
+  const cut = known !== undefined;
   for (const run of runs) {
     try {
-      all.push(...(await scanRun(log, run.runId, run.lastSeq)).entries);
+      const scanned = await scanRun(log, run.runId, run.lastSeq);
+      all.push(
+        ...(cut
+          ? scanned.entries.filter((entry) => entry.seq <= run.lastSeq)
+          : scanned.entries),
+      );
     } catch {
       // A run that cannot be read holds nothing; its own runner reports it.
     }
