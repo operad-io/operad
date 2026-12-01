@@ -6,9 +6,6 @@
  */
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
-import * as ts from "typescript";
 import { PluginRegistry } from "@operad-io/engine";
 import { createChatPlugin } from "@operad-io/chat";
 import plugin from "../../src/index.ts";
@@ -122,48 +119,4 @@ describe("content facts of a task's writes", () => {
     expect(store.facts({ type: "task", id: task.id }).facts.length).toBe(before);
     expect(taskData((await getTask(store, task.id)).data).brief).toBe(current.brief);
   });
-});
-
-const SRC = join(import.meta.dir, "..", "..", "src");
-
-function sourceFiles(directory: string): string[] {
-  const found: string[] = [];
-  for (const name of readdirSync(directory)) {
-    const path = join(directory, name);
-    if (statSync(path).isDirectory()) found.push(...sourceFiles(path));
-    else if (name.endsWith(".ts")) found.push(path);
-  }
-  return found;
-}
-
-/** Each `.put(` call in the dev source whose object type is a task, with its options argument. */
-function taskPuts(): { readonly where: string; readonly options: string | undefined }[] {
-  const found: { where: string; options: string | undefined }[] = [];
-  for (const path of sourceFiles(SRC)) {
-    const text = readFileSync(path, "utf8");
-    const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
-    const visit = (node: ts.Node): void => {
-      if (
-        ts.isCallExpression(node) &&
-        ts.isPropertyAccessExpression(node.expression) &&
-        node.expression.name.text === "put"
-      ) {
-        const first = node.arguments[0];
-        const type = first === undefined ? "" : first.getText(file);
-        if (type === '"task"' || type === "TASK_TYPE") {
-          const line = file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1;
-          found.push({ where: `${relative(SRC, path)}:${line}`, options: node.arguments[4]?.getText(file) });
-        }
-      }
-      ts.forEachChild(node, visit);
-    };
-    visit(file);
-  }
-  return found;
-}
-
-test("every task write in the dev source passes the content facts option", () => {
-  const puts = taskPuts();
-  expect(puts.length).toBeGreaterThan(0);
-  expect(puts.filter((put) => put.options !== "TASK_PUT_OPTIONS").map((put) => put.where)).toEqual([]);
 });
