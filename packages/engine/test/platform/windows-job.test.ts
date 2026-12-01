@@ -1,4 +1,5 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -7,11 +8,14 @@ import {
   killWindowsTree,
   reapStale,
   reapStep,
+  findGitShell,
   forgetJobTree,
+  ignoreConsoleEvents,
   rememberJobTree,
   runLine,
   shellCandidates,
   startWindowsLine,
+  WINDOWS_NO_JOB_NOTICE,
   trackRoot,
   withStepMarker,
   type JobHandle,
@@ -19,6 +23,11 @@ import {
   type StepMarker,
 } from "../../src/platform/index.ts";
 import type { PluginLogger } from "../../src/plugin/types.ts";
+import {
+  joinBeforeStart,
+  parseLauncherArgs,
+  watchOwner,
+} from "../../src/platform/windows-launcher.ts";
 import {
   alive,
   cleanupTempRoots,
@@ -50,21 +59,27 @@ class FakeKernel implements JobKernel {
   readonly live = new Set<number>();
   readonly taskkills: number[] = [];
   readonly #realProcesses: boolean;
+  readonly #createFails: boolean;
+  readonly calls: string[] = [];
 
-  constructor(options: { readonly realProcesses?: boolean } = {}) {
+  constructor(options: { readonly realProcesses?: boolean; readonly createFails?: boolean } = {}) {
     this.#realProcesses = options.realProcesses === true;
+    this.#createFails = options.createFails === true;
   }
 
   create(name: string): JobHandle {
+    if (this.#createFails) throw new Error("no job");
     this.jobs.set(name, new FakeJob());
     return { name };
   }
 
   open(name: string): JobHandle | undefined {
+    this.calls.push("open");
     return this.jobs.has(name) ? { name } : undefined;
   }
 
   assign(job: JobHandle, pid: number): void {
+    this.calls.push("assign");
     const found = this.jobs.get(job.name);
     if (found === undefined) throw new Error("no job");
     found.members.set(pid, undefined);
@@ -86,6 +101,7 @@ class FakeKernel implements JobKernel {
   }
 
   close(job: JobHandle): void {
+    this.calls.push("close");
     const found = this.jobs.get(job.name);
     if (found !== undefined) found.closed = true;
   }
@@ -132,6 +148,135 @@ function jobFor(kernel: FakeKernel, pid: number, members: readonly number[]): Jo
 const FAKE_LAUNCHER = fileURLToPath(
   new URL("../fixtures/windows-launcher-fake.ts", import.meta.url),
 );
+
+function lineKernel(options: { readonly createFails?: boolean } = {}): FakeKernel {
+  return new FakeKernel({ realProcesses: true, ...options });
+}
+
+describe("a Windows launcher", () => {
+  test("does not read the folder's .env or bunfig.toml", async () => {
+    const root = await tempRoot();
+    const marker = join(root, "preloaded");
+    writeFileSync(join(root, ".env"), "OPERAD_LAUNCHER_LEAK=from-env\n");
+    writeFileSync(join(root, "bunfig.toml"), 'preload = ["./preload.ts"]\n');
+    writeFileSync(
+      join(root, "preload.ts"),
+      `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(marker)}, "yes");\n`,
+    );
+    const outcome = await runLine({
+      line: `printf '%s' "$OPERAD_LAUNCHER_LEAK"`,
+      cwd: root,
+      signal: new AbortController().signal,
+      platform: "win32",
+      jobKernel: lineKernel(),
+      launcherPath: FAKE_LAUNCHER,
+      shell: "/bin/sh",
+      warn: () => undefined,
+    });
+    expect(outcome.exitCode).toBe(0);
+    expect(outcome.tail.join("\n")).not.toContain("from-env");
+    expect(existsSync(marker)).toBe(false);
+  }, 20_000);
+
+  test("reads the fallback argument before the payload", () => {
+    expect(parseLauncherArgs(["job", "line", "9", "fallback", "sh", "echo hi"])).toEqual({
+      name: "job",
+      mode: "line",
+      owner: 9,
+      fallback: true,
+      payload: ["sh", "echo hi"],
+    });
+  });
+
+  test("joins the job before it starts anything, and reports a join failure", () => {
+    const kernel = new FakeKernel();
+    kernel.create("job");
+    const order: string[] = [];
+    joinBeforeStart(
+      kernel,
+      "job",
+      () => order.push("start"),
+      () => order.push("fallback"),
+    );
+    expect(order).toEqual(["start"]);
+    expect(kernel.calls).toEqual(["open", "assign", "close"]);
+
+    const missing = new FakeKernel();
+    const missed: string[] = [];
+    joinBeforeStart(
+      missing,
+      "gone",
+      () => missed.push("start"),
+      () => missed.push("fallback"),
+    );
+    expect(missed).toEqual(["fallback", "start"]);
+  });
+
+  test("watches its owner and ends its own tree when the owner is gone", () => {
+    const kernel = new FakeKernel();
+    kernel.live.add(50);
+    let tick = (): void => {};
+    const killed: number[] = [];
+    const exits: number[] = [];
+    watchOwner(kernel, 50, {
+      setInterval: (handler) => {
+        tick = handler;
+        return 1;
+      },
+      taskkill: (pid) => {
+        killed.push(pid);
+        return true;
+      },
+      exit: (code) => exits.push(code),
+    });
+    tick();
+    expect(killed).toEqual([]);
+    kernel.live.delete(50);
+    tick();
+    expect(killed).toEqual([process.pid]);
+    expect(exits).toEqual([]);
+  });
+
+  test("says once when the job cannot be made, and the fallback ends by pid", async () => {
+    const root = await tempRoot();
+    const kernel = lineKernel({ createFails: true });
+    const warnings: string[] = [];
+    const started = startWindowsLine({
+      line: "true",
+      cwd: root,
+      env: { ...process.env },
+      kernel,
+      launcherPath: FAKE_LAUNCHER,
+      shell: "/bin/sh",
+      warn: (message) => warnings.push(message),
+    });
+    const pid = started.child.pid ?? 0;
+    expect(pid).toBeGreaterThan(0);
+    expect(warnings).toEqual([WINDOWS_NO_JOB_NOTICE]);
+    const exited = new Promise<void>((resolve) => started.child.once("exit", () => resolve()));
+    expect(killWindowsTree(kernel, pid, "SIGKILL")).toBe(true);
+    await exited;
+    expect(kernel.taskkills).toContain(pid);
+  }, 20_000);
+
+  test("says once when the launcher cannot join a job that exists", async () => {
+    const root = await tempRoot();
+    const warnings: string[] = [];
+    const outcome = await runLine({
+      line: "true",
+      cwd: root,
+      env: { FAKE_LAUNCHER_FALLBACK: "1" },
+      signal: new AbortController().signal,
+      platform: "win32",
+      jobKernel: lineKernel(),
+      launcherPath: FAKE_LAUNCHER,
+      shell: "/bin/sh",
+      warn: (message) => warnings.push(message),
+    });
+    expect(outcome.exitCode).toBe(0);
+    expect(warnings).toEqual([WINDOWS_NO_JOB_NOTICE]);
+  }, 20_000);
+});
 
 describe("a Windows tree", () => {
   test("SIGKILL ends its job; every other signal sends nothing and only reports liveness", () => {
@@ -296,6 +441,39 @@ describe("Git for Windows' sh", () => {
       "C:\\Program Files\\Git\\bin\\sh.exe",
     );
   });
+
+  test("is resolved from the installed git, not a bare name on PATH", () => {
+    const sh = "C:\\Program Files\\Git\\bin\\sh.exe";
+    const found = findGitShell({
+      platform: "win32",
+      env: { PATH: "C:\\bin", ProgramFiles: "C:\\Program Files" },
+      which: (command) => (command === "git" ? "C:\\Program Files\\Git\\cmd\\git.exe" : null),
+      exists: (path) => path === sh,
+      run: () => ({ code: 1, out: "" }),
+    });
+    expect(found).toBe(sh);
+  });
+});
+
+describe("the console control handler", () => {
+  test("is threadsafe, because Windows calls it off the JS thread", () => {
+    let threadsafe: boolean | undefined;
+    let added = 0;
+    ignoreConsoleEvents({
+      symbols: {
+        SetConsoleCtrlHandler: () => {
+          added += 1;
+          return 1;
+        },
+      },
+      makeHandler: (_callback, definition) => {
+        threadsafe = definition.threadsafe;
+        return { ptr: 7, close: () => undefined };
+      },
+    });
+    expect(threadsafe).toBe(true);
+    expect(added).toBe(1);
+  });
 });
 
 const windowsOnly = describe.skipIf(process.platform !== "win32");
@@ -307,7 +485,7 @@ windowsOnly("on Windows", () => {
     const root = await tempRoot();
     const pidFile = join(root, "sleep.pid");
     const outcome = await runLine({
-      line: `(sleep 60 >/dev/null 2>&1 & echo $! > '${slash(pidFile)}')`,
+      line: `(sleep 60 >/dev/null 2>&1 & cat /proc/$!/winpid > '${slash(pidFile)}')`,
       cwd: root,
       signal: new AbortController().signal,
     });
@@ -323,7 +501,7 @@ windowsOnly("on Windows", () => {
     let startedPid = 0;
     withStepMarker(step, () => {
       const started = startWindowsLine({
-        line: `(sleep 60 >/dev/null 2>&1 & echo $! > '${slash(pidFile)}')`,
+        line: `(sleep 60 >/dev/null 2>&1 & cat /proc/$!/winpid > '${slash(pidFile)}')`,
         cwd: root,
         env: { ...process.env },
       });

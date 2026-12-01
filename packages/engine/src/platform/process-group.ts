@@ -15,7 +15,7 @@ import { messageOf } from "../plugin/errors.ts";
 import type { PluginLogger } from "../plugin/types.ts";
 import { markerEnv, trackRoot } from "./step-reap.ts";
 import { killWindowsTree, realJobKernel, type JobKernel } from "./job-object.ts";
-import { startWindowsLine } from "./windows-run.ts";
+import { startWindowsLine, WINDOWS_NO_JOB_NOTICE } from "./windows-run.ts";
 
 /** How long a group gets to end after SIGTERM before SIGKILL. */
 export const KILL_GRACE_MS = 500;
@@ -112,6 +112,8 @@ export interface LineRunOptions {
   readonly launcherPath?: string | undefined;
   /** The Git for Windows `sh` a Windows line runs with; found when not given. */
   readonly shell?: string | undefined;
+  /** Where a warning goes when Windows cannot make the tree's job. */
+  readonly warn?: ((message: string) => void) | undefined;
 }
 
 export interface LineOutcome {
@@ -300,7 +302,9 @@ export class ControlReader {
     while (index >= 0) {
       const line = this.buffer.slice(0, index);
       this.buffer = this.buffer.slice(index + 1);
-      if (line === "ready" || endStatus(line) !== undefined) this.deliver(line);
+      if (line === "ready" || line === "fallback" || endStatus(line) !== undefined) {
+        this.deliver(line);
+      }
       index = this.buffer.indexOf("\n");
     }
   }
@@ -480,6 +484,7 @@ export async function runLine(options: LineRunOptions): Promise<LineOutcome> {
 
   const clock = options.clock ?? systemClock;
   const platform = options.platform ?? process.platform;
+  const warn = options.warn ?? ((message: string): void => console.error(message));
   const windowsKill =
     platform === "win32"
       ? (pid: number, signal: NodeJS.Signals | 0): boolean =>
@@ -514,6 +519,7 @@ export async function runLine(options: LineRunOptions): Promise<LineOutcome> {
         kernel: options.jobKernel,
         launcherPath: options.launcherPath,
         shell: options.shell,
+        warn,
       });
       child = started.child;
     }
@@ -607,11 +613,18 @@ export async function runLine(options: LineRunOptions): Promise<LineOutcome> {
   };
   options.signal.addEventListener("abort", onAbort, { once: true });
 
+  const startupControl = (async (): Promise<Startup> => {
+    for (;;) {
+      const line = await nextControl();
+      if (line === "fallback") {
+        warn(WINDOWS_NO_JOB_NOTICE);
+        continue;
+      }
+      return line === "ready" ? { kind: "ready" } : { kind: "closed" };
+    }
+  })();
   const startup = await Promise.race<Startup>([
-    nextControl().then(
-      (line): Startup =>
-        line === "ready" ? { kind: "ready" } : { kind: "closed" },
-    ),
+    startupControl,
     failed.then((message): Startup => ({ kind: "error", message })),
     exited.then((exit): Startup => ({ kind: "exit", exit })),
   ]);
@@ -668,7 +681,13 @@ export async function runLine(options: LineRunOptions): Promise<LineOutcome> {
   // One read serves the race and, if the shell's exit wins it, the look for
   // the record afterwards: a second read would queue behind this one and miss
   // the line it takes.
-  const endRead = nextControl();
+  const endRead = (async (): Promise<string | null> => {
+    for (;;) {
+      const line = await nextControl();
+      if (line !== "fallback") return line;
+      warn(WINDOWS_NO_JOB_NOTICE);
+    }
+  })();
   const ended = await Promise.race<Ended>([
     endRead.then((line): Ended => {
       const status = endStatus(line);

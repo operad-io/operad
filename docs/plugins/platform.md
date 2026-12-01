@@ -58,12 +58,15 @@ On Windows a process group cannot be ended as one, so the platform gives each co
 | `realJobKernel()` | function | The kernel32 binding, loaded on first use; a test passes a fake `JobKernel` instead |
 | `startWindowsLine(options)` | function | Starts one shell line through the launcher in a job of its own |
 | `startWindowsHarness(options)` | function | Starts one harness program through the launcher in a job of its own, with its stderr in a file |
+| `startWindowsProgram(options)` | function | Starts a program whose stdin, stdout and stderr the caller owns, as an MCP server's, through the launcher in a job |
+| `LAUNCHER_FLAGS` | string array | Bun's `--no-env-file` and `--config=<dev null>`, so a launcher reads no `.env` or `bunfig.toml` of its folder |
+| `WINDOWS_NO_JOB_NOTICE` | string | What a run says once when Windows could not make its job and `taskkill` is the fallback |
 | `findGitShell(host?)` | function | The `sh.exe` of the installed Git for Windows, or `undefined` |
 | `shellCandidates(git)` | function | Where `sh.exe` may sit for a `git.exe` |
 | `WINDOWS_LAUNCHER` | string | The path of the Bun launcher that joins the job before it starts anything |
 | `launcherExists(path?)` | function | Whether the launcher file exists |
 | `newJobName()` | function | A random `Global\operad-<token>` job name |
-| `ignoreConsoleEvents()` | function | Makes a launcher ignore the console's interrupt, break and close events |
+| `ignoreConsoleEvents()` | function | Makes a launcher ignore the console's interrupt, break and close events with a threadsafe handler |
 | `rememberJobTree(tree)` | function | Remembers a tree by its launcher pid for `killProcessGroup` and the step sweep |
 | `jobTreeOf(pid)` | function | The tree this process started, or `undefined` |
 | `forgetJobTree(pid)` | function | Forgets a tree that was ended or that died with its owner |
@@ -77,6 +80,11 @@ On Windows a process group cannot be ended as one, so the platform gives each co
 | `WindowsTree` | type | A started launcher child, its job name and its job |
 | `WindowsLineOptions` | type | The line, directory, environment, kernel, launcher and Git `sh` of a Windows line |
 | `WindowsHarnessOptions` | type | The program, arguments, error file, directory, environment, kernel and launcher of a Windows harness run |
+| `WindowsProgramOptions` | type | The program, arguments, directory, environment, kernel and launcher of a Windows program whose stdio the caller owns |
+| `ConsoleControlSymbols` | type | The one kernel32 call that adds a console control handler |
+| `ConsoleHandler` | type | A console handler's pointer and its `close()` |
+| `ConsoleCallbackDefinition` | type | The arguments, return type and thread safety of the console callback |
+| `IgnoreConsoleOptions` | type | The symbols and handler factory a test injects into `ignoreConsoleEvents` |
 
 ## Pseudo terminals
 

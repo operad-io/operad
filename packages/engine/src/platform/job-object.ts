@@ -258,20 +258,44 @@ export function realJobKernel(): JobKernel {
 /**
  * Makes the launcher ignore the console's interrupt, break and close events:
  * the program on that console should see them, not the process that started it.
+ * Windows calls the handler on a thread of its own, so the callback must be
+ * `threadsafe`; a callback bound to the JS thread may crash the launcher.
  */
-export function ignoreConsoleEvents(): void {
-  const symbols = loadSymbols();
+export interface ConsoleControlSymbols {
+  SetConsoleCtrlHandler(handler: unknown, add: number): number;
+}
+
+export interface ConsoleHandler {
+  readonly ptr: unknown;
+  close(): void;
+}
+
+export type ConsoleCallbackDefinition = ConstructorParameters<typeof JSCallback>[1];
+
+export interface IgnoreConsoleOptions {
+  readonly symbols?: ConsoleControlSymbols | undefined;
+  readonly makeHandler?:
+    | ((callback: (event: number) => boolean, definition: ConsoleCallbackDefinition) => ConsoleHandler)
+    | undefined;
+}
+
+export function ignoreConsoleEvents(options: IgnoreConsoleOptions = {}): void {
+  const symbols = options.symbols ?? loadSymbols();
+  const make =
+    options.makeHandler ??
+    ((callback, definition) => new JSCallback(callback, definition));
   // The handler stays for the life of this process; a launcher is short-lived
   // and the callback must not be collected while Windows may call it.
-  const handler = new JSCallback((): boolean => true, {
+  const handler = make((): boolean => true, {
     args: [FFIType.u32],
     returns: FFIType.i32,
+    threadsafe: true,
   });
   pendingConsoleHandlers.push(handler);
   symbols.SetConsoleCtrlHandler(handler.ptr, 1);
 }
 
-const pendingConsoleHandlers: Array<{ close(): void }> = [];
+const pendingConsoleHandlers: ConsoleHandler[] = [];
 
 /** A name no other tree shares: another process of this user may open it. */
 export function newJobName(): string {

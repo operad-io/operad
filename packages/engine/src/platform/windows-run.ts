@@ -13,6 +13,7 @@
 
 import { spawn, type ChildProcess, type StdioOptions } from "node:child_process";
 import { existsSync } from "node:fs";
+import { devNull } from "node:os";
 import { win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -32,6 +33,13 @@ import {
 export const WINDOWS_LAUNCHER = fileURLToPath(
   new URL("./windows-launcher.ts", import.meta.url),
 );
+
+/** Bun flags that keep the launcher from reading the folder's `.env` or `bunfig.toml`. */
+export const LAUNCHER_FLAGS: readonly string[] = ["--no-env-file", `--config=${devNull}`];
+
+/** ADR 0041 D12: what a run with no job says once, because processes may be left. */
+export const WINDOWS_NO_JOB_NOTICE =
+  "the Windows job could not be made; processes it started may be left running";
 
 /**
  * Where `sh.exe` may be for a `git.exe`: in the installation's `bin`.
@@ -68,10 +76,12 @@ interface LauncherOptions {
   readonly payload: readonly string[];
   readonly kernel?: JobKernel | undefined;
   readonly launcherPath?: string | undefined;
+  readonly warn?: ((message: string) => void) | undefined;
 }
 
 function startLauncher(options: LauncherOptions): WindowsTree {
   const kernel = options.kernel ?? realJobKernel();
+  const warn = options.warn ?? ((message: string): void => console.error(message));
   const name = newJobName();
   let job: JobHandle | undefined;
   try {
@@ -80,8 +90,10 @@ function startLauncher(options: LauncherOptions): WindowsTree {
     // ADR 0041 D12: without a job the launcher still runs, and the owner ends
     // its tree with taskkill while the launcher lives.
     job = undefined;
+    warn(WINDOWS_NO_JOB_NOTICE);
   }
   const args = [
+    ...LAUNCHER_FLAGS,
     options.launcherPath ?? WINDOWS_LAUNCHER,
     job === undefined ? "" : name,
     options.mode,
@@ -117,6 +129,7 @@ export interface WindowsLineOptions {
   readonly launcherPath?: string | undefined;
   /** The Git for Windows `sh`; found when not given. */
   readonly shell?: string | undefined;
+  readonly warn?: ((message: string) => void) | undefined;
 }
 
 /** Starts one shell line in a job of its own, with its control lines on stderr. */
@@ -131,6 +144,7 @@ export function startWindowsLine(options: WindowsLineOptions): WindowsTree {
     payload: [shell, options.line],
     kernel: options.kernel,
     launcherPath: options.launcherPath,
+    warn: options.warn,
   });
 }
 
@@ -142,6 +156,7 @@ export interface WindowsHarnessOptions {
   readonly env: NodeJS.ProcessEnv;
   readonly kernel?: JobKernel | undefined;
   readonly launcherPath?: string | undefined;
+  readonly warn?: ((message: string) => void) | undefined;
 }
 
 /** Starts one harness program in a job of its own, with its stderr in a file. */
@@ -154,6 +169,31 @@ export function startWindowsHarness(options: WindowsHarnessOptions): WindowsTree
     payload: [options.errorPath, options.program, ...options.args],
     kernel: options.kernel,
     launcherPath: options.launcherPath,
+    warn: options.warn,
+  });
+}
+
+export interface WindowsProgramOptions {
+  readonly program: string;
+  readonly args: readonly string[];
+  readonly cwd: string;
+  readonly env: NodeJS.ProcessEnv;
+  readonly kernel?: JobKernel | undefined;
+  readonly launcherPath?: string | undefined;
+  readonly warn?: ((message: string) => void) | undefined;
+}
+
+/** Starts a program whose stdin, stdout and stderr the caller owns, as an MCP server's. */
+export function startWindowsProgram(options: WindowsProgramOptions): WindowsTree {
+  return startLauncher({
+    mode: "plain",
+    cwd: options.cwd,
+    env: options.env,
+    stdio: ["pipe", "pipe", "pipe"],
+    payload: [options.program, ...options.args],
+    kernel: options.kernel,
+    launcherPath: options.launcherPath,
+    warn: options.warn,
   });
 }
 

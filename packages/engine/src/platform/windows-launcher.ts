@@ -6,7 +6,8 @@
  * that owns its own output it writes nothing of its own and exits with it.
  *
  * It is a Bun program of the platform module and is started by `windows-run.ts`;
- * nothing imports it for its side effects.
+ * the parts that decide what to do are exported so a test can check the order
+ * without kernel32.
  */
 
 import { spawn, type ChildProcess } from "node:child_process";
@@ -17,6 +18,29 @@ import {
   realJobKernel,
   type JobKernel,
 } from "./job-object.ts";
+
+export interface LauncherArgs {
+  readonly name: string;
+  readonly mode: string;
+  readonly owner: number;
+  /** True when the launcher was started after the job could not be made. */
+  readonly fallback: boolean;
+  readonly payload: readonly string[];
+}
+
+/** Reads the arguments `windows-run.ts` gives the launcher. */
+export function parseLauncherArgs(argv: readonly string[]): LauncherArgs {
+  const [name = "", mode = "line", ownerText = "0"] = argv;
+  const rest = argv.slice(3);
+  const fallback = rest[0] === "fallback";
+  return {
+    name,
+    mode,
+    owner: Number(ownerText),
+    fallback,
+    payload: fallback ? rest.slice(1) : rest,
+  };
+}
 
 function signalNumber(signal: NodeJS.Signals | null): number {
   if (signal === null) return 1;
@@ -31,21 +55,38 @@ function stay(): void {
   setInterval(() => undefined, 60_000);
 }
 
-function watchOwner(kernel: JobKernel, owner: number): void {
-  if (owner <= 0) return;
-  setInterval(() => {
-    if (kernel.isProcessLive(owner)) return;
-    if (!kernel.taskkillTree(process.pid)) process.exit(1);
-  }, 1_000);
+export interface OwnerWatchOptions {
+  readonly taskkill?: ((pid: number) => boolean) | undefined;
+  readonly exit?: ((code: number) => void) | undefined;
+  readonly everyMs?: number | undefined;
+  readonly setInterval?: ((handler: () => void, ms: number) => unknown) | undefined;
 }
 
-function joinJob(kernel: JobKernel, name: string): boolean {
+/** Ends the launcher's tree when its owner is gone; returns the timer, if one set. */
+export function watchOwner(
+  kernel: JobKernel,
+  owner: number,
+  options: OwnerWatchOptions = {},
+): unknown {
+  if (owner <= 0) return undefined;
+  const taskkill = options.taskkill ?? ((pid: number): boolean => kernel.taskkillTree(pid));
+  const exit = options.exit ?? ((code: number): void => process.exit(code));
+  const everyMs = options.everyMs ?? 1_000;
+  const schedule = options.setInterval ?? ((handler, ms) => setInterval(handler, ms));
+  return schedule(() => {
+    if (kernel.isProcessLive(owner)) return;
+    if (!taskkill(process.pid)) exit(1);
+  }, everyMs);
+}
+
+/** Opens the named job, puts this process in it and closes this side's handle. */
+export function joinJob(kernel: JobKernel, name: string, pid: number = process.pid): boolean {
   if (name === "") return false;
   try {
     const job = kernel.open(name);
     if (job === undefined) return false;
     try {
-      kernel.assign(job, process.pid);
+      kernel.assign(job, pid);
     } finally {
       kernel.close(job);
     }
@@ -55,26 +96,25 @@ function joinJob(kernel: JobKernel, name: string): boolean {
   }
 }
 
-function main(): void {
-  const [name = "", mode = "line", ownerText = "0"] = process.argv.slice(2);
-  let payload = process.argv.slice(5);
-  if (payload[0] === "fallback") payload = payload.slice(1);
-  const owner = Number(ownerText);
-  const kernel = realJobKernel();
-  ignoreConsoleEvents();
-  const joined = joinJob(kernel, name);
-  // Even without a job the program runs (ADR 0041 D12). The owner still ends
-  // the launcher by its pid, and the launcher ends itself when the owner is gone.
-  if (!joined) watchOwner(kernel, owner);
+/**
+ * Joins the job before `start` runs. A launcher that cannot join runs the
+ * program anyway, but tells the owner and watches the owner itself (D12).
+ */
+export function joinBeforeStart(
+  kernel: JobKernel,
+  name: string,
+  start: () => void,
+  fallback: () => void,
+): void {
+  if (!joinJob(kernel, name)) fallback();
+  start();
+}
 
-  const writeControl = (line: string): void => {
-    process.stderr.write(`${line}\n`);
-  };
-
-  if (mode === "plain") {
-    const [program, ...args] = payload;
+function run(args: LauncherArgs, writeControl: (line: string) => void): void {
+  if (args.mode === "plain") {
+    const [program, ...rest] = args.payload;
     if (program === undefined) throw new Error("the launcher has no program");
-    const child = spawn(program, args, {
+    const child = spawn(program, rest, {
       stdio: ["inherit", "inherit", "inherit"],
       windowsHide: true,
     });
@@ -83,8 +123,8 @@ function main(): void {
     return;
   }
 
-  if (mode === "line") {
-    const [shell, line] = payload;
+  if (args.mode === "line") {
+    const [shell, line] = args.payload;
     if (shell === undefined || line === undefined) throw new Error("the launcher has no line");
     writeControl("ready");
     const child = spawn(shell, ["-c", line], {
@@ -104,7 +144,7 @@ function main(): void {
     return;
   }
 
-  const [errorPath, program, ...args] = payload;
+  const [errorPath, program, ...rest] = args.payload;
   if (errorPath === undefined || program === undefined) {
     throw new Error("the launcher has no harness program");
   }
@@ -112,7 +152,7 @@ function main(): void {
   const errorFile = openSync(errorPath, "w");
   let child: ChildProcess;
   try {
-    child = spawn(program, args, {
+    child = spawn(program, rest, {
       stdio: ["inherit", "inherit", errorFile],
       windowsHide: true,
     });
@@ -127,6 +167,26 @@ function main(): void {
     writeControl("end 127");
     stay();
   });
+}
+
+function main(): void {
+  const args = parseLauncherArgs(process.argv.slice(2));
+  const kernel = realJobKernel();
+  ignoreConsoleEvents();
+  const writeControl = (line: string): void => {
+    process.stderr.write(`${line}\n`);
+  };
+  joinBeforeStart(
+    kernel,
+    args.name,
+    () => run(args, writeControl),
+    () => {
+      // The owner already knows when it could not make the job; only a join
+      // failure of a job that exists is news to it.
+      if (args.name !== "") writeControl("fallback");
+      watchOwner(kernel, args.owner);
+    },
+  );
 }
 
 if (import.meta.main) main();
