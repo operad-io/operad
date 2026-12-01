@@ -73,9 +73,11 @@ describe("the hold fixture", () => {
     fifo(goOn);
     // The hold opens the release fifo, says ready, then waits for `goOn` before
     // it starts reading. The release is therefore written while the shell is
-    // not yet reading, as it can be when the machine is loaded.
+    // not yet reading, as it can be when the machine is loaded. `goOn` is
+    // opened here too, before ready, so its line also has a reader when it is
+    // written.
     const child = start(
-      `${holdUntilReleased(path, process.pid, HOLD_LIFETIME_SECS, `echo ready; read -r _ < '${goOn}'`)}; echo done > '${done}'`,
+      `${holdUntilReleased(path, process.pid, HOLD_LIFETIME_SECS, `exec 4<>'${goOn}'; echo ready; read -r _ <&4`)}; echo done > '${done}'`,
     );
     try {
       await ready(child);
