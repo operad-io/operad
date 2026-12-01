@@ -12,14 +12,16 @@ import { messageOf, readVersionText } from "@operad-io/engine";
 import {
   findOnPath,
   findProgram,
+  isCommandPath,
   isDesktopWrapper,
+  type CommandHost,
   type CommandProgram,
   type PathProgram,
 } from "@operad-io/engine/platform";
 import { shellWord, strictVersionCompare } from "@operad-io/harness-process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { devNull } from "node:os";
-import { dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { dirname, join, posix, resolve, sep, win32 } from "node:path";
 import { pathToFileURL } from "node:url";
 import { isRecord } from "@operad-io/engine";
 
@@ -81,6 +83,12 @@ export interface FindPiOptions {
    * operad installed into the home's plugin project is used (ADR 0023 D9).
    */
   readonly home?: string | undefined;
+  /** The system the lookup is for; a test can ask for the Windows path. */
+  readonly platform?: NodeJS.Platform | undefined;
+  /** The file system a lookup reads; a test supplies its own. */
+  readonly commandHost?: CommandHost | undefined;
+  /** How the real path is resolved; a test supplies its own. */
+  readonly realpath?: ((path: string) => string) | undefined;
 }
 
 function readJson(path: string): Record<string, unknown> | undefined {
@@ -97,9 +105,14 @@ function readJson(path: string): Record<string, unknown> | undefined {
  * not a wrapper of the desktop app's.
  */
 function locate(command: string, options: FindPiOptions): PathProgram | undefined {
-  if (command.includes("/") || command.includes(sep)) {
-    const path = isAbsolute(command) ? command : resolve(options.cwd ?? process.cwd(), command);
-    return existsSync(path) ? { path, pastWrapper: false } : undefined;
+  const platform = options.platform ?? process.platform;
+  if (isCommandPath(command, platform)) {
+    const paths = platform === "win32" ? win32 : posix;
+    const path = paths.isAbsolute(command)
+      ? command
+      : paths.resolve(options.cwd ?? process.cwd(), command);
+    const exists = options.commandHost?.exists ?? existsSync;
+    return exists(path) ? { path, pastWrapper: false } : undefined;
   }
   return findOnPath(command, options.path ?? process.env.PATH ?? "", options.cwd);
 }
@@ -112,9 +125,10 @@ function runAs(command: string, located: PathProgram): string {
 /** The real program behind a located command; a Windows npm shim names a script entry. */
 function programOfLocated(located: PathProgram, options: FindPiOptions): CommandProgram | undefined {
   return findProgram(located.path, {
-    platform: process.platform,
+    platform: options.platform ?? process.platform,
     path: options.path ?? process.env.PATH ?? "",
     cwd: options.cwd ?? process.cwd(),
+    ...(options.commandHost === undefined ? {} : { host: options.commandHost }),
   });
 }
 
@@ -280,7 +294,7 @@ export function findPi(command: string = DEFAULT_PI_COMMAND, options: FindPiOpti
   const realPath = program?.path ?? located.path;
   let real: string;
   try {
-    real = realpathSync(realPath);
+    real = (options.realpath ?? realpathSync)(realPath);
   } catch (error) {
     throw new PiInstallError(`${realPath}: ${messageOf(error)}`);
   }

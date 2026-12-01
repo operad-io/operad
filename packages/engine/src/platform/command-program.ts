@@ -141,8 +141,10 @@ export function programBehindShim(shim: string, host: CommandHost): CommandProgr
   if (text === undefined) return undefined;
   const parsed = parseShimProgram(text, pathsOf(host.platform).dirname(shim));
   if (parsed === undefined || !host.exists(parsed.path)) return undefined;
-  if (hasExtension(parsed.path, SCRIPT, host.platform) && parsed.argv.length === 1) {
-    return { path: parsed.path, argv: [host.scriptRunner, parsed.path] };
+  if (hasExtension(parsed.path, SCRIPT, host.platform)) {
+    const named = parsed.argv.length > 1 ? parsed.argv[0] : undefined;
+    const interpreter = named !== undefined && host.exists(named) ? named : host.scriptRunner;
+    return { path: parsed.path, argv: [interpreter, parsed.path] };
   }
   return parsed;
 }

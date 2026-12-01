@@ -120,6 +120,35 @@ describe("finding a command", () => {
     });
   });
 
+  test("a shim's node.exe is used only when that file exists", () => {
+    const shim = "C:\\bin\\agent.cmd";
+    const script = "C:\\bin\\node_modules\\agent\\cli.js";
+    const text = [
+      "@ECHO off",
+      "SETLOCAL",
+      'SET "dp0=%~dp0"',
+      'IF EXIST "%dp0%\\node.exe" (',
+      '  SET "_prog=%dp0%\\node.exe"',
+      ") ELSE (",
+      '  SET "_prog=node"',
+      ")",
+      'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\agent\\cli.js" %*',
+    ].join("\r\n");
+    const found = findProgram("agent", {
+      host: host({
+        platform: "win32",
+        path: "C:\\bin",
+        files: [shim, script],
+        text: { [shim]: text },
+        env: { PATHEXT: ".COM;.EXE;.BAT;.CMD" },
+      }),
+    });
+    expect(found).toEqual({
+      path: script,
+      argv: ["C:\\bun\\bun.exe", script],
+    });
+  });
+
   test("a .cmd shim to a native program is followed to that program", () => {
     const shim = "C:\\bin\\tool.cmd";
     const program = "C:\\Program Files\\Tool\\tool.exe";

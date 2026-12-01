@@ -1930,3 +1930,9 @@ resume window`. Rows are append-only, so the old lines stay as history.
 |---|---|---|---|
 | T-0916-M15 | packages/engine/src/platform/command-program.ts | a shim that names an interpreter and a script chose the native interpreter first, starting it without the script | `finding a command > a shim's text resolves a script entry with the interpreter before it` (`packages/engine/test/platform/command-program.test.ts`) |
 
+## T-0916 — rework 5: a shim's interpreter must exist
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0916-M16 | packages/engine/src/platform/command-program.ts | a shim's `%dp0%\node.exe` interpreter was used without checking that the file exists, so a standard npm shim started a missing node | `finding a command > a shim's node.exe is used only when that file exists` (`packages/engine/test/platform/command-program.test.ts`) |
+

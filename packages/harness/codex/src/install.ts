@@ -10,7 +10,7 @@
 import { closeSync, openSync, readSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { HarnessModelCapability, HarnessModelInfo, HarnessModels } from "@operad-io/engine";
-import { findProgram } from "@operad-io/engine/platform";
+import { findProgram, type CommandHost } from "@operad-io/engine/platform";
 import { versionAtLeast } from "@operad-io/harness-process";
 
 export { versionAtLeast };
@@ -60,29 +60,41 @@ export class CodexNotReadyError extends CodexInstallError {
   }
 }
 
+/** What a lookup reads; a test can inject the Windows file system and platform. */
+export interface CodexLookupOptions {
+  readonly platform?: NodeJS.Platform | undefined;
+  readonly cwd?: string | undefined;
+  readonly commandHost?: CommandHost | undefined;
+  readonly realpath?: ((path: string) => string) | undefined;
+}
+
 /**
  * The command that starts the user's app-server when the `command` setting is
  * unset: the `codex` of PATH with `app-server`. Codex's script has a
  * `#!/usr/bin/env node` shebang, which finds a node only in a shell that set
  * one up (fnm), so a script is run by the `bun` of PATH, or by this bun.
  */
-export function defaultCommand(path: string | undefined = process.env.PATH): readonly string[] {
+export function defaultCommand(
+  path: string | undefined = process.env.PATH,
+  options: CodexLookupOptions = {},
+): readonly string[] {
   const key = path ?? "";
   const bun = Bun.which("bun", { PATH: key }) ?? process.execPath;
   // Look codex up on every read: under fnm an upgrade moves it into a new node
   // version directory, so a path remembered for the process would outlive it.
   const found = findProgram("codex", {
-    platform: process.platform,
+    platform: options.platform ?? process.platform,
     path: key,
-    cwd: process.cwd(),
+    cwd: options.cwd ?? process.cwd(),
     scriptRunner: bun,
+    ...(options.commandHost === undefined ? {} : { host: options.commandHost }),
   });
   if (found === undefined) {
     throw new CodexInstallError(
       "no `codex` was found on PATH; install Codex (https://developers.openai.com/codex) or set the command setting",
     );
   }
-  const real = realpathSync(found.path);
+  const real = (options.realpath ?? realpathSync)(found.path);
   if (found.argv.length > 1) {
     return [...found.argv.map((word) => (word === found.path ? real : word)), "app-server"];
   }
@@ -148,15 +160,20 @@ export function codexFileHead(path: string): string {
 }
 
 /** The Codex command: its script run by bun when its shebang names node. */
-export function codexCommand(bun: string, path: string | undefined = process.env.PATH): readonly string[] | undefined {
+export function codexCommand(
+  bun: string,
+  path: string | undefined = process.env.PATH,
+  options: CodexLookupOptions = {},
+): readonly string[] | undefined {
   const found = findProgram("codex", {
-    platform: process.platform,
+    platform: options.platform ?? process.platform,
     path: path ?? "",
-    cwd: process.cwd(),
+    cwd: options.cwd ?? process.cwd(),
     scriptRunner: bun,
+    ...(options.commandHost === undefined ? {} : { host: options.commandHost }),
   });
   if (found === undefined) return undefined;
-  const real = realpathSync(found.path);
+  const real = (options.realpath ?? realpathSync)(found.path);
   if (found.argv.length > 1) {
     return found.argv.map((word) => (word === found.path ? real : word));
   }

@@ -264,3 +264,11 @@ recorded. The root [MUTATIONS.md](../../../MUTATIONS.md) explains the format and
 |---|---|---|---|
 | T-0873-M4 | packages/harness/codex/skills/setup/SKILL.md | the guide no longer checked again after Done | `how a setup guide talks to the person > harness/codex/skills/setup/SKILL.md offers Done and rechecks` |
 | T-0873-M7 | packages/harness/codex/skills/setup/SKILL.md | the guide sent the person to operad's settings for the command setting | `how a setup guide talks to the person > harness/codex/skills/setup/SKILL.md has the person change the command setting in the file` |
+
+## T-0916 — the Windows process layer, part 2: codex's npm shim
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0916-M18 | packages/harness/codex/src/install.ts | the app-server lookup ignored the injected Windows file system and platform, so an npm `.cmd` shim was not followed | `the command that starts codex app-server > an npm .cmd shim is followed with an injected Windows lookup` (`packages/harness/codex/test/install.test.ts`) |
+| T-0916-M19 | packages/harness/codex/src/install.ts | the sign-in and probe lookup ignored the injected Windows file system and platform, so it returned no script entry for an npm `.cmd` shim | `the command that starts codex app-server > an npm .cmd shim is followed with an injected Windows lookup` (`packages/harness/codex/test/install.test.ts`) |
+

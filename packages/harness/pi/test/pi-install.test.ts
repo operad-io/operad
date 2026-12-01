@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
-import { delimiter, dirname, join } from "node:path";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { delimiter, dirname, join, win32 } from "node:path";
 import { PluginRegistry, MemoryPluginStore } from "@operad-io/engine";
 import { createPiHarnessPlugin } from "../src/index.ts";
 import {
@@ -15,6 +15,7 @@ import {
   loadPi,
   piPresent,
   signInCommandFor,
+  unfoundCommand,
 } from "../src/pi-install.ts";
 import { cleanupTempRoots, tempRoot } from "../../process/test/support.ts";
 
@@ -215,6 +216,63 @@ describe("the desktop app's pi wrapper on PATH", () => {
     expect(signInCommandFor(undefined, "pi", { path: user.bin })).toBe("pi");
     expect(await typedByPlugin(user.bin, join(root, "home"))).toBeUndefined();
   });
+});
+
+test("an npm .cmd shim is followed with an injected Windows lookup", async () => {
+  const root = await fresh();
+  const npm = join(root, "npm");
+  const dir = join(npm, "node_modules", "@earendil-works", "pi-coding-agent");
+  mkdirSync(join(dir, "dist", "bundle"), { recursive: true });
+  writeFileSync(
+    join(dir, "package.json"),
+    JSON.stringify({
+      name: PI_PACKAGE,
+      version: PI_VERSION,
+      exports: { ".": { import: "./dist/index.js" } },
+      bin: { pi: "dist/bundle/cli.js" },
+    }),
+  );
+  writeFileSync(join(dir, "dist", "index.js"), 'export const marker = "shim-pi";\n');
+  const script = join(dir, "dist", "bundle", "cli.js");
+  writeFileSync(script, "#!/usr/bin/env node\n");
+  const shim = "C:\\npm\\pi.cmd";
+  const windowsScript =
+    "C:\\npm\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\bundle\\cli.js";
+  const text = `@ECHO off\r\n"%dp0%\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\bundle\\cli.js" %*\r\n`;
+  const toActual = (path: string): string => {
+    const normalized = win32.normalize(path);
+    const prefix = "c:\\npm\\";
+    return normalized.toLowerCase().startsWith(prefix)
+      ? join(npm, normalized.slice(prefix.length).split("\\").join("/"))
+      : normalized;
+  };
+  const commandHost = {
+    platform: "win32" as const,
+    path: "C:\\npm",
+    cwd: "C:\\work",
+    env: { PATHEXT: ".COM;.EXE;.BAT;.CMD" },
+    scriptRunner: "C:\\bun\\bun.exe",
+    exists: (path: string) => path.toLowerCase() === shim.toLowerCase() || existsSync(toActual(path)),
+    executable: (path: string) => path.toLowerCase() === shim.toLowerCase() || existsSync(toActual(path)),
+    read: (path: string) => (path.toLowerCase() === shim.toLowerCase() ? text : undefined),
+  };
+  const options = {
+    platform: "win32" as const,
+    commandHost,
+    path: "C:\\npm",
+    cwd: "C:\\work",
+    realpath: toActual,
+  };
+  const found = findPi(shim, options);
+  expect(found.dir).toBe(dir);
+  expect(found.realPath).toBe(realpathSync(script));
+  expect(found.command).toBe("C:\\bun\\bun.exe");
+  expect(found.args).toEqual([windowsScript]);
+  expect(unfoundCommand(shim, options)).toEqual({
+    command: "C:\\bun\\bun.exe",
+    args: [windowsScript],
+  });
+  expect(signInCommandFor(undefined, shim, options)).not.toContain(".cmd");
 });
 
 test.skipIf(process.platform !== "win32")(
