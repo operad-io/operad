@@ -38,6 +38,7 @@ import {
 import { markedRows, mergeRows, processTree, PTY_MARKER_ENV, signalRows } from "./process-tree.ts";
 import { markerEnv, readProcessTable, trackRoot, type ProcessTable } from "./step-reap.ts";
 import {
+  findGitShell,
   LAUNCHER_FLAGS,
   WINDOWS_LAUNCHER,
   WINDOWS_NO_JOB_NOTICE,
@@ -279,7 +280,7 @@ function spawnWindowsPty(options: PtyOptions): Pty {
     String(process.pid),
     "",
     ...(job === undefined ? ["fallback"] : []),
-    ...windowsShellArgv(options.argv, options.shell),
+    ...windowsShellArgv(options.argv, options.shell ?? findGitShell()),
   ];
   const child = runtime.spawn([process.execPath, ...args], {
     cwd: options.cwd,
