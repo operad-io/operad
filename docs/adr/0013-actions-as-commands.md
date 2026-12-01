@@ -23,3 +23,11 @@ A plugin can carry default bindings (`{ "m": "dev:merge" }`). A user overrides t
 ### D4: A command knows which object's agent runs it
 
 When operad's tools are given to an agent that works on an object, the host passes that object, as `<type>:<id>`, to every command the agent runs through the `command` tool (`ctx.caller`). The harness starts or opens the tools with it; no argument of the command can set or change it. A command a person runs on the command line or over HTTP has none. The kernel reads no meaning into it. The `chat` reply gives its chat.
+
+### D5: Only the person answers a question
+
+A question that waits for a person is the person's: a permission question (ADR 0025 D4), a question an agent asked, a form, a flow wait. No question is addressed to an agent, so the tools an agent is given (`operad mcp` and a chat's tools) record no answer to one, whether it belongs to the agent's own run or another.
+
+One kind of question stands for actions: its choices are all actions of its object, and it is no form. The `answer` tool with such a choice runs that action as `act` does, under `mcp.actions` and `mcp.confirmActions`, so what an agent may do there is what the owner allowed and nothing more. An action the owner allows that answers questions itself (`chat:access`, ADR 0025 D8) gives the agent that too. A person's clients (command line, HTTP, channels) answer as before.
+
+These are the tools only. What an agent runs in its own shell is held back by the access profile (ADR 0025 D15).
