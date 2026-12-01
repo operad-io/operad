@@ -274,6 +274,7 @@ A bare command is looked up on PATH. On Windows the lookup tries `PATHEXT`, a pa
 | `findProgram(command, options?)` | function | The first `CommandProgram` named `command`, or `undefined`. `options` takes `platform`, `path`, `cwd`, `env`, `scriptRunner` and a test `host` |
 | `findProgramPath(command, options?)` | function | The `path` of that program, or `undefined` |
 | `isCommandPath(command, platform?)` | function | `true` when the command names a path rather than a name to look up on PATH |
+| `parseShimProgram(text, folder)` | function | The program a Windows shim's text names, from its text and folder with no file read; a script entry keeps the interpreter before it |
 | `programBehindShim(shim, host)` | function | The native program or script entry an npm `.cmd` or `.bat` shim names, or `undefined` |
 | `CommandProgram` | type | The real `path` and the `argv` that starts it, with the interpreter before a script and no words of the caller's |
 | `CommandHost` | type | The platform, PATH, cwd, environment, script runner, file tests and text reader a lookup uses; a test passes its own |

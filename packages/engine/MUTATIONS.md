@@ -1923,3 +1923,10 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | T-0916-M2 | packages/engine/src/platform/command-program.ts | a `.cmd` shim was returned as the program instead of the script entry it names | `finding a command > an npm .cmd shim is followed to the script entry it starts, never run itself` (`packages/engine/test/platform/command-program.test.ts`) |
 | T-0916-M3 | packages/engine/src/platform/kept-workers.ts | a kept worker's job name kept only the first character of its token | `a kept worker's job > is named from its token and joined before the first reply starts` (`packages/engine/test/platform/windows-job.test.ts`) |
 | T-0916-M4 | packages/engine/src/platform/kept-workers.ts | a Windows stop removed the record instead of opening the job named from its token and ending it | `a kept worker's job > a stop finds the job by its token and ends the tree without a pid or a command line` (`packages/engine/test/platform/windows-job.test.ts`) |
+
+## T-0916 — rework 4: a shim's text names a script before an interpreter
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0916-M15 | packages/engine/src/platform/command-program.ts | a shim that names an interpreter and a script chose the native interpreter first, starting it without the script | `finding a command > a shim's text resolves a script entry with the interpreter before it` (`packages/engine/test/platform/command-program.test.ts`) |
+

@@ -95,47 +95,56 @@ const SCRIPT = /^\.(js|mjs|cjs)$/i;
 const NATIVE = /^\.(exe|com)$/i;
 const SHIM = /^\.(cmd|bat)$/i;
 
-/** The quoted words of an npm Windows shim, with its own folder put in. */
-function shimWords(text: string, shim: string, host: CommandHost): readonly string[] {
-  const paths = pathsOf(host.platform);
-  const directory = paths.dirname(shim);
+/** The quoted words of a Windows shim, with its own folder put in. */
+function shimWords(text: string, folder: string): readonly string[] {
   const words: string[] = [];
   for (const match of text.matchAll(/"([^"\r\n]*)"|'([^'\r\n]*)'/g)) {
     const raw = match[1] ?? match[2] ?? "";
     let word = raw
-      .replace(/%~dp0%?/gi, directory)
-      .replace(/%dp0%/gi, directory)
-      .replace(/%~dp0/gi, directory);
+      .replace(/%~dp0%?/gi, folder)
+      .replace(/%dp0%/gi, folder)
+      .replace(/%~dp0/gi, folder);
     // A variable the shim sets itself is not known here; it names no file.
-    word = word.replace(/%([^%]+)%/g, (_whole, name: string) => environmentEntry(host.env, name) ?? "");
+    word = word.replace(/%([^%]+)%/g, "");
     if (word.length === 0) continue;
-    words.push(paths.normalize(word));
+    words.push(win32.normalize(word));
   }
   return words;
 }
 
 /**
- * The program an npm `.cmd` or `.bat` shim starts: a native executable it names,
- * or a script entry (and the interpreter) it names. A shim that names neither is
- * not a program to run.
+ * The program a Windows shim's text names, from its text and the folder the
+ * shim sits in. It reads no file and makes no platform choice. A script entry
+ * keeps the interpreter before it; a shim that names only an executable is
+ * that executable.
+ */
+export function parseShimProgram(text: string, folder: string): CommandProgram | undefined {
+  const words = shimWords(text, folder).filter((word) => !SHIM.test(win32.extname(word)));
+  const script = words.find((word) => SCRIPT.test(win32.extname(word)));
+  if (script !== undefined) {
+    const interpreter = words.find((word) => NATIVE.test(win32.extname(word)));
+    return interpreter === undefined
+      ? { path: script, argv: [script] }
+      : { path: script, argv: [interpreter, script] };
+  }
+  const native = words.find((word) => NATIVE.test(win32.extname(word)));
+  return native === undefined ? undefined : { path: native, argv: [native] };
+}
+
+/**
+ * The program an npm `.cmd` or `.bat` shim starts: a script entry (and the
+ * interpreter) it names, or a native executable it names. A shim that names
+ * neither is not a program to run.
  */
 export function programBehindShim(shim: string, host: CommandHost): CommandProgram | undefined {
   const text = host.read(shim);
   if (text === undefined) return undefined;
-  const words = shimWords(text, shim, host).filter(
-    (word) => word !== shim && host.exists(word) && !hasExtension(word, SHIM, host.platform),
-  );
-  const script = words.find((word) => hasExtension(word, SCRIPT, host.platform));
-  if (script !== undefined) {
-    const node = words.find((word) => /(^|[/\\])node\.exe$/i.test(word));
-    return { path: script, argv: [node ?? host.scriptRunner, script] };
+  const parsed = parseShimProgram(text, pathsOf(host.platform).dirname(shim));
+  if (parsed === undefined || !host.exists(parsed.path)) return undefined;
+  if (hasExtension(parsed.path, SCRIPT, host.platform) && parsed.argv.length === 1) {
+    return { path: parsed.path, argv: [host.scriptRunner, parsed.path] };
   }
-  const native = words.find(
-    (word) => hasExtension(word, NATIVE, host.platform) && !/(^|[/\\])node\.exe$/i.test(word),
-  );
-  if (native !== undefined) return { path: native, argv: [native] };
-  const other = words.find((word) => host.executable(word));
-  return other === undefined ? undefined : { path: other, argv: [other] };
+  return parsed;
 }
 
 function runnable(path: string, host: CommandHost): CommandProgram | undefined {

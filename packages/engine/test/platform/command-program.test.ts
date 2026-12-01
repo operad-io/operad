@@ -3,6 +3,7 @@ import {
   findProgram,
   findProgramPath,
   isCommandPath,
+  parseShimProgram,
   programBehindShim,
   WINDOWS_PATHEXT_DEFAULT,
   type CommandHost,
@@ -72,6 +73,22 @@ describe("finding a command", () => {
     });
     expect(found?.path).toBe("C:\\bin\\agent.EXE");
     expect(WINDOWS_PATHEXT_DEFAULT).toContain(".CMD");
+  });
+
+  test("a shim's text resolves a script entry with the interpreter before it", () => {
+    expect(
+      parseShimProgram('"C:\\Program Files\\bun\\bun.exe" "%~dp0\\agent.js" %*', "C:\\tools"),
+    ).toEqual({
+      path: "C:\\tools\\agent.js",
+      argv: ["C:\\Program Files\\bun\\bun.exe", "C:\\tools\\agent.js"],
+    });
+  });
+
+  test("a shim's text that names only an executable resolves to that executable", () => {
+    expect(parseShimProgram('"C:\\Program Files\\Tool\\tool.exe" %*', "C:\\tools")).toEqual({
+      path: "C:\\Program Files\\Tool\\tool.exe",
+      argv: ["C:\\Program Files\\Tool\\tool.exe"],
+    });
   });
 
   test("an npm .cmd shim is followed to the script entry it starts, never run itself", () => {
