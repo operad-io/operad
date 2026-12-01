@@ -76,7 +76,8 @@ function run(command: readonly string[], cwd: string, env: Record<string, string
     const result = Bun.spawnSync({
       cmd: [...command],
       cwd,
-      env: { ...process.env, ...env },
+      // bun leaves files of its own in the temporary directory when it packs and installs.
+      env: { ...process.env, TMPDIR: runOutput, ...env },
       stdin: "ignore",
       stdout: out,
       stderr: err,

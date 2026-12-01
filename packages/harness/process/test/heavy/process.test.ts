@@ -26,6 +26,8 @@ describe("the harness process", () => {
     );
     const host = Bun.spawn({
       cmd: [process.execPath, fixture, root, pidFile],
+      // A killed host leaves the directory it made for the harness's stderr.
+      env: { ...process.env, TMPDIR: root },
       stdout: "ignore",
       stderr: "ignore",
     });

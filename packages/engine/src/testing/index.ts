@@ -27,6 +27,7 @@ export {
   signalable,
   tempRoot,
   tempRoots,
+  tempRootSync,
   waitForFile,
   waitForGone,
   waitForPid,

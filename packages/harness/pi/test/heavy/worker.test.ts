@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, test } from "bun:test";
 import {
   existsSync,
   mkdirSync,
@@ -28,10 +28,23 @@ const FAKE_WORKER = join(import.meta.dir, "..", "fake-worker.ts");
 /** The devDependency copy of pi, reached the way a user's `pi` is: through its bin link. */
 export const DEV_PI = join(import.meta.dir, "..", "..", "node_modules", ".bin", "pi");
 
+/**
+ * Every test's directory is inside this one. pi reads its model store in the
+ * background after a run has answered, which makes a removed `agent` directory
+ * again, so removing a test's own directory after it is not enough.
+ */
+const base = mkdtempSync(join(tmpdir(), "operad-pi-worker-"));
 const temps: string[] = [];
 
+afterAll(() => {
+  rmSync(base, { recursive: true, force: true });
+});
+
+// pi loads an extension through jiti, whose cache would stay in the temporary directory.
+process.env["JITI_FS_CACHE"] = "false";
+
 function tempDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), "operad-pi-worker-"));
+  const dir = mkdtempSync(join(base, "t-"));
   temps.push(dir);
   return dir;
 }

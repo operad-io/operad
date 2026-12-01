@@ -7,13 +7,11 @@ import {
   appendFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   rmSync,
   writeFileSync,
   readdirSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
   definePlugin,
@@ -54,6 +52,7 @@ import {
   storeAt,
   tempRoot,
 } from "../support.ts";
+import { tempRootSync } from "@operad-io/engine/testing";
 
 afterAll(cleanupTempRoots);
 guardLockHandles();
@@ -231,7 +230,7 @@ function fakeHarness(record: string) {
             } else {
               // Another task merged on the remote; dev fast-forwards the clone.
               const url = gitOrThrow(main, ["remote", "get-url", "origin"]).trim();
-              const other = join(mkdtempSync(join(tmpdir(), "t0739-")), "other");
+              const other = join(tempRootSync("t0739-"), "other");
               gitOrThrow(main, ["clone", "-q", url, other]);
               writeFileSync(join(other, "merged.txt"), "merged\n");
               gitOrThrow(other, ["add", "merged.txt"]);
@@ -1094,7 +1093,7 @@ describe("dev/work", () => {
   });
 
   test("a work stage's workerBrief file must exist (T-0380)", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "operad-wb-"));
+    const dir = tempRootSync("operad-wb-");
     mkdirSync(join(dir, ".operad"));
     writeFileSync(
       join(dir, ".operad", "dev.json"),
@@ -1111,7 +1110,7 @@ describe("dev/work", () => {
     expect(message).toContain("flows.image.stages[0].workerBrief");
     writeFileSync(join(dir, ".operad", "missing.md"), "here now");
     await readDevSettings(dir);
-    const other = mkdtempSync(join(tmpdir(), "operad-wb-"));
+    const other = tempRootSync("operad-wb-");
     mkdirSync(join(other, ".operad"));
     writeFileSync(join(other, ".operad", "brief.md"), "here");
     writeFileSync(

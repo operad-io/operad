@@ -21,6 +21,11 @@ export async function cleanupRoots(): Promise<void> {
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
 }
 
+/** Has `cleanupRoots` remove a directory that another process's rig made. */
+export function keepRoot(root: string): void {
+  if (root !== "") roots.push(root);
+}
+
 export interface Call {
   readonly params: Record<string, unknown>;
   readonly access: JsonValue;

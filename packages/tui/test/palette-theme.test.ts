@@ -1,6 +1,5 @@
-import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createTestRenderer } from "@opentui/core/testing";
 import { paletteEntries } from "../src/actions.ts";
@@ -15,9 +14,12 @@ import {
   toRgba,
   tuiConfigPath,
 } from "../src/theme.ts";
+import { cleanupTempRoots, tempRootSync } from "@operad-io/engine/testing";
+
+afterAll(cleanupTempRoots);
 
 function home(config?: string): string {
-  const dir = mkdtempSync(join(tmpdir(), "operad-palette-theme-"));
+  const dir = tempRootSync("operad-palette-theme-");
   mkdirSync(join(dir, "themes"));
   writeFileSync(join(dir, "themes", "mine.json"), '{ "colors": { "accent": "#ff8800" } }');
   if (config !== undefined) writeFileSync(tuiConfigPath(dir), config);

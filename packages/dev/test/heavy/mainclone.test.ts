@@ -1,8 +1,10 @@
-import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { afterAll, expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { updateMainClone, type CommandRunner } from "../../src/mainclone.ts";
+import { cleanupTempRoots, tempRootSync } from "@operad-io/engine/testing";
+
+afterAll(cleanupTempRoots);
 
 function sh(cwd: string, ...args: string[]): string {
   const r = Bun.spawnSync({ cmd: ["git", ...args], cwd, stdout: "pipe", stderr: "pipe" });
@@ -12,7 +14,7 @@ function sh(cwd: string, ...args: string[]): string {
 
 /** A clone on main with a commit `target` on branch next, one ahead. */
 function scratch(): { dir: string; target: string } {
-  const dir = mkdtempSync(join(tmpdir(), "mainclone-"));
+  const dir = tempRootSync("mainclone-");
   sh(dir, "init", "-q", "-b", "main");
   sh(dir, "config", "user.email", "t@example.com");
   sh(dir, "config", "user.name", "t");

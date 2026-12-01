@@ -1,7 +1,6 @@
-import { appendFileSync, mkdtempSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import type { StepContext } from "@operad-io/engine";
 import {
   classifyCheck,
@@ -18,6 +17,9 @@ import { runCheckCommands } from "../src/rerun.ts";
 import { loadsFromLog } from "../src/check-load.ts";
 import { classifyStop, isConnectionError, STOP_REASONS } from "../src/stops.ts";
 import { validateDevSettings } from "../src/settings.ts";
+import { cleanupTempRoots, tempRootSync } from "@operad-io/engine/testing";
+
+afterAll(cleanupTempRoots);
 
 afterEach(() => {
   notCodeTestHooks.load = undefined;
@@ -214,7 +216,7 @@ describe("a remote check reads the host's load", () => {
   };
 
   test("a timeout alone uses the host's quiet reading, not this machine's load", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "remote-load-"));
+    const dir = tempRootSync("remote-load-");
     const path = join(dir, "check.log");
     const failure = join(dir, "failure.log");
     writeFileSync(failure, "(fail) a > slow [30001.20ms]\n");
@@ -245,7 +247,7 @@ describe("a remote check reads the host's load", () => {
   });
 
   test("a timeout alone on an unknown host load is the code and says so", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "remote-unknown-"));
+    const dir = tempRootSync("remote-unknown-");
     const path = join(dir, "check.log");
     const failure = join(dir, "failure.log");
     writeFileSync(failure, "(fail) a > slow [30001.20ms]\n");
@@ -274,7 +276,7 @@ describe("a remote check reads the host's load", () => {
   });
 
   test("a second timeout names the host and does not wait on this machine", async () => {
-    const path = join(mkdtempSync(join(tmpdir(), "remote-busy-")), "check.log");
+    const path = join(tempRootSync("remote-busy-"), "check.log");
     notCodeTestHooks.load = () => ({ load1: 30, cores: 10 });
     notCodeTestHooks.wait = async () => {
       throw new Error("must not wait on the local load");
@@ -296,7 +298,7 @@ describe("a remote check reads the host's load", () => {
   });
 
   test("a run's load begins where its first command did, not at a stale size or its last rerun", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "remote-first-start-"));
+    const dir = tempRootSync("remote-first-start-");
     const path = join(dir, "check.log");
     const command = {
       run: "bun test",
@@ -368,7 +370,7 @@ describe("check.loadLimit", () => {
 });
 
 describe("a test that timed out when run alone", () => {
-  const dir = mkdtempSync(join(tmpdir(), "alone-"));
+  const dir = tempRootSync("alone-");
   const logPath = join(dir, "check.log");
   writeFileSync(logPath, "(fail) a > slow [30001.20ms]\n");
   const alone = (result = "fail"): CheckRun => ({

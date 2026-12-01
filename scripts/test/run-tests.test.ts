@@ -51,6 +51,7 @@ function run(
     cwd: root,
     env: {
       ...inherited,
+      TMPDIR: root,
       OPERAD_TEST_PARALLEL: parallel,
       OPERAD_TEST_HEAVY_PARALLEL: "2",
       OPERAD_TEST_OVERLAP: "0",
@@ -161,6 +162,7 @@ test("stays open until released", async () => {
       cwd: root,
       env: {
         ...process.env,
+        TMPDIR: root,
         OPERAD_TEST_PARALLEL: parallel,
         OPERAD_TEST_OVERLAP: "0",
         OPERAD_TEST_TIMES: times,

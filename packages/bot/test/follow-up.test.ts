@@ -11,7 +11,7 @@ import {
   parseDue,
   setFollowUp,
 } from "../src/index.ts";
-import { cleanupRoots, rig } from "./support.ts";
+import { cleanupRoots, keepRoot, rig } from "./support.ts";
 
 process.env.TZ = "UTC";
 
@@ -277,6 +277,8 @@ describe("a due follow-up", () => {
       await child.exited;
     }
     const [root = "", chat = ""] = line.split(" ");
+    // The killed child made it, so this process removes it.
+    keepRoot(root);
     const events: TriggerEvent[] = [];
     const r = await rig({}, ["claude", "pi"], undefined, [], { sqlite: true, root });
     const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });

@@ -1,8 +1,7 @@
-import { alive } from "@operad-io/engine/testing";
+import { alive, cleanupTempRoots, tempRootSync } from "@operad-io/engine/testing";
 import { killProcessGroup } from "@operad-io/engine/platform";
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { killAll, root, runStress, spawnStress } from "./stress-group.ts";
 
@@ -11,11 +10,13 @@ const steady = join(import.meta.dir, "steady.fixture.ts");
 const leak = join(import.meta.dir, "leak.fixture.ts");
 
 function scratch(): string {
-  return mkdtempSync(join(tmpdir(), "stress-test-"));
+  return tempRootSync("stress-test-");
 }
 
 describe("scripts/stress.sh", () => {
   afterEach(killAll);
+  // After killAll, so nothing is still writing in a test's directory.
+  afterEach(cleanupTempRoots);
 
   test("a fixture failing every third run reports the counts and exits 1", async () => {
     const counter = join(scratch(), "counter");
@@ -192,7 +193,8 @@ test("stubborn", async () => {
     );
     const runner = Bun.spawn(["bun", "test", leak], {
       cwd: root,
-      env: { ...process.env, LEAK_PIDFILE: pidfile, LEAK_TEST_FILE: stubborn },
+      // The killed runner removes nothing: what it makes goes in this test's directory.
+      env: { ...process.env, TMPDIR: dir, LEAK_PIDFILE: pidfile, LEAK_TEST_FILE: stubborn },
       stdin: "ignore",
       stdout: "pipe",
       stderr: "ignore",
@@ -461,10 +463,11 @@ test("blocker", async () => {
 
   for (const signal of ["SIGTERM", "SIGKILL"] as const) {
     test(`${signal} to the test runner mid-test leaves no stress.sh or helper`, async () => {
-      const pidfile = join(scratch(), "pids");
+      const dir = scratch();
+      const pidfile = join(dir, "pids");
       const runner = Bun.spawn(["bun", "test", leak], {
         cwd: root,
-        env: { ...process.env, LEAK_PIDFILE: pidfile },
+        env: { ...process.env, TMPDIR: dir, LEAK_PIDFILE: pidfile },
         stdin: "ignore",
         stdout: "pipe",
         stderr: "ignore",

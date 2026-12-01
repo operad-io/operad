@@ -5,6 +5,9 @@ import { join } from "node:path";
 import type { StepContext } from "@operad-io/engine";
 import { notCodeTestHooks, runCheckSteadily } from "../src/notcode.ts";
 import { anchoredPattern, rerunCommand, runCheckCommands } from "../src/rerun.ts";
+import { cleanupTempRoots, tempRootSync } from "@operad-io/engine/testing";
+
+afterAll(cleanupTempRoots);
 
 describe("rerun command", () => {
   test("the pattern is anchored and joins describe names with a space, as bun test -t does", () => {
@@ -86,7 +89,7 @@ describe("a failed test that fails again when run alone", () => {
 
 describe("the log offset a check run reports", () => {
   test("a whole-list rerun keeps where its first command began", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "rerun-first-start-"));
+    const dir = tempRootSync("rerun-first-start-");
     const path = join(dir, "check.log");
     let calls = 0;
     const runStep: NonNullable<StepContext["runStep"]> = async (_name, params) => {

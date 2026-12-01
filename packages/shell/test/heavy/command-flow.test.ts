@@ -1,11 +1,13 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
-import { fakeClock, runFlow } from "@operad-io/engine/testing";
+import { cleanup, fakeClock, runFlow } from "@operad-io/engine/testing";
 import { createShellPlugin } from "../../src/index.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 
 afterAll(cleanupTempRoots);
+// Closes the worlds runFlow made.
+afterAll(cleanup);
 
 function stepResult(facts: readonly { kind: string; payload: unknown }[]): Record<string, unknown> {
   const fact = facts.find((entry) => entry.kind === "step_result");
