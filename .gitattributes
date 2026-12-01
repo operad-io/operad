@@ -1,2 +1,11 @@
+# Every text file is checked out with LF on every system, whatever core.autocrlf
+# says: bash scripts and tests fail on CRLF.
+* text=auto eol=lf
+
+# Binary files, and test fixtures that are compared byte for byte (one holds
+# CRLF line endings on purpose).
+*.png binary
+*.sse -text
+
 MUTATIONS.md merge=union
 **/MUTATIONS.md merge=union
