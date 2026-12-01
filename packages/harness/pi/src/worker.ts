@@ -205,6 +205,11 @@ const NO_API_KEY = /^No API key found for (?:the selected model|(\S+?))\.(?:\s|$
 
 /** Waits for pi's pending credential writes, such as an OAuth refresh. */
 export async function settleRuntimeCredentials(runtime: object): Promise<void> {
+  const settle = Reflect.get(runtime, "settleCredentialWrites");
+  if (typeof settle === "function") {
+    await settle.call(runtime);
+    return;
+  }
   const credentials = Reflect.get(runtime, "credentials");
   if (typeof credentials !== "object" || credentials === null) return;
   const settled = Reflect.get(credentials, "settled");
@@ -971,8 +976,8 @@ export async function runWorker(
     return finish(result("done"), 0);
   } finally {
     cancel.removeEventListener("abort", onCancel);
-    await settleRuntimeCredentials(runtime);
     session.dispose();
+    await settleRuntimeCredentials(runtime);
   }
 }
 

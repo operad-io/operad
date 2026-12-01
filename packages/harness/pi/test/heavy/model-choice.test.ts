@@ -176,11 +176,9 @@ test("the worker waits for pi's pending credential write", async () => {
   });
   let written = false;
   const runtime = {
-    credentials: {
-      async settled(): Promise<void> {
-        await write;
-        written = true;
-      },
+    async settleCredentialWrites(): Promise<void> {
+      await write;
+      written = true;
     },
   };
   let finished = false;
