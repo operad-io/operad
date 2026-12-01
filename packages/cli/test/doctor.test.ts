@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { acquireLock, serveLockPath } from "@operad-io/engine";
 import { formatDoctor, runDoctor, type DoctorEnv } from "../src/doctor.ts";
-import { main, sshProbeOptions, type CliIo } from "../src/main.ts";
+import { main, sshProbeOptions, startSshProbe, type CliIo } from "../src/main.ts";
 import { cleanupTempRoots, tempRoot } from "../../engine/test/plugin/support.ts";
 
 afterAll(cleanupTempRoots);
@@ -42,6 +42,22 @@ describe("operad doctor", () => {
       windowsHide: true,
     });
     expect(sshProbeOptions("darwin").windowsHide).toBe(false);
+  });
+
+  test("the ssh probe it starts gets those options and this process's environment", () => {
+    const calls: {
+      readonly command: readonly string[];
+      readonly options: Readonly<Record<string, unknown>>;
+    }[] = [];
+    const start = ((command: readonly string[], options: Readonly<Record<string, unknown>>) => {
+      calls.push({ command, options });
+      return { exited: Promise.resolve(0) };
+    }) as unknown as typeof Bun.spawn;
+    startSshProbe("build", start, "win32");
+    expect(calls[0]?.command.slice(-2)).toEqual(["build", "true"]);
+    expect(calls[0]?.options["env"]).toBe(process.env);
+    expect(calls[0]?.options["windowsHide"]).toBe(true);
+    expect(calls[0]?.options["stdin"]).toBe("ignore");
   });
 
   test("all good: one ok line per fact and no problem", async () => {

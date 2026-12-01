@@ -5,8 +5,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   findGitShell,
+  reapStep,
   spawnPty,
   WINDOWS_NO_JOB_NOTICE,
+  withStepMarker,
   type Clock,
   type JobHandle,
   type JobKernel,
@@ -217,6 +219,42 @@ describe("a terminal on Windows", () => {
     kernel.live.add(run.pty.pid);
     await run.pty.hangUp();
     expect(kernel.taskkills).toContain(run.pty.pid);
+  });
+
+  notWindows("an exited launcher's reused pid is not taskkilled when the terminal closes", async () => {
+    const kernel = new PtyJobKernel();
+    const run = start(kernel, "printf left");
+    const jobName = run.pty.jobName ?? "";
+    kernel.assign({ name: jobName }, 9999);
+    expect(await run.pty.exited).toEqual({ code: 0, signal: null });
+    expect(kernel.jobs.get(jobName)?.terminated).toBe(false);
+    // The launcher is gone, and the pid now belongs to another process.
+    kernel.live.add(run.pty.pid);
+    await run.pty.hangUp();
+    expect(kernel.taskkills).toEqual([]);
+    expect(kernel.jobs.get(jobName)?.terminated).toBe(true);
+  });
+
+  notWindows("a step's terminal tree is swept when the step ends", async () => {
+    const kernel = new PtyJobKernel();
+    const marker = {
+      runId: "pty-windows-step",
+      step: "terminal",
+      home: directory(),
+    };
+    const run = withStepMarker(marker, () => start(kernel, "printf left"));
+    const jobName = run.pty.jobName ?? "";
+    kernel.assign({ name: jobName }, 9999);
+    expect(await run.pty.exited).toEqual({ code: 0, signal: null });
+    expect(kernel.jobs.get(jobName)?.terminated).toBe(false);
+
+    const found = await reapStep(marker, undefined, {
+      platform: "win32",
+      jobKernel: kernel,
+      treeWaitMs: 0,
+    });
+    expect(found.map((one) => one.pid)).toContain(9999);
+    expect(kernel.jobs.get(jobName)?.terminated).toBe(true);
   });
 
   notWindows("a POSIX shell name finds Git's shell when none was given", async () => {

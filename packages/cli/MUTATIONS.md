@@ -875,5 +875,7 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0929-M27 | packages/cli/src/code-reload.ts | a signal already present when a child serve was spawned killed it on Windows too | `a signal already present when a serve is spawned does not kill it on Windows` (`packages/cli/test/supervise-request.test.ts`) |
-| T-0929-M29 | packages/cli/src/main.ts | a stop during the reload teardown no longer cancelled the reload | `a stop during the reload teardown keeps the reload from starting again` (`packages/cli/test/serve-windows.test.ts`) |
+| T-0929-M29 | packages/cli/src/main.ts | `commandServe` returned the raw reload outcome after a stop during its teardown | `a stop request during the reload teardown stops instead of reloading` (`packages/cli/test/serve-windows.test.ts`) |
 | T-0929-M30 | packages/cli/src/main.ts | doctor's ssh probe lost the windowless start on Windows | `its ssh probe opens no console window on Windows` (`packages/cli/test/doctor.test.ts`) |
+| T-0929-M37 | packages/cli/src/main.ts | a stop during the reload teardown no longer set the stopped flag | `a stop request during the reload teardown stops instead of reloading` (`packages/cli/test/serve-windows.test.ts`) |
+| T-0929-M38 | packages/cli/src/main.ts | doctor's ssh start dropped the windowless options before it spawned | `the ssh probe it starts gets those options and this process's environment` (`packages/cli/test/doctor.test.ts`) |

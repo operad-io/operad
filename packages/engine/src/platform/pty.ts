@@ -322,14 +322,15 @@ function spawnWindowsPty(options: PtyOptions): Pty {
     rmSync(noticeDirectory, { recursive: true, force: true });
     throw new Error(`Bun ${Bun.version} has no pseudo terminal`);
   }
-  trackRoot(child.pid);
   let launcherExited = false;
+  // Remembered before `trackRoot`, so a step sees the tree it just started.
   rememberJobTree({
     name: job === undefined ? "" : name,
     pid: child.pid,
     job,
     launcherLive: () => !launcherExited && child.signalCode === null,
   });
+  trackRoot(child.pid);
   const stopNotice = watchLauncherNotice(noticePath, warn);
 
   let jobClosed = false;
@@ -358,7 +359,12 @@ function spawnWindowsPty(options: PtyOptions): Pty {
     kernel.close(job);
     jobClosed = true;
     forgetJobTree(child.pid);
-    if (!launcherInJob && kernel.isProcessLive(child.pid)) {
+    if (
+      !launcherInJob &&
+      !launcherExited &&
+      child.signalCode === null &&
+      kernel.isProcessLive(child.pid)
+    ) {
       kernel.taskkillTree(child.pid);
     }
   };

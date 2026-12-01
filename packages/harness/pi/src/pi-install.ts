@@ -340,10 +340,19 @@ function typedWord(text: string, platform: NodeJS.Platform): string {
   return `"${text.replace(/"/g, '""')}"`;
 }
 
-/** A command and what goes before its arguments, as a person types them in a shell. */
-export function commandLine(
+/**
+ * A command and what goes before its arguments, as a terminal runs it: the
+ * preset hands it to Git's `sh` on Windows too, so its words are POSIX-quoted
+ * there and a backslash path keeps its backslashes.
+ */
+export function commandLine(pi: Pick<PiInstall, "command" | "args">): string {
+  return [pi.command, ...pi.args].map(shellWord).join(" ");
+}
+
+/** A command line as a person types it into this system's shell. */
+function typedLine(
   pi: Pick<PiInstall, "command" | "args">,
-  platform: NodeJS.Platform = process.platform,
+  platform: NodeJS.Platform,
 ): string {
   return [pi.command, ...pi.args].map((word) => typedWord(word, platform)).join(" ");
 }
@@ -383,12 +392,12 @@ function typedCommand(command: string, options: FindPiOptions): string {
   if (command === DEFAULT_PI_COMMAND && options.home !== undefined) {
     try {
       const own = findHomePi(options.home);
-      if (own !== undefined) return commandLine(own, platform);
+      if (own !== undefined) return typedLine(own, platform);
     } catch {
       // A home pi that cannot be used is named only in a wrapper's place.
     }
   }
-  return commandLine(unfoundCommand(command, options), platform);
+  return typedLine(unfoundCommand(command, options), platform);
 }
 
 /**

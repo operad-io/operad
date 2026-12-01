@@ -8,6 +8,7 @@ import {
   PI_PACKAGE,
   PI_VERSION,
   PiInstallError,
+  commandLine,
   compareVersions,
   entryOf,
   findPi,
@@ -276,6 +277,40 @@ test("an npm .cmd shim is followed with an injected Windows lookup", async () =>
   // quoting that cmd.exe and PowerShell cannot run.
   expect(signInCommandFor(undefined, shim, options)).toBe("pi");
   expect(signInCommandFor("openai", shim, options)).toBe("pi auth login openai");
+});
+
+test("a terminal's command line keeps backslashes inside POSIX quoting", () => {
+  expect(
+    commandLine({
+      command: "C:\\Program Files\\bun\\bun.exe",
+      args: ["--no-env-file", "--config=\\\\.\\nul", "C:\\home\\cli.js"],
+    }),
+  ).toBe(
+    "'C:\\Program Files\\bun\\bun.exe' --no-env-file '--config=\\\\.\\nul' 'C:\\home\\cli.js'",
+  );
+});
+
+test("a Windows sign-in path with a space is quoted the way cmd and PowerShell read it", () => {
+  const path = "C:\\Program Files\\pi\\pi.exe";
+  const commandHost = {
+    platform: "win32" as const,
+    path: "C:\\Program Files\\pi",
+    cwd: "C:\\work",
+    env: {},
+    scriptRunner: "C:\\bun\\bun.exe",
+    exists: (candidate: string) => candidate === path,
+    executable: (candidate: string) => candidate === path,
+    read: () => undefined,
+  };
+  const options = {
+    platform: "win32" as const,
+    commandHost,
+    cwd: "C:\\work",
+    realpath: (candidate: string) => candidate,
+  };
+  expect(signInCommandFor("openai", path, options)).toBe(
+    `"${path}" auth login openai`,
+  );
 });
 
 test.skipIf(process.platform !== "win32")(

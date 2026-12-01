@@ -603,3 +603,5 @@ _The second "## T-0766" section above repeats the rows of the first; the rows of
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0929-M26 | packages/harness/pi/src/pi-install.ts | a Windows npm shim was typed as its `.cmd` path instead of `pi` | `an npm .cmd shim is followed with an injected Windows lookup` (`packages/harness/pi/test/pi-install.test.ts`) |
+| T-0929-M35 | packages/harness/pi/src/pi-install.ts | the terminal's command line used Windows quoting, so Git's `sh` ate the backslashes in a path | `a terminal's command line keeps backslashes inside POSIX quoting` (`packages/harness/pi/test/pi-install.test.ts`) |
+| T-0929-M36 | packages/harness/pi/src/pi-install.ts | a Windows sign-in path with a space was left unquoted | `a Windows sign-in path with a space is quoted the way cmd and PowerShell read it` (`packages/harness/pi/test/pi-install.test.ts`) |

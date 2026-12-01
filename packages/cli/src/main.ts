@@ -1168,10 +1168,7 @@ function systemDoctorEnv(home: string, io: CliIo): DoctorEnv & { close(): Promis
       const setting = registry.settingsFor("dev").testHost;
       const host = fromEnv ?? (typeof setting === "string" ? setting : "");
       if (host.length === 0) return undefined;
-      const probe = Bun.spawn(
-        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host, "true"],
-        { env: process.env, ...sshProbeOptions() },
-      );
+      const probe = startSshProbe(host);
       return { host, reachable: (await probe.exited) === 0 };
     },
     setup: async () => {
@@ -1187,6 +1184,18 @@ function systemDoctorEnv(home: string, io: CliIo): DoctorEnv & { close(): Promis
         .map((item) => ({ id: item.runId, prompt: item.prompt }));
     },
   };
+}
+
+/** Starts doctor's ssh probe with the process's current environment. */
+export function startSshProbe(
+  host: string,
+  start: typeof Bun.spawn = Bun.spawn,
+  platform: NodeJS.Platform = process.platform,
+): ReturnType<typeof Bun.spawn> {
+  return start(
+    ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host, "true"],
+    { env: process.env, ...sshProbeOptions(platform) },
+  );
 }
 
 /** The start options of doctor's ssh probe: quiet, and windowless on Windows. */
