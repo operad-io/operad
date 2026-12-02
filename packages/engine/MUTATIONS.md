@@ -2062,3 +2062,9 @@ resume window`. Rows are append-only, so the old lines stay as history.
 | T-0944-M4 | packages/engine/src/plugin/sqlite-store.ts | a put no longer replaced the object's index rows | `object list > filters on an indexed field (sqlite)`, `> an indexed field change moves an object between filters (sqlite)` (`packages/engine/test/heavy/object-store.test.ts`) |
 | T-0944-M12 | packages/engine/src/plugin/sqlite-store.ts | a put in a store that did not declare removed every computed index row the declaring process had written | `listing through an index > a store without a declaration keeps a computed index row on put` (`packages/engine/test/plugin/sqlite-list-reads.test.ts`) |
 | T-0946-M12 | packages/engine/src/plugin/registry.ts | an agent step that cannot enforce a one-time permission was not exposed as a capability | `harness capabilities > an agent step that cannot enforce a one-time permission shows it as a capability` (`packages/engine/test/plugin/capabilities.test.ts`) |
+
+## T-0943 — a long-lived store notices a newer schema
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0943-M1 | packages/engine/src/platform/sqlite-schema.ts | `SchemaVersionGuard` compared the version with `supported + 1`, so a newer schema written by another process was not refused | `store lifecycle and concurrency > a long-lived store refuses a newer schema another process migrated` (`packages/engine/test/heavy/object-store.test.ts`), `a long-lived log refuses a newer schema another connection wrote` (`packages/engine/test/heavy/sqlite.test.ts`) |

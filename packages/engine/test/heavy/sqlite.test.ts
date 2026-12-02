@@ -7,6 +7,7 @@ import {
   LogBackendError,
   SCHEMA_VERSION,
   SQLITE_FILE_NAME,
+  SchemaVersionError,
   openSqliteLogBackend,
   type Fact,
   type LogBackendOptions,
@@ -299,6 +300,45 @@ test("the store's own connection has the platform page cache", async () => {
     await backend.close();
   }
   expect(cacheSize).toBe(-PAGE_CACHE_KIB);
+});
+
+test("a long-lived log refuses a newer schema another connection wrote", async () => {
+  const directory = tracked("long-lived-schema");
+  const backend = await open(directory);
+  try {
+    const run = await backend.startRun("flow", "object");
+    withDatabase(directory, (database) => {
+      database.run("UPDATE schema_version SET version = ? WHERE id = 1", [
+        SCHEMA_VERSION + 1,
+      ]);
+    });
+
+    const message =
+      `store ${dbPath(directory)} uses schema_version ${SCHEMA_VERSION + 1}, ` +
+      `but this build supports ${SCHEMA_VERSION}; upgrade operad to open it`;
+    const error = await captureError(() =>
+      backend.append(run.runId, 0, [
+        { kind: "seed", payload: {}, cause: "test" },
+      ]),
+    );
+    expect(error).toBeInstanceOf(SchemaVersionError);
+    expect((error as Error).message).toBe(message);
+    expect(
+      withDatabase(directory, (database) =>
+        database.query<{ count: number }, []>("SELECT COUNT(*) AS count FROM facts").get()
+          ?.count,
+      ),
+    ).toBe(0);
+
+    // A long-lived reader fails the same way instead of reading a shape it
+    // does not know.
+    const readError = await captureError(() => collect(backend.read(run.runId)));
+    expect(readError).toBeInstanceOf(SchemaVersionError);
+    const runsError = await captureError(() => backend.runs());
+    expect(runsError).toBeInstanceOf(SchemaVersionError);
+  } finally {
+    await backend.close();
+  }
 });
 
 test("the store runs in WAL mode", async () => {

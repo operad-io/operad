@@ -159,14 +159,17 @@ interface HistoryRow {
  * versions from its changes, writes the type's own facts for every version
  * (replacing any written before, each placed at its change), rewrites each
  * change in the small shape and marks the type done. Returns how many objects
- * it migrated, or undefined when the type was not waiting.
+ * it migrated, or undefined when the type was not waiting. `before` runs once
+ * the write lock is held, so a store can refuse a schema another process wrote.
  */
 export function migrateWaitingType(
   database: Database,
   type: string,
   facts: ObjectFactsFunction | undefined,
+  before?: () => void,
 ): number | undefined {
   return writeImmediate(database, () => {
+    before?.();
     const waiting = database.query("SELECT 1 FROM waiting_types WHERE type = ?").get(type);
     if (waiting === null) return undefined;
     const rows = database
