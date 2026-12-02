@@ -284,3 +284,10 @@ recorded. The root [MUTATIONS.md](../../../MUTATIONS.md) explains the format and
 | T-0916-M18 | packages/harness/codex/src/install.ts | the app-server lookup ignored the injected Windows file system and platform, so an npm `.cmd` shim was not followed | `the command that starts codex app-server > an npm .cmd shim is followed with an injected Windows lookup` (`packages/harness/codex/test/install.test.ts`) |
 | T-0916-M19 | packages/harness/codex/src/install.ts | the sign-in and probe lookup ignored the injected Windows file system and platform, so it returned no script entry for an npm `.cmd` shim | `the command that starts codex app-server > an npm .cmd shim is followed with an injected Windows lookup` (`packages/harness/codex/test/install.test.ts`) |
 
+## T-0945 — serve CPU: codex model answers are kept for minutes
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0945-M4 | packages/harness/codex/src/install.ts | a full model list was kept for 30 seconds instead of minutes, so a plugin list read started a whole probe again | `a full model list is kept for minutes, so a plugin list read spawns no probe` (`packages/harness/codex/test/install.test.ts`) |
+| T-0945-M5 | packages/harness/codex/src/install.ts | an empty model list was tried again after 2 seconds, so a missing Codex started a whole probe every couple of seconds | `an empty answer is kept for minutes, then tried again` (`packages/harness/codex/test/install.test.ts`) |
+
