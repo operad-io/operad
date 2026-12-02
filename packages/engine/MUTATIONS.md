@@ -1831,7 +1831,7 @@ resume window`. Rows are append-only, so the old lines stay as history.
 
 | T-0906-M1 | packages/engine/src/http/server.ts | `/v1/act` did not pass `startedIn` to the action | `the folder the person started operad in > rides on a new chat's first message and on a later message of the same session` (`packages/bot/test/started-in.test.ts`) |
 | T-0906-M2 | packages/engine/src/http/server.ts | a relative `startedIn` was accepted | `the folder the person started operad in > must be an absolute path` (`packages/bot/test/started-in.test.ts`) |
-| T-0909-M5 | packages/engine/src/plugin/registry.ts | `agentMayRun` was not consulted for a lead's call | `the command tool > keeps a repository the owner did not let it remove` |
+| T-0909-M5 | packages/engine/src/plugin/registry.ts | a `noGrant` function counted as true whatever the arguments | `the command tool > keeps a repository the owner did not let it remove` |
 
 ## T-0890 — a bot proposes plugin switches and settings
 
@@ -2101,3 +2101,6 @@ T-0942-M2's version check now sits in `packages/engine/src/platform/pty-start-ga
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0952-M1 | packages/engine/src/plugin/registry.ts | the plugin's guide title was not exposed to a client | `a plugin with a guide is marked on its row, and its setup says what is missing` |
+| T-0952-M2 | packages/engine/src/plugin/registry.ts | `agentMayRun` was not consulted for a lead's call | `the command tool > keeps a repository the owner did not let it remove` |
+
+The T-0909-M5 row above is part of this file at the check base; rows are append-only, so it stays. T-0952-M2 names the mutation that test catches.

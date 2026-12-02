@@ -621,6 +621,7 @@ changes for bots, in the order they were recorded. The root
 | T-0879-M18 | packages/bot/src/guide.ts | the agent was told a Chinese computer's language is English | `on a Chinese computer the chat is titled 配置 Operad Bot and the agent is told the language` (`packages/bot/test/first-chat.test.ts`) |
 | T-0879-M19 | packages/bot/src/guide.ts | a routine's run counted as the bot having replied | `a routine's runs are not the bot having replied: the guide still opens` (`packages/bot/test/first-chat.test.ts`) |
 | T-0879-M20 | packages/bot/src/setup.ts | the bot plugin's guide was titled Setup Bot | `the bot plugin's own guide is Setup Operad Bot, as its chat and its prompt say` (`packages/bot/test/setup.test.ts`) |
+
 | T-0882-M13 | packages/bot/src/schedule.ts | a bot chat started without the line that makes a change a task | `a bot chat that asks for a change > ends with a task waiting for a confirm in that chat, and confirming it there starts it` |
 ## T-0873 — guides ask in the chat and name no operad command
 
@@ -681,10 +682,12 @@ changes for bots, in the order they were recorded. The root
 | T-0903-M7 | packages/bot/src/index.ts | the sign-in items were not standing | `the claude sign-in item > is there for a bot that names claude, and not for one that names pi` |
 | T-0903-M8 | packages/bot/src/claude-sign-in.ts | `done` did not ask for a fresh answer | `the claude sign-in item > done asks claude again past the kept answer, and the item goes once it is signed in` |
 | T-0903-M9 | packages/bot/src/claude-sign-in.ts | `done` was not offered for a waiting chat alone | `the claude sign-in item > stays while a claude chat waits, after the bot's new chats moved to pi` |
+
+| T-0895-M10 | packages/bot/src/index.ts | `schedule`, a proposal, was closed to agents | `the commands open to an agent > are those of ADR 0013 D5` (`packages/cli/test/heavy/agent-command.test.ts`) |
 | T-0895-M11 | packages/bot/src/follow-up.ts | an agent set a follow-up in another chat | `an agent and another chat's follow-ups > an agent sets and cancels in its own chat only; a person's command names any chat` |
 | T-0895-M12 | packages/bot/src/follow-up.ts | an agent canceled another chat's follow-up | `an agent and another chat's follow-ups > an agent sets and cancels in its own chat only; a person's command names any chat` |
-| T-0895-M10 | packages/bot/src/index.ts | `schedule`, a proposal, was closed to agents | `the commands open to an agent > are those of ADR 0013 D7` (`packages/cli/test/heavy/agent-command.test.ts`) |
 
+| T-0895-M10 | packages/bot/src/index.ts | `schedule`, a proposal, was closed to agents | `the commands open to an agent > are those of ADR 0013 D7` (`packages/cli/test/heavy/agent-command.test.ts`) |
 ## T-0899
 
 | id | file | mutation | failing test |
@@ -800,3 +803,5 @@ changes for bots, in the order they were recorded. The root
 | T-0952-M9 | packages/bot/src/routine-agent.ts | a routine's effort was not checked against its agent | `an effort the routine's agent does not offer is refused when it is set` |
 | T-0952-M13 | packages/bot/src/routine.ts | a run's section title left out its run id | `run now marks the routine running until its run ends, with that run first on its page` |
 | T-0952-M15 | packages/bot/src/schedule.ts | the run-now answer named no routine id | `run now marks the routine running until its run ends, with that run first on its page` |
+
+The blank lines and the two T-0895-M10 rows above are part of this file at the check base; rows are append-only, so they stay. The later T-0895-M10 row names ADR 0013 D7 and its test.
