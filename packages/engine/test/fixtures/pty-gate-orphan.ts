@@ -4,7 +4,7 @@
  */
 
 import { dirname } from "node:path";
-import { startGateFor } from "../../src/platform/pty.ts";
+import { startGateFor } from "../../src/platform/pty-start-gate.ts";
 
 const gate = startGateFor({
   argv: ["true"],

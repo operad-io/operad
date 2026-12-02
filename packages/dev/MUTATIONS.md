@@ -1886,7 +1886,6 @@ the row fields.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0922-M1 | packages/dev/test/fixtures/hold.ts | the ready event ran before the fifo was opened, so a release sent on it was dropped | `the hold fixture > a release written as soon as the hold says it is ready is not lost` |
-| T-0922-M2 | packages/dev/test/fixtures/hold.ts | the announcement ran before the owner watcher and was not ended by it, so a blocked announce outlived its owner | `the hold fixture > an announce that blocks does not outlive its owner` (`packages/dev/test/heavy/hold.test.ts`) |
 ## T-0925 — follow-ups of the guide questions in the chat
 
 | id | file | mutation | failing test |
@@ -1912,9 +1911,6 @@ the row fields.
 |---|---|---|---|
 | T-0931-M2 | packages/dev/test/dogfood-config.test.ts | the check looked only at the default pool, so a worker in its own pool was not counted | `this repository's committed dev.json > validates as it is, with a default pool and every worker in a pool` |
 | T-0931-M3 | packages/dev/test/dogfood-config.test.ts | the single-worker form kept a flow that names a pool the form no longer has | `this repository's dev.json with the pi worker > worker.use pi/agent validates and the dev flow resolves it` |
-
-The committed-config check in T-0931-M2 and T-0931-M3 came to main with c80f2bad;
-this branch does not change that check.
 
 ## FACTS — step 1: dev writes a task's content facts
 
@@ -1954,8 +1950,6 @@ this branch does not change that check.
 | T-0935-M2 | packages/dev/src/rerun.ts | a whole-list rerun ignored the leftover and ran the command a second time | `a check that leaves entries in its temporary directory > a whole-list rerun does not rerun a run that left a leftover` (`packages/dev/test/rerun.test.ts`) |
 | T-0935-M3 | packages/dev/src/rerun.ts | a failed test that passed alone replaced the leftover failure with a pass | `a check that leaves entries in its temporary directory > a failed test that passes alone still leaves the check failed for the leftover` (`packages/dev/test/rerun.test.ts`) |
 | T-0935-M4 | packages/dev/src/rerun.ts | a failed test with no leftover was not rerun alone | `a check that leaves entries in its temporary directory > only a failed test that passes alone is still rerun-passed`, and the two `a failed test that fails again when run alone` rerun tests (`packages/dev/test/rerun.test.ts`) |
-| T-0935-M5 | packages/dev/src/rerun.ts | a leftover was detected from its line even when the run exited with an ordinary failure status | `a check that leaves entries in its temporary directory > an ordinary exit with a leftover-looking line is not a leftover` (`packages/dev/test/rerun.test.ts`) |
-| T-0935-M6 | packages/dev/src/rerun.ts | the leftover exit status alone was not detected without its line in the log | `a check that leaves entries in its temporary directory > a leftover exit status alone is enough` (`packages/dev/test/rerun.test.ts`) |
 
 ## T-0944 — a serve pass reads only the open tasks and plans
 
@@ -1968,3 +1962,21 @@ this branch does not change that check.
 | T-0944-M9 | packages/dev/src/model.ts | `followupPending` was never true, so marked merged tasks were not collected | `review follow-ups > collects the findings of every round and task, deduplicated, grouped by task, duplicates kept once within a task` (`packages/dev/test/heavy/followups.test.ts`) |
 | T-0944-M10 | packages/dev/src/service.ts | a plan's counts were always recounted from all its tasks instead of its open tasks and cached counts | `an idle pass and a pass after one write read only the open tasks` (`packages/dev/test/heavy/pass-open-tasks.test.ts`) |
 | T-0944-M11 | packages/dev/src/service.ts | a final task write no longer kept the flow label its repository's multiple flows name | `a finished task keeps its flow label > a task cancelled before any tick still names its flow` (`packages/dev/test/heavy/flow-choice.test.ts`) |
+
+## T-0922 — follow-up: an announce is bounded too
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0922-M2 | packages/dev/test/fixtures/hold.ts | the announcement ran before the owner watcher and was not ended by it, so a blocked announce outlived its owner | `the hold fixture > an announce that blocks does not outlive its owner` (`packages/dev/test/heavy/hold.test.ts`) |
+
+## T-0935 — follow-up: the leftover has its own exit status
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0935-M5 | packages/dev/src/rerun.ts | a leftover was detected from its line even when the run exited with an ordinary failure status | `a check that leaves entries in its temporary directory > an ordinary exit with a leftover-looking line is not a leftover` (`packages/dev/test/rerun.test.ts`) |
+| T-0935-M6 | packages/dev/src/rerun.ts | the leftover exit status alone was not detected without its line in the log | `a check that leaves entries in its temporary directory > a leftover exit status alone is enough` (`packages/dev/test/rerun.test.ts`) |
+
+## T-0931 — note on the rows above
+
+The committed-config check in T-0931-M2 and T-0931-M3 came to main with c80f2bad;
+this branch does not change that check.

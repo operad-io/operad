@@ -198,7 +198,7 @@ describe("remote-check.sh", () => {
     expect(modules).toContain("kept");
   });
 
-  test("before the command it removes an old temporary entry but keeps the log stress.sh prints", async () => {
+  test("before the command it removes a temporary entry an earlier run left a day ago, not a fresh one", async () => {
     const { local, home, env } = setup();
     const temp = join(home, "tmp");
     const oldDir = join(temp, "operad-test-old");
