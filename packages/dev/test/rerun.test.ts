@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { StepContext } from "@operad-io/engine";
 import { notCodeTestHooks, runCheckSteadily } from "../src/notcode.ts";
-import { anchoredPattern, rerunCommand, runCheckCommands } from "../src/rerun.ts";
+import { anchoredPattern, LEFTOVER_EXIT, rerunCommand, runCheckCommands, runCheckWithRerun } from "../src/rerun.ts";
 import { cleanupTempRoots, tempRootSync } from "@operad-io/engine/testing";
 
 afterAll(cleanupTempRoots);
@@ -44,7 +44,7 @@ describe("a check that leaves entries in its temporary directory", () => {
         writeFileSync(logPath, `${fileLine}\n${summary}\n`);
         return {
           result: "fail",
-          data: { reason: "exit", exitCode: 1, line, log: logPath, logStart: 0 },
+          data: { reason: "exit", exitCode: LEFTOVER_EXIT, line, log: logPath, logStart: 0 },
         };
       },
       { cwd: dir },
@@ -72,7 +72,7 @@ describe("a check that leaves entries in its temporary directory", () => {
           writeFileSync(logPath, `${failedLine}\n${fileLine}\n${summary}\n`);
           return {
             result: "fail",
-            data: { reason: "exit", exitCode: 1, line, log: logPath, logStart: 0 },
+            data: { reason: "exit", exitCode: LEFTOVER_EXIT, line, log: logPath, logStart: 0 },
           };
         }
         return { result: "pass", data: { lines: 1, tail: [] } };
@@ -129,7 +129,7 @@ describe("a check that leaves entries in its temporary directory", () => {
         writeFileSync(logPath, `${fileLine}\n${summary}\n`);
         return {
           result: "fail",
-          data: { reason: "exit", exitCode: 1, line, log: logPath, logStart: 0 },
+          data: { reason: "exit", exitCode: LEFTOVER_EXIT, line, log: logPath, logStart: 0 },
         };
       },
       { cwd: dir },
@@ -142,8 +142,111 @@ describe("a check that leaves entries in its temporary directory", () => {
     expect(checked.rerun).toBe(false);
     expect(checked.outcome?.data).toMatchObject({
       reason: "leftover",
+      exitCode: LEFTOVER_EXIT,
       message: fileLine,
     });
+  });
+
+  test("a whole-list run with no failed names keeps a leftover failure", async () => {
+    const lines: string[] = [];
+    const checked = await runCheckWithRerun(
+      async (_name, params) => {
+        const line = (params as { lines: string[] }).lines[0] ?? "";
+        lines.push(line);
+        writeFileSync(logPath, `${fileLine}\n${summary}\n`);
+        return {
+          result: "fail",
+          data: { reason: "exit", exitCode: LEFTOVER_EXIT, line, log: logPath, logStart: 0 },
+        };
+      },
+      { cwd: dir, lines: ["bun test"] },
+      {} as never,
+      1,
+    );
+    expect(lines).toEqual(["bun test"]);
+    expect(checked.rerun).toBe(false);
+    expect(checked.outcome?.data).toMatchObject({
+      reason: "leftover",
+      exitCode: LEFTOVER_EXIT,
+      message: fileLine,
+    });
+  });
+
+  test("more failed names than the max still keeps the leftover failure", async () => {
+    const lines: string[] = [];
+    const checked = await runCheckCommands(
+      async (_name, params) => {
+        const line = (params as { lines: string[] }).lines[0] ?? "";
+        lines.push(line);
+        writeFileSync(
+          logPath,
+          [
+            "(fail) a > one [1.00ms]",
+            "(fail) a > two [1.00ms]",
+            "(fail) a > three [1.00ms]",
+            "(fail) a > four [1.00ms]",
+            fileLine,
+            summary,
+          ].join("\n"),
+        );
+        return {
+          result: "fail",
+          data: { reason: "exit", exitCode: LEFTOVER_EXIT, line, log: logPath, logStart: 0 },
+        };
+      },
+      { cwd: dir },
+      [command],
+      {} as never,
+      1,
+    );
+    expect(lines).toEqual(["bun test"]);
+    expect(checked.rerun).toBe(false);
+    expect(checked.outcome?.data).toMatchObject({
+      reason: "leftover",
+      exitCode: LEFTOVER_EXIT,
+      message: fileLine,
+    });
+  });
+
+  test("a leftover exit status alone is enough", async () => {
+    const checked = await runCheckWithRerun(
+      async (_name, params) => {
+        const line = (params as { lines: string[] }).lines[0] ?? "";
+        writeFileSync(logPath, "");
+        return {
+          result: "fail",
+          data: { reason: "exit", exitCode: LEFTOVER_EXIT, line, log: logPath, logStart: 0 },
+        };
+      },
+      { cwd: dir, lines: ["bun test"] },
+      {} as never,
+      1,
+    );
+    expect(checked.rerun).toBe(false);
+    expect(checked.outcome?.data).toMatchObject({
+      reason: "leftover",
+      exitCode: LEFTOVER_EXIT,
+      message: "the test run left entries in its temporary directory",
+    });
+  });
+
+  test("an ordinary exit with a leftover-looking line is not a leftover", async () => {
+    const checked = await runCheckCommands(
+      async (_name, params) => {
+        const line = (params as { lines: string[] }).lines[0] ?? "";
+        writeFileSync(logPath, `${fileLine}\n${summary}\n`);
+        return {
+          result: "fail",
+          data: { reason: "exit", exitCode: 1, line, log: logPath, logStart: 0 },
+        };
+      },
+      { cwd: dir },
+      [command],
+      {} as never,
+      1,
+    );
+    expect(checked.rerun).toBe(false);
+    expect(checked.outcome?.data).toMatchObject({ reason: "exit", exitCode: 1 });
   });
 });
 
