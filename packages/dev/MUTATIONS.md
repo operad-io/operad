@@ -1973,3 +1973,10 @@ the row fields.
 | T-0945-M7 | packages/dev/src/git.ts | a `git is not installed` answer was kept, so a git installed at the same PATH was not found | `a missing git is not kept, so a git installed at that PATH is found next time` (`packages/dev/test/git-cache.test.ts`) |
 | T-0945-M8 | packages/dev/src/git.ts | the answer cache never dropped its oldest entry, so it grew without the 512-entry bound | `the answer cache keeps at most 512 entries and drops the oldest` (`packages/dev/test/git-cache.test.ts`) |
 | T-0945-M9 | packages/dev/src/git.ts | a work-tree command was cached like a ref query, so a changed file kept the old status | `a work-tree answer is asked again because a file can change without a ref` (`packages/dev/test/git-cache.test.ts`) |
+
+## T-0948 — the serve startup follow-ups
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0948-M1 | packages/dev/src/git.ts | a failed object lookup was kept, so a git that answered the second time still saw the old failure | `a failed object lookup is asked again even when no file moved` (`packages/dev/test/git-cache.test.ts`) |
+| T-0948-M2 | packages/dev/src/git.ts | a cached ref query no longer stamped the ref file it names, so an update in place kept the old answer | `an answer about a branch is reused until that branch itself moves` (`packages/dev/test/git-cache.test.ts`) |

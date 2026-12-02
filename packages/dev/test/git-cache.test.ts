@@ -166,3 +166,91 @@ test("the answer cache keeps at most 512 entries and drops the oldest", async ()
   expect(git(path, first, { env: counter.env }).out).toBe("x");
   expect(counter.calls()).toBe(514);
 });
+
+test("a failed object lookup is not kept, so a fetched object is found next time", async () => {
+  const root = await tempRoot();
+  const source = await makeGitRepository(root, "source");
+  const destination = await makeGitRepository(root, "destination");
+  writeFileSync(join(source, "fetched.txt"), "fetched\n");
+  gitOrThrow(source, ["add", "fetched.txt"]);
+  gitOrThrow(source, [
+    "-c",
+    "user.name=test",
+    "-c",
+    "user.email=test@example.com",
+    "commit",
+    "-qm",
+    "a fetched commit",
+  ]);
+  const fetched = gitOrThrow(source, ["rev-parse", "HEAD"]);
+
+  expect(git(destination, ["cat-file", "-e", fetched]).ok).toBe(false);
+  gitOrThrow(destination, ["fetch", source, "HEAD"]);
+  expect(git(destination, ["cat-file", "-e", fetched])).toEqual({
+    ok: true,
+    out: "",
+    err: "",
+  });
+});
+
+test("an answer about a branch is reused until that branch itself moves", async () => {
+  const root = await tempRoot();
+  const path = await makeGitRepository(root, "repo");
+  const first = gitOrThrow(path, ["rev-parse", "HEAD"]);
+  writeFileSync(join(path, "second.txt"), "second\n");
+  gitOrThrow(path, ["add", "second.txt"]);
+  gitOrThrow(path, [
+    "-c",
+    "user.name=test",
+    "-c",
+    "user.email=test@example.com",
+    "commit",
+    "-qm",
+    "second",
+  ]);
+  const second = gitOrThrow(path, ["rev-parse", "HEAD"]);
+  gitOrThrow(path, ["branch", "work/topic", first]);
+  expect(git(path, ["rev-parse", "refs/heads/work/topic"]).out).toBe(first);
+
+  // The branch file changes in place; its directory's mtime does not.
+  gitOrThrow(path, ["update-ref", "refs/heads/work/topic", second]);
+  expect(git(path, ["rev-parse", "refs/heads/work/topic"]).out).toBe(second);
+});
+
+// A `git` that fails its first run and then calls the real one, without touching the repository.
+async function failingOnceGit(root: string): Promise<Counter> {
+  const real = Bun.which("git");
+  if (real === undefined) throw new Error("git is not on PATH");
+  const bin = join(root, "failing-once-git");
+  mkdirSync(bin, { recursive: true });
+  const log = join(bin, "log");
+  const failed = join(bin, "failed");
+  writeFileSync(log, "");
+  writeFileSync(
+    join(bin, "git"),
+    [
+      "#!/bin/sh",
+      `printf x >> '${log}'`,
+      `if [ -f '${failed}' ]; then exec '${real}' "$@"; fi`,
+      `touch '${failed}'`,
+      "exit 1",
+      "",
+    ].join("\n"),
+  );
+  chmodSync(join(bin, "git"), 0o755);
+  return {
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` },
+    calls: () => readFileSync(log, "utf8").length,
+  };
+}
+
+test("a failed object lookup is asked again even when no file moved", async () => {
+  const root = await tempRoot();
+  const path = await makeGitRepository(root, "repo");
+  const commit = gitOrThrow(path, ["rev-parse", "HEAD"]);
+  const stub = await failingOnceGit(root);
+  const args = ["cat-file", "-e", commit] as const;
+  expect(git(path, args, { env: stub.env }).ok).toBe(false);
+  expect(git(path, args, { env: stub.env })).toEqual({ ok: true, out: "", err: "" });
+  expect(stub.calls()).toBe(2);
+});

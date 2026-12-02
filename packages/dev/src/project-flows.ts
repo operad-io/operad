@@ -5,7 +5,7 @@
  * one, or whose name dev.json also defines.
  */
 
-import { messageOf } from "@operad-io/engine";
+import { isMissingFile, messageOf } from "@operad-io/engine";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -115,6 +115,18 @@ function registeredName(repository: string, name: string, steps: readonly StepSh
   return `dev/${slug(repository)}/${slug(name)}/${hash}`;
 }
 
+/** The flow files in a directory; undefined when the directory does not exist. */
+function flowFiles(directory: string): readonly string[] | undefined {
+  try {
+    return readdirSync(directory)
+      .filter((file) => file.endsWith(FLOW_SUFFIX))
+      .sort();
+  } catch (error) {
+    if (isMissingFile(error)) return undefined;
+    throw error;
+  }
+}
+
 /** Loads the repository's TypeScript flows; every problem becomes a refusal. */
 export async function loadProjectFlows(
   repositoryPath: string,
@@ -124,10 +136,8 @@ export async function loadProjectFlows(
   const flows = new Map<string, FlowDefinition>();
   const refused = new Map<string, string>();
   const directory = join(repositoryPath, PROJECT_FLOWS_DIR);
-  if (!existsSync(directory)) return { flows, refused };
-  const files = readdirSync(directory)
-    .filter((file) => file.endsWith(FLOW_SUFFIX))
-    .sort();
+  const files = flowFiles(directory);
+  if (files === undefined) return { flows, refused };
   for (const file of files) {
     const name = file.slice(0, -FLOW_SUFFIX.length);
     const where = `${PROJECT_FLOWS_DIR}/${file}`;
@@ -178,10 +188,8 @@ export function flowNamesOf(
 ): readonly string[] {
   const names = Object.keys(settings.flows);
   const directory = join(repositoryPath, PROJECT_FLOWS_DIR);
-  if (existsSync(directory)) {
-    const files = readdirSync(directory)
-      .filter((item) => item.endsWith(FLOW_SUFFIX))
-      .sort();
+  const files = flowFiles(directory);
+  if (files !== undefined) {
     for (const file of files) names.push(file.slice(0, -FLOW_SUFFIX.length));
   }
   const unique = [...new Set(names)];
@@ -240,9 +248,7 @@ export async function listRepositoryFlows(
   }));
   const loaded = await loadProjectFlows(repositoryPath, repository, settings);
   const directory = join(repositoryPath, PROJECT_FLOWS_DIR);
-  const files = existsSync(directory)
-    ? readdirSync(directory).filter((file) => file.endsWith(FLOW_SUFFIX)).sort()
-    : [];
+  const files = flowFiles(directory) ?? [];
   for (const file of files) {
     const name = file.slice(0, -FLOW_SUFFIX.length);
     const reason = loaded.refused.get(name);
