@@ -43,10 +43,16 @@ export interface CheckRun {
 /** The line drawn between the two runs in the check log. */
 export const RERUN_SEPARATOR = "===== check failed; running it once more =====";
 
+/** The exit status `run-tests.sh` uses when a test left entries in its temporary directory. */
+export const LEFTOVER_EXIT = 70;
+
+/** The default note when a run-tests leftover line cannot be read. */
+const LEFTOVER_MESSAGE = "the test run left entries in its temporary directory";
+
 /**
  * The lines `run-tests.sh` writes when a test leaves entries in its temporary
- * directory. The script exits 1 for this, as it does for a failed test, so the
- * line is what tells the two apart.
+ * directory. The script names the line, but its separate exit status is what
+ * tells this failure from an ordinary failed test.
  */
 const LEFTOVER_LINE =
   /^run-tests: (?:.+ left \d+ entries? in its temporary directory|entries outside a test file's temporary directory|the tests left \d+ entries? in the temporary directory); a test removes what it makes[.:]/;
@@ -57,6 +63,12 @@ export function leftoverFailure(text: string): string | undefined {
     if (LEFTOVER_LINE.test(line)) return line;
   }
   return undefined;
+}
+
+/** The leftover note of a run that ended with the leftover exit status, or undefined. */
+function leftoverOf(outcome: PluginStepResult | undefined, text: string): string | undefined {
+  if (dataOf(outcome).exitCode !== LEFTOVER_EXIT) return undefined;
+  return leftoverFailure(text) ?? LEFTOVER_MESSAGE;
 }
 
 async function once(
@@ -98,6 +110,7 @@ function withLeftover(
     data: {
       ...dataOf(outcome),
       reason: "leftover",
+      exitCode: LEFTOVER_EXIT,
       message: leftover,
     },
   };
@@ -157,7 +170,7 @@ export async function runCheckWithRerun(
   const started = firstStart === undefined ? {} : { logStart: firstStart };
   const failed = first.hostError !== undefined || first.outcome?.result === "fail";
   const leftover = failed
-    ? leftoverFailure(readSince(logOf(first.outcome), firstStart ?? 0))
+    ? leftoverOf(first.outcome, readSince(logOf(first.outcome), firstStart ?? 0))
     : undefined;
   // Only a plain failure is rerun: not a cancel, not a hang, and not a run
   // whose temporary directory kept entries, which a second run cannot clear.
@@ -416,7 +429,7 @@ export async function runCheckCommands(
     }
     const log = logOf(first.outcome);
     const text = readSince(log, logStartOf(first.outcome) ?? 0);
-    const leftover = leftoverFailure(text);
+    const leftover = leftoverOf(first.outcome, text);
     const leftoverResult = {
       outcome:
         leftover === undefined

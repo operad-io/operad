@@ -311,7 +311,7 @@ test("leaves a directory", () => { mkdirSync(join(tmpdir(), "operad-leftover-abc
 `,
     );
     const { code, out } = run(root, times, ["a"]);
-    expect(code).not.toBe(0);
+    expect(code).toBe(70);
     expect(out).toContain("the tests left");
     expect(out).toContain("entries in the temporary directory");
     expect(out).toContain("packages/a/test/leak.test.ts left");

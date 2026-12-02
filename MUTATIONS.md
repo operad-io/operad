@@ -303,3 +303,9 @@ passing after it.
 | T-0941-M1 | scripts/bench-idle-serve.ts | `repoCode` loaded this checkout's engine and dev instead of the `--repo` checkout's | `the idle serve benchmark > the fixture is built with the checkout's engine and dev` (`scripts/test/bench-idle-serve.test.ts`) |
 | T-0941-M2 | scripts/bench-idle-serve.ts | a `ps` read that failed became 0 CPU seconds | `the idle serve benchmark > a ps read that failed is an error, not zero CPU` (`scripts/test/bench-idle-serve.test.ts`) |
 | T-0941-M3 | scripts/bench-idle-serve.ts | `pendingMs` ignored `operad pending`'s exit code | `the idle serve benchmark > a pending that exits non-zero is an error, not a time` (`scripts/test/bench-idle-serve.test.ts`) |
+
+## T-0935 — a left temporary entry has its own exit status
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0935-M7 | scripts/run-tests.sh | a run that left temporary entries exited 1 like an ordinary failed test, so the check rerun could not tell them apart by status | `run-tests.sh > a test that leaves an entry in the temporary directory fails the run and names it` (`scripts/test/run-tests.test.ts`) |

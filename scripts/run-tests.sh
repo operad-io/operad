@@ -243,7 +243,8 @@ if [ -n "$others" ]; then
   printf '%s\n' "$others" | sed -E 's/[-.][A-Za-z0-9]{6}$//; s/-[0-9]+$//' | sort | uniq -c | sort -rn >&2
 fi
 if [ "$left_total" -gt 0 ]; then
-  code=1
+  # A separate status lets the check rerun tell this from an ordinary failure.
+  code=70
   echo "run-tests: the tests left $left_total entries in the temporary directory; a test removes what it makes." >&2
 fi
 if [ $# -eq 0 ]; then

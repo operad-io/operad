@@ -1951,6 +1951,8 @@ the row fields.
 | T-0935-M2 | packages/dev/src/rerun.ts | a whole-list rerun ignored the leftover and ran the command a second time | `a check that leaves entries in its temporary directory > a whole-list rerun does not rerun a run that left a leftover` (`packages/dev/test/rerun.test.ts`) |
 | T-0935-M3 | packages/dev/src/rerun.ts | a failed test that passed alone replaced the leftover failure with a pass | `a check that leaves entries in its temporary directory > a failed test that passes alone still leaves the check failed for the leftover` (`packages/dev/test/rerun.test.ts`) |
 | T-0935-M4 | packages/dev/src/rerun.ts | a failed test with no leftover was not rerun alone | `a check that leaves entries in its temporary directory > only a failed test that passes alone is still rerun-passed`, and the two `a failed test that fails again when run alone` rerun tests (`packages/dev/test/rerun.test.ts`) |
+| T-0935-M5 | packages/dev/src/rerun.ts | a leftover was detected from its line even when the run exited with an ordinary failure status | `a check that leaves entries in its temporary directory > an ordinary exit with a leftover-looking line is not a leftover` (`packages/dev/test/rerun.test.ts`) |
+| T-0935-M6 | packages/dev/src/rerun.ts | the leftover exit status alone was not detected without its line in the log | `a check that leaves entries in its temporary directory > a leftover exit status alone is enough` (`packages/dev/test/rerun.test.ts`) |
 
 ## T-0944 — a serve pass reads only the open tasks and plans
 
