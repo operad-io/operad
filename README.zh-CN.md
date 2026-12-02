@@ -59,19 +59,11 @@ agent 需要一个模型。还没登录模型时，`operad doctor` 和 `operad p
 
 ## 快速上手
 
-```sh
-operad init                 # 创建 home，检查插件
-operad dev repo add .       # 注册当前仓库
-operad dev plan add --slug hello --title "Add a greeting" < request.md
-operad dev task add --plan P-0001-hello --slug greet --title "Print the greeting" < task.md
-operad dev:confirm P-0001-hello   # 现在它的任务可以开始了
-operad serve                # 跑起循环；它开始任务，每个任务到合并时停下等你
+1. **打开对话。** 运行 `operad`，或打开桌面应用：你就在和助理对话了。如果它要求，先登录一个模型。
+2. **给项目配置开发流程。** 在桌面应用里点**添加项目**，选文件夹：[配置开发流程](docs/user/setup-prompt.md)（Setup Dev）立即开始。在终端里，在项目文件夹运行 `operad`，说“给这个文件夹配置开发流程”（Set up the dev flow for this folder）。批准它提出的内容；如果是 git 仓库，它接着会请你提交新的 `.operad/dev.json`。
+3. **说你要做什么**，比如“给 myrepo 加一句问候语”。bot 会创建任务。确认后任务开始；做好之后，在 pending 里合并。
 
-operad pending              # 有什么在等你
-operad dev:merge T-0001-greet --yes
-```
-
-不确定 `.operad/dev.json` 怎么写？让你的 bot 去[配置开发流程](docs/user/setup-prompt.md)（Setup Dev）：它读仓库、提出这个文件，你批准之前什么都不会写。agent 会用你写的语言回复。
+更想敲命令？见[从命令行走开发流程](docs/user/dev.md#from-the-command-line)。
 
 ## 工作方式
 
