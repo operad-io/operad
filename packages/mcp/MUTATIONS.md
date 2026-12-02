@@ -292,3 +292,9 @@ All fail in `packages/mcp/test/web-proxy.test.ts`.
 |---|---|---|---|
 | T-0925-M1 | packages/mcp/src/server.ts | the in-process tools did not read config.json again | `the tools read config.json again when it changes` (`packages/mcp/test/command-help.test.ts`) |
 | T-0925-M2 | packages/mcp/src/server.ts | the stdio server did not read config.json again | `the stdio server reads config.json again when it changes` (`packages/mcp/test/command-help.test.ts`) |
+
+## T-0949 — a person's search reaches every chat
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0949-M1 | packages/mcp/src/tools.ts | the memory search and read tools did not pass the caller, so a bot's search reached every bot's chats | `the search tool a bot gets > the search tool keeps a chat's agent to its own chats` |

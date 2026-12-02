@@ -61,9 +61,11 @@ characters as one token, so a word inside a sentence misses.
 
 A search is limited to the scopes the caller asks for. The wiki is shared; a
 bot's `memory` and `chats` are only the documents whose owner is that bot's
-working directory. `fields` filters on frontmatter keys. A directory's
-`_about.md`, when present, is returned with the hits found inside that directory
-as `about`.
+working directory, which the command reads from the object its caller names. A
+call with no caller is placed by its working directory: at or below a bot's
+directory it reaches that bot alone, and outside every bot directory it reaches
+every bot's memory and chats. `fields` filters on frontmatter keys. A directory's `_about.md`, when present, is
+returned with the hits found inside that directory as `about`.
 
 Two commands expose it: `memory search` and `memory read`. With no arguments
 both take JSON on stdin; both also accept words on the command line (`memory search --scope wiki

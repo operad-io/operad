@@ -85,6 +85,30 @@ export function botMemoryDirectories(home: string): readonly string[] {
   return [...found].sort();
 }
 
+/**
+ * The working directory each bot setting names, whether or not its memory
+ * directory exists yet. An older default bot kept its memory directly under
+ * the bot home, so that home is its working directory too.
+ */
+export function botWorkingDirectories(home: string): readonly string[] {
+  const root = join(home, "bot");
+  const found = new Set<string>();
+  for (const [name, settings] of Object.entries(botSettings(home))) {
+    const written = settings["cwd"];
+    try {
+      const cwd =
+        typeof written === "string" && written.length > 0
+          ? expandUnder(written, root)
+          : join(root, name);
+      found.add(resolve(cwd));
+    } catch {
+      continue;
+    }
+  }
+  if (directoryExists(join(root, "memory"))) found.add(resolve(root));
+  return [...found].sort();
+}
+
 /** Every Markdown file under a directory, hidden directories left out. */
 export function markdownFiles(directory: string): readonly string[] {
   if (!directoryExists(directory)) return [];

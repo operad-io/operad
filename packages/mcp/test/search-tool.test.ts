@@ -1,9 +1,9 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isRecord } from "@operad-io/engine";
+import { isRecord, openPluginStore } from "@operad-io/engine";
 import { openMcpTools } from "../src/index.ts";
 
 const roots: string[] = [];
@@ -116,6 +116,35 @@ describe("the search tool a bot gets", () => {
       expect(result.isError).toBeUndefined();
       const value = record(result.structuredContent);
       expect(Array.isArray(value["hits"]) ? value["hits"] : []).toHaveLength(0);
+    } finally {
+      await tools.close();
+    }
+  });
+
+  test("the search tool keeps a chat's agent to its own chats", async () => {
+    const h = await home();
+    const other = join(h.home, "bot", "other");
+    const config = (await Bun.file(join(h.home, "config.json")).json()) as { store: { path: string } };
+    const store = openPluginStore({ root: dirname(config.store.path) });
+    for (const [id, cwd, text] of [
+      ["C-A", h.bot, "the ontology at home"],
+      ["C-B", other, "the ontology at the other home"],
+    ] as const) {
+      await store.put("chat", id, { parent: "bot:default", cwd, title: id }, "test");
+      await store.append({
+        type: "chat.message",
+        object: { type: "chat", id },
+        cause: "test",
+        data: { id: `${id}-m1`, role: "user", text, from: { via: "cli", id: "p" }, attachments: [], source: { kind: "cli", ref: null } },
+      });
+    }
+    const tools = await openMcpTools({ home: h.home, caller: "chat:C-A" });
+    try {
+      const result = await tools.call("search", { query: "ontology", scope: "chats" });
+      expect(result.isError).toBeUndefined();
+      const value = record(result.structuredContent);
+      const hits = Array.isArray(value["hits"]) ? value["hits"].filter(isRecord) : [];
+      expect(hits.map((hit) => hit["id"])).toEqual(["chat:C-A"]);
     } finally {
       await tools.close();
     }

@@ -278,3 +278,12 @@ The four rows above reused the ids T-0775-M1 to M4, which the chat package alrea
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0941-M1 | packages/memory/src/search/backend.ts | the search database opened without `setPageCache`, leaving its connection at SQLite's default 2 MiB | `the search database opens with the platform page cache` (`packages/memory/test/search-open.test.ts`) |
+
+## T-0949 — a person's search reaches every chat
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0949-M1 | packages/memory/src/search/command.ts | a command with no caller took its own working directory as the owner again, so a person's search reached no bot's chat | `the memory search commands > a person's search reaches a chat owned by a bot directory` |
+| T-0949-M2 | packages/memory/src/search/command.ts | a bot's command ignored its caller, so it reached every bot's chats | `the memory search commands > a bot's search through its agent reaches only its own chats` |
+| T-0949-M3 | packages/memory/src/search/backend.ts | the trigram substring fallback was turned off, so a two-character Chinese query matched nothing | `the memory search commands > a two-character Chinese query finds a chat containing it` |
+| T-0949-M4 | packages/memory/src/search/command.ts | a call with no caller ignored a working directory inside a bot, so a bot's shell search reached every bot's chats | `the memory search commands > a CLI-style call from a bot's directory or below reaches only that bot's chats` |

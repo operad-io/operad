@@ -350,7 +350,7 @@ export class MemorySearch {
     const hits = this.backend.search({
       text: query,
       scopes,
-      owner: resolve(request.cwd),
+      ...(request.owner === undefined ? {} : { owner: resolve(request.owner) }),
       ...(fields === undefined ? {} : { fields }),
       limit,
       ...(inChat === undefined ? {} : { document: inChat, chunks: true }),

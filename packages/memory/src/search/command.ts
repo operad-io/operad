@@ -6,13 +6,15 @@
  * gives none there, as JSON on stdin (the MCP tools do).
  */
 
-import { isRecord, type CommandContext } from "@operad-io/engine";
+import { isAbsolute, relative, resolve } from "node:path";
+import { isRecord, parseObjectId, type CommandContext } from "@operad-io/engine";
 import {
   fieldFiltersOf,
   openMemorySearch,
   requestedLimit,
   requestedScopes,
 } from "./service.ts";
+import { botWorkingDirectories, chatOwner } from "./sources.ts";
 import {
   SEARCH_SCOPES,
   SearchError,
@@ -195,15 +197,61 @@ export function readText(result: ReadResult): string {
   return `${lines.join("\n")}\n`;
 }
 
+/** Whether a directory is the bot's working directory or inside it. */
+function within(owner: string, directory: string): boolean {
+  const path = relative(owner, directory);
+  return (
+    path === "" ||
+    (path !== ".." && !path.startsWith("../") && !path.startsWith("..\\") && !isAbsolute(path))
+  );
+}
+
+/**
+ * The bot directory a command call belongs to: the working directory of the
+ * object whose agent runs it. A call without a caller is placed by its working
+ * directory, at or below a bot's directory or outside every one. A caller whose
+ * object has no directory reaches only the shared wiki.
+ */
+async function ownerOf(
+  ctx: CommandContext,
+  indexed: readonly { readonly scope: SearchScope; readonly owner: string }[],
+): Promise<string | undefined> {
+  if (ctx.caller !== undefined) {
+    const ref = parseObjectId(ctx.caller);
+    const stored = ref === undefined ? undefined : await ctx.store.get(ref.type, ref.id);
+    return stored === undefined ? "" : chatOwner(stored.data) ?? "";
+  }
+  const cwd = resolve(ctx.cwd);
+  const home = resolve(ctx.home);
+  const known = botWorkingDirectories(ctx.home);
+  const owners = new Set(known);
+  for (const key of indexed) {
+    if (key.scope === "wiki" || key.owner.length === 0) continue;
+    // A chat can outlive the bot directory it named. Its owner counts when it is
+    // in the home or below a bot the settings or the memory index names.
+    if (
+      key.scope === "memory" ||
+      within(home, key.owner) ||
+      known.some((directory) => within(directory, key.owner))
+    ) {
+      owners.add(resolve(key.owner));
+    }
+  }
+  return [...owners]
+    .sort((left, right) => right.length - left.length)
+    .find((owner) => within(owner, cwd));
+}
+
 /** The `memory search` verb. */
 export async function runMemorySearch(ctx: CommandContext, argv: readonly string[]): Promise<unknown> {
   const input = searchInput(ctx, argv);
   const search = openMemorySearch(ctx.home, ctx.settings);
   try {
     await search.refresh(ctx.store);
+    const owner = await ownerOf(ctx, search.backend.keys());
     return search.search({
       text: input.query,
-      cwd: ctx.cwd,
+      ...(owner === undefined ? {} : { owner }),
       ...(input.scopes === undefined ? {} : { scopes: requestedScopes(input.scopes) }),
       ...(input.fields === undefined ? {} : { fields: input.fields }),
       ...(input.limit === undefined ? {} : { limit: input.limit }),
