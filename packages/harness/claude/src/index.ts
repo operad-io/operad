@@ -72,8 +72,13 @@ export {
 /** The tool call one claude line starts or settles, or undefined for another line. */
 export { toolExecutionEvent as claudeToolEvent } from "@operad-io/harness-process";
 
-/** How long the answer of `claude auth status` is kept before it is asked again. */
-export const SIGNED_IN_CACHE_MS = 30_000;
+/**
+ * How long the answer of `claude auth status` is kept before it is asked again.
+ * Minutes: the answer is asked afresh when a person may have signed in, such as
+ * the `done` action, and a client polling the plugin list must not spawn claude
+ * on every read.
+ */
+export const SIGNED_IN_CACHE_MS = 5 * 60_000;
 
 const WORKER_PATH = fileURLToPath(new URL("./worker.ts", import.meta.url));
 

@@ -1962,3 +1962,10 @@ the row fields.
 | T-0944-M9 | packages/dev/src/model.ts | `followupPending` was never true, so marked merged tasks were not collected | `review follow-ups > collects the findings of every round and task, deduplicated, grouped by task, duplicates kept once within a task` (`packages/dev/test/heavy/followups.test.ts`) |
 | T-0944-M10 | packages/dev/src/service.ts | a plan's counts were always recounted from all its tasks instead of its open tasks and cached counts | `an idle pass and a pass after one write read only the open tasks` (`packages/dev/test/heavy/pass-open-tasks.test.ts`) |
 | T-0944-M11 | packages/dev/src/service.ts | a final task write no longer kept the flow label its repository's multiple flows name | `a finished task keeps its flow label > a task cancelled before any tick still names its flow` (`packages/dev/test/heavy/flow-choice.test.ts`) |
+
+## T-0945 — serve CPU: cache git answers that only read refs or configuration
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0945-M1 | packages/dev/src/git.ts | a cached answer was never returned, so every query spawned git again | `a reference answer is reused until HEAD moves` and `a configuration answer is reused until the configuration changes` (`packages/dev/test/git-cache.test.ts`) |
+| T-0945-M2 | packages/dev/src/git.ts | a reference answer was keyed on configuration only, so a moved HEAD kept the old commit | `a reference answer is reused until HEAD moves` (`packages/dev/test/git-cache.test.ts`) |

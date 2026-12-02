@@ -1,4 +1,4 @@
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -274,7 +274,22 @@ describe("what a chat may pick", () => {
     });
   });
 
-  test("an empty answer is tried again after the short retry, not kept for 30s", async () => {
+  test("a full model list is kept for minutes, so a plugin list read spawns no probe", async () => {
+    const command = [process.execPath, FAKE, "models-nonblocking"];
+    setEnv("FAKE_CODEX_MODELS", "full");
+    expect((await refreshCodexModels(command, 1_000)).list).toEqual(["gpt-fake", "gpt-other"]);
+    const spawn = spyOn(Bun, "spawn").mockImplementation(() => {
+      throw new Error("a fresh model list must not start a probe");
+    });
+    try {
+      expect(codexModels(command, 1_000 + 60_000).list).toEqual(["gpt-fake", "gpt-other"]);
+      expect(spawn).not.toHaveBeenCalled();
+    } finally {
+      spawn.mockRestore();
+    }
+  });
+
+  test("an empty answer is kept for minutes, then tried again", async () => {
     const root = await tempRoot();
     const marker = join(root, "models-empty-marker");
     const command = [process.execPath, FAKE, "models-empty-retry"];
@@ -282,6 +297,15 @@ describe("what a chat may pick", () => {
     expect(await refreshCodexModels(command, 5_000)).toEqual({ list: [], default: null });
     setEnv("FAKE_CODEX_MODELS", "full");
     setEnv("FAKE_CODEX_MODELS_MARKER", marker);
+    const spawn = spyOn(Bun, "spawn").mockImplementation(() => {
+      throw new Error("an empty answer must not start a probe within a minute");
+    });
+    try {
+      expect(codexModels(command, 5_000 + 60_000)).toEqual({ list: [], default: null });
+      expect(spawn).not.toHaveBeenCalled();
+    } finally {
+      spawn.mockRestore();
+    }
     expect(codexModels(command, 5_000 + MODELS_EMPTY_RETRY_MS + 1)).toEqual({ list: [], default: null });
     await waitForFile(marker);
     expect(await refreshCodexModels(command, 5_000 + MODELS_EMPTY_RETRY_MS + 1)).toEqual({

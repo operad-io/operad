@@ -5,6 +5,8 @@
  * before an empty answer is believed.
  */
 
+import { readdirSync, readFileSync, statSync, type Dirent } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import {
   findGit,
   GIT_NOT_INSTALLED,
@@ -93,6 +95,181 @@ function plainDiff(args: readonly string[]): readonly string[] {
     : args;
 }
 
+/** The git directories a query reads, found without running git. */
+interface GitDirs {
+  readonly gitDir: string;
+  readonly commonDir: string;
+}
+
+function commonDirOf(gitDir: string): string {
+  try {
+    const text = readFileSync(join(gitDir, "commondir"), "utf8").trim();
+    if (text.length > 0) return resolve(gitDir, text);
+  } catch {
+    // A normal repository has no commondir file.
+  }
+  return gitDir;
+}
+
+/** The nearest `.git` above `cwd`, as a directory or the file a worktree has. */
+function gitDirs(cwd: string): GitDirs | undefined {
+  let directory = resolve(cwd);
+  for (;;) {
+    const dot = join(directory, ".git");
+    const stat = statSync(dot, { throwIfNoEntry: false });
+    if (stat?.isDirectory() === true) {
+      return { gitDir: dot, commonDir: commonDirOf(dot) };
+    }
+    if (stat?.isFile() === true) {
+      try {
+        const found = /^\s*gitdir:\s*(.+?)\s*$/m.exec(readFileSync(dot, "utf8"));
+        const target = found?.[1];
+        if (target !== undefined) {
+          const gitDir = resolve(directory, target);
+          return { gitDir, commonDir: commonDirOf(gitDir) };
+        }
+      } catch {
+        return undefined;
+      }
+    }
+    const parent = dirname(directory);
+    if (parent === directory) return undefined;
+    directory = parent;
+  }
+}
+
+function fileStamp(path: string): string {
+  const stat = statSync(path, { throwIfNoEntry: false });
+  return stat === undefined
+    ? `${path}\0-`
+    : `${path}\0${stat.mtimeMs}\0${stat.size}\0${stat.ino}`;
+}
+
+function directoryStamp(path: string): string[] {
+  const stat = statSync(path, { throwIfNoEntry: false });
+  if (stat === undefined) return [`${path}\0-`];
+  const parts = [`${path}\0${stat.mtimeMs}\0${stat.size}\0${stat.ino}`];
+  let entries: Dirent[];
+  try {
+    entries = readdirSync(path, { withFileTypes: true });
+  } catch {
+    return parts;
+  }
+  for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
+    const child = join(path, entry.name);
+    if (entry.isDirectory()) parts.push(...directoryStamp(child));
+    else parts.push(fileStamp(child));
+  }
+  return parts;
+}
+
+/** The configuration files a `git config` or `git remote` answer depends on. */
+function configStamp(dirs: GitDirs, env: NodeJS.ProcessEnv): string {
+  const paths = new Set([
+    join(dirs.gitDir, "config"),
+    join(dirs.commonDir, "config"),
+    join(dirs.gitDir, "config.worktree"),
+    join(dirs.gitDir, "commondir"),
+  ]);
+  const global = env.GIT_CONFIG_GLOBAL;
+  if (global !== undefined && global.length > 0) {
+    paths.add(global);
+  } else {
+    const home = env.HOME;
+    if (home !== undefined && home.length > 0) paths.add(join(home, ".gitconfig"));
+    const xdg = env.XDG_CONFIG_HOME;
+    if (xdg !== undefined && xdg.length > 0) paths.add(join(xdg, "git", "config"));
+    else if (home !== undefined && home.length > 0) paths.add(join(home, ".config", "git", "config"));
+  }
+  return [...paths].map(fileStamp).join("\n");
+}
+
+/** The refs, HEAD and index a reference answer depends on. */
+function refsStamp(dirs: GitDirs, env: NodeJS.ProcessEnv): string {
+  const parts = [configStamp(dirs, env)];
+  for (const path of [
+    join(dirs.gitDir, "HEAD"),
+    join(dirs.gitDir, "index"),
+    join(dirs.gitDir, "packed-refs"),
+    join(dirs.commonDir, "packed-refs"),
+    join(dirs.commonDir, "shallow"),
+  ]) {
+    parts.push(fileStamp(path));
+  }
+  parts.push(...directoryStamp(join(dirs.commonDir, "refs")));
+  if (dirs.gitDir !== dirs.commonDir) {
+    parts.push(...directoryStamp(join(dirs.gitDir, "refs")));
+  }
+  return parts.join("\n");
+}
+
+/** Whether an answer only reads configuration, refs or objects, never the work tree. */
+function cacheKind(args: readonly string[]): "config" | "refs" | undefined {
+  const [command, sub] = args;
+  switch (command) {
+    case "config":
+      return args.some((argument) =>
+        argument === "--get" ||
+        argument === "--get-all" ||
+        argument === "--get-regexp" ||
+        argument === "--list" ||
+        argument === "-l",
+      )
+        ? "config"
+        : undefined;
+    case "remote":
+      return sub === undefined || sub === "get-url" || sub === "show" ? "config" : undefined;
+    case "symbolic-ref":
+      return args.some((argument) => argument.startsWith("refs/")) ? undefined : "refs";
+    case "rev-parse":
+    case "show-ref":
+    case "merge-base":
+    case "cat-file":
+      return "refs";
+    default:
+      return undefined;
+  }
+}
+
+interface CachedAnswer {
+  readonly stamp: string;
+  readonly result: GitResult;
+}
+
+/** How many answers one process keeps; enough for every repository it serves. */
+const ANSWER_CACHE_MAX = 512;
+const answerCache = new Map<string, CachedAnswer>();
+
+function cacheKey(
+  cwd: string,
+  args: readonly string[],
+  options: GitOptions,
+  env: NodeJS.ProcessEnv,
+): string {
+  return [
+    cwd,
+    args.join("\0"),
+    options.raw === true ? "raw" : "trim",
+    ...Object.entries(env)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([name, value]) => `${name}=${value ?? ""}`),
+  ].join("\0");
+}
+
+function remember(key: string, stamp: string, result: GitResult): void {
+  if (
+    result.err === GIT_NOT_INSTALLED ||
+    result.err.includes("printed nothing (output was empty)")
+  ) {
+    return;
+  }
+  if (!answerCache.has(key) && answerCache.size >= ANSWER_CACHE_MAX) {
+    const oldest = answerCache.keys().next().value;
+    if (oldest !== undefined) answerCache.delete(oldest);
+  }
+  answerCache.set(key, { stamp, result });
+}
+
 function runOnce(cwd: string, args: readonly string[], options: GitOptions): GitResult {
   const started = Date.now();
   const env = options.env ?? { ...process.env };
@@ -148,8 +325,26 @@ export function git(
 ): GitResult {
   const options: GitOptions =
     typeof rawOrOptions === "boolean" ? { raw: rawOrOptions } : rawOrOptions;
+  const env = options.env ?? process.env;
+  const kind = options.input === undefined ? cacheKind(args) : undefined;
+  const dirs = kind === undefined ? undefined : gitDirs(cwd);
+  const stamp =
+    dirs === undefined || kind === undefined
+      ? undefined
+      : kind === "config"
+        ? configStamp(dirs, env)
+        : refsStamp(dirs, env);
+  const key = stamp === undefined ? undefined : cacheKey(cwd, args, options, env);
+  if (key !== undefined && stamp !== undefined) {
+    const kept = answerCache.get(key);
+    if (kept !== undefined && kept.stamp === stamp) return kept.result;
+  }
+  const finish = (answer: GitResult): GitResult => {
+    if (key !== undefined && stamp !== undefined) remember(key, stamp, answer);
+    return answer;
+  };
   let result = runOnce(cwd, args, options);
-  if (!printsOnSuccess(args)) return result;
+  if (!printsOnSuccess(args)) return finish(result);
   for (
     let attempt = 1;
     attempt < GIT_EMPTY_ATTEMPTS && result.ok && result.out.trim().length === 0;
@@ -159,9 +354,9 @@ export function git(
   }
   if (result.ok && result.out.trim().length === 0 && !emptyIsSuccess(args)) {
     const note = `git ${args[0] ?? ""} printed nothing (output was empty)`;
-    return { ok: false, out: "", err: result.err.length > 0 ? `${result.err}; ${note}` : note };
+    return finish({ ok: false, out: "", err: result.err.length > 0 ? `${result.err}; ${note}` : note });
   }
-  return result;
+  return finish(result);
 }
 
 /** The commit `ref` names, or undefined when it does not name one. */
