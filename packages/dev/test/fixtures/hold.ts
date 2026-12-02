@@ -14,9 +14,9 @@
  * `announce` runs in a child after the fifo is open, so a caller's ready event
  * belongs there: when the event is seen the reader exists, and a release written
  * on it is buffered for the wait instead of being dropped with a fifo that had
- * no reader yet. The watcher starts before `announce` and ends the announce
- * child too, so an announce that blocks cannot outlive the owner or the
- * lifetime.
+ * no reader yet. `announce` runs in its own child, and the watcher starts as
+ * soon as that child does and ends it too, so an announce that blocks cannot
+ * outlive the owner or the lifetime.
  */
 export const HOLD_LIFETIME_SECS = 600;
 

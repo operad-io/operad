@@ -133,6 +133,9 @@ describe("a repository that is not JavaScript", () => {
     expect(settings.gate.commands).toHaveLength(1);
   });
 
+  // This test was also recorded as a 30 s timeout under load (T-0527). It
+  // calls no model and waits on no network, and its stubs bound every step, so
+  // a repeat on a quiet machine is the code: it is not retried or given longer.
   test("a plan and a task go from add through work, check, review and merge without bun or its conventions", async () => {
     // A temporary path may name this repository's own layout; that is not the
     // repository's convention, and the prompts must be read without it.
