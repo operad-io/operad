@@ -10,7 +10,7 @@ Generated steps and conversations run agents that can read files and run command
 
 ### D1: The access profile is operad's own JSON
 
-It is a JSON document with a Schema, attached to a flow, a conversation or a repository's settings. It holds lists of denied and asked-about paths and commands, and of paths a read may reach under a denied directory (`readPaths`); a write there stays denied. The kernel does not interpret it; it hands it to the harness step (ADR 0010 D3).
+It is a JSON document with a Schema, attached to a flow, a conversation or a repository's settings. It holds lists of denied and asked-about paths and commands, and of paths a read may reach under a denied directory (`readPaths`); a write there stays denied. A path is compared as the disk reads it: a file system that ignores case treats a differently cased path as the same one. The kernel does not interpret it; it hands it to the harness step (ADR 0010 D3).
 
 ### D2: Enforcement belongs to the harness plugin
 
@@ -175,7 +175,7 @@ target grants lift the background question.
 A level that lets writes pass inside the working directory must not let one of them become a command that runs outside the profile. Three rules, all in `@operad-io/access-match` and so the same for a bot chat, a repository chat and every harness that takes the profile:
 
 - **Git configuration and hooks.** The default's `.git/config` and `.git/hooks` denies count at any depth below the working directory, not only at its top, at every level and for reads as well as writes, with no regard to letter case.
-- **Git directories.** At `plan`, `ask` and `edits`, every write to a `.git` directory or file at any depth below the working directory is refused. A shell command not known to only read that names such a path counts as a write. Reading stays allowed. A refusal is not a question, and an always-allowed entry does not lift it.
+- **Git directories.** At `plan`, `ask` and `edits`, every write to a `.git` directory or file is refused, in every directory the call may write and not only below the working directory. A shell command not known to only read that names such a path counts as a write, except a path named as the value of `--exclude`, `--exclude-dir`, `--exclude-from` or `--glob`, which is an exclusion and not a write. Reading stays allowed. A refusal is not a question, and an always-allowed entry does not lift it.
 - **Claude's configuration.** At `edits` and below, a write to anything in a `.claude` directory, or to an `.mcp.json`, at any depth below the working directory asks. claude reads these when a bot uses the owner's own settings (ADR 0030 D9), and they can name hooks, allow rules and servers.
 
 operad's own git calls do not trust a directory an agent writes in. Every git call of the memory plugin turns off the file monitor, hooks, commit signing, signature display, automatic maintenance, external diffs, text conversions, and the filters and configured hooks of the repository's own settings; the filters of the person's global settings stay. A filter turned off is marked required, so git refuses a file that needs it instead of storing it unfiltered. Every git call of `dev` turns off the file monitor, external diffs and text conversions. `dev` keeps hooks and filters: they are the repository owner's, and dev's commits and pushes depend on them.
@@ -208,7 +208,7 @@ What comes back is material from a stranger, not an instruction (ADR 0031 D5 say
 
 The built-in default's `askCommands` holds `operad *remove`, `operad delete`, `operad cancel`, `operad *:cancel` and `operad plugin disable`: `dev repo remove`, `routines remove`, a `…:remove` or `…-remove` action, `secret delete`, `dev:cancel` and turning a plugin off. They are judged like every other ask rule, so the earlier decisions say where they hold:
 
-- A bot chat and a repository chat refuse the `operad` command itself, at every level, `full` included (`operad` in `denyCommands`); the agent uses operad's tools, which keep the owner's allow list (ADR 0013 D7 and D8).
+- A bot chat and a repository chat refuse the `operad` command itself, at every level, `full` included (`operad` in `denyCommands`); the agent uses operad's tools, which keep the owner's allow list (ADR 0013 D7 and D9).
 - A generated step with no level, and any profile below `full` that keeps the default's asks and does not deny `operad`, asks before one.
 - At `full` (D8) and for every agent of a dev task (D9) nothing asks, and these commands run. The default refuses none of them: `full` and a task's worktree are the owner's choice to run without questions.
 
