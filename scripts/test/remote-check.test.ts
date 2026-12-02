@@ -202,20 +202,23 @@ describe("remote-check.sh", () => {
     const { local, home, env } = setup();
     const temp = join(home, "tmp");
     const oldDir = join(temp, "operad-test-old");
+    const oldStressTest = join(temp, "stress-test-old");
     const oldStress = join(temp, "stress.ABC123");
     const freshDir = join(temp, "operad-test-fresh");
     mkdirSync(oldDir, { recursive: true });
     writeFileSync(join(oldDir, "file"), "old\n");
-    writeFileSync(oldStress, "old\n");
+    mkdirSync(oldStressTest, { recursive: true });
+    writeFileSync(oldStress, "kept log\n");
     mkdirSync(freshDir);
     const old = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
-    for (const path of [oldDir, oldStress]) utimesSync(path, old, old);
+    for (const path of [oldDir, oldStressTest, oldStress]) utimesSync(path, old, old);
 
     const result = await run(local, { ...env, TMPDIR: temp }, 'ls -A "$TMPDIR"');
 
     expect(result.code).toBe(0);
     expect(result.out).not.toContain("operad-test-old");
-    expect(result.out).not.toContain("stress.ABC123");
+    expect(result.out).not.toContain("stress-test-old");
+    expect(result.out).toContain("stress.ABC123");
     expect(result.out).toContain("operad-test-fresh");
   });
 

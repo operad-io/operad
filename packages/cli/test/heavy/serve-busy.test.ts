@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openConfigLog, readConfig } from "../../../engine/src/index.ts";
-import { waitForChange } from "../../../engine/src/platform/index.ts";
+import { readProcessTable, waitForChange } from "../../../engine/src/platform/index.ts";
 import { cleanupTempRoots, endEnvCarriers, tempRoot } from "../../../engine/test/plugin/support.ts";
 import { waitForFile } from "@operad-io/engine/testing";
 import { testEnv } from "../env.ts";
@@ -187,6 +187,10 @@ describe("serve while another process holds the store's write lock", () => {
     let holder: Bun.Subprocess<"pipe", "pipe", "pipe"> | undefined;
     try {
       expect(await output.untilOrExit(/serving /, serve, deadline)).toBe("line");
+      // A stop of the test run signals its process group: serve has to be in it.
+      const rows = await readProcessTable();
+      const groupOf = (pid: number): number | undefined => rows.find((row) => row.pid === pid)?.pgid;
+      expect(groupOf(serve.pid)).toBe(groupOf(process.pid));
 
       holder = Bun.spawn([process.execPath, HOLD_CHILD], {
         env: { ...process.env, OPERAD_DB_PATH: store },

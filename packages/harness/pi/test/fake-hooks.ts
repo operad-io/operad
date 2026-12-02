@@ -1,3 +1,13 @@
+/** The model-store refreshes the fake provider's registration started, for a test's cleanup. */
+const pendingRefreshes = new Set<Promise<unknown>>();
+
+/** Waits until every model-store refresh the fake provider started has ended. */
+export async function settleFakeModelStore(): Promise<void> {
+  while (pendingRefreshes.size > 0) {
+    await Promise.allSettled([...pendingRefreshes]);
+  }
+}
+
 /**
  * The worker's hooks with a fake model registered, read from an environment the
  * way `fake-worker.ts` reads the process's own. The environment says what the
@@ -19,6 +29,7 @@
 
 import { appendFileSync } from "node:fs";
 import { waitForRelease } from "../../process/test/fake-lines.ts";
+import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type { WorkerHooks } from "../src/worker.ts";
 import { FakeProvider, type FakeResponse, type FakeToolCall } from "./fake-provider.ts";
 
@@ -84,7 +95,21 @@ export function fakeHooks(
 
   const resourcesFile = env["FAKE_RESOURCES_FILE"];
   return {
-    registerProviders: (runtime) => provider.register(runtime),
+    registerProviders: async (runtime: ModelRuntime): Promise<void> => {
+      // `registerProvider` starts a model-store refresh in the background. Wait
+      // for it here, so a run leaves no write that can outlive its test.
+      const refresh = runtime.refresh.bind(runtime);
+      const tracked = (...args: Parameters<ModelRuntime["refresh"]>): ReturnType<ModelRuntime["refresh"]> => {
+        const running = refresh(...args);
+        const pending = Promise.resolve(running).catch(() => undefined);
+        pendingRefreshes.add(pending);
+        void pending.finally(() => pendingRefreshes.delete(pending));
+        return running;
+      };
+      Reflect.set(runtime, "refresh", tracked);
+      provider.register(runtime);
+      await settleFakeModelStore();
+    },
     ...(step > 0 ? { now } : {}),
     ...(pruneStep > 0 || env["FAKE_PRUNE_CLOCK_BASE"] !== undefined ? { pruneNow } : {}),
     ...(resourcesFile === undefined

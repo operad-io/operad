@@ -119,8 +119,8 @@ describe("a repository Setup Dev registers in a running serve", () => {
       });
       closeSync(fd);
       const served = (): string => (existsSync(output) ? readFileSync(output, "utf8") : "");
-      const waitFor = (what: string, check: () => Promise<boolean>): Promise<void> =>
-        until(join(root, "store"), check, () => `${what}\n${served()}`);
+      const waitFor = (what: string | (() => string), check: () => Promise<boolean>): Promise<void> =>
+        until(join(root, "store"), check, () => `${typeof what === "function" ? what() : what}\n${served()}`);
 
       try {
         // Serve is up and ticking before anything is proposed.
@@ -150,7 +150,7 @@ describe("a repository Setup Dev registers in a running serve", () => {
           (await cli(["pending"])).includes("the task is ready to merge"),
         );
         let state: string | undefined;
-        await waitFor(`the task row to say waiting, last seen ${state ?? "never"}`, async () => {
+        await waitFor(() => `the task row to say waiting, last seen ${state ?? "never"}`, async () => {
           const page = JSON.parse(await cli(["list", "task", "--filter", "all", "--json"])) as {
             rows: { id: string; state: string }[];
           };

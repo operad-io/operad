@@ -230,13 +230,14 @@ git clean -q -ffdx -e /node_modules >/dev/null 2>&1 || true
 export PATH="$(eval echo "$path_dirs"):$PATH"
 # A run before T-0919 left its temporary folder in the host's temporary
 # directory. Only entries older than a day go: a running check is younger (its
-# command timeout is 45 minutes), so its folders stay.
+# command timeout is 45 minutes), so its folders stay. A `stress.*` file is the
+# log stress.sh keeps and prints, so it stays too.
 clean_temp_leaks() {
   local dir=${TMPDIR:-/tmp}
   [ -d "$dir" ] || return 0
   find "$dir" -mindepth 1 -maxdepth 1 -mtime +0 \
     \( -name 'operad-pi-worker*' -o -name 'stress-lock*' -o -name 'stress-test*' \
-      -o -name 'stress.*' -o -name 'operad-theme*' -o -name 'operad-palette-theme*' \
+      -o -name 'operad-theme*' -o -name 'operad-palette-theme*' \
       -o -name 'operad-popular*' -o -name 'mainclone*' -o -name 'operad-test*' \
       -o -name 'operad-dev-test-home*' -o -name 'operad-wb*' \) \
     -exec rm -rf -- {} + 2>/dev/null || true

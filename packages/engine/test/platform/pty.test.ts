@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { createReadStream, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { chmodSync, createReadStream, existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -16,6 +16,7 @@ import {
   type Pty,
   type PtyOptions,
 } from "../../src/platform/index.ts";
+import { waitForGone } from "../../src/testing/index.ts";
 
 const started: Pty[] = [];
 const directories: string[] = [];
@@ -133,12 +134,50 @@ describe("spawnPty", () => {
       });
       const argv = spawn.mock.calls[0]?.[0] as unknown as readonly string[] | undefined;
       expect(argv?.slice(0, 2)).toEqual(["sh", "-c"]);
-      expect(argv?.[2]).toContain('while [ ! -e "$1" ]');
+      expect(argv?.[2]).toContain('while [ ! -e "$release" ]');
       expect(argv?.slice(-2)).toEqual(["printf", "after the gate"]);
       await run.pty.exited;
       expect(run.output()).toBe("after the gate");
     } finally {
       spawn.mockRestore();
+    }
+  });
+
+  test("a relative program is found in the terminal's directory", async () => {
+    const cwd = directory();
+    const program = join(cwd, "tool");
+    writeFileSync(program, "#!/bin/sh\nprintf 'relative\\n'\n");
+    chmodSync(program, 0o755);
+    const argv = await spawnArgs(["./tool"], { cwd, platform: "darwin", bunVersion: "1.4.3" });
+    expect(argv.slice(0, 2)).toEqual(["sh", "-c"]);
+    expect(argv.slice(-1)).toEqual(["./tool"]);
+  });
+
+  test("a gate whose parent is killed removes itself instead of waiting for ever", async () => {
+    const child = Bun.spawn(["bun", new URL("../fixtures/pty-gate-orphan.ts", import.meta.url).pathname], {
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "ignore",
+    });
+    try {
+      const reader = child.stdout.getReader();
+      const decoder = new TextDecoder();
+      let line = "";
+      while (!line.includes("\n")) {
+        const read = await reader.read();
+        if (read.done) throw new Error("the gate's parent ended before it named the gate");
+        line += decoder.decode(read.value, { stream: true });
+      }
+      reader.releaseLock();
+      const made = JSON.parse(line) as { pid: number; directory: string };
+      expect(existsSync(made.directory)).toBe(true);
+      child.kill("SIGKILL");
+      await child.exited;
+      await waitForGone(made.pid, 5_000);
+      expect(existsSync(made.directory)).toBe(false);
+    } finally {
+      child.kill("SIGKILL");
+      await child.exited;
     }
   });
 

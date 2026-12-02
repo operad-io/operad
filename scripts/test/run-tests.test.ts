@@ -311,7 +311,7 @@ test("leaves a directory", () => { mkdirSync(join(tmpdir(), "operad-leftover-abc
 `,
     );
     const { code, out } = run(root, times, ["a"]);
-    expect(code).not.toBe(0);
+    expect(code).toBe(70);
     expect(out).toContain("the tests left");
     expect(out).toContain("entries in the temporary directory");
     expect(out).toContain("packages/a/test/leak.test.ts left");
@@ -357,6 +357,8 @@ test("leaves ${name}", () => { mkdirSync(join(tmpdir(), "operad-leftover-${name}
       `import { writeFileSync } from "node:fs";
 import { test } from "bun:test";
 test("stays open", async () => {
+  // A loaded host starts bash and bun late; the runner must still wait.
+  await new Promise((resolve) => setTimeout(resolve, 3000));
   writeFileSync(${JSON.stringify(started)}, String(process.pid));
   await new Promise(() => {});
 });

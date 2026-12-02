@@ -22,16 +22,16 @@ import { connect } from "node:net";
 import { parseInput, THINKING_LEVELS } from "../../src/protocol.ts";
 import { homePiPackageDir } from "../../src/pi-install.ts";
 import { boundedTimeout, serveWorker } from "../../src/worker.ts";
-import { fakeHooks } from "../fake-hooks.ts";
+import { fakeHooks, settleFakeModelStore } from "../fake-hooks.ts";
 
 const FAKE_WORKER = join(import.meta.dir, "..", "fake-worker.ts");
 /** The devDependency copy of pi, reached the way a user's `pi` is: through its bin link. */
 export const DEV_PI = join(import.meta.dir, "..", "..", "node_modules", ".bin", "pi");
 
 /**
- * Every test's directory is inside this one. pi reads its model store in the
- * background after a run has answered, which makes a removed `agent` directory
- * again, so removing a test's own directory after it is not enough.
+ * Every test's directory is inside this one. The fake hooks wait for the model
+ * store's refresh before a run, so no pi write is left when a test removes its
+ * own directory.
  */
 const base = mkdtempSync(join(tmpdir(), "operad-pi-worker-"));
 const temps: string[] = [];
@@ -40,21 +40,7 @@ function removeBase(): void {
   rmSync(base, { recursive: true, force: true });
 }
 
-/**
- * pi reads its model store in the background after a run answered, which may
- * make a removed `agent` directory again. Remove the base until it has stayed
- * away for a quiet interval, and once more when the process exits.
- */
-async function settleBase(): Promise<void> {
-  let quiet = 0;
-  while (quiet < 10) {
-    removeBase();
-    await waitForChange(dirname(base), base.split("/").at(-1) ?? "", 100);
-    quiet = existsSync(base) ? 0 : quiet + 1;
-  }
-}
-
-afterAll(settleBase);
+afterAll(removeBase);
 process.on("exit", removeBase);
 
 // pi loads an extension through jiti, whose cache would stay in the temporary directory.
@@ -66,7 +52,8 @@ function tempDir(): string {
   return dir;
 }
 
-afterEach(() => {
+afterEach(async () => {
+  await settleFakeModelStore();
   for (const dir of temps.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
   }

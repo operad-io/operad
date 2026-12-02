@@ -1974,6 +1974,24 @@ the row fields.
 | T-0945-M8 | packages/dev/src/git.ts | the answer cache never dropped its oldest entry, so it grew without the 512-entry bound | `the answer cache keeps at most 512 entries and drops the oldest` (`packages/dev/test/git-cache.test.ts`) |
 | T-0945-M9 | packages/dev/src/git.ts | a work-tree command was cached like a ref query, so a changed file kept the old status | `a work-tree answer is asked again because a file can change without a ref` (`packages/dev/test/git-cache.test.ts`) |
 
+## T-0922 — follow-up: an announce is bounded too
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0922-M2 | packages/dev/test/fixtures/hold.ts | the announcement ran before the owner watcher and was not ended by it, so a blocked announce outlived its owner | `the hold fixture > an announce that blocks does not outlive its owner` (`packages/dev/test/heavy/hold.test.ts`) |
+
+## T-0935 — follow-up: the leftover has its own exit status
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0935-M5 | packages/dev/src/rerun.ts | a leftover was detected from its line even when the run exited with an ordinary failure status | `a check that leaves entries in its temporary directory > an ordinary exit with a leftover-looking line is not a leftover` (`packages/dev/test/rerun.test.ts`) |
+| T-0935-M6 | packages/dev/src/rerun.ts | the leftover exit status alone was not detected without its line in the log | `a check that leaves entries in its temporary directory > a leftover exit status alone is enough` (`packages/dev/test/rerun.test.ts`) |
+
+## T-0931 — note on the rows above
+
+The committed-config check in T-0931-M2 and T-0931-M3 came to main with c80f2bad;
+this branch does not change that check.
+
 ## T-0948 — the serve startup follow-ups
 
 | id | file | mutation | failing test |

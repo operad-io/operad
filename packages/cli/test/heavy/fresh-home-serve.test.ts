@@ -76,6 +76,7 @@ async function freshHome(agents: Readonly<Record<string, string>>, prepare: (hom
   homes.push(home);
   const bin = join(root, "bin");
   mkdirSync(bin, { recursive: true });
+  mkdirSync(join(root, "tmp"), { recursive: true });
   mkdirSync(home, { recursive: true });
   symlinkSync(process.execPath, join(bin, "bun"));
   for (const [name, script] of Object.entries(agents)) executable(join(bin, name), script);
