@@ -451,6 +451,7 @@ async function runMemoryVerb(
   const run = await context.registry.runCommand(argv, {
     ...(context.cwd === undefined ? {} : { cwd: context.cwd }),
     input: JSON.stringify(input),
+    ...(context.caller === undefined ? {} : { caller: context.caller }),
   });
   if (run === undefined) {
     throw new Error("the memory plugin is not loaded; enable it with `operad plugin enable memory`");

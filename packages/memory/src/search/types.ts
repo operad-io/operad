@@ -147,8 +147,8 @@ export interface BackendHit {
 export interface BackendQuery {
   readonly text: string;
   readonly scopes: readonly SearchScope[];
-  /** The bot asking: only its memory and its chats are reachable. */
-  readonly owner: string;
+  /** The bot asking: only its memory and its chats are reachable; absent for a person, who reaches every owner. */
+  readonly owner?: string | undefined;
   readonly fields?: Readonly<Record<string, string | readonly string[]>> | undefined;
   readonly limit: number;
   /** Reach only this document. A caller that names one has already decided who may. */
@@ -185,8 +185,8 @@ export interface SearchBackend {
 /** What a person or a bot asks the service. */
 export interface SearchRequest {
   readonly text: string;
-  /** The working directory of the bot asking; its memory and chats are its own. */
-  readonly cwd: string;
+  /** The working directory of the bot asking; absent for a person, who reaches every owner. */
+  readonly owner?: string | undefined;
   readonly scopes?: readonly SearchScope[] | undefined;
   readonly fields?: Readonly<Record<string, string | readonly string[]>> | undefined;
   readonly limit?: number | undefined;

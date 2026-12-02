@@ -417,9 +417,14 @@ export class SqliteSearchBackend implements SearchBackend {
     const places = query.scopes.map(() => "?").join(", ");
     sql.push(`d.scope IN (${places})`);
     params.push(...query.scopes);
-    if (query.document === undefined && query.scopes.some((scope) => scope !== "wiki")) {
+    if (
+      query.document === undefined &&
+      query.owner !== undefined &&
+      query.scopes.some((scope) => scope !== "wiki")
+    ) {
       // The wiki is shared; a bot's memory and chats are only the ones whose
-      // owner is the bot's working directory.
+      // owner is the bot's working directory. A person names no owner and
+      // reaches every bot's memory and chats.
       sql.push("(d.scope = 'wiki' OR d.owner = ?)");
       params.push(query.owner);
     }

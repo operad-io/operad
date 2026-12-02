@@ -6,13 +6,14 @@
  * gives none there, as JSON on stdin (the MCP tools do).
  */
 
-import { isRecord, type CommandContext } from "@operad-io/engine";
+import { isRecord, parseObjectId, type CommandContext } from "@operad-io/engine";
 import {
   fieldFiltersOf,
   openMemorySearch,
   requestedLimit,
   requestedScopes,
 } from "./service.ts";
+import { chatOwner } from "./sources.ts";
 import {
   SEARCH_SCOPES,
   SearchError,
@@ -195,15 +196,29 @@ export function readText(result: ReadResult): string {
   return `${lines.join("\n")}\n`;
 }
 
+/**
+ * The bot directory a command call belongs to: the working directory of the
+ * object whose agent runs it. A person's call names no object, so it reaches
+ * every bot's memory and chats; a caller whose object has no directory reaches
+ * only the shared wiki.
+ */
+async function ownerOf(ctx: CommandContext): Promise<string | undefined> {
+  if (ctx.caller === undefined) return undefined;
+  const ref = parseObjectId(ctx.caller);
+  const stored = ref === undefined ? undefined : await ctx.store.get(ref.type, ref.id);
+  return stored === undefined ? "" : chatOwner(stored.data) ?? "";
+}
+
 /** The `memory search` verb. */
 export async function runMemorySearch(ctx: CommandContext, argv: readonly string[]): Promise<unknown> {
   const input = searchInput(ctx, argv);
+  const owner = await ownerOf(ctx);
   const search = openMemorySearch(ctx.home, ctx.settings);
   try {
     await search.refresh(ctx.store);
     return search.search({
       text: input.query,
-      cwd: ctx.cwd,
+      ...(owner === undefined ? {} : { owner }),
       ...(input.scopes === undefined ? {} : { scopes: requestedScopes(input.scopes) }),
       ...(input.fields === undefined ? {} : { fields: input.fields }),
       ...(input.limit === undefined ? {} : { limit: input.limit }),

@@ -70,7 +70,7 @@ describe("the full-text index", () => {
     file(join(r.home, "wiki", "notes", "tea.md"), "# Tea\n\nGreen tea is brewed cooler.\nBlack tea takes boiling water.\n");
     file(join(r.botA, "memory", "topics", "taste.md"), "# Taste\n\nThe person prefers jasmine tea.\n");
     await r.search.refresh();
-    const wiki = r.search.search({ text: "boiling", cwd: r.botA });
+    const wiki = r.search.search({ text: "boiling", owner: r.botA });
     expect(wiki.hits).toHaveLength(1);
     expect(wiki.hits[0]).toMatchObject({
       id: "wiki:notes/tea.md",
@@ -79,7 +79,7 @@ describe("the full-text index", () => {
       lineStart: 1,
       lineEnd: 5,
     });
-    const memory = r.search.search({ text: "jasmine", cwd: r.botA, scopes: ["memory"] });
+    const memory = r.search.search({ text: "jasmine", owner: r.botA, scopes: ["memory"] });
     expect(memory.hits).toHaveLength(1);
     expect(memory.hits[0]).toMatchObject({ id: `memory:${r.botA}:topics/taste.md`, scope: "memory" });
     r.search.close();
@@ -90,16 +90,16 @@ describe("the full-text index", () => {
     const note = join(r.home, "wiki", "note.md");
     file(note, "# Note\n\nfirst word\n");
     await r.search.refresh();
-    expect(r.search.search({ text: "first", cwd: r.botA }).hits).toHaveLength(1);
+    expect(r.search.search({ text: "first", owner: r.botA }).hits).toHaveLength(1);
     // A second write with a different length, so a file system with a coarse
     // timestamp still shows the new content as new.
     file(note, "# Note\n\nsecond word, now longer\n");
     await r.search.refresh();
-    expect(r.search.search({ text: "first", cwd: r.botA }).hits).toHaveLength(0);
-    expect(r.search.search({ text: "second", cwd: r.botA }).hits).toHaveLength(1);
+    expect(r.search.search({ text: "first", owner: r.botA }).hits).toHaveLength(0);
+    expect(r.search.search({ text: "second", owner: r.botA }).hits).toHaveLength(1);
     unlinkSync(note);
     await r.search.refresh();
-    expect(r.search.search({ text: "second", cwd: r.botA }).hits).toHaveLength(0);
+    expect(r.search.search({ text: "second", owner: r.botA }).hits).toHaveLength(0);
     r.search.close();
   });
 
@@ -108,11 +108,11 @@ describe("the full-text index", () => {
     file(join(r.home, "wiki", "a.md"), "---\ntags: [project, active]\n---\n\n# A\n\nnote about the launch\n");
     file(join(r.home, "wiki", "b.md"), "---\ntags: personal\n---\n\n# B\n\nnote about the weekend\n");
     await r.search.refresh();
-    const all = r.search.search({ text: "note", cwd: r.botA });
+    const all = r.search.search({ text: "note", owner: r.botA });
     expect(all.hits).toHaveLength(2);
-    const project = r.search.search({ text: "note", cwd: r.botA, fields: { tags: "project" } });
+    const project = r.search.search({ text: "note", owner: r.botA, fields: { tags: "project" } });
     expect(project.hits.map((hit) => hit.id)).toEqual(["wiki:a.md"]);
-    const personal = r.search.search({ text: "note", cwd: r.botA, fields: { tags: ["personal"] } });
+    const personal = r.search.search({ text: "note", owner: r.botA, fields: { tags: ["personal"] } });
     expect(personal.hits.map((hit) => hit.id)).toEqual(["wiki:b.md"]);
     r.search.close();
   });
@@ -123,7 +123,7 @@ describe("the full-text index", () => {
     file(join(r.home, "wiki", "notes", "garden.md"), "# Garden\n\nWater the garden in the morning.\n");
     file(join(r.home, "wiki", "_about.md"), "The wiki root: rules for every note.\n");
     await r.search.refresh();
-    const found = r.search.search({ text: "garden", cwd: r.botA });
+    const found = r.search.search({ text: "garden", owner: r.botA });
     expect(found.hits.map((hit) => hit.id)).toEqual(["wiki:notes/garden.md"]);
     expect(found.about).toEqual([
       {
@@ -132,7 +132,7 @@ describe("the full-text index", () => {
         text: "These are the notes of the wiki.",
       },
     ]);
-    const root = r.search.search({ text: "rules", cwd: r.botA });
+    const root = r.search.search({ text: "rules", owner: r.botA });
     expect(root.about.map((note) => note.id)).toEqual(["wiki:_about.md"]);
     r.search.close();
   });
@@ -144,7 +144,7 @@ describe("the full-text index", () => {
     message(r.store, "C-A", "m-a", "the saffron at home is good");
     message(r.store, "R-0001", "m-r", "the saffron in the run is good");
     await r.search.refresh(r.store);
-    const found = r.search.search({ text: "saffron", cwd: r.botA, scopes: ["chats"] });
+    const found = r.search.search({ text: "saffron", owner: r.botA, scopes: ["chats"] });
     expect(found.hits.map((hit) => hit.id)).toEqual(["chat:C-A"]);
     r.search.close();
   });
@@ -160,17 +160,17 @@ describe("the full-text index", () => {
     message(r.store, "C-B", "m-b", "the curry at the other home is good");
     await r.search.refresh(r.store);
 
-    const forA = r.search.search({ text: "curry", cwd: r.botA, scopes: ["wiki", "memory", "chats"] });
+    const forA = r.search.search({ text: "curry", owner: r.botA, scopes: ["wiki", "memory", "chats"] });
     expect(forA.hits.map((hit) => hit.id).sort()).toEqual([
       "chat:C-A",
       `memory:${r.botA}:a.md`,
       "wiki:shared.md",
     ]);
-    const memoryA = r.search.search({ text: "curry", cwd: r.botA, scopes: ["memory"] });
+    const memoryA = r.search.search({ text: "curry", owner: r.botA, scopes: ["memory"] });
     expect(memoryA.hits.map((hit) => hit.id)).toEqual([`memory:${r.botA}:a.md`]);
-    const chatsA = r.search.search({ text: "curry", cwd: r.botA, scopes: ["chats"] });
+    const chatsA = r.search.search({ text: "curry", owner: r.botA, scopes: ["chats"] });
     expect(chatsA.hits.map((hit) => hit.id)).toEqual(["chat:C-A"]);
-    const chatsB = r.search.search({ text: "curry", cwd: r.botB, scopes: ["chats"] });
+    const chatsB = r.search.search({ text: "curry", owner: r.botB, scopes: ["chats"] });
     expect(chatsB.hits.map((hit) => hit.id)).toEqual(["chat:C-B"]);
     expect(scopeOf(forA, "chat:C-B")).toBeUndefined();
     r.search.close();
@@ -181,10 +181,10 @@ describe("the full-text index", () => {
     await r.store.put("chat", "C-1", { parent: "bot:default", cwd: r.botA, title: "Test" }, "test");
     message(r.store, "C-1", "m1", "the first line");
     await r.search.refresh(r.store);
-    expect(r.search.search({ text: "first", cwd: r.botA, scopes: ["chats"] }).hits).toHaveLength(1);
+    expect(r.search.search({ text: "first", owner: r.botA, scopes: ["chats"] }).hits).toHaveLength(1);
     message(r.store, "C-1", "m2", "the second line mentions cardamom");
     await r.search.refresh(r.store);
-    expect(r.search.search({ text: "cardamom", cwd: r.botA, scopes: ["chats"] }).hits).toHaveLength(1);
+    expect(r.search.search({ text: "cardamom", owner: r.botA, scopes: ["chats"] }).hits).toHaveLength(1);
     r.search.close();
   });
 
@@ -199,13 +199,13 @@ describe("the full-text index", () => {
     await r.search.refresh(r.store);
 
     // The caller is not the bot: the chat is named, so the chat is reached.
-    const found = r.search.search({ text: "cardamom", cwd: r.root, chat: "C-1", store: r.store });
+    const found = r.search.search({ text: "cardamom", owner: r.root, chat: "C-1", store: r.store });
     expect(found.scopes).toEqual(["chats"]);
     expect(found.hits.every((hit) => hit.id === "chat:C-1")).toBe(true);
     expect(found.hits.map((hit) => hit.message).sort()).toEqual(["m1", "m3"]);
     // Without the chat, one document gives one hit.
-    expect(r.search.search({ text: "cardamom", cwd: r.botA, scopes: ["chats"] }).hits).toHaveLength(2);
-    expect(r.search.search({ text: "cardamom", cwd: r.root, chat: "C-9", store: r.store }).hits).toHaveLength(0);
+    expect(r.search.search({ text: "cardamom", owner: r.botA, scopes: ["chats"] }).hits).toHaveLength(2);
+    expect(r.search.search({ text: "cardamom", owner: r.root, chat: "C-9", store: r.store }).hits).toHaveLength(0);
     r.search.close();
   });
 
@@ -220,7 +220,7 @@ describe("the full-text index", () => {
     message(r.store, "C-1", "m1", "the cardamom line");
     await r.search.refresh(r.store);
 
-    const found = r.search.search({ text: "cardamom", cwd: r.botA, scopes: ["chats"] });
+    const found = r.search.search({ text: "cardamom", owner: r.botA, scopes: ["chats"] });
     expect(found.hits.map((hit) => hit.id)).toEqual(["chat:C-1"]);
     r.search.close();
   });
@@ -244,7 +244,7 @@ describe("the full-text index", () => {
     message(r.store, "C-1", "m2", "the cardamom line");
     await r.search.refresh(r.store);
     expect(chatReads).toBeGreaterThan(0);
-    expect(r.search.search({ text: "cardamom", cwd: r.botA, scopes: ["chats"] }).hits).toHaveLength(1);
+    expect(r.search.search({ text: "cardamom", owner: r.botA, scopes: ["chats"] }).hits).toHaveLength(1);
     r.search.close();
   });
 
@@ -252,7 +252,7 @@ describe("the full-text index", () => {
     const r = await rig();
     file(join(r.home, "wiki", "lines.md"), "# Lines\n\nsecond line\nthird line\nfourth line\n");
     await r.search.refresh();
-    const found = r.search.search({ text: "third", cwd: r.botA });
+    const found = r.search.search({ text: "third", owner: r.botA });
     const hit = found.hits[0];
     expect(hit).toBeDefined();
     if (hit === undefined) return;
@@ -272,7 +272,7 @@ describe("the full-text index", () => {
     const r = await rig();
     file(join(r.home, "wiki", "note.md"), "# Note\n\nrebuild me\n");
     await r.search.refresh();
-    expect(r.search.search({ text: "rebuild", cwd: r.botA }).hits).toHaveLength(1);
+    expect(r.search.search({ text: "rebuild", owner: r.botA }).hits).toHaveLength(1);
     const database = searchDatabasePath(r.home);
     r.search.close();
     expect(existsSync(database)).toBe(true);
@@ -280,7 +280,7 @@ describe("the full-text index", () => {
     const again = new MemorySearch(r.home);
     try {
       await again.refresh();
-      expect(again.search({ text: "rebuild", cwd: r.botA }).hits.length).toBeGreaterThan(0);
+      expect(again.search({ text: "rebuild", owner: r.botA }).hits.length).toBeGreaterThan(0);
     } finally {
       again.close();
     }

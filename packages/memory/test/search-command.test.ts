@@ -44,7 +44,51 @@ function record(value: unknown): Record<string, unknown> {
   return value;
 }
 
+async function chat(r: Rig, id: string, cwd: string, text: string): Promise<void> {
+  await r.store.put("chat", id, { parent: "bot:default", cwd, title: id }, "test");
+  await r.store.append({
+    type: "chat.message",
+    object: { type: "chat", id },
+    cause: "test",
+    data: { id: `${id}-m1`, role: "user", text, from: { via: "cli", id: "p" }, attachments: [], source: { kind: "cli", ref: null } },
+  });
+}
+
 describe("the memory search commands", () => {
+  test("a person's search reaches a chat owned by a bot directory", async () => {
+    const r = rig();
+    await chat(r, "C-30", r.bot, "the ontology of agents");
+    const found = record(
+      (await r.registry.runCommand(["memory", "search", "--scope", "chats", "ontology"], { cwd: tmpdir() }))?.value,
+    );
+    expect(found["hits"]).toMatchObject([{ id: "chat:C-30" }]);
+  });
+
+  test("a bot's search through its agent reaches only its own chats", async () => {
+    const r = rig();
+    const other = join(r.home, "bot", "other");
+    await chat(r, "C-A", r.bot, "the ontology at home");
+    await chat(r, "C-B", other, "the ontology at the other home");
+    const found = record(
+      (
+        await r.registry.runCommand(["memory", "search", "--scope", "chats", "ontology"], {
+          cwd: tmpdir(),
+          caller: "chat:C-A",
+        })
+      )?.value,
+    );
+    expect(found["hits"]).toMatchObject([{ id: "chat:C-A" }]);
+  });
+
+  test("a two-character Chinese query finds a chat containing it", async () => {
+    const r = rig();
+    await chat(r, "C-ZH", r.bot, "你好，今天怎么样");
+    const found = record(
+      (await r.registry.runCommand(["memory", "search", "--scope", "chats", "你好"], { cwd: tmpdir() }))?.value,
+    );
+    expect(found["hits"]).toMatchObject([{ id: "chat:C-ZH" }]);
+  });
+
   test("search takes JSON arguments and returns hits", async () => {
     const r = rig();
     const run = await r.registry.runCommand(["memory", "search"], {
@@ -65,10 +109,17 @@ describe("the memory search commands", () => {
       cause: "test",
       data: { id: "m1", role: "user", text: "the saffron question", from: { via: "cli", id: "p" }, attachments: [], source: { kind: "cli", ref: null } },
     });
+    await chat(r, "C-2", join(r.home, "bot", "other"), "the other chat");
     const found = record((await r.registry.runCommand(["memory", "search", "--chat", "C-1", "saffron"], { cwd: tmpdir() }))?.value);
     expect(found["hits"]).toMatchObject([{ id: "chat:C-1", message: "m1" }]);
     const viaTool = record(
-      (await r.registry.runCommand(["memory", "search"], { cwd: tmpdir(), input: JSON.stringify({ query: "saffron", chat: "C-1" }) }))?.value,
+      (
+        await r.registry.runCommand(["memory", "search"], {
+          cwd: tmpdir(),
+          caller: "chat:C-2",
+          input: JSON.stringify({ query: "saffron", chat: "C-1" }),
+        })
+      )?.value,
     );
     expect(viaTool["hits"]).toEqual([]);
   });

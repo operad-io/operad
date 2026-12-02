@@ -248,7 +248,7 @@ function recalled(
   }
   const parts = [index];
   try {
-    const result = search.search({ text: found.question, cwd: botDir, limit: 5 });
+    const result = search.search({ text: found.question, owner: botDir, limit: 5 });
     for (const hit of result.hits) {
       try {
         parts.push(search.read({ id: hit.id, from: hit.lineStart, to: hit.lineEnd }).text);
