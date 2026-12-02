@@ -7,6 +7,67 @@ the same version.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-02
+
+The release upgrades operad's plugin store on its first start, after keeping the
+old one beside it, and makes `operad serve` use far less CPU. A reply shows what
+it cost, a chat can change its agent with `/agent`, a person's search reaches
+every chat, and the README Quickstart is three steps.
+
+### Added
+
+- A chat can change its agent: `/agent claude` in the chat, or `chat:agent C-0001 --agent claude`. The next reply starts a new session of the new agent from the chat's transcript, and switching back to an agent the chat used before resumes that agent's own session with only the messages it has not seen. A reply being written is not interrupted; after the change the model and effort go back to the new agent's defaults, and the chat's cost keeps adding up.
+- A chat's agent can ask you a question as a form: each question takes a choice, your own words where it takes them, or a skip. The form waits in Pending and in the chat it belongs to, and an answer you give late still reaches the agent. Telegram sends one message per question, with a Skip button and a reply for your own words.
+- Setup guides ask in the chat: `/setup <plugin>` or a worded request shows each step as a choice in your language and never tells you to run an `operad` command. There is a guide for `telegram` too, and a guide works for an agent that is not set up yet.
+- Setup Operad Bot: in a new home the default bot speaks first, once its agent is signed in, and asks what to call the bot and what to call you. Either question can be skipped, another name for the bot becomes a proposal, and `/setup bot` runs it by hand.
+- Connect Telegram from a chat: press **Connect Telegram** or type `/setup telegram`, paste the bot token in a hidden field, then pick your account by name. The token never enters the chat or history, and a proposal adds the account to `telegram.users`.
+- Ask for a change in a bot chat: the bot makes a plan with one task and tells you what the task's brief says. Nothing starts until you confirm, and the plan's commands show at the end of the chat, as buttons in Telegram too. The agent can confirm only when you list `dev:confirm` in `mcp.actions`.
+- A bot or a setup guide can propose turning a plugin on or off, or changing one of its settings; you see the plugin, the setting and the value before and after, and nothing changes until you approve it. Turning a plugin on also turns on the plugins it needs and installs its package. Settings that say who or what may be reached, or hold a secret, stay yours.
+- operad's docs ship with the install: an agent reads this manual with the `read` tool as `operad-docs:<page>`, a page at a time, and a bot chat starts by telling its agent which page answers what.
+- The `read` tool reads a public web page, at any access level, following at most five redirects and returning text only. It uses the proxy variables of its environment, including SOCKS5 and `NO_PROXY`, and refuses a loopback or private address, also through a redirect.
+- A routine may name its agent, so a bot on `pi` can run one routine on `claude` with `sonnet`; the model is checked against that agent when it is set, and a run that cannot start is a failed run. A routine's row says when one of its runs is going, and its page shows that run first, live.
+- A proposal a bot's agent made shows in the chat that caused it, and a bot's login item shows with the chats whose message waits for it, together with the questions its login asks; answering there or in Pending is the same answer.
+- An agent can set and cancel a follow-up in its own chat only; a lead has no follow-ups of its own.
+
+#### For plugin authors
+
+- A command declares `stdin` to take text from the command line's stdin and `agentMayRun` to say which of its uses an agent may run; `ctx.caller` names the object whose agent called it, and `ctx.harnessModelsReady(harness)` waits for a harness's first model list.
+- A plugin declares `waitCovers` to name the objects a waiting run's item shows with, and a standing item may list the `actions` it offers.
+- An object type can declare the entries a `put` writes with its change, and `declare` takes them and an `indexValues` function; a changed value larger than `OMIT_LIMIT_BYTES` is recorded by name only and folds to `OMITTED`.
+- `@operad-io/engine/platform` has `findProgram`, which finds a program the way the command line does; `setPageCache`, which opens a database with a 64 MiB page cache; and the Windows process-tree, named-pipe and detached-start helpers.
+- Settings change through `previewSetting` and `applySetting`, and `addOfferedPlugin` writes an entry for a shipped plugin that `config.json` does not name.
+- `MAX_QUESTION_ANSWER_TEXT` is the longest text one answer of a form may hold.
+
+### Changed
+
+- On the first start of this version operad's plugin store is upgraded. Before it starts, the store copies itself to `plugins.sqlite.v2-backup` next to it, keeps a copy that is already there, and says where in the log; that copy is the store as the previous version left it. An older operad then refuses the upgraded store and says to upgrade operad, and the desktop app of this version ships the matching operad, so update the app to open a home this version has started.
+- `operad serve` uses much less CPU: it reads only the objects that changed instead of every object on each pass, answers a list from an index rather than scanning, and keeps what it learns about git and about the agents for a short time. A long history costs no more than a short one.
+- A search from a shell, the app or another client reaches every bot's memory and chats; a search from inside a bot's working directory still reaches only that bot.
+- A bot chat starts at `edits` unless the bot's `accessLevel` says otherwise, so a write in the bot's own directory, `memory/instructions.md` included, runs without a question; a write outside it, and a write to the shared wiki, still asks.
+- A bot's working directory may not be the same as another bot's, or hold it: both bots are refused, with a message that names them, until a `cwd` is changed; the other bots work.
+- Files that can run a command are held back. A `config` file or a `hooks` directory inside any `.git` directory is refused at every level, for reading and for writing, and below `full` every write to a `.git` directory or file is refused with no question. Below `full`, a write to anything in a `.claude` directory or to an `.mcp.json` asks. operad's own git commands run no hooks, filters or external diffs that a memory or wiki repository configures.
+- A new plan starts at auto `run`: once you confirm it, `serve` starts its tasks with no other step, and each one still waits for you at the merge. A repository that wants its tasks started by hand sets `"autoDefault": "off"` in `.operad/dev.json`.
+- Setup Dev asks no question about where work is done: a git folder that has a `dev.json` keeps how it works now, a folder with no `dev.json` gets `branch`, and the answer says how to switch. A request for the other way is taken as `--work-in branch|worktree`, and one whose workers add up to more than 1 in a `branch` folder is refused.
+- Dreaming, the nightly memory tidy, runs without a pending card by default; a bot that sets `runWithoutAsking` to `false` is asked first.
+- `claude` installed after the home was made is turned on by a running `operad serve`, and a `claude` you turned off stays off. A bot that names no agent uses `claude` while it is installed and signed in, else the first agent that can take the chat's access level; when that agent is a signed-out `claude`, another signed-in agent is used instead.
+- `operad init` says nothing about a plugin that is only not set up, and ends with ``run `operad` to start chatting``; a bot's login item offers login alone. `operad doctor` says what to do about an agent that is installed but cannot be used.
+- The terminal client tells the default bot the folder you ran `operad` in, so "this folder" means it; your home and the operad home are not told, and neither is the folder when you start with `operad tui`.
+- A command that takes text on stdin reads it from a pipe, waiting 2 seconds for the first bytes and going on without input when none arrive.
+- Only a person answers a question: the MCP `answer` tool runs only a choice that is also an action on the item, under the same allow list, and never answers a question that is yours.
+- An agent runs only the commands a plugin opens to it, at every access level. A lead needs `mcp.actions` to name `<plugin>:<verb>`, and a verb it does not know is refused with the list of the plugin's verbs and their arguments.
+- `bot mcp` starts nothing: the first approval starts the server once and reads its tools, and a second approval adds it to the bot with each tool's name and description.
+- The README Quickstart is three steps: open a chat, set up the dev flow for a project, and say what you want done.
+
+### Fixed
+
+- A `claude` reply's cost is what that reply spent, not what the chat had spent by then, so the cost of a chat adds up as it should.
+- A routine whose run was stopped, or was interrupted before its chat opened, finishes, so the routine fires again at its next time.
+- A chat keeps its handover text, its waiting questions and its logs when its agent changes.
+- `operad serve` reloads when the package it was waiting for arrives, as when another command finished installing `terminal`; a proposal to turn `terminal` on again retries an install that failed.
+- Telegram asks for a secret, such as an API key, only in a hidden field and takes no reply for it.
+- A plan or a task that a chat caused offers only confirm and cancel, so a chat's agent cannot start it by itself.
+- A login's own questions no longer offer a second login beside their answers.
+
 ## [0.5.1] - 2026-11-29
 
 The release makes a first start easier: operad installs pi whenever you have
