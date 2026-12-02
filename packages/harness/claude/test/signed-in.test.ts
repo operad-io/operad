@@ -68,7 +68,7 @@ exit 1`);
     expect(readFileSync(counter, "utf8").length).toBe(1);
   });
 
-  test("asks claude once per short cache period", async () => {
+  test("asks claude once per cache period of minutes", async () => {
     const root = await tempRoot();
     const command = join(root, "claude");
     const counter = join(root, "count");
@@ -79,7 +79,11 @@ exit 1`);
     expect(await plugin.signedIn?.({ command })).toBe(true);
     expect(existsSync(counter)).toBe(true);
     expect(readFileSync(counter, "utf8").length).toBe(1);
-    clock += SIGNED_IN_CACHE_MS + 1;
+    // A minute later the answer is still the same one: no child is spawned.
+    clock += 60_000;
+    expect(await plugin.signedIn?.({ command })).toBe(true);
+    expect(readFileSync(counter, "utf8").length).toBe(1);
+    clock += SIGNED_IN_CACHE_MS - 60_000 + 1;
     expect(await plugin.signedIn?.({ command })).toBe(true);
     expect(readFileSync(counter, "utf8").length).toBe(2);
   });

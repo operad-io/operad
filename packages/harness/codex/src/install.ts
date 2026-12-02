@@ -24,15 +24,16 @@ const MODELS_PROBE_TIMEOUT_MS = 8_000;
 /** How long `codex login status` may take when a client asks for the login state. */
 export const SIGNED_IN_PROBE_TIMEOUT_MS = 10_000;
 
-/** How long a non-empty model list from the app-server is kept. */
-export const MODELS_CACHE_MS = 30_000;
+/** How long a non-empty model list from the app-server is kept: minutes, not a poll. */
+export const MODELS_CACHE_MS = 5 * 60_000;
 
 /**
- * How soon an empty model list is tried again. An empty answer is not kept for
- * `MODELS_CACHE_MS`: a Codex that was missing or busy at the last read gets
- * another chance soon.
+ * How soon an empty model list is tried again. An empty answer is not kept as
+ * long as a full one, but it is still minutes: `modelsReady` refreshes it on
+ * demand for a first reply, so a client polling the plugin list does not spawn
+ * a whole probe every couple of seconds.
  */
-export const MODELS_EMPTY_RETRY_MS = 2_000;
+export const MODELS_EMPTY_RETRY_MS = 2 * 60_000;
 
 /** The probe that speaks enough app-server to read the model list. */
 const MODELS_PROBE = fileURLToPath(new URL("./models-probe.ts", import.meta.url));

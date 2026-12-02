@@ -464,3 +464,9 @@ setup it depends on, in the order they were recorded. The root
 | T-0940-M1 | packages/harness/claude/src/worker.ts | the result reported claude's cumulative `total_cost_usd` as the turn's cost | `a resumed claude session reports each turn, so its chat costs $0.25, not $0.35` (`packages/chat/test/claude-cost.test.ts`) and `a resumed session reports this turn's cost, not the session's saved total` (`packages/harness/claude/test/heavy/protocol.test.ts`) |
 | T-0940-M2 | packages/harness/claude/src/worker.ts | a running total that started again after /clear was taken for a crash total, so the turn cost 0 | `a running total that starts again after /clear still adds that turn` (`packages/chat/test/claude-cost.test.ts`) |
 | T-0946-M13 | packages/harness/claude/src/worker.ts | a resumed session with no saved cost still reported its cumulative total as the turn's cost | `a resumed session whose transcript saved no cost reports the turn's cost as unknown, not the cumulative total` (`packages/harness/claude/test/heavy/protocol.test.ts`) |
+
+## T-0945 — serve CPU: the claude login answer is kept for minutes
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0945-M3 | packages/harness/claude/src/index.ts | the `claude auth status` answer was kept for 30 seconds instead of minutes, so a plugin list read spawned claude again | `asks claude once per cache period of minutes` (`packages/harness/claude/test/signed-in.test.ts`) |
