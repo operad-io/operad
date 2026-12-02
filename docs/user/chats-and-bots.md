@@ -52,8 +52,8 @@ the bot's `harness`. A bot that names none uses `claude` while it is installed
 and signed in, else the first loaded agent that can take the chat's access
 level. When that first agent is `claude` and it says it is signed out, another
 agent that is signed in and can take the chat is used instead, `pi` before the
-others. A bot that names a model `claude` does not list stays off `claude` and
-uses `pi`, unless only another agent lists the model. A chat keeps its agent until a person changes it. `chat:agent` changes it to another loaded agent at the next reply, and a reply being written is not interrupted.
+others. A model `claude` does not list is taken by an agent that lists it, `pi`
+first; when no agent lists it, the chat stays on `claude`. A chat keeps its agent until a person changes it. `chat:agent` changes it to another loaded agent at the next reply, and a reply being written is not interrupted.
 
 A chat has these actions:
 
@@ -168,8 +168,9 @@ While a bot's agent can be logged in to through operad and is signed out,
 in to a model`, whose one action is `bot:login`. For a bot that names no agent,
 the agent is the one its new chats would use, or one a chat of the bot still
 waits for: a `pi` chat with an unanswered message keeps the item after new chats
-have moved to `claude`. The bot's other actions stay on `operad show
-bot:default`.
+have moved to `claude`. Logging in from that `pi` chat also sets the bot's agent
+to `pi` and writes its model, so the bot's new chats move back to `pi`. The
+bot's other actions stay on `operad show bot:default`.
 
 `claude` has no login operad can run. While it says it is signed out, a bot
 whose new chats would use it, or that has a `claude` chat with an unanswered
@@ -341,7 +342,7 @@ MCP servers.
 | `bot.bots` | object | `{ "default": {} }` | One entry per bot name | Read when a bot is resolved, every reply. A bot removed from the map is marked removed and its chats stop answering. |
 | `bot.bots.<name>` | object | `{}` | The keys below | One bot. A name is lowercase letters, digits, `-` and `_`, and starts with a letter or digit; any other name is `bot "<name>": a name is lowercase letters, digits, "-" and "_", and starts with a letter or digit`. |
 | `bot.bots.<name>.cwd` | string | `$OPERAD_HOME/bot/<name>`, so `$OPERAD_HOME/bot/default` for `default` | A path | The working directory of the bot's chats. It must be inside `$OPERAD_HOME/bot` or outside the operad home; another path is refused when the bot is resolved. No bot's directory may hold another bot's or be the same, links followed: both bots of such a pair are refused, with a message that names them, until a `cwd` is changed; the other bots work. A bot directory has a `memory/` directory, made when missing. |
-| `bot.bots.<name>.harness` | string | `claude` while it is signed in, else the first loaded agent | A loaded agent name | The agent a new chat uses when it names none. An unloaded name is refused when a chat opens: `agent "<name>" is not loaded; the loaded ones are: …`. |
+| `bot.bots.<name>.harness` | string | `claude` while it is signed in, else the first loaded agent that can take the chat; a first `claude` that is signed out gives way to a signed-in agent | A loaded agent name | The agent a new chat uses when it names none. An unloaded name is refused when a chat opens: `agent "<name>" is not loaded; the loaded ones are: …`. |
 | `bot.bots.<name>.useOwnSettings` | boolean | `false` | `true`, `false` | Every reply: when `true`, the bot's agent reads your own configuration of that agent (see [Using your own agent settings](#using-your-own-agent-settings)). The bot's access profile still refuses what it refuses. |
 | `bot.bots.<name>.skills` | array of strings | `[]` | A directory with a `SKILL.md`, a directory whose direct subdirectories each hold one (such as `~/.agents/skills`), or a `.agents` directory (such as `~/.agents`) whose `skills` directory is read that way; a relative path is under the working directory | Every reply; every skill directly inside a listed directory is given to the agent, including one added later, and the agent may read but not change it. A missing or unreadable skill is reported at the reply. |
 | `bot.bots.<name>.model` | string | the agent's default | A model the chat's agent lists | When a new chat starts; an unlisted model is refused by name. The chat can change it later with `chat:model`. |
@@ -451,7 +452,8 @@ Nothing starts until you confirm. The end of the chat says `Pending:` with the
 plan's title and the commands `dev:confirm` and `dev:cancel`, and a Telegram chat
 bound to it gets them as buttons; the same item is in Pending. Once you confirm,
 `operad serve` starts the task at the plan's level (`run` unless the repository
-sets `autoDefault`), and the merge still waits for you (see
+sets `autoDefault`; `merge` also merges reviewed work without you), and at `run`
+the merge still waits for you (see
 [dev](dev.md#how-a-task-goes-from-request-to-merge)). A task added to a plan you
 already confirmed waits in the chat on its own. The agent can confirm only when
 you list `dev:confirm` in [`mcp.actions`](mcp.md#lead-permissions). It cannot
@@ -560,7 +562,9 @@ the next run and the last result (done, nothing to report, failed or stopped), a
 one of its runs is active the row is also running. A routine's page shows the
 prompt, the schedule, the agent, model and effort, and its runs as history; the
 run in progress is the first section, live, and each run is a section with its
-process and result. The bot page lists its routines too.
+process and result. A timed firing that comes while the previous run is still
+replying waits; when it ends, only the latest missed time is caught up. The bot
+page lists its routines too.
 
 Each bot also has **Dreaming** (Chinese 梦境整理), a built-in routine for its
 nightly memory tidy (see [Memory](memory.md)). It is in the list with its next

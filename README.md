@@ -72,7 +72,7 @@ Prefer commands? See [the dev flow from the command line](docs/user/dev.md#from-
 
 ## How it works
 
-1. **You ask.** Describe a request with `operad dev plan add`, split it into tasks with `operad dev task add`, then confirm the plan.
+1. **You ask.** Say what you want done in the chat: run `operad`, or open the desktop app. You can also describe it with `operad dev plan add`, split it into tasks with `operad dev task add`, then confirm the plan.
 2. **An agent works.** Each task gets its own git worktree and a brief. The worker commits there.
 3. **Checks run.** The commands you list in `.operad/dev.json` run against the commit.
 4. **An agent reviews.** A reviewer reads the change and writes a report. Findings send the task back for rework, up to a limit.

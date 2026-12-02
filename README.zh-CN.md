@@ -48,12 +48,12 @@ operad 跑在 [Bun](https://bun.com) 上，先装好 Bun。然后：
 
 ```sh
 bun add -g @operad-io/cli
-operad --help
+operad
 ```
 
 只要 `bun` 在 `PATH` 里，`npm install -g @operad-io/cli` 也行。
 
-你还需要 `git` 和一个带 remote 的仓库。不用先装 agent：`PATH` 里没有 `claude` 也没有 `pi` 时，operad 第一次运行会装一份自己的 pi，这需要联网一次。
+聊天和添加文件夹都不需要 `git`，也不需要 remote；只有创建任务时才需要 git，届时 operad 会提议[在这里配置 git](docs/user/chats-and-bots.md#set-up-git-here)。不用先装 agent：`PATH` 里没有 `claude` 也没有 `pi` 时，operad 第一次运行会装一份自己的 pi，这需要联网一次。
 
 agent 需要一个模型。还没登录模型时，`operad doctor` 和 `operad pending` 会指出来，并给出下一条要敲的命令：`operad bot:login default` 填 API key；ChatGPT 套餐用 pi 自己的 `pi auth login openai-codex` 登录。
 
