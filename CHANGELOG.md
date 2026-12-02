@@ -581,7 +581,8 @@ The first public release. Install it with `bun add -g @operad-io/cli`; it needs
   `operad http token rotate` replaces it. The app itself is not in this
   repository.
 
-[Unreleased]: https://github.com/operad-io/operad/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/operad-io/operad/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/operad-io/operad/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/operad-io/operad/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/operad-io/operad/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/operad-io/operad/compare/49eb3b93...v0.4.1
