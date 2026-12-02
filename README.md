@@ -58,7 +58,7 @@ and opens the default bot's main chat: its chat bound to Telegram, else its late
 
 A folder needs no git and no remote to be added and chatted with; git is needed only when you create a task, and then the bot offers [Set up git here](docs/user/chats-and-bots.md#set-up-git-here). You do not need to install an agent first: with no `pi` on your `PATH`, operad installs its own pi, which needs the network once. With no `claude` either it does so on first use; otherwise `operad serve` does it in the background.
 
-The agent needs a model. When it is not signed in to one, `operad doctor` and `operad pending` say so and name the command to type next: `operad bot:login default` takes an API key, and a ChatGPT plan logs in with pi's own `pi auth login openai-codex`.
+The agent needs a model. When it is not signed in to one, `operad doctor` and `operad pending` say so and name the command to type next: `operad bot:login default` takes an API key, and a ChatGPT plan logs in with pi's own `pi auth login openai-codex`. For a signed-out `claude`, the item names `claude auth login` and offers `bot:done`, which asks claude again once you have signed in.
 
 A new home turns every shipped plugin on, except `claude` when `claude` is not on your `PATH`: it needs a download, so you turn it on with `operad plugin enable claude`. A plugin you have not set up stays quiet.
 
