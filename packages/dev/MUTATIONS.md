@@ -2005,6 +2005,7 @@ this branch does not change that check.
 
 | id | file | mutation | failing test |
 |---|---|---|---|
+| T-0952-M1 | packages/dev/src/chat-confirm.ts | cancelling a task re-read only its own chat, not the chats that showed its plan | `cancelling a task is read again in every chat that showed its plan` (`packages/dev/test/heavy/chat-confirm.test.ts`) |
 | T-0952-M6 | packages/dev/src/commands.ts | `repo` read the subcommand the parser resolves, so `--name list remove` was open to agents | `the command tool > keeps a repository the owner did not let it remove` |
 
 The blank lines and the T-0909-M6 row above are part of this file at the check base; rows are append-only, so they stay. T-0952-M6 names the mutation that test catches.

@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { configPath } from "@operad-io/engine";
-import { chmodSync, mkdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHAT_TYPE, allMessages, chatRef, RUN_FACT, STOP_FACT } from "@operad-io/chat";
 import { createViews, type ClientApi, type JsonValue, type ObjectStore, type RunControl } from "@operad-io/engine";
@@ -264,6 +265,21 @@ describe("the nightly memory check", () => {
       expect((await s.r.registry.standing())[0]?.prompt).toContain("started no run");
     } finally {
       s.views.close();
+    }
+  });
+});
+
+describe("a bot whose directory is shared with another bot", () => {
+  test("is refused before the nightly check makes its memory", async () => {
+    const shared = mkdtempSync(join(tmpdir(), "operad-tidy-shared-"));
+    const s = await setup({ default: { tidyTime: "03:30", cwd: shared }, other: { cwd: shared } });
+    try {
+      await s.source.poll();
+      expect(existsSync(join(shared, "memory"))).toBe(false);
+      expect(await tidy(s.r)).toBeUndefined();
+    } finally {
+      s.views.close();
+      rmSync(shared, { recursive: true, force: true });
     }
   });
 });

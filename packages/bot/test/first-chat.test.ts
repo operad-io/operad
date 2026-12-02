@@ -318,6 +318,14 @@ describe("Setup Operad Bot in the first chat (ADR 0030 D18)", () => {
     await w.close();
   });
 
+  test("a bot with no speaker takes the chat plugin's speaker for its name check", async () => {
+    const w = await world();
+    writePlugins(w.home, { bot: { settings: { bots: {} } }, memory: {}, chat: { settings: { speaker: "Ada" } } });
+    const missing = (await w.registry.setupReader().get("bot"))?.missing ?? [];
+    expect(missing.map((item) => item.name)).not.toContain("name");
+    await w.close();
+  });
+
   for (const [locale, title, language] of [
     ["en_US.UTF-8", "Setup Operad Bot", "English"],
     ["zh_CN.UTF-8", "配置 Operad Bot", "Chinese"],

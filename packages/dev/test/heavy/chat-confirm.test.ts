@@ -119,6 +119,18 @@ describe("what a chat's agent asks dev for", () => {
     expect(s.factsOf(chat).length).toBe(before + 1);
   });
 
+  test("cancelling a task is read again in every chat that showed its plan", async () => {
+    const s = await setup();
+    const planChat = await s.chat();
+    const taskChat = await s.chat();
+    const plan = await s.add("plan", "greeting", planChat);
+    const task = await s.add("task", "greet", taskChat, plan);
+    const before = [s.factsOf(planChat).length, s.factsOf(taskChat).length];
+    await s.act("dev:cancel", `task:${s.key(task)}`);
+    expect(s.factsOf(planChat).length).toBe((before[0] ?? -1) + 1);
+    expect(s.factsOf(taskChat).length).toBe((before[1] ?? -1) + 1);
+  });
+
   test("a task in a confirmed plan waits on its own, until it is confirmed or cancelled", async () => {
     const s = await setup();
     const chat = await s.chat();

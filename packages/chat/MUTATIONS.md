@@ -915,5 +915,6 @@ The rows above reused ids that other packages hold for T-0790 (T-0790-M1, T-0790
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0952-M1 | packages/chat/src/recap.ts | a hidden message counted as the person being there | `a hidden message is not the person being there, so the away time still passes` |
+| T-0952-M2 | packages/chat/src/reply.ts | the folder line followed a typed skill command, or a mid-run command carried it | `a typed skill command keeps its text last in the prompt and whole in a mid-run message` (`packages/bot/test/started-in.test.ts`) |
 
 The blank lines above are part of this file at the check base; rows are append-only, so they stay.

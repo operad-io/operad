@@ -96,6 +96,18 @@ describe("a bot that names no agent", () => {
     expect(await r.agentOf(await r.open("default", { model: "pi/model" }))).toBe("pi");
   });
 
+  test("a signed-out claude that is first gives way when the effort is not its own", async () => {
+    const choice = await newChatAgent({
+      harnesses: ["claude", "pi"],
+      level: "edits",
+      effort: "pi-effort",
+      capabilities: () => ({ accessLevels: LEVELS }),
+      efforts: (name) => ({ list: [`${name}-effort`], default: null }),
+      signedIn: (name) => name === "pi",
+    });
+    expect(choice).toBe("pi");
+  });
+
   test("stays off claude for an effort claude does not list", async () => {
     const r = await agents({ default: { effort: "pi-effort" } }, { signedIn: true });
     expect(await r.agentOf(await r.open("default"))).toBe("pi");

@@ -168,6 +168,9 @@ describe("registering a local MCP server", () => {
     const first = await approveOnly(r);
     expect(starts(r)).toBe(1);
     expect(botEntry(r).mcpServers).toBeUndefined();
+    const titles = (await r.store.list(PROPOSAL_TYPE, {})).objects.map((object) => String(object.data.title));
+    expect(titles).toContain("MCP server notes started");
+    expect(titles).toContain("MCP server notes tools");
     const [second, ...more] = await pending(r);
     expect(more).toEqual([]);
     expect(second?.id).not.toBe(first);
