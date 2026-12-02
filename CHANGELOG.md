@@ -67,6 +67,11 @@ every chat, and the README Quickstart is three steps.
 - Telegram asks for a secret, such as an API key, only in a hidden field and takes no reply for it.
 - A plan or a task that a chat caused offers only confirm and cancel, so a chat's agent cannot start it by itself.
 - A login's own questions no longer offer a second login beside their answers.
+- A bot's access rules compare paths the way the disk does, so on macOS and Windows a path written in other letter case no longer gets past a rule, such as the one that keeps a bot from changing its own skills.
+- The refusal to write a `.git` directory covers every directory a bot may write, the shared wiki repository included, not only the folder the bot works in.
+- Reading a web page with many links no longer uses memory without limit: links are expanded only up to the size of text the `read` tool returns.
+- Stopping a `pi` reply also stops a web page it is reading.
+- `operad init` in a home with no plugin set up ends with its next step, and names what to do when no agent on the machine is ready; `operad doctor` lists plugins that are only not set up.
 
 ## [0.5.1] - 2026-11-29
 
