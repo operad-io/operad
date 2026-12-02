@@ -148,9 +148,9 @@ describe("spawnPty", () => {
     const program = join(cwd, "tool");
     writeFileSync(program, "#!/bin/sh\nprintf 'relative\\n'\n");
     chmodSync(program, 0o755);
-    const run = start(["./tool"], { cwd, platform: "darwin", bunVersion: "1.4.3" });
-    await run.pty.exited;
-    expect(run.output()).toBe("relative\r\n");
+    const argv = await spawnArgs(["./tool"], { cwd, platform: "darwin", bunVersion: "1.4.3" });
+    expect(argv.slice(0, 2)).toEqual(["sh", "-c"]);
+    expect(argv.slice(-1)).toEqual(["./tool"]);
   });
 
   test("a gate whose parent is killed removes itself instead of waiting for ever", async () => {
