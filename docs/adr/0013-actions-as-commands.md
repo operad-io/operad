@@ -61,11 +61,11 @@ A question that waits for a person is the person's: a permission question (ADR 0
 
 One kind of question stands for actions: its choices are all actions of its object, and it is no form. The `answer` tool with such a choice runs that action as `act` does, under `mcp.actions` and `mcp.confirmActions`, so what an agent may do there is what the owner allowed and nothing more. An action the owner allows that answers questions itself (`chat:access`, ADR 0025 D8) gives the agent that too. A person's clients (command line, HTTP, channels) answer as before.
 
-These are the tools only. What an agent runs in its own shell is held back by the access profile (ADR 0025 D15).
+These are the tools only. A command an agent runs in its own shell is judged by the access profile (ADR 0025 D8), not by this rule; a deny there, such as `operad` in a bot chat, is what holds one back.
 
 ### D9: A lead's command needs the owner's grant unless the command is open
 
-`operad mcp` with no object serves a lead, and its `command` tool keeps the same allow list as `act`. A call the command declares open (D7) runs. Any other runs only when `mcp.actions` names `<plugin>:<verb>`; when an action of that name asks to confirm, `mcp.confirmActions` must name it too. So a command that declares nothing needs the grant for every call, and a plugin that has not said what its verb changes is held back.
+`operad mcp` with no object serves a lead, and its `command` tool keeps the same allow list as `act`. A call the command declares open (D7) runs. Any other runs only when `mcp.actions` names `<plugin>:<verb>`; when the verb's name is also an action's and the call names a subcommand, it names `<plugin>:<verb> <subcommand>`, so the grant cannot open another use of the same verb. When an action of that name asks to confirm, `mcp.confirmActions` must name the same grant too. So a command that declares nothing needs the grant for every call, and a plugin that has not said what its verb changes is held back.
 
 What is open only because it is the agent's own is not open to a lead, which has no chat of its own: `bot follow-up` and `bot follow-ups --cancel` need the grant, and listing a chat's follow-ups does not.
 

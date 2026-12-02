@@ -415,6 +415,11 @@ export type Verdict =
 export interface MatchOptions {
   /** What `~` means; defaults to the user's home directory. */
   readonly home?: string | undefined;
+  /**
+   * Whether the file system ignores case; defaults to macOS and Windows. A
+   * deny or a `readPaths` entry is then compared the way the disk reads it.
+   */
+  readonly caseInsensitive?: boolean | undefined;
 }
 
 export type ProfileRead =
@@ -532,8 +537,19 @@ function normalise(path: string, cwd: string, home: string): string {
   return posix.resolve(cwd, expanded);
 }
 
-function isUnder(path: string, entry: string): boolean {
-  return path === entry || path.startsWith(entry === "/" ? "/" : `${entry}/`);
+function foldCase(path: string, insensitive: boolean): string {
+  return insensitive ? path.toLowerCase() : path;
+}
+
+/** Whether the disk a path names is expected to ignore case. */
+function diskIgnoresCase(): boolean {
+  return process.platform === "darwin" || process.platform === "win32";
+}
+
+function isUnder(path: string, entry: string, insensitive = false): boolean {
+  const compared = foldCase(path, insensitive);
+  const under = foldCase(entry, insensitive);
+  return compared === under || compared.startsWith(under === "/" ? "/" : `${under}/`);
 }
 
 /** Whether a person allowed this exact call always; never a deny, and never another cwd. */
@@ -564,13 +580,15 @@ interface Denied {
   readonly home: string;
   /** Normalised directories this call may read through a deny (`readPaths`). */
   readonly readable: readonly string[];
+  /** Whether the disk ignores case, so a differently cased path is the same path. */
+  readonly caseInsensitive: boolean;
 }
 
 function checkPath(denied: Denied, path: string, cwd: string = denied.cwd, written: string = path): Verdict {
   const normal = normalise(path, cwd, denied.home);
-  if (denied.readable.some((entry) => isUnder(normal, entry))) return ALLOW;
+  if (denied.readable.some((entry) => isUnder(normal, entry, denied.caseInsensitive))) return ALLOW;
   for (const entry of denied.entries) {
-    if (isUnder(normal, entry.path)) {
+    if (isUnder(normal, entry.path, denied.caseInsensitive)) {
       return { allow: false, reason: `path "${written}" is under denyPaths entry "${entry.written}"`, rule: entry.written };
     }
   }
@@ -590,26 +608,50 @@ function segmentsBelow(normal: string, cwd: string): readonly string[] {
   return relative === "" || relative === ".." || relative.startsWith("../") ? [] : relative.split("/");
 }
 
+/** Every segment of an absolute path, in lower case, wherever it is. */
+function pathSegments(normal: string): readonly string[] {
+  return normal
+    .toLowerCase()
+    .split("/")
+    .filter((segment) => segment.length > 0);
+}
+
 /**
- * The refusal of a path in a git directory at any depth below the working
- * directory. A `.git/config` or `.git/hooks` entry of `denyPaths` covers every
- * such directory, not only the one at the top, at every level, reads included.
- * Below `full` every write to a `.git` directory or file is refused too.
+ * The refusal of a path in a git directory. A `.git/config` or `.git/hooks`
+ * entry of `denyPaths` covers every such directory below the working directory,
+ * not only the one at the top, at every level, reads included. Below `full`
+ * every write to a `.git` directory or file is refused, in every directory the
+ * call may write and not only below the working directory.
  */
 function nestedGit(profile: AccessProfile, normal: string, cwd: string, writes: boolean, written: string): Verdict {
-  const segments = segmentsBelow(normal, cwd);
-  for (const [at, segment] of segments.entries()) {
+  const below = segmentsBelow(normal, cwd);
+  for (const [at, segment] of below.entries()) {
     if (segment !== ".git") continue;
-    const part = GIT_DENIED_PARTS.find((name) => name === segments.at(at + 1));
+    const part = GIT_DENIED_PARTS.find((name) => name === below.at(at + 1));
     const entry = part === undefined ? undefined : `.git/${part}`;
     if (entry !== undefined && (profile.denyPaths ?? []).includes(entry)) {
       return { allow: false, reason: `path "${written}" is under denyPaths entry "${entry}", which counts at any depth`, rule: entry };
     }
-    if (writes && profile.level !== undefined && GIT_WRITE_LEVELS.has(profile.level)) {
-      return { allow: false, reason: `path "${written}" is in a git directory, which is not written below the access level "full"`, rule: ".git" };
-    }
+  }
+  if (
+    writes &&
+    profile.level !== undefined &&
+    GIT_WRITE_LEVELS.has(profile.level) &&
+    pathSegments(normal).includes(".git")
+  ) {
+    return { allow: false, reason: `path "${written}" is in a git directory, which is not written below the access level "full"`, rule: ".git" };
   }
   return ALLOW;
+}
+
+/** Options whose value names a path the command excludes, not one it writes. */
+const EXCLUSION_OPTIONS = /^--?(?:exclude|exclude-dir|exclude-from|glob)(?:=|$)/;
+
+/** Whether this word is an exclusion's own value, such as `.git` in `--exclude .git`. */
+function exclusionWord(words: readonly { readonly word: string }[], at: number): boolean {
+  const word = words[at]?.word ?? "";
+  if (EXCLUSION_OPTIONS.test(word)) return true;
+  return EXCLUSION_OPTIONS.test(words[at - 1]?.word ?? "");
 }
 
 const PATH_TOOLS = new Set(["read", "write", "edit", "grep", "find", "ls"]);
@@ -664,9 +706,11 @@ function expandWord(word: string, home: string): Expanded {
 function checkGlob(denied: Denied, text: string, cwd: string, written: string): Verdict {
   const prefix = text.slice(0, text.search(GLOB_META));
   const absolute = posix.normalize(prefix.startsWith("/") ? prefix : `${cwd}/${prefix}`);
-  if (denied.readable.some((entry) => isUnder(absolute, entry))) return ALLOW;
+  if (denied.readable.some((entry) => isUnder(absolute, entry, denied.caseInsensitive))) return ALLOW;
+  const compared = foldCase(absolute, denied.caseInsensitive);
   for (const entry of denied.entries) {
-    if (entry.path.startsWith(absolute) || absolute.startsWith(entry.path)) {
+    const path = foldCase(entry.path, denied.caseInsensitive);
+    if (path.startsWith(compared) || compared.startsWith(path)) {
       return { allow: false, reason: `path "${written}" can match a path under denyPaths entry "${entry.written}"`, rule: entry.written };
     }
   }
@@ -798,7 +842,7 @@ function checkBash(profile: AccessProfile, command: string, denied: Denied | und
     if (extglob) unresolved ??= "an extended glob";
     if (ansiC) unresolved ??= "a $'…' word with escapes";
     const writes = !isReadOnlyCommand(command);
-    for (const { word, index, dir } of words) {
+    for (const [at, { word, index, dir }] of words.entries()) {
       if (dir === undefined && (index > 0 ? !word.startsWith("-") : word.includes("/")) && !expandWord(word, denied.home).text.startsWith("/")) {
         unresolved ??= `"${word}" after a directory change it cannot follow`;
       }
@@ -813,7 +857,7 @@ function checkBash(profile: AccessProfile, command: string, denied: Denied | und
           : checkPath(denied, expanded.text, dir ?? denied.cwd, reading);
         if (!verdict.allow) return verdict;
         const normal = normalise(expanded.text, dir ?? denied.cwd, denied.home);
-        if (!denied.readable.some((entry) => isUnder(normal, entry))) {
+        if (!exclusionWord(words, at) && !denied.readable.some((entry) => isUnder(normal, entry))) {
           const git = nestedGit(profile, normal, denied.cwd, writes, reading);
           if (!git.allow) return git;
         }
@@ -990,6 +1034,7 @@ export function match(given: AccessProfile, call: ToolCall, options: MatchOption
     ...given,
     askPaths: full ? structuralAsks : [...(given.askPaths ?? []), ...structuralAsks],
   };
+  const caseInsensitive = options.caseInsensitive ?? diskIgnoresCase();
   const entries = (profile.denyPaths ?? [])
     .filter((written) => written.length > 0)
     .map((written) => ({ written, path: normalise(written, call.cwd, home) }));
@@ -999,7 +1044,8 @@ export function match(given: AccessProfile, call: ToolCall, options: MatchOption
       ? typeof call.input["command"] === "string" && isReadOnlyCommand(call.input["command"])
       : call.tool === "read" || call.tool === "grep" || call.tool === "find" || call.tool === "ls";
   const readable = reads ? readPaths.map((written) => normalise(written, call.cwd, home)) : [];
-  const denied: Denied | undefined = entries.length > 0 ? { entries, cwd: call.cwd, home, readable } : undefined;
+  const denied: Denied | undefined =
+    entries.length > 0 ? { entries, cwd: call.cwd, home, readable, caseInsensitive } : undefined;
 
   if (call.tool === "bash") {
     const command: unknown = call.input["command"];

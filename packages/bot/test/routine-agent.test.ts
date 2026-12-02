@@ -146,6 +146,14 @@ describe("a model is checked when it is set (ADR 0030 D10)", () => {
     expect(await r.registry.standing()).toEqual([]);
   });
 
+  test("an effort the routine's agent does not offer is refused when it is set", async () => {
+    const r = await rig(PI_BOT);
+    await expect(proposeAdd(r, "--effort", "claude-high")).rejects.toThrow(
+      'the agent "pi" cannot use the effort "claude-high"; it offers: pi-low, pi-high',
+    );
+    expect(await r.registry.standing()).toEqual([]);
+  });
+
   test("the owner's add and edit actions refuse it and change nothing", async () => {
     const r = await rig(PI_BOT);
     await expect(ownerAdd(r, { model: "claude-a" })).rejects.toThrow(refusal);

@@ -22,7 +22,7 @@ import {
   SCHEDULE_RECENT_COUNT,
   SCHEDULE_RECENT_MAX,
 } from "../src/schedule.ts";
-import { findRoutine, ROUTINE_TYPE, scheduledPromptOf } from "../src/index.ts";
+import { editRoutine, findRoutine, ROUTINE_TYPE, scheduledPromptOf } from "../src/index.ts";
 import { closeOldScheduledChats, routineMarkdown } from "../src/routine.ts";
 import { cleanupRoots, rig } from "./support.ts";
 
@@ -701,6 +701,7 @@ describe("scheduled prompts", () => {
       });
       await source.begin();
       const answer = await r.act("bot-routine", "RT-0001", "bot/run-now", {});
+      expect(String(answer)).toContain("RT-0001");
       expect(String(answer)).toContain("follow it on the routine's page");
       clock.value = Date.parse("2026-01-01T07:10:10Z");
       await source.poll();
@@ -717,6 +718,7 @@ describe("scheduled prompts", () => {
       const detail = await views.get("bot-routine:RT-0001");
       expect(detail.sections.map((section) => section.id)).toEqual([`run-${runId}`, "routine", "history"]);
       expect(detail.sections[0]?.live).toBe(true);
+      expect(detail.sections[0]?.title).toContain(runId);
       const page = await views.section("bot-routine:RT-0001", "routine", undefined, { full: true });
       expect(page.markdown).toContain("Agent: claude");
       expect(page.markdown).toContain("Model: claude-a");
@@ -1809,6 +1811,89 @@ describe("a routine's own page", () => {
       expect((await r.store.get(CHAT_TYPE, old))?.data.closed).toBe(true);
       expect((await r.store.get(CHAT_TYPE, plain))?.data.closed).not.toBe(true);
       expect(await closeOldScheduledChats(r.store, views as unknown as ClientApi)).toBe(0);
+    } finally {
+      views.close();
+    }
+  });
+});
+
+describe("a firing that cannot start and a run that ends without a chat fact", () => {
+  test("a firing that cannot start is delivered as failed", async () => {
+    const r = await rig();
+    const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });
+    const notices: ScheduleNotice[] = [];
+    const clock = { value: Date.parse("2026-01-01T00:00:30Z") };
+    const source = sourceFor(r, views as unknown as ClientApi, clock, notices);
+    try {
+      await add(r, { name: "Morning", schedule: "* * * * *", prompt: "Collect." });
+      await editRoutine(r.store, "default", "Morning", { agent: "grok" });
+      await source.begin();
+      clock.value = Date.parse("2026-01-01T00:01:10Z");
+      await source.poll();
+      expect(notices).toHaveLength(1);
+      expect(notices[0]).toMatchObject({ title: "Morning", failed: true, bot: "default" });
+      expect(notices[0]?.text).toContain("Could not start");
+    } finally {
+      views.close();
+    }
+  });
+
+  test("a routine removed while its run is active still records the run's end", async () => {
+    const r = await rig();
+    const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });
+    const notices: ScheduleNotice[] = [];
+    const clock = { value: Date.parse("2026-01-01T00:00:30Z") };
+    const source = sourceFor(r, views as unknown as ClientApi, clock, notices);
+    try {
+      await add(r, { name: "Morning", schedule: "* * * * *", prompt: "Collect." });
+      await source.begin();
+      await r.act("bot", "default", "bot/schedule-run-now", { name: "Morning" });
+      clock.value = Date.parse("2026-01-01T00:01:10Z");
+      await source.poll();
+      const [runId] = await chats(r);
+      if (runId === undefined) throw new Error("no run");
+      await r.act("bot-routine", "RT-0001", "bot/remove", {});
+      await r.reply(runId);
+      await source.settled();
+      const object = await r.store.get(ROUTINE_TYPE, "RT-0001");
+      const entry = scheduledPromptOf(object?.data ?? {});
+      expect(entry?.runs?.find((run) => run.id === runId)?.status).toBe("done");
+    } finally {
+      views.close();
+    }
+  });
+
+  test("a run whose flow ended without a chat fact closes as stopped", async () => {
+    const r = await rig();
+    const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });
+    const notices: ScheduleNotice[] = [];
+    const clock = { value: Date.parse("2026-01-01T00:00:30Z") };
+    const active = new Map<string, boolean>();
+    const runs: RunControl = { cancel: () => undefined, active: async (id) => active.get(id) };
+    const source = sourceFor(r, views as unknown as ClientApi, clock, notices, runs);
+    try {
+      await add(r, { name: "Morning", schedule: "* * * * *", prompt: "Collect." });
+      await source.begin();
+      const object = await findRoutine(r.store, "default", "Morning");
+      const entry = scheduledPromptOf(object?.data ?? {});
+      if (object === undefined || entry === undefined) throw new Error("no routine");
+      const runId = "R-NO-CHAT";
+      active.set(runId, false);
+      await r.store.put(
+        ROUTINE_TYPE,
+        object.id,
+        {
+          ...object.data,
+          last: { plannedAt: clock.value, firedAt: clock.value, schedule: entry.schedule, runId },
+          runs: [{ id: runId, at: clock.value, status: "running" }],
+        },
+        "test",
+      );
+      clock.value += 60_000;
+      await source.poll();
+      const after = scheduledPromptOf((await r.store.get(ROUTINE_TYPE, object.id))?.data ?? {});
+      expect(after?.runs?.find((run) => run.id === runId)?.status).toBe("stopped");
+      expect(after?.recent?.at(-1)?.result).toBe("Stopped.");
     } finally {
       views.close();
     }

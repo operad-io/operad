@@ -58,7 +58,7 @@ and opens the default bot's main chat: its chat bound to Telegram, else its late
 
 A folder needs no git and no remote to be added and chatted with; git is needed only when you create a task, and then the bot offers [Set up git here](docs/user/chats-and-bots.md#set-up-git-here). You do not need to install an agent first: with no `pi` on your `PATH`, operad installs its own pi, which needs the network once. With no `claude` either it does so on first use; otherwise `operad serve` does it in the background.
 
-The agent needs a model. When it is not signed in to one, `operad doctor` and `operad pending` say so and name the command to type next: `operad bot:login default` takes an API key, and a ChatGPT plan logs in with pi's own `pi auth login openai-codex`.
+The agent needs a model. When it is not signed in to one, `operad doctor` and `operad pending` say so and name the command to type next: `operad bot:login default` takes an API key, and a ChatGPT plan logs in with pi's own `pi auth login openai-codex`. For a signed-out `claude`, the item names `claude auth login` and offers `bot:done`, which asks claude again once you have signed in.
 
 A new home turns every shipped plugin on, except `claude` when `claude` is not on your `PATH`: it needs a download, so you turn it on with `operad plugin enable claude`. A plugin you have not set up stays quiet.
 
@@ -72,7 +72,7 @@ Prefer commands? See [the dev flow from the command line](docs/user/dev.md#from-
 
 ## How it works
 
-1. **You ask.** Describe a request with `operad dev plan add`, split it into tasks with `operad dev task add`, then confirm the plan.
+1. **You ask.** Say what you want done in the chat: run `operad`, or open the desktop app. You can also describe it with `operad dev plan add`, split it into tasks with `operad dev task add`, then confirm the plan.
 2. **An agent works.** Each task gets its own git worktree and a brief. The worker commits there.
 3. **Checks run.** The commands you list in `.operad/dev.json` run against the commit.
 4. **An agent reviews.** A reviewer reads the change and writes a report. Findings send the task back for rework, up to a limit.

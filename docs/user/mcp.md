@@ -538,9 +538,12 @@ gives the command line for you to run.
 
 A lead, whose `operad mcp` serves no object, runs the open calls too. Any other
 call is refused unless `mcp.actions` names `<plugin>:<verb>`, such as
-`dev:repo`. The name grants every closed use of that verb: `dev:repo` allows both
-`repo add` and `repo remove`. When an action of the same name asks to confirm,
-`mcp.confirmActions` must name it too.
+`dev:repo`. A verb whose name is also an action's and that has subcommands needs
+`<plugin>:<verb> <subcommand>` instead, such as `dev:task edit`, so that
+allowing the `dev:task` action does not also allow `task update`; a verb with no
+action of its name, such as `dev:repo`, grants every closed use of it (`repo add`
+and `repo remove`). When an action of the same name asks to confirm,
+`mcp.confirmActions` must name the same grant too.
 
 A plugin of your own opens its calls with the command's `agentMayRun` field;
 without it, agents run none of them and a lead needs the grant. The command line

@@ -236,6 +236,21 @@ async function inLocale(locale: string, body: () => Promise<void>): Promise<void
   }
 }
 
+/** Runs `body` with no locale variable set. */
+async function withoutLocale(body: () => Promise<void>): Promise<void> {
+  const before = [process.env.LC_ALL, process.env.LC_MESSAGES, process.env.LANG];
+  delete process.env.LC_ALL;
+  delete process.env.LC_MESSAGES;
+  delete process.env.LANG;
+  try {
+    await body();
+  } finally {
+    if (before[0] !== undefined) process.env.LC_ALL = before[0];
+    if (before[1] !== undefined) process.env.LC_MESSAGES = before[1];
+    if (before[2] !== undefined) process.env.LANG = before[2];
+  }
+}
+
 const SKIPPED: readonly AskQuestionAnswer[] = [{ id: "q1", skipped: true }, { id: "q2", skipped: true }];
 
 describe("the assistant description (ADR 0030 D17)", () => {
@@ -303,6 +318,14 @@ describe("Setup Operad Bot in the first chat (ADR 0030 D18)", () => {
     await w.close();
   });
 
+  test("a bot with no speaker takes the chat plugin's speaker for its name check", async () => {
+    const w = await world();
+    writePlugins(w.home, { bot: { settings: { bots: {} } }, memory: {}, chat: { settings: { speaker: "Ada" } } });
+    const missing = (await w.registry.setupReader().get("bot"))?.missing ?? [];
+    expect(missing.map((item) => item.name)).not.toContain("name");
+    await w.close();
+  });
+
   for (const [locale, title, language] of [
     ["en_US.UTF-8", "Setup Operad Bot", "English"],
     ["zh_CN.UTF-8", "配置 Operad Bot", "Chinese"],
@@ -319,6 +342,19 @@ describe("Setup Operad Bot in the first chat (ADR 0030 D18)", () => {
       });
     });
   }
+
+  test("a computer that names no language is not called English", async () => {
+    await withoutLocale(async () => {
+      const w = await world();
+      await w.guide().poll();
+      await w.form();
+      const prompt = w.script.prompts[0] ?? "";
+      expect(prompt).not.toContain("This computer's language is");
+      expect(prompt).toContain("Ask in the language I first write to you in.");
+      await answerForm(w, SKIPPED);
+      await w.close();
+    });
+  });
 
   test("a routine's runs are not the bot having replied: the guide still opens", async () => {
     const w = await world();
@@ -462,7 +498,27 @@ describe("Setup Operad Bot in the first chat (ADR 0030 D18)", () => {
     expect(readChat(w.store, chat).messages.filter((message) => message.hidden === true)).toHaveLength(1);
     // Reading the settings again keeps the record.
     await syncBots(w.store, w.home, { bots: {} });
-    expect((await w.store.get("bot", "default"))?.data.guide).toEqual({ chat });
+    expect((await w.store.get("bot", "default"))?.data.guide).toEqual({ chat, sent: true });
+    await w.close();
+  });
+
+  test("an opening whose event failed is routed at the next look, without a second message", async () => {
+    const w = await world();
+    const emit = w.source.emit;
+    w.source.emit = async () => {
+      throw new Error("no route");
+    };
+    await w.guide().poll();
+    const chat = (await w.chats())[0]?.id ?? "";
+    expect(readChat(w.store, chat).messages.filter((message) => message.hidden === true)).toHaveLength(1);
+    expect(w.script.prompts).toHaveLength(0);
+
+    w.source.emit = emit;
+    await w.guide().poll();
+    await w.form();
+    expect(w.script.prompts).toHaveLength(1);
+    expect(readChat(w.store, chat).messages.filter((message) => message.hidden === true)).toHaveLength(1);
+    await answerForm(w, SKIPPED);
     await w.close();
   });
 

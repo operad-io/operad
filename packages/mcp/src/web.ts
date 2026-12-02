@@ -25,6 +25,8 @@ export const MAX_REDIRECTS = 5;
 export const MAX_BODY_BYTES = 2 * 1024 * 1024;
 /** The most characters of a page one read returns, its title included. */
 export const MAX_TEXT_CHARS = 50_000;
+/** The most characters of link addresses one page expands before the rest keep their text only. */
+export const MAX_LINK_CHARS = MAX_TEXT_CHARS * 8;
 export const MAX_TITLE_CHARS = 300;
 /** A longer line is split, so a read can always go on from a later line. */
 export const MAX_LINE_CHARS = 2_000;
@@ -319,7 +321,7 @@ async function follow(address: string, range: LineRange, options: WebOptions, si
       if (type === "" && bytes.includes(0)) throw new WebError(`${url.href} is not text`);
       const decoded = decode(bytes, header);
       const html = type.includes("html") || (type === "" && /^\s*<(!doctype html|html)/i.test(decoded));
-      const page = html ? htmlToText(decoded, url) : { text: decoded, title: undefined };
+      const page = html ? htmlToText(decoded, url, MAX_LINK_CHARS) : { text: decoded, title: undefined };
       const lines = splitLines(page.text);
       const from = Math.max(1, range.from ?? 1);
       const last = Math.min(lines.length, range.to ?? lines.length);

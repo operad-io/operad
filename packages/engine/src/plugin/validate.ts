@@ -77,6 +77,7 @@ export interface NormalizedPlugin {
     | ((ctx: PluginBaseContext) => MaybePromise<PluginCheckReturn>)
     | undefined;
   readonly guide: string | undefined;
+  readonly guideTitle: string | undefined;
   readonly settingsSchema: ActionArgsSchema | undefined;
   /** The plugin's objects belong under a client's settings view. */
   readonly objectsUnderSettings: boolean;
@@ -871,6 +872,9 @@ export function normalizePlugin(raw: unknown, index: number): NormalizedPlugin {
     }
     guide = raw.guide;
   }
+  if (raw.guideTitle !== undefined && (typeof raw.guideTitle !== "string" || raw.guideTitle === "")) {
+    throw new PluginError(`${at}: guideTitle: must be a non-empty string`);
+  }
   if (raw.check !== undefined) {
     if (typeof raw.check !== "function") {
       throw new PluginError(`${at}: check: must be a function`);
@@ -935,6 +939,7 @@ export function normalizePlugin(raw: unknown, index: number): NormalizedPlugin {
     start,
     check,
     guide,
+    guideTitle: raw.guideTitle,
     settingsSchema,
     objectsUnderSettings: raw.objectsUnderSettings === true,
     listTitle: raw.listTitle,

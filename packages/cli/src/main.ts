@@ -1032,10 +1032,8 @@ async function commandInit(home: string, io: CliIo, installRun?: InstallRunner):
   const enabled = config.plugins.filter((entry) => entry.enabled).length;
   let failed = registry.names().length + registry.skipped().length < enabled;
   const checks = await registry.checks();
-  if (checks.length === 0) {
-    io.write("no plugins loaded\n");
-    return failed ? 1 : 0;
-  }
+  const harnesses = new Set(registry.loadedHarnesses());
+  if (checks.length === 0) io.write("no plugins loaded\n");
   for (const check of checks) {
     if (!check.ok) failed = true;
     // A plugin that is only not set up asks nothing of the person (ADR 0012 D2).
@@ -1043,6 +1041,17 @@ async function commandInit(home: string, io: CliIo, installRun?: InstallRunner):
     io.write(`${check.plugin}: ${check.message}\n`);
   }
   if (failed) return 1;
+  // With no agent ready, the person must act before `operad` can chat: name that step.
+  const agentReady = checks.some(
+    (check) => harnesses.has(check.plugin) && check.ok && (check.missing?.length ?? 0) === 0,
+  );
+  if (harnesses.size > 0 && !agentReady) {
+    for (const check of checks) {
+      if (harnesses.has(check.plugin) && check.ok && (check.missing?.length ?? 0) > 0) {
+        io.write(`${check.plugin}: ${check.message}\n`);
+      }
+    }
+  }
   io.write(`run \`operad\` to ${registry.names().includes("bot") ? "start chatting" : "start"}\n`);
   return 0;
 }
@@ -1070,11 +1079,22 @@ function systemDoctorEnv(home: string, io: CliIo): DoctorEnv & { close(): Promis
     plugins: async () => {
       const { config, registry, problems } = await context();
       const names = new Set(registry.names());
+      const checks = await registry.checks();
+      const harnesses = new Set(registry.loadedHarnesses());
       return config.plugins
         .filter((entry) => entry.enabled)
         .map((entry) => {
           const name = entry.name ?? entry.module;
-          if (names.has(name)) return { name, loaded: true };
+          if (names.has(name)) {
+            // A non-harness plugin that is only not set up is no problem here.
+            const check = checks.find((item) => item.plugin === name);
+            const missing = check?.ok === true ? (check.missing ?? []) : [];
+            const notSetUp =
+              !harnesses.has(name) && missing.length > 0
+                ? missing.map((item) => item.description).join("; ")
+                : undefined;
+            return { name, loaded: true, ...(notSetUp === undefined ? {} : { notSetUp }) };
+          }
           const skipped = registry.skipped().find((item) => item.plugin === name);
           if (skipped !== undefined) return { name, loaded: false, skipped: skipped.message };
           const refusal = registry.refusals().find((item) => item.plugin === name);
@@ -3268,7 +3288,7 @@ async function checkPluginChange(
   refusals: PluginRefusals,
 ): Promise<void> {
   const entry = context.config.plugins.find((item) => item.name === name);
-  if (entry === undefined && !(enable && OPTIONAL_PLUGINS.includes(name))) {
+  if (entry === undefined && !OPTIONAL_PLUGINS.includes(name)) {
     throw refusals.unknown(`plugins.${name}: no such plugin`);
   }
   if (!enable) {
@@ -3299,6 +3319,11 @@ async function changePlugin(
 ): Promise<readonly string[]> {
   await checkPluginChange(context, name, enable, refusals);
   await beforeWrite?.();
+  // Turning an offered plugin off writes the entry, so `serve` does not adopt it later.
+  if (!enable && !context.config.plugins.some((item) => item.name === name)) {
+    await addOfferedPlugin(context.home, name, false, pluginOffer(context.home));
+    return [name];
+  }
   const turnedOn: string[] = [];
   if (enable) {
     for (const needed of PLUGIN_NEEDS[name] ?? []) {
@@ -3386,7 +3411,12 @@ export function pluginAdminFor(
   const withGuides = async (): Promise<PluginInfo[]> => {
     const rows = await rowsPublic();
     const guides = await context.registry.setupReader().list();
-    return rows.map((row) => (guides.some((item) => item.plugin === row.name) ? { ...row, guide: true } : row));
+    return rows.map((row) => {
+      const guide = guides.find((item) => item.plugin === row.name);
+      if (guide === undefined) return row;
+      const title = context.registry.guideTitleOf(row.name);
+      return { ...row, guide: true as const, ...(title === undefined ? {} : { guideTitle: title }) };
+    });
   };
   return {
     list: withGuides,
@@ -3965,7 +3995,6 @@ function startedFolder(cwd: string | undefined, userHome: string | undefined, ho
 
 /** `operad tui [--url <url>] [--token <token>] [--no-start] [--theme <name>]`. */
 async function commandTui(
-
   home: string,
   io: CliIo,
   argv: readonly string[],

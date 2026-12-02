@@ -29,7 +29,8 @@ describe("a process a package starts", () => {
     for (const file of sources) {
       const text = readFileSync(join(root, file), "utf8");
       for (const found of text.matchAll(/Bun\.spawn(?:Sync)?\(/g)) {
-        if (!/\benv\b/.test(callAt(text, found.index))) {
+        // A named `env` property, not a spread that may leave it out.
+        if (!/(?:^|[\s,{])env\s*[,:]/.test(callAt(text, found.index))) {
           missing.push(`${file}:${text.slice(0, found.index).split("\n").length}`);
         }
       }

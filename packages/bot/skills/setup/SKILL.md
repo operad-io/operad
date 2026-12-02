@@ -20,8 +20,12 @@ questions for the missing items listed above:
 - `instructions`: "What should I call you?" (in Chinese: 「我该怎么称呼你？」). I type the answer,
   and I may skip it.
 
-If your question tool needs at least two choices for a question, add one in my language that
-means I will type my own answer for the first, or that I skip it for the second.
+If your question tool needs at least two choices for a question, add a placeholder choice in my
+language to every question that has fewer: `（我会自己填写）` for the name, and `（跳过）` for
+what to call me. A placeholder is not an answer: if I choose one, ask the same question again
+with free text for the first, or treat it as skipped for the second; never use the placeholder
+itself as my name or my instructions. Question 2 must always offer at least two choices when
+its tool asks for two, even before I have written anything.
 
 Then act on the answers. A question I skipped, or answered with nothing, changes nothing. Never
 ask again.

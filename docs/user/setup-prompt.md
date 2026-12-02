@@ -125,4 +125,4 @@ and https://operad.io/llms.txt.
    an ignored file, a file only added, or a tracked file with uncommitted changes.
 ```
 
-When you are ready, the next steps are `operad serve`, then `operad dev plan add --slug <slug> --title "<title>" < request.md`.
+When you are ready, go back to the chat and say what you want done, such as "add a greeting to <repository>". You do not need to type `operad serve` or a dev command.

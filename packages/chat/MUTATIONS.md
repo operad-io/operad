@@ -909,3 +909,12 @@ The rows above reused ids that other packages hold for T-0790 (T-0790-M1, T-0790
 | T-0946-M9 | packages/chat/src/model.ts | a handover brief made for one change still rode on a later change | `chat:agent > a handover brief of an earlier change does not ride on a later change` (`packages/chat/test/agent-change.test.ts`) |
 | T-0946-M10 | packages/chat/src/index.ts | `/new` kept the current agent's cursor beside the session it dropped | `chat:agent > /new clears only the current agent's session reference and cursor` (`packages/chat/test/agent-change.test.ts`) |
 | T-0946-M11 | packages/chat/src/reply.ts | a kept reply of the old agent named its model as the current agent's | `chat transcript: after, mark and tail > a kept reply of the old agent does not name its model as the new agent's` (`packages/chat/test/tail.test.ts`) |
+
+## T-0952 — first-run assistant follow-ups
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0952-M1 | packages/chat/src/recap.ts | a hidden message counted as the person being there | `a hidden message is not the person being there, so the away time still passes` |
+| T-0952-M2 | packages/chat/src/reply.ts | the folder line followed a typed skill command, or a mid-run command carried it | `a typed skill command keeps its text last in the prompt and whole in a mid-run message` (`packages/bot/test/started-in.test.ts`) |
+
+The blank lines above are part of this file at the check base; rows are append-only, so they stay.

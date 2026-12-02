@@ -650,6 +650,11 @@ export class PluginRegistry {
     return this.byName.get(plugin)?.listTitle;
   }
 
+  /** The title a client shows for a plugin's setup guide, if the plugin names one. */
+  guideTitleOf(plugin: string): string | undefined {
+    return this.byName.get(plugin)?.guideTitle;
+  }
+
   /** The trigger rules plugins ship, in load order, with their plugin. */
   triggerRules(): readonly {
     readonly plugin: string;

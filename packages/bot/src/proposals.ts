@@ -941,7 +941,7 @@ export async function proposeSchedule(
     };
   }
   const unchecked =
-    after === null || (input.agent === undefined && input.model === undefined)
+    after === null || (input.agent === undefined && input.model === undefined && input.effort === undefined)
       ? undefined
       : await checkRoutineAgent(host, bot, after);
   const change: ScheduleChange = {
@@ -1103,14 +1103,24 @@ async function startMcp(
   }
   const next = `${id}-tools`;
   if ((await store.get(PROPOSAL_TYPE, next)) === undefined) {
-    const read: ProposalData = { ...data, createdAt: Date.now(), mcp: { ...change, after } };
+    const read: ProposalData = {
+      ...data,
+      title: `MCP server ${change.server} tools`,
+      createdAt: Date.now(),
+      mcp: { ...change, after },
+    };
     await store.put(PROPOSAL_TYPE, next, read as unknown as Record<string, JsonValue>, "action:bot/approve");
   }
   if (facts !== undefined && data.chat !== undefined) await referToProposal(facts, data.chat, next);
   await store.put(
     PROPOSAL_TYPE,
     id,
-    { ...data, state: "applied", appliedAt: Date.now() } as unknown as Record<string, JsonValue>,
+    {
+      ...data,
+      title: `MCP server ${change.server} started`,
+      state: "applied",
+      appliedAt: Date.now(),
+    } as unknown as Record<string, JsonValue>,
     "action:bot/approve",
   );
   if (facts !== undefined && data.chat !== undefined) await referToProposal(facts, data.chat, id);

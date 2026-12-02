@@ -190,14 +190,15 @@ echo '{"mcpServers":{"notes":{"command":"npx","args":["-y","@acme/notes-mcp@1.2.
 
 An agent with operad's MCP tools calls the `command` tool the same way as for
 a skill. Registering is a pending item of the bot, never applied without a
-person (`approve`, `reject`, `Review`, in that order). `Review` lists the
-command, the package and its pinned version, the tools the server offers (name
-and description) and the secrets it needs, and says that **approving trusts the
-package**: it runs on your machine as you and nothing contains it yet (there is
-no shell). The tools are read by starting the server once, in the bot's working
-directory with a bare environment (`PATH`, `HOME`, `TMPDIR`, `LANG`) and the
-bot's access profile applied to the command; a server that does not start is
-not proposed.
+person (`approve`, `reject`, `Review`, in that order). Nothing starts while the
+proposal waits: `Review` lists the command, the package and its pinned version,
+the secrets it needs and the change to the settings, and says that **approving
+trusts the package**: it runs on your machine as you and nothing contains it yet
+(there is no shell). The server is first started when a person approves; its
+tools are read then, in the bot's working directory with a bare environment
+(`PATH`, `HOME`, `TMPDIR`, `LANG`) and the bot's access profile applied to the
+command. A value pasted in `env` is not kept: store it as a secret before you
+approve.
 
 - **Pinned versions only.** A package runner (`npx`, `bunx`, `pnpm dlx`, `uvx`,
   …) must name an exact version, `name@1.2.3`. `@latest`, a tag, a range

@@ -4,7 +4,7 @@
  * and not found out at its next run.
  */
 
-import { levelRefusal, startingModel } from "@operad-io/chat";
+import { levelRefusal, startingEffort, startingModel } from "@operad-io/chat";
 import {
   messageOf,
   modelIds,
@@ -54,8 +54,8 @@ export async function checkRoutineAgent(
     const refusal = levelRefusal(routine.agent, "full", host.capabilities);
     if (refusal !== undefined) throw new BotError(refusal);
   }
-  const { model } = routine;
-  if (model === undefined) return undefined;
+  const { model, effort } = routine;
+  if (model === undefined && effort === undefined) return undefined;
   const settings = readBots(host.home)[bot];
   // A list that fails to be read counts as none.
   const read = new Map<string, HarnessModels | undefined>();
@@ -70,7 +70,10 @@ export async function checkRoutineAgent(
     return read.get(name);
   };
   // Choosing an agent compares the lists, so all of them are read first.
-  if (routine.agent === undefined && settings?.harness === undefined) await Promise.all(host.harnesses.map(listOf));
+  if (routine.agent === undefined && settings?.harness === undefined && model !== undefined) {
+    await Promise.all(host.harnesses.map(listOf));
+  }
+  const wantedEffort = effort ?? (routine.agent === undefined ? settings?.effort : undefined);
   // The same choice a run makes (ADR 0030 D20).
   const agent =
     routine.agent ??
@@ -79,13 +82,23 @@ export async function checkRoutineAgent(
       harnesses: host.harnesses,
       level: "full",
       model,
-      effort: routine.effort ?? settings?.effort,
+      effort: wantedEffort,
       capabilities,
       models: (name) => read.get(name),
       efforts: host.efforts,
       signedIn: host.signedIn,
     }));
-  if (agent === undefined) return `the model "${model}" was not checked: no agent is on this machine to ask`;
+  if (agent === undefined) {
+    return model === undefined ? undefined : `the model "${model}" was not checked: no agent is on this machine to ask`;
+  }
+  if (wantedEffort !== undefined) {
+    try {
+      startingEffort(agent, host.efforts(agent), wantedEffort);
+    } catch (error) {
+      throw new BotError(messageOf(error));
+    }
+  }
+  if (model === undefined) return undefined;
   const models = host.harnesses.includes(agent) ? await listOf(agent) : undefined;
   if (modelIds(models).length === 0) {
     return `the model "${model}" was not checked: the models of agent "${agent}" cannot be read now`;

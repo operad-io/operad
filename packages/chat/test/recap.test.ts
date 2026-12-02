@@ -101,6 +101,28 @@ describe("a recap on return", () => {
     expect(r.calls).toHaveLength(2);
   });
 
+  test("a hidden message is not the person being there, so the away time still passes", async () => {
+    const r = await rig(() => reply("ok", "s-1"));
+    const chat = await r.chat();
+    await send(r, chat, "first");
+    await r.round(chat);
+    now += 5 * HOUR;
+    await deliver(r, chat, "R-1", "Morning news");
+    const { sendMessage } = await import("../src/index.ts");
+    await sendMessage(
+      { facts: { append: async (input) => r.store.append({ ...input, cause: "test" }) }, emit: undefined, actor: { via: "cli", id: "me" }, store: r.store },
+      chat,
+      "",
+      undefined,
+      [],
+      "you speak first",
+      { hidden: true },
+    );
+    now += HOUR;
+    await send(r, chat, "back");
+    expect(recaps(r, chat)).toHaveLength(1);
+  });
+
   test("the away time is a setting: 0 turns the recap off", async () => {
     const r = await rig(() => reply("ok", "s-1"));
     const chat = await r.chat();

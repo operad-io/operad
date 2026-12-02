@@ -7,7 +7,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CHAT_TYPE, chatData, mainChatOf, readChat, sendMessage, unanswered } from "@operad-io/chat";
+import { CHAT_TYPE, MESSAGE_EVENT, chatData, mainChatOf, readChat, sendMessage, unanswered } from "@operad-io/chat";
 import {
   isRecord,
   messageOf,
@@ -20,11 +20,11 @@ import {
   type SourceHandle,
 } from "@operad-io/engine";
 import { INSTRUCTIONS_TEMPLATE } from "@operad-io/memory";
-import { BOT_TYPE, DEFAULT_BOT, memoryDir, newChatAgent, readBots, workingDirectory } from "./bot.ts";
+import { BOT_TYPE, DEFAULT_BOT, chatSpeaker, memoryDir, newChatAgent, readBots, workingDirectory } from "./bot.ts";
 import { withBotLock } from "./follow-up.ts";
 import { SCHEDULE_SOURCE } from "./schedule.ts";
 import { setupPromptOf, SETUP_BOT_TITLE } from "./setup.ts";
-import { titleLanguage } from "./setup-git.ts";
+import { computerLanguage } from "./setup-git.ts";
 
 /** The `SKILL.md` a bot follows for Setup Operad Bot. */
 export const BOT_SETUP_GUIDE = fileURLToPath(new URL("../skills/setup/SKILL.md", import.meta.url));
@@ -38,10 +38,26 @@ const GUIDE_ACTOR = { via: "bot-guide", id: DEFAULT_BOT } as const;
 /** How often `serve` looks whether the default bot can open its first chat. */
 const GUIDE_POLL_MS = 2_000;
 
-/** The chat the guide was opened in, as the bot object records it. */
-async function guideChat(store: ObjectStore): Promise<string | undefined> {
+/** The chat the guide was opened in, and whether its opening was routed, as the bot object records it. */
+async function guideRecord(store: ObjectStore): Promise<{ readonly chat?: string | undefined; readonly sent?: boolean | undefined }> {
   const guide = (await store.get(BOT_TYPE, DEFAULT_BOT))?.data.guide;
-  return isRecord(guide) && typeof guide.chat === "string" ? guide.chat : undefined;
+  return {
+    ...(isRecord(guide) && typeof guide.chat === "string" ? { chat: guide.chat } : {}),
+    ...(isRecord(guide) && guide.sent === true ? { sent: true } : {}),
+  };
+}
+
+async function recordGuide(store: ObjectStore, chat: string, sent: boolean): Promise<void> {
+  await withBotLock(store, DEFAULT_BOT, async () => {
+    const current = await store.get(BOT_TYPE, DEFAULT_BOT);
+    if (current === undefined) return;
+    const data: Record<string, unknown> = { ...current.data, guide: { chat, ...(sent ? { sent: true } : {}) } };
+    await store.put(BOT_TYPE, DEFAULT_BOT, data as Record<string, JsonValue>, "source:bot/guide");
+  });
+}
+
+async function guideChat(store: ObjectStore): Promise<string | undefined> {
+  return (await guideRecord(store)).chat;
 }
 
 /** The hidden message that opened the guide in a chat, when it was sent. */
@@ -77,7 +93,9 @@ export async function checkBot(ctx: PluginBaseContext): Promise<PluginCheckRetur
   const settings = readBots(ctx.home, ctx.settings)[DEFAULT_BOT];
   if (settings === undefined) return { missing: [] };
   const missing: MissingItem[] = [];
-  if (settings.speaker === undefined) missing.push({ name: "name", description: "the bot's name is not decided" });
+  if (settings.speaker === undefined && (await chatSpeaker(ctx.home)) === undefined) {
+    missing.push({ name: "name", description: "the bot's name is not decided" });
+  }
   const directory = workingDirectory(ctx.home, DEFAULT_BOT, settings);
   if (noInstructions(join(memoryDir(directory), "instructions.md"))) {
     missing.push({ name: "instructions", description: "the bot has no instructions from you yet" });
@@ -147,6 +165,7 @@ export class BotGuideSource {
     const bot = await store.get(BOT_TYPE, DEFAULT_BOT);
     if (bot === undefined || bot.data.removed === true || typeof bot.data.problem === "string") return;
     let chat = await guideChat(store);
+    const record = await guideRecord(store);
     if (chat === undefined) {
       if (await botHasTalked(store)) {
         this.finished = true;
@@ -154,8 +173,23 @@ export class BotGuideSource {
       }
     } else {
       const stored = await store.get(CHAT_TYPE, chat);
-      // Sent, or dismissed before it was: nothing is left to do.
-      if (stored === undefined || chatData(stored.data).closed === true || openingOf(store, chat).message !== undefined) {
+      // Closed, or gone: nothing is left to do.
+      if (stored === undefined || chatData(stored.data).closed === true) {
+        this.finished = true;
+        return;
+      }
+      const opening = openingOf(store, chat);
+      if (opening.message !== undefined) {
+        // The message is a fact; a failed event is sent again at the next look.
+        if (record.sent !== true) {
+          await this.ctx.emit({
+            source: SCHEDULE_SOURCE,
+            type: MESSAGE_EVENT,
+            key: opening.message.id,
+            object: `${CHAT_TYPE}:${chat}`,
+          });
+          await recordGuide(store, chat, true);
+        }
         this.finished = true;
         return;
       }
@@ -164,20 +198,16 @@ export class BotGuideSource {
     if (guide === undefined || guide.missing.length === 0) return;
     const existing = chat ?? (await mainChatOf(store, `${BOT_TYPE}:${DEFAULT_BOT}`));
     if (!(await this.signedIn(existing))) return;
-    const language = titleLanguage();
+    const language = computerLanguage();
     if (chat === undefined) {
       chat = existing ?? (await this.openChat(language === "zh" ? SETUP_BOT_TITLE_ZH : SETUP_BOT_TITLE));
-      const recorded = chat;
-      await withBotLock(store, DEFAULT_BOT, async () => {
-        const current = await store.get(BOT_TYPE, DEFAULT_BOT);
-        if (current === undefined) return;
-        const data: Record<string, unknown> = { ...current.data, guide: { chat: recorded } };
-        await store.put(BOT_TYPE, DEFAULT_BOT, data as Record<string, JsonValue>, "source:bot/guide");
-      });
+      await recordGuide(store, chat, false);
     }
     const prompt = [
       setupPromptOf(guide, DEFAULT_BOT, ""),
-      `I have not asked for this: you speak first. This computer's language is ${language === "zh" ? "Chinese" : "English"}; ask in it unless I have written to you in another.`,
+      language === undefined
+        ? "I have not asked for this: you speak first. Ask in the language I first write to you in."
+        : `I have not asked for this: you speak first. This computer's language is ${language === "zh" ? "Chinese" : "English"}; ask in it unless I have written to you in another.`,
     ].join("\n\n");
     const target = chat;
     const { facts, emit } = this.ctx;
@@ -197,6 +227,7 @@ export class BotGuideSource {
       prompt,
       { hidden: true },
     );
+    await recordGuide(store, target, true);
     this.finished = true;
   }
 

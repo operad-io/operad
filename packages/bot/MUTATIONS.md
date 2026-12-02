@@ -789,3 +789,26 @@ changes for bots, in the order they were recorded. The root
 |---|---|---|---|
 | T-0929-M22 | packages/bot/src/mcp-client.ts | `StdioServer`'s default kill used `killProcessGroup`, so the injected kernel's job was never ended | `StdioServer.close ends the tree through its injected kernel, not a pid` (`packages/bot/test/mcp-stop.test.ts`) |
 | T-0929-M24 | packages/bot/src/setup-dev.ts | setup-dev's git call was not windowless on Windows | `a git process opens no console window on Windows` (`packages/bot/test/setup-dev.test.ts`) |
+
+## T-0952 — first-run assistant follow-ups
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0952-M1 | packages/bot/src/guide.ts | an opening whose event failed was never routed again | `an opening whose event failed is routed at the next look, without a second message` |
+| T-0952-M2 | packages/bot/src/guide.ts | a computer with no locale was told its language is English | `a computer that names no language is not called English` |
+| T-0952-M4 | packages/bot/src/index.ts | the bot plugin declared no guide title, so a client built Setup Bot | `the bot plugin's guide carries the approved title for a client` |
+| T-0952-M6 | packages/bot/src/tidy.ts | a tidy chose its background model from an agent carrying ask, not the bot's level | `the background model comes from the first agent that carries the starting level` |
+| T-0952-M7 | packages/bot/src/tidy.ts | an automatic tidy with the setting unset kept a pending card instead of running | `a card already pending runs at the next night when the setting is unset` |
+| T-0952-M8 | packages/bot/src/bot.ts | a model no agent listed moved to pi instead of staying on claude | `a full model id no agent lists stays on a claude that can carry the chat` |
+| T-0952-M5 | packages/bot/src/tidy.ts | the nightly check used the working directory without the shared-directory refusal | `a bot whose directory is shared with another bot > is refused before the nightly check makes its memory` |
+| T-0952-M9 | packages/bot/src/routine-agent.ts | a routine's effort was not checked against its agent | `an effort the routine's agent does not offer is refused when it is set` |
+| T-0952-M10 | packages/bot/src/schedule.ts | a firing that could not start was recorded but not delivered | `a firing that cannot start is delivered as failed` |
+| T-0952-M11 | packages/bot/src/schedule.ts | a removed routine could not be found, so its run stayed running | `a routine removed while its run is active still records the run's end` |
+| T-0952-M12 | packages/bot/src/schedule.ts | a run whose flow ended without a chat fact stayed running | `a run whose flow ended without a chat fact closes as stopped` |
+| T-0952-M13 | packages/bot/src/routine.ts | a run's section title left out its run id | `run now marks the routine running until its run ends, with that run first on its page` |
+| T-0952-M15 | packages/bot/src/schedule.ts | the run-now answer named no routine id | `run now marks the routine running until its run ends, with that run first on its page` |
+| T-0952-M16 | packages/bot/src/bot.ts | a signed-out claude that was first did not give way when the effort was not its own | `a signed-out claude that is first gives way when the effort is not its own` |
+| T-0952-M17 | packages/bot/src/bot.ts | the chat plugin's speaker was not read when the bot named none | `a bot with no speaker takes the chat plugin's speaker for its name check` |
+| T-0952-M18 | packages/bot/src/proposals.ts | the started server proposal and its tools proposal carried the same title | `the first approval starts the server once and shows its tools in a second item; only that approval adds it` (`packages/bot/test/heavy/mcp.test.ts`) |
+
+The blank lines and the two T-0895-M10 rows above are part of this file at the check base; rows are append-only, so they stay. The later T-0895-M10 row names ADR 0013 D7 and its test.

@@ -4,10 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { openMcpTools } from "../src/index.ts";
+import { htmlToText } from "../src/html-text.ts";
 import {
   isPublicAddress,
   MATERIAL_NOTE,
   MAX_BODY_BYTES,
+  MAX_LINK_CHARS,
   MAX_REDIRECTS,
   MAX_TEXT_CHARS,
   MAX_TITLE_CHARS,
@@ -189,6 +191,45 @@ describe("reading a web page", () => {
     expect(limits).toEqual([30_000]);
     expect(TIMEOUT_MS).toBe(30_000);
   });
+
+  test("uses the 30 second clock when no clock is given", async () => {
+    const original = AbortSignal.timeout;
+    let asked: number | undefined;
+    AbortSignal.timeout = (ms: number) => {
+      asked = ms;
+      const clock = new AbortController();
+      queueMicrotask(() => clock.abort());
+      return clock.signal;
+    };
+    try {
+      onHang = () => {};
+      await expect(readWebPage(at("/hang"), {}, local)).rejects.toThrow("took too long");
+      expect(asked).toBe(TIMEOUT_MS);
+    } finally {
+      AbortSignal.timeout = original;
+    }
+  });
+});
+
+describe("turning HTML into text", () => {
+  test("bounds the link addresses it adds, so a page full of links cannot grow without a cap", () => {
+    const base = new URL("https://example.com/dir/page");
+    const link = `<a href="/${"x".repeat(50)}">a</a>`;
+    const html = `<p>${link.repeat(2000)}</p>`;
+    const capped = htmlToText(html, base, 500);
+    expect(capped.text.length).toBeLessThanOrEqual(500 + 2000);
+    const full = htmlToText(html, base);
+    expect(full.text.length).toBeGreaterThan(100_000);
+    expect(MAX_LINK_CHARS).toBeGreaterThan(0);
+  });
+
+  test("keeps a list item's text on its own line when it is wrapped in a paragraph or a div", () => {
+    const page = htmlToText(
+      "<ul><li><p>Alpha</p></li><li><div>Beta</div></li><li>Gamma</li></ul>",
+      new URL("https://example.com/"),
+    );
+    expect(page.text).toBe("- Alpha\n- Beta\n- Gamma");
+  });
 });
 
 describe("what a web read refuses to reach", () => {
@@ -280,6 +321,19 @@ describe("the read tool", () => {
       expect(result.structuredContent).toMatchObject({ note: MATERIAL_NOTE, text: "Heading" });
       const cut = await tools.call("read", { id: at("/lines") });
       expect(cut.content[0]?.text).toMatch(/\[cut after line (\d+); read again with from \d+\]$/);
+    } finally {
+      await tools.close();
+    }
+  });
+
+  test("a stop ends a web read in progress", async () => {
+    const tools = await openMcpTools({ home, cwd: home, web: local });
+    try {
+      const stop = new AbortController();
+      onHang = () => stop.abort();
+      const result = await tools.call("read", { id: at("/hang") }, { signal: stop.signal });
+      expect(result.isError).toBe(true);
+      expect(result.content[0]?.text).toContain("stopped");
     } finally {
       await tools.close();
     }

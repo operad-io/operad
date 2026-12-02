@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { configPath } from "@operad-io/engine";
-import { chmodSync, mkdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHAT_TYPE, allMessages, chatRef, RUN_FACT, STOP_FACT } from "@operad-io/chat";
 import { createViews, type ClientApi, type JsonValue, type ObjectStore, type RunControl } from "@operad-io/engine";
@@ -264,6 +265,21 @@ describe("the nightly memory check", () => {
       expect((await s.r.registry.standing())[0]?.prompt).toContain("started no run");
     } finally {
       s.views.close();
+    }
+  });
+});
+
+describe("a bot whose directory is shared with another bot", () => {
+  test("is refused before the nightly check makes its memory", async () => {
+    const shared = mkdtempSync(join(tmpdir(), "operad-tidy-shared-"));
+    const s = await setup({ default: { tidyTime: "03:30", cwd: shared }, other: { cwd: shared } });
+    try {
+      await s.source.poll();
+      expect(existsSync(join(shared, "memory"))).toBe(false);
+      expect(await tidy(s.r)).toBeUndefined();
+    } finally {
+      s.views.close();
+      rmSync(shared, { recursive: true, force: true });
     }
   });
 });
@@ -823,6 +839,29 @@ describe("Run without asking", () => {
     }
   });
 
+  test("a card already pending runs at the next night when the setting is unset", async () => {
+    const s = await setup({ default: { tidyTime: "03:30", runWithoutAsking: false } });
+    const unset = new BotTidySource(
+      { ...s.ctx, settings: { bots: { default: { tidyTime: "03:30" } } } },
+      { notify: s.notify },
+    );
+    try {
+      note(s.memory, "tea.md", "likes tea\n");
+      s.clock.value = Date.parse("2026-01-01T03:31:00Z");
+      await s.source.poll();
+      expect((await tidy(s.r))?.state).toBe("pending");
+
+      // The setting is unset (on by default): the pending card is the tidied work.
+      writePlugins(s.r.home, { memory: {}, bot: { settings: { bots: { default: { tidyTime: "03:30" } } } } });
+      s.clock.value = Date.parse("2026-01-02T03:31:00Z");
+      await unset.begin();
+      expect((await tidy(s.r))?.state).not.toBe("pending");
+      expect(await chats(s.r)).toHaveLength(1);
+    } finally {
+      s.views.close();
+    }
+  });
+
   test("a run that changes nothing makes the memory commit but sends no notice", async () => {
     const s = await setup({ default: { tidyTime: "03:30", runWithoutAsking: true } });
     try {
@@ -897,7 +936,7 @@ describe("Run without asking", () => {
       "2026-01-01T02:00:00Z",
       (harness) =>
         harness === "pi"
-          ? { backgroundModel: "pi-a", accessLevels: ["edits"] }
+          ? { backgroundModel: "pi-a", accessLevels: ["ask"] }
           : { backgroundModel: "other-a", accessLevels: ["ask", "edits"] },
       { harnesses: ["pi", "other"], client },
     );
@@ -922,7 +961,7 @@ describe("Run without asking", () => {
     const s = await setup(
       { default: { tidyTime: "03:30", runWithoutAsking: true } },
       "2026-01-01T02:00:00Z",
-      (harness) => ({ backgroundModel: `${harness}-background`, accessLevels: ["ask"] }),
+      (harness) => ({ backgroundModel: `${harness}-background`, accessLevels: ["edits"] }),
       { harnesses: ["pi", "claude"], client, signedIn: () => true },
     );
     try {

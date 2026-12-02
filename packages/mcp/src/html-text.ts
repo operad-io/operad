@@ -63,12 +63,19 @@ function linkTarget(tag: string, base: URL): string | undefined {
   }
 }
 
-export function htmlToText(html: string, base: URL): { readonly text: string; readonly title: string | undefined } {
+export function htmlToText(
+  html: string,
+  base: URL,
+  maxLinkChars = Number.POSITIVE_INFINITY,
+): { readonly text: string; readonly title: string | undefined } {
   const parts: string[] = [];
   let atLineStart = true;
   let preformatted = false;
   let title: string | undefined;
   let link: string | undefined;
+  let expandedLinkChars = 0;
+  /** A list item's "- " is there and its first paragraph has not started yet. */
+  let listItemPending = false;
   const put = (value: string): void => {
     if (value === "") return;
     parts.push(value);
@@ -76,6 +83,7 @@ export function htmlToText(html: string, base: URL): { readonly text: string; re
   };
   const words = (raw: string): void => {
     const decoded = decodeEntities(raw);
+    if (!preformatted && decoded.trim() !== "") listItemPending = false;
     if (preformatted) return put(decoded);
     const joined = decoded.replace(/\s+/g, " ");
     put(atLineStart ? joined.trimStart() : joined);
@@ -121,16 +129,30 @@ export function htmlToText(html: string, base: URL): { readonly text: string; re
     if (name === "a") {
       if (!closing) link = linkTarget(tag, base);
       else if (link !== undefined) {
-        put(` (${link})`);
+        const written = ` (${link})`;
+        // A page full of links must not grow the text without a bound.
+        if (expandedLinkChars + written.length <= maxLinkChars) {
+          expandedLinkChars += written.length;
+          put(written);
+        }
         link = undefined;
       }
       continue;
     }
     if (BLOCKS.has(name)) {
       if (name === "pre") preformatted = !closing;
-      if (!atLineStart) put("\n");
-      if (!closing && name === "li") parts.push("- ");
-      else if (!closing && (name === "p" || /^h[1-6]$/.test(name))) put("\n");
+      if (listItemPending && !closing && (name === "p" || name === "div")) {
+        // The item's own line starts with its text, not a block break.
+        listItemPending = false;
+        continue;
+      }
+      if (!atLineStart && !listItemPending) put("\n");
+      if (!closing && name === "li") {
+        parts.push("- ");
+        atLineStart = false;
+        listItemPending = true;
+      } else if (!closing && (name === "p" || /^h[1-6]$/.test(name)) && !listItemPending) put("\n");
+      else if (closing || name !== "li") listItemPending = false;
       continue;
     }
     if (name === "td" || name === "th") {

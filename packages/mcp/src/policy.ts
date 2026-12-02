@@ -46,8 +46,9 @@ export function ownerRefusal(name: string): string {
  * first argument, and the name that would allow it. No other argument is
  * repeated, since one may be long or secret.
  */
-export function commandRefusal(argv: readonly string[], name: string): string {
-  return `command "${argv.slice(0, 3).join(" ")}" is not allowed through MCP; the owner runs it, or lists "${name}" in mcp.actions`;
+export function commandRefusal(argv: readonly string[], name: string, input?: string): string {
+  const line = `command "${argv.slice(0, 3).join(" ")}" is not allowed through MCP; the owner runs it, or lists "${name}" in mcp.actions`;
+  return input === undefined || input.length === 0 ? line : `${line}\n\nwith input:\n${input}`;
 }
 
 /** The refusal for a question that stands for no action: only the person answers it. */

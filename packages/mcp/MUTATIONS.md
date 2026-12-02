@@ -298,3 +298,19 @@ All fail in `packages/mcp/test/web-proxy.test.ts`.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0949-M1 | packages/mcp/src/tools.ts | the memory search and read tools did not pass the caller, so a bot's search reached every bot's chats | `the search tool a bot gets > the search tool keeps a chat's agent to its own chats` |
+
+## T-0952 — first-run assistant follow-ups
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0952-M1 | packages/mcp/src/html-text.ts | every link address was added whatever the page's total | `bounds the link addresses it adds, so a page full of links cannot grow without a cap` |
+| T-0952-M2 | packages/mcp/src/html-text.ts | a list item's first paragraph started on a new line, leaving a lone "-" | `keeps a list item's text on its own line when it is wrapped in a paragraph or a div` |
+| T-0952-M3 | packages/mcp/src/web.ts | the default clock was a signal that never aborted | `uses the 30 second clock when no clock is given` |
+| T-0952-M4 | packages/mcp/src/web-socks.ts | a password reply's version byte was not checked | `refuses a password answer that is not version 1` |
+| T-0952-M5 | packages/mcp/src/server.ts | a call's stop signal was not put on its web read | `a stop ends a web read in progress` |
+| T-0952-M6 | packages/mcp/src/docs.ts | a bare sibling link on a plugin page was looked up only among user pages | `a sibling link on a plugin page names the plugin page, and a repeated heading gets -1` |
+| T-0952-M7 | packages/mcp/src/docs.ts | repeated headings got no GitHub-style -1 suffix | `a sibling link on a plugin page names the plugin page, and a repeated heading gets -1` |
+| T-0952-M8 | packages/mcp/src/docs-pack.ts | a copied page was staged inside the packed docs folder | `packing again removes a page the repository no longer has` |
+| T-0952-M9 | packages/mcp/src/tools.ts | a refused command's input was left out of the line the person reads | `a refused command carries its input, so the person can run it` |
+| T-0952-M10 | packages/mcp/src/tools.ts | an action's name also granted a closed subcommand of a command with that name | `allowing an action's name does not grant a closed use of a command with the same name` |
+| T-0952-M11 | packages/mcp/src/tools.ts | a kernel verb as an unknown verb answered without the plugin's verbs | `that is a kernel's name is refused with the same list` |

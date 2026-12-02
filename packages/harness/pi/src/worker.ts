@@ -620,8 +620,12 @@ export async function runWorker(
             description: tool.description,
             // The same JSON Schema the MCP server states; pi checks arguments against it.
             parameters: { ...tool.inputSchema },
-            async execute(_id: string, params: Record<string, unknown>) {
-              const outcome = await mcp.call(tool.name, params);
+            async execute(_id: string, params: Record<string, unknown>, signal?: AbortSignal) {
+              const outcome = await mcp.call(
+                tool.name,
+                params,
+                signal === undefined ? undefined : { signal },
+              );
               const text = outcome.content.map((block) => block.text).join("\n");
               if (outcome.isError === true) throw new Error(text);
               return { content: [{ type: "text" as const, text }], details: outcome.structuredContent ?? {} };

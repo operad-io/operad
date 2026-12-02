@@ -6,7 +6,7 @@
 
 import { referInChat } from "@operad-io/chat";
 import type { ActionContext, FactWriter, StoredObject } from "@operad-io/engine";
-import { idOfKey, listAll, planData, taskData } from "./model.ts";
+import { idOfKey, listAll, planData, storeKey, taskData } from "./model.ts";
 
 /** The actions a person answers a draft plan or a proposed task with where a chat shows it. */
 export const ANSWERS: readonly string[] = ["dev:confirm", "dev:cancel"];
@@ -16,23 +16,34 @@ export async function referToWaiting(facts: FactWriter, chat: string, object: St
   await referInChat({ facts }, chat, { object: `${object.type}:${object.id}`, actions: ANSWERS });
 }
 
+/** The chats a plan was shown in: its own, and those of every task in it. */
+async function chatsOfPlan(ctx: ActionContext, plan: StoredObject): Promise<string[]> {
+  const data = planData(plan.data);
+  const chats: string[] = data.originChat === undefined ? [] : [data.originChat];
+  const tasks = await listAll(ctx.store, "task", {
+    plan: idOfKey(plan.id),
+    repository: data.repository,
+  });
+  for (const task of tasks) {
+    const chat = taskData(task.data).originChat;
+    if (chat !== undefined) chats.push(chat);
+  }
+  return chats;
+}
+
 /** After a plan or a task was confirmed or cancelled: every chat that showed it is read again. */
 export async function rereadChats(ctx: ActionContext, object: StoredObject): Promise<void> {
   const chats = new Set<string>();
   if (object.type === "plan") {
-    const plan = planData(object.data);
-    if (plan.originChat !== undefined) chats.add(plan.originChat);
-    const tasks = await listAll(ctx.store, "task", {
-      plan: idOfKey(object.id),
-      repository: plan.repository,
-    });
-    for (const task of tasks) {
-      const data = taskData(task.data);
-      if (data.originChat !== undefined) chats.add(data.originChat);
-    }
+    for (const chat of await chatsOfPlan(ctx, object)) chats.add(chat);
   } else {
-    const chat = taskData(object.data).originChat;
-    if (chat !== undefined) chats.add(chat);
+    const task = taskData(object.data);
+    if (task.originChat !== undefined) chats.add(task.originChat);
+    // The plan the task is in may stop waiting too, so every chat that showed it is read again.
+    const plan = await ctx.store.get("plan", storeKey(task.repository, task.plan));
+    if (plan !== undefined) {
+      for (const chat of await chatsOfPlan(ctx, plan)) chats.add(chat);
+    }
   }
   for (const chat of chats) await referToWaiting(ctx.facts, chat, object);
 }

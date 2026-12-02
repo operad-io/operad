@@ -158,6 +158,7 @@ function spawnGit(program: string, cwd: string, args: readonly string[], env: En
   return Bun.spawnSync({
     cmd: [program, "-C", cwd, ...NO_COMMANDS, ...args],
     ...memoryGitStartOptions(env),
+    env,
   });
 }
 

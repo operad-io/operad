@@ -314,3 +314,9 @@ passing after it.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0937-M6 | scripts/remote-check.sh | the host cleanup matched `stress.*` again, so it removed the log stress.sh keeps and prints | `remote-check.sh > before the command it removes a temporary entry an earlier run left a day ago, not a fresh one` (`scripts/test/remote-check.test.ts`) |
+
+## T-0952 — first-run assistant follow-ups
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0952-M1 | scripts/test/spawn-env.test.ts | the guard accepted any mention of env, including a spread that may leave it out | `spawn-env.test.ts > is given an environment, so it sees PATH as it is now` |

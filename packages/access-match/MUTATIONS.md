@@ -216,3 +216,11 @@ and the row fields.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0909-M10 | packages/access-match/src/index.ts | the default asked about no `operad` command | `an operad command that removes something > is asked about by a step with no level, and a command that removes nothing is not` |
+
+## T-0952 — first-run assistant follow-ups
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0952-M1 | packages/access-match/src/index.ts | the git-directory write refusal counted only paths below the working directory | `a write to a git directory outside the working directory is refused below full` |
+| T-0952-M2 | packages/access-match/src/index.ts | a deny compared paths with letter case, so a differently cased path passed | `a deny compares a path the way the disk reads it` |
+| T-0952-M3 | packages/access-match/src/index.ts | a path named only as an exclusion counted as a write to `.git` | `a path named only as an exclusion is not a write to it` |

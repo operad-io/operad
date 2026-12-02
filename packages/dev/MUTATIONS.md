@@ -2000,3 +2000,12 @@ this branch does not change that check.
 | T-0948-M2 | packages/dev/src/git.ts | a cached ref query no longer stamped the ref file it names, so an update in place kept the old answer | `an answer about a branch is reused until that branch itself moves` (`packages/dev/test/git-cache.test.ts`) |
 | T-0948-M3 | packages/dev/src/git.ts | a range argument was treated as one ref name, so neither endpoint was stamped and a moved nested branch kept the old answer | `a range answer follows a nested branch that moves in place` (`packages/dev/test/git-cache.test.ts`) |
 | T-0948-M4 | packages/dev/src/git.ts | a query that reads every ref was not noticed, so it kept the full-walk stamp out and missed a moved nested branch | `an answer that reads every ref follows a nested branch that moves in place` (`packages/dev/test/git-cache.test.ts`) |
+
+## T-0952 — first-run assistant follow-ups
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0952-M1 | packages/dev/src/chat-confirm.ts | cancelling a task re-read only its own chat, not the chats that showed its plan | `cancelling a task is read again in every chat that showed its plan` (`packages/dev/test/heavy/chat-confirm.test.ts`) |
+| T-0952-M6 | packages/dev/src/commands.ts | `repo` read the subcommand the parser resolves, so `--name list remove` was open to agents | `the command tool > keeps a repository the owner did not let it remove` |
+
+The blank lines and the T-0909-M6 row above are part of this file at the check base; rows are append-only, so they stay. T-0952-M6 names the mutation that test catches.

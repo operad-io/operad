@@ -144,6 +144,8 @@ function messageOfFact(fact: { readonly data: Record<string, unknown> }): Indexe
   if (data["role"] !== "user" && data["role"] !== "assistant") return undefined;
   // A message of a stretch that is not remembered stays out of the index (ADR 0038).
   if (data["private"] === true) return undefined;
+  // A hidden message is not the person's; the guide's opening is one (ADR 0030 D18).
+  if (data["hidden"] === true) return undefined;
   return { id: data["id"], role: data["role"], text: data["text"] };
 }
 

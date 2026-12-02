@@ -84,6 +84,14 @@ describe("plugin enable", () => {
     expect(pluginsOf(home).dev?.enabled).toBe(true);
   });
 
+  test("an optional plugin the file does not name can be turned off, so serve does not adopt it", async () => {
+    const home = await makeHomeWithoutPlugins();
+    const off = capture();
+    expect(await main(["plugin", "disable", "claude"], { home, io: off.io })).toBe(0);
+    expect(off.text()).toContain("claude: disabled");
+    expect(pluginsOf(home).claude).toEqual({ module: "@operad-io/harness-claude", enabled: false });
+  });
+
   test("memory is added from the shipped package and listed as enabled", async () => {
     const home = await makeHomeWithoutPlugins();
 

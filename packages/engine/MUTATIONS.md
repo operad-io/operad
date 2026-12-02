@@ -2095,3 +2095,12 @@ T-0942-M2's version check now sits in `packages/engine/src/platform/pty-start-ga
 | T-0948-M2 | packages/engine/src/plugin/sqlite-store.ts | a declaring store did not refresh the objects a non-declaring store marked stale | `listing through an index > a store without a declaration keeps the built marker and only refreshes what it changed` (`packages/engine/test/plugin/sqlite-list-reads.test.ts`) |
 | T-0948-M3 | packages/engine/src/plugin/sqlite-store.ts | follow polling did not re-check the schema guard | `store lifecycle and concurrency > a long-lived subscription refuses a newer schema another process wrote` (`packages/engine/test/heavy/object-store.test.ts`) |
 | T-0948-M4 | packages/engine/src/plugin/sqlite-store.ts | the older-build test hook ran the current v3 migration for any supported version | `store lifecycle and concurrency > the older-build test hook does not run the current migration` (`packages/engine/test/heavy/object-store.test.ts`) |
+
+## T-0952 — first-run assistant follow-ups
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0952-M1 | packages/engine/src/plugin/registry.ts | the plugin's guide title was not exposed to a client | `a plugin with a guide is marked on its row, and its setup says what is missing` |
+| T-0952-M2 | packages/engine/src/plugin/registry.ts | `agentMayRun` was not consulted for a lead's call | `the command tool > keeps a repository the owner did not let it remove` |
+
+The T-0909-M5 row above is part of this file at the check base; rows are append-only, so it stays. T-0952-M2 names the mutation that test catches.

@@ -13,13 +13,29 @@ import { added, hasSkill, isDirectory, skillsInside } from "@operad-io/chat";
 import { defaultAccess as builtInAccess } from "@operad-io/access-match";
 import { readKeptWorkers, withLockFile, writeFileAtomicSync } from "@operad-io/engine/platform";
 import { MEMORY_SKILL_DIR, ensureMemoryLayout, memoryEnabled, wikiDirectoryOfHome } from "@operad-io/memory";
-import { configPath, isMissingFile, isRecord, modelIds, prepareSettings, type ActionArgsSchema, type HarnessCapabilities, type HarnessEfforts, type HarnessModels, type JsonValue, type ObjectStore } from "@operad-io/engine";
+import { configPath, isMissingFile, isRecord, modelIds, prepareSettings, readConfig, type ActionArgsSchema, type HarnessCapabilities, type HarnessEfforts, type HarnessModels, type JsonValue, type ObjectStore } from "@operad-io/engine";
 
 /** The object type of a bot. */
 export const BOT_TYPE = "bot";
 
 /** The bot every home has. */
 export const DEFAULT_BOT = "default";
+
+/**
+ * The name a bot chat shows when the bot names no speaker: the `chat` plugin's
+ * own `speaker` setting, which the transcript falls back to (ADR 0026 D25).
+ */
+export async function chatSpeaker(home: string): Promise<string | undefined> {
+  try {
+    const config = await readConfig(home);
+    const settings = config.plugins.find((entry) => entry.name === "chat")?.settings;
+    const speaker = isRecord(settings) ? settings["speaker"] : undefined;
+    return typeof speaker === "string" && speaker.length > 0 ? speaker : undefined;
+  } catch {
+    // An unreadable config is reported where the bot's own settings are read.
+    return undefined;
+  }
+}
 
 /** The directory of the bot inside the operad home. */
 export const BOT_DIR = "bot";
@@ -995,11 +1011,31 @@ export async function newChatAgent(choice: NewChatChoice): Promise<string | unde
   if (model !== undefined && !lists(PREFERRED_AGENT)) {
     const others = harnesses.filter((name) => name !== PREFERRED_AGENT && carries(name));
     const pi = others.find((name) => name === "pi");
-    return (pi !== undefined && lists(pi) ? pi : others.find(lists)) ?? pi ?? first;
+    const listed = (pi !== undefined && lists(pi) ? pi : undefined) ?? others.find(lists);
+    // A list may name only some ids of its agent; a model no agent lists stays on
+    // claude when it can carry the chat rather than moving to one that refuses it.
+    if (listed !== undefined) return listed;
+    return harnesses.includes(PREFERRED_AGENT) && carries(PREFERRED_AGENT) ? PREFERRED_AGENT : first;
   }
   const takesEffort = (name: string): boolean =>
     effort === undefined || (choice.efforts?.(name)?.list.includes(effort) ?? false);
-  if (!carries(PREFERRED_AGENT) || !takesEffort(PREFERRED_AGENT)) return first;
+  if (!carries(PREFERRED_AGENT) || !takesEffort(PREFERRED_AGENT)) {
+    // Another agent that can take the chat is tried, and a signed-in one wins
+    // over a claude that is signed out or cannot take the effort.
+    const others = harnesses
+      .filter(
+        (name) =>
+          name !== PREFERRED_AGENT &&
+          carries(name) &&
+          takesEffort(name) &&
+          (model === undefined || lists(name)),
+      )
+      .sort((a, b) => Number(b === "pi") - Number(a === "pi"));
+    for (const name of others) {
+      if ((await choice.signedIn?.(name)) === true) return name;
+    }
+    return first;
+  }
   const answer = await choice.signedIn?.(PREFERRED_AGENT);
   if (answer === true) return PREFERRED_AGENT;
   // Only a claude that says it is signed out gives way: one failed check moves no chat.

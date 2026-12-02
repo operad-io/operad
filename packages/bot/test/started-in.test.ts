@@ -6,7 +6,8 @@
 
 import { afterAll, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, realpathSync } from "node:fs";
+import { chatRef, MESSAGE_FACT, syncQueued } from "@operad-io/chat";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   DEFAULT_HTTP,
@@ -167,6 +168,75 @@ describe("the folder the person started operad in", () => {
     await r.reply(chat);
     expect(delivered.startsWith("set up this folder")).toBe(true);
     expect(folderIn(delivered)).toBe("/work/one");
+  });
+
+  test("a typed skill command keeps its text last in the prompt and whole in a mid-run message", async () => {
+    let send: () => Promise<void> = async () => undefined;
+    let delivered = "";
+    let waitForMidRun = false;
+    const prompts: string[] = [];
+    const skillful = definePlugin({
+      name: "skillful",
+      kind: "harness",
+      version: "0.0.0",
+      capabilities: { accessLevels: ["plan", "ask", "edits", "full"], takesMessagesMidRun: true, loadsSkills: true },
+      models: { list: [], default: null },
+      efforts: { list: [], default: null },
+      steps: [
+        {
+          name: "agent",
+          resumable: true,
+          results: ["done", "failed", "interrupted", "waiting"],
+          async run(_ctx: StepContext, params): Promise<PluginStepResult> {
+            prompts.push(String((params as { readonly prompt?: unknown }).prompt ?? ""));
+            if (!waitForMidRun) return { result: "done", data: { finalMessage: "ok", sessionId: "s-1" } };
+            const inbox = (params as { readonly inbox?: { listen(handler: (text: string) => void): () => void } }).inbox;
+            if (inbox === undefined) throw new Error("no inbox");
+            const next = new Promise<string>((resolve) => {
+              inbox.listen(resolve);
+            });
+            await send();
+            delivered = await next;
+            return { result: "done", data: { finalMessage: "ok", sessionId: "s-1" } };
+          },
+        },
+      ],
+    });
+    const r = await rig({ default: {} }, [], undefined, [skillful]);
+    const directory = join(r.root, "skills", "demo");
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(join(directory, "SKILL.md"), "---\nname: demo\ndescription: A demo skill.\n---\n\nDo the demo carefully.\n");
+    writeBotConfig(r.home, { default: { skills: [directory] } });
+    const act = await serving(r);
+    const chat = await r.open("default", { agent: "skillful" });
+    expect((await act({ action: "chat:send", id: `chat:${chat}`, note: "/demo fast", startedIn: "/work/one" })).status).toBe(200);
+    await r.reply(chat);
+    const prompt = prompts[0] ?? "";
+    expect(prompt.endsWith("/demo fast")).toBe(true);
+    expect(prompt.indexOf('The person started operad in "/work/one"')).toBeLessThan(prompt.indexOf("/demo fast"));
+
+    const midChat = await r.open("default", { agent: "skillful" });
+    await r.say(midChat, "start");
+    waitForMidRun = true;
+    send = async () => {
+      await r.store.append({
+        type: MESSAGE_FACT,
+        object: chatRef(midChat),
+        cause: "test",
+        data: {
+          id: "mid-skill-command",
+          role: "user",
+          from: { via: "cli", id: "me" },
+          text: "/demo fast again",
+          attachments: [],
+          source: { kind: "cli", ref: null },
+          startedIn: "/work/two",
+        },
+      });
+      await syncQueued(r.store, r.home, midChat, "test");
+    };
+    await r.reply(midChat);
+    expect(delivered).toBe("/demo fast again");
   });
 
   test('an agent asked about "this folder" starts Setup Dev for that path', async () => {

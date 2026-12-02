@@ -58,6 +58,7 @@ import {
   ensureBotMemory,
   newChatAgent,
   readBots,
+  refuseSharedDirectory,
   workingDirectory,
   type BotSettings,
 } from "./bot.ts";
@@ -645,11 +646,11 @@ async function backgroundModel(
   if (typeof settings.backgroundModel === "string" && settings.backgroundModel.length > 0) {
     return settings.backgroundModel;
   }
-  // The chat starts at "ask".
+  // The chat starts at the level the bot's new chats start at.
   const harness = settings.harness ??
     (await newChatAgent({
       harnesses: ctx.harnesses ?? [],
-      level: "ask",
+      level: settings.accessLevel ?? "edits",
       model: settings.model,
       effort: settings.effort,
       capabilities: ctx.harnessCapabilities,
@@ -741,6 +742,7 @@ export class BotTidySource {
     let cwd: string;
     try {
       cwd = workingDirectory(this.ctx.home, bot, settings);
+      refuseSharedDirectory(this.ctx.home, bot, cwd, readBots(this.ctx.home, this.ctx.settings));
       ensureBotMemory(cwd, this.ctx.home);
     } catch (error) {
       await this.chatWatches.log(`dreaming ${bot}: ${messageOf(error)}`);

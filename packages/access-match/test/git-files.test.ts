@@ -59,3 +59,32 @@ test("an always-allowed entry does not lift the git refusal", () => {
   };
   expect(isRefused(match(profile, { tool: "write", input: { path: "sub/.git/config" }, cwd: CWD }, { home: HOME }))).toBe(true);
 });
+
+test("a write to a git directory outside the working directory is refused below full", () => {
+  for (const level of ["plan", "ask", "edits"] as const) {
+    const profile = withAccessLevel({}, level);
+    for (const path of ["/srv/wiki/.git/config", "/srv/wiki/.GIT/hooks/pre-commit", "/srv/wiki/sub/.git/HEAD"]) {
+      expect(isRefused(match(profile, { tool: "write", input: { path }, cwd: CWD }, { home: HOME }))).toBe(true);
+      expect(isRefused(match(profile, { tool: "edit", input: { path }, cwd: CWD }, { home: HOME }))).toBe(true);
+      expect(isRefused(match(profile, { tool: "bash", input: { command: `echo x > ${path}` }, cwd: CWD }, { home: HOME }))).toBe(true);
+    }
+    expect(match(profile, { tool: "read", input: { path: "/srv/wiki/.git/config" }, cwd: CWD }, { home: HOME }).allow).toBe(true);
+  }
+  expect(match(withAccessLevel({}, "full"), { tool: "write", input: { path: "/srv/wiki/.git/config" }, cwd: CWD }, { home: HOME }).allow).toBe(true);
+});
+
+test("a path named only as an exclusion is not a write to it", () => {
+  const verdict = bash("edits", "tar --exclude=.git -czf out.tar .");
+  expect(isRefused(verdict)).toBe(false);
+  expect(verdict).toMatchObject({ allow: false, ask: true });
+  expect(isRefused(bash("edits", "tar --exclude .GIT -czf out.tar ."))).toBe(false);
+});
+
+test("a deny compares a path the way the disk reads it", () => {
+  const profile = { ...withAccessLevel({}, "edits"), denyPaths: ["/work/Bot/skills"] };
+  const call = { tool: "write", input: { path: "/work/Bot/SKILLS/mine/SKILL.md" }, cwd: CWD } as const;
+  expect(isRefused(match(profile, call, { home: HOME, caseInsensitive: true }))).toBe(true);
+  expect(match(profile, call, { home: HOME, caseInsensitive: false }).allow).toBe(true);
+  const read = match(profile, { tool: "read", input: { path: "/work/Bot/SKILLS/mine/SKILL.md" }, cwd: CWD }, { home: HOME, caseInsensitive: true });
+  expect(read.allow).toBe(false);
+});

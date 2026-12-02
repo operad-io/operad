@@ -7,6 +7,7 @@ export default definePlugin({
   kind: "domain",
   version: "0.0.1",
   guide: fileURLToPath(new URL("./guided/SKILL.md", import.meta.url)),
+  guideTitle: "Setup Guided Thing",
   check: () => ({
     note: "not set up",
     missing: [
