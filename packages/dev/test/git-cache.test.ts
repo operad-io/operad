@@ -217,6 +217,58 @@ test("an answer about a branch is reused until that branch itself moves", async 
   expect(git(path, ["rev-parse", "refs/heads/work/topic"]).out).toBe(second);
 });
 
+test("a range answer follows a nested branch that moves in place", async () => {
+  const root = await tempRoot();
+  const path = await makeGitRepository(root, "repo");
+  const first = gitOrThrow(path, ["rev-parse", "HEAD"]);
+  writeFileSync(join(path, "second.txt"), "second\n");
+  gitOrThrow(path, ["add", "second.txt"]);
+  gitOrThrow(path, [
+    "-c",
+    "user.name=test",
+    "-c",
+    "user.email=test@example.com",
+    "commit",
+    "-qm",
+    "second",
+  ]);
+  const second = gitOrThrow(path, ["rev-parse", "HEAD"]);
+  gitOrThrow(path, ["branch", "work/topic", first]);
+  const before = git(path, ["rev-parse", "HEAD..work/topic"]);
+  expect(before.ok).toBe(true);
+
+  gitOrThrow(path, ["update-ref", "refs/heads/work/topic", second]);
+  const after = git(path, ["rev-parse", "HEAD..work/topic"]);
+  expect(after.ok).toBe(true);
+  expect(after.out).not.toBe(before.out);
+});
+
+test("an answer that reads every ref follows a nested branch that moves in place", async () => {
+  const root = await tempRoot();
+  const path = await makeGitRepository(root, "repo");
+  const first = gitOrThrow(path, ["rev-parse", "HEAD"]);
+  writeFileSync(join(path, "second.txt"), "second\n");
+  gitOrThrow(path, ["add", "second.txt"]);
+  gitOrThrow(path, [
+    "-c",
+    "user.name=test",
+    "-c",
+    "user.email=test@example.com",
+    "commit",
+    "-qm",
+    "second",
+  ]);
+  const second = gitOrThrow(path, ["rev-parse", "HEAD"]);
+  gitOrThrow(path, ["branch", "work/topic", first]);
+  const before = git(path, ["rev-parse", "--all"]);
+  expect(before.ok).toBe(true);
+
+  gitOrThrow(path, ["update-ref", "refs/heads/work/topic", second]);
+  const after = git(path, ["rev-parse", "--all"]);
+  expect(after.ok).toBe(true);
+  expect(after.out).not.toBe(before.out);
+});
+
 // A `git` that fails its first run and then calls the real one, without touching the repository.
 async function failingOnceGit(root: string): Promise<Counter> {
   const real = Bun.which("git");

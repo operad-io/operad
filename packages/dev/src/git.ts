@@ -182,11 +182,47 @@ function refFilesStamp(path: string): string[] {
   return parts;
 }
 
-/** The ref a query names, without a `^`, `~` or `:path` suffix; undefined for an option. */
-function refNameOf(argument: string): string | undefined {
-  if (argument.length === 0 || argument.startsWith("-") || argument === "--") return undefined;
-  const base = argument.split(/[\^~:]/, 1)[0] ?? "";
-  return base.length === 0 ? undefined : base;
+/** The refs a query names, without `^`, `~`, `:path` or range separators. */
+function refNamesOf(argument: string): readonly string[] {
+  if (argument.length === 0 || argument.startsWith("-") || argument === "--") return [];
+  const revision = argument.split(":", 1)[0] ?? "";
+  const names: string[] = [];
+  for (const part of revision.split(/\.{2,3}/)) {
+    const base = part.split(/[\^~]/, 1)[0] ?? "";
+    if (base.length > 0) names.push(base);
+  }
+  return names;
+}
+
+/** The stamp of a ref path: a file itself, or every file under a ref namespace. */
+function refPathStamps(path: string): string[] {
+  const stat = statSync(path, { throwIfNoEntry: false });
+  if (stat === undefined) return [`${path}\0-`];
+  return stat.isDirectory() ? refFilesStamp(path) : [fileStamp(path)];
+}
+
+/** True when a cached query reads every ref, even without naming one. */
+function readsAllRefs(args: readonly string[]): boolean {
+  const [command] = args;
+  if (
+    command !== "rev-parse" &&
+    command !== "rev-list" &&
+    command !== "log" &&
+    command !== "for-each-ref"
+  ) {
+    return false;
+  }
+  return args.some(
+    (argument) =>
+      argument === "--all" ||
+      argument === "--branches" ||
+      argument === "--tags" ||
+      argument === "--remotes" ||
+      argument.startsWith("--glob=") ||
+      argument.startsWith("--branches=") ||
+      argument.startsWith("--tags=") ||
+      argument.startsWith("--remotes="),
+  );
 }
 
 /** The files of the refs a cached query names, so an update in place invalidates it. */
@@ -196,22 +232,22 @@ function targetedRefStamps(dirs: GitDirs, args: readonly string[]): string[] {
     join(dirs.gitDir, "FETCH_HEAD"),
   ]);
   for (const argument of args) {
-    const name = refNameOf(argument);
-    if (name === undefined) continue;
-    if (name.startsWith("refs/")) {
-      paths.add(join(dirs.commonDir, name));
-      if (dirs.gitDir !== dirs.commonDir) paths.add(join(dirs.gitDir, name));
-      continue;
-    }
-    if (name === "HEAD" || /^[A-Z_]+$/.test(name)) {
-      paths.add(join(dirs.gitDir, name));
-      continue;
-    }
-    for (const prefix of ["refs/heads", "refs/tags", "refs/remotes"]) {
-      paths.add(join(dirs.commonDir, prefix, name));
+    for (const name of refNamesOf(argument)) {
+      if (name.startsWith("refs/")) {
+        paths.add(join(dirs.commonDir, name));
+        if (dirs.gitDir !== dirs.commonDir) paths.add(join(dirs.gitDir, name));
+        continue;
+      }
+      if (name === "HEAD" || /^[A-Z_]+$/.test(name)) {
+        paths.add(join(dirs.gitDir, name));
+        continue;
+      }
+      for (const prefix of ["refs/heads", "refs/tags", "refs/remotes"]) {
+        paths.add(join(dirs.commonDir, prefix, name));
+      }
     }
   }
-  return [...paths].map(fileStamp);
+  return [...paths].flatMap(refPathStamps);
 }
 
 /** The configuration files a `git config` or `git remote` answer depends on. */
@@ -252,8 +288,13 @@ function refsStamp(
     parts.push(fileStamp(path));
   }
   parts.push(...refDirectoryStamps(dirs));
-  // A query that does not name a ref reads them all: `show-ref` without one.
-  if (args[0] === "show-ref" && !args.some((argument) => refNameOf(argument) !== undefined)) {
+  // A query that reads every ref, or one of the two listing commands without a
+  // pattern, needs the full walk.
+  const named = args.some((argument) => refNamesOf(argument).length > 0);
+  if (
+    ((args[0] === "show-ref" || args[0] === "for-each-ref") && !named) ||
+    readsAllRefs(args)
+  ) {
     parts.push(...refFilesStamp(join(dirs.commonDir, "refs")));
     if (dirs.gitDir !== dirs.commonDir) {
       parts.push(...refFilesStamp(join(dirs.gitDir, "refs")));
