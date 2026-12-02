@@ -145,10 +145,29 @@ function fileStamp(path: string): string {
     : `${path}\0${stat.mtimeMs}\0${stat.size}\0${stat.ino}`;
 }
 
-function directoryStamp(path: string): string[] {
+/**
+ * Stamps the ref directories a ref update touches. It does not read the refs
+ * themselves: a repository with thousands of refs in one directory costs the
+ * same as an empty one, and a query that names a ref stamps that file below.
+ */
+function refDirectoryStamps(dirs: GitDirs): string[] {
+  const parts: string[] = [];
+  const directories = dirs.gitDir === dirs.commonDir
+    ? [dirs.commonDir]
+    : [dirs.commonDir, dirs.gitDir];
+  for (const directory of directories) {
+    for (const name of ["refs", "refs/heads", "refs/tags", "refs/remotes", "refs/notes"]) {
+      parts.push(...fileStamp(join(directory, name)));
+    }
+  }
+  return parts;
+}
+
+/** The old full walk, kept for a query that reads every ref by name. */
+function refFilesStamp(path: string): string[] {
   const stat = statSync(path, { throwIfNoEntry: false });
   if (stat === undefined) return [`${path}\0-`];
-  const parts = [`${path}\0${stat.mtimeMs}\0${stat.size}\0${stat.ino}`];
+  const parts: string[] = [];
   let entries: Dirent[];
   try {
     entries = readdirSync(path, { withFileTypes: true });
@@ -157,10 +176,78 @@ function directoryStamp(path: string): string[] {
   }
   for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
     const child = join(path, entry.name);
-    if (entry.isDirectory()) parts.push(...directoryStamp(child));
+    if (entry.isDirectory()) parts.push(...refFilesStamp(child));
     else parts.push(fileStamp(child));
   }
   return parts;
+}
+
+/** The refs a query names, without `^`, `~`, `:path` or range separators. */
+function refNamesOf(argument: string): readonly string[] {
+  if (argument.length === 0 || argument.startsWith("-") || argument === "--") return [];
+  const revision = argument.split(":", 1)[0] ?? "";
+  const names: string[] = [];
+  for (const part of revision.split(/\.{2,3}/)) {
+    const base = part.split(/[\^~]/, 1)[0] ?? "";
+    if (base.length > 0) names.push(base);
+  }
+  return names;
+}
+
+/** The stamp of a ref path: a file itself, or every file under a ref namespace. */
+function refPathStamps(path: string): string[] {
+  const stat = statSync(path, { throwIfNoEntry: false });
+  if (stat === undefined) return [`${path}\0-`];
+  return stat.isDirectory() ? refFilesStamp(path) : [fileStamp(path)];
+}
+
+/** True when a cached query reads every ref, even without naming one. */
+function readsAllRefs(args: readonly string[]): boolean {
+  const [command] = args;
+  if (
+    command !== "rev-parse" &&
+    command !== "rev-list" &&
+    command !== "log" &&
+    command !== "for-each-ref"
+  ) {
+    return false;
+  }
+  return args.some(
+    (argument) =>
+      argument === "--all" ||
+      argument === "--branches" ||
+      argument === "--tags" ||
+      argument === "--remotes" ||
+      argument.startsWith("--glob=") ||
+      argument.startsWith("--branches=") ||
+      argument.startsWith("--tags=") ||
+      argument.startsWith("--remotes="),
+  );
+}
+
+/** The files of the refs a cached query names, so an update in place invalidates it. */
+function targetedRefStamps(dirs: GitDirs, args: readonly string[]): string[] {
+  const paths = new Set<string>([
+    join(dirs.gitDir, "logs", "HEAD"),
+    join(dirs.gitDir, "FETCH_HEAD"),
+  ]);
+  for (const argument of args) {
+    for (const name of refNamesOf(argument)) {
+      if (name.startsWith("refs/")) {
+        paths.add(join(dirs.commonDir, name));
+        if (dirs.gitDir !== dirs.commonDir) paths.add(join(dirs.gitDir, name));
+        continue;
+      }
+      if (name === "HEAD" || /^[A-Z_]+$/.test(name)) {
+        paths.add(join(dirs.gitDir, name));
+        continue;
+      }
+      for (const prefix of ["refs/heads", "refs/tags", "refs/remotes"]) {
+        paths.add(join(dirs.commonDir, prefix, name));
+      }
+    }
+  }
+  return [...paths].flatMap(refPathStamps);
 }
 
 /** The configuration files a `git config` or `git remote` answer depends on. */
@@ -185,7 +272,11 @@ function configStamp(dirs: GitDirs, env: NodeJS.ProcessEnv): string {
 }
 
 /** The refs, HEAD and index a reference answer depends on. */
-function refsStamp(dirs: GitDirs, env: NodeJS.ProcessEnv): string {
+function refsStamp(
+  dirs: GitDirs,
+  env: NodeJS.ProcessEnv,
+  args: readonly string[],
+): string {
   const parts = [configStamp(dirs, env)];
   for (const path of [
     join(dirs.gitDir, "HEAD"),
@@ -196,10 +287,20 @@ function refsStamp(dirs: GitDirs, env: NodeJS.ProcessEnv): string {
   ]) {
     parts.push(fileStamp(path));
   }
-  parts.push(...directoryStamp(join(dirs.commonDir, "refs")));
-  if (dirs.gitDir !== dirs.commonDir) {
-    parts.push(...directoryStamp(join(dirs.gitDir, "refs")));
+  parts.push(...refDirectoryStamps(dirs));
+  // A query that reads every ref, or one of the two listing commands without a
+  // pattern, needs the full walk.
+  const named = args.some((argument) => refNamesOf(argument).length > 0);
+  if (
+    ((args[0] === "show-ref" || args[0] === "for-each-ref") && !named) ||
+    readsAllRefs(args)
+  ) {
+    parts.push(...refFilesStamp(join(dirs.commonDir, "refs")));
+    if (dirs.gitDir !== dirs.commonDir) {
+      parts.push(...refFilesStamp(join(dirs.gitDir, "refs")));
+    }
   }
+  parts.push(...targetedRefStamps(dirs, args));
   return parts.join("\n");
 }
 
@@ -256,13 +357,16 @@ function cacheKey(
   ].join("\0");
 }
 
-function remember(key: string, stamp: string, result: GitResult): void {
+function remember(key: string, stamp: string, result: GitResult, args: readonly string[]): void {
   if (
     result.err === GIT_NOT_INSTALLED ||
     result.err.includes("printed nothing (output was empty)")
   ) {
     return;
   }
+  // A fetch can bring the object without moving what this stamp covers, so a
+  // failed lookup is asked again rather than kept.
+  if (!result.ok && (args[0] === "cat-file" || args[0] === "rev-parse")) return;
   if (!answerCache.has(key) && answerCache.size >= ANSWER_CACHE_MAX) {
     const oldest = answerCache.keys().next().value;
     if (oldest !== undefined) answerCache.delete(oldest);
@@ -333,14 +437,14 @@ export function git(
       ? undefined
       : kind === "config"
         ? configStamp(dirs, env)
-        : refsStamp(dirs, env);
+        : refsStamp(dirs, env, args);
   const key = stamp === undefined ? undefined : cacheKey(cwd, args, options, env);
   if (key !== undefined && stamp !== undefined) {
     const kept = answerCache.get(key);
     if (kept !== undefined && kept.stamp === stamp) return kept.result;
   }
   const finish = (answer: GitResult): GitResult => {
-    if (key !== undefined && stamp !== undefined) remember(key, stamp, answer);
+    if (key !== undefined && stamp !== undefined) remember(key, stamp, answer, args);
     return answer;
   };
   let result = runOnce(cwd, args, options);

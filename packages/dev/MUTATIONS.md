@@ -1991,3 +1991,12 @@ the row fields.
 
 The committed-config check in T-0931-M2 and T-0931-M3 came to main with c80f2bad;
 this branch does not change that check.
+
+## T-0948 — the serve startup follow-ups
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0948-M1 | packages/dev/src/git.ts | a failed object lookup was kept, so a git that answered the second time still saw the old failure | `a failed object lookup is asked again even when no file moved` (`packages/dev/test/git-cache.test.ts`) |
+| T-0948-M2 | packages/dev/src/git.ts | a cached ref query no longer stamped the ref file it names, so an update in place kept the old answer | `an answer about a branch is reused until that branch itself moves` (`packages/dev/test/git-cache.test.ts`) |
+| T-0948-M3 | packages/dev/src/git.ts | a range argument was treated as one ref name, so neither endpoint was stamped and a moved nested branch kept the old answer | `a range answer follows a nested branch that moves in place` (`packages/dev/test/git-cache.test.ts`) |
+| T-0948-M4 | packages/dev/src/git.ts | a query that reads every ref was not noticed, so it kept the full-walk stamp out and missed a moved nested branch | `an answer that reads every ref follows a nested branch that moves in place` (`packages/dev/test/git-cache.test.ts`) |

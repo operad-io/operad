@@ -28,7 +28,7 @@ import {
   type ParsedWorkers,
   type WorkerDefinition,
 } from "@operad-io/pool";
-import { defaultOperadHome, isRecord } from "@operad-io/engine";
+import { defaultOperadHome, isMissingFile, isRecord } from "@operad-io/engine";
 import { findOnPath, writeJsonAtomicSync } from "@operad-io/engine/platform";
 import { DevError, type AutoMode } from "./model.ts";
 import { git } from "./git.ts";
@@ -1655,18 +1655,18 @@ function withoutAbsentRemote(repositoryPath: string, settings: DevSettings): Dev
 /** Reads the file as it is now; any problem with it is thrown. */
 function readSettingsNow(repositoryPath: string): ReadSettings {
   const path = join(repositoryPath, DEV_SETTINGS_FILE);
-  if (!existsSync(path)) {
-    assertInsideRepository(
-      repositoryPath,
-      resolve(repositoryPath, DEFAULT_DEV_SETTINGS.worktreeRoot),
-      "worktreeRoot",
-    );
-    return { settings: withoutAbsentRemote(repositoryPath, defaultDevSettings()), text: "" };
-  }
   let text: string;
   try {
     text = readSettingsText(path);
   } catch (error) {
+    if (isMissingFile(error)) {
+      assertInsideRepository(
+        repositoryPath,
+        resolve(repositoryPath, DEFAULT_DEV_SETTINGS.worktreeRoot),
+        "worktreeRoot",
+      );
+      return { settings: withoutAbsentRemote(repositoryPath, defaultDevSettings()), text: "" };
+    }
     throw new DevError("dev.json", `cannot read ${path}: ${String(error)}`);
   }
   return settingsFromText(repositoryPath, path, text);

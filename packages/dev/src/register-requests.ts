@@ -13,7 +13,7 @@
  * same way and a failure stays in the file the same way.
  */
 
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isRecord, messageOf, type ObjectStore, type StandingItem } from "@operad-io/engine";
 import { addRepository } from "./service.ts";
@@ -50,13 +50,12 @@ function setupGitOf(body: Record<string, unknown>, path: string): SetupGitReques
 
 function readRequests(home: string): Request[] {
   const directory = registerRequestsDirectory(home);
-  if (!existsSync(directory)) return [];
   const found: Request[] = [];
   let names: string[];
   try {
     names = readdirSync(directory).sort();
   } catch {
-    // An unreadable directory holds no requests; it must not stop the tick.
+    // An unreadable or absent directory holds no requests; it must not stop the tick.
     return found;
   }
   for (const name of names) {

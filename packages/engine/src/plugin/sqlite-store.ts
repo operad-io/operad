@@ -170,6 +170,11 @@ const SCHEMA = `
     type   TEXT PRIMARY KEY,
     fields TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS stale_index_objects (
+    object_type TEXT NOT NULL,
+    object_id   TEXT NOT NULL,
+    PRIMARY KEY (object_type, object_id)
+  );
   CREATE TABLE IF NOT EXISTS waiting_types (
     type TEXT PRIMARY KEY
   );
@@ -236,7 +241,7 @@ function ensureSchema(
   if (!hasIndex(database, "objects_meta")) {
     writeImmediate(database, () => database.exec(OBJECTS_META_INDEX));
   }
-  if (version < supported) {
+  if (version < PLUGIN_STORE_SCHEMA_VERSION && supported === PLUGIN_STORE_SCHEMA_VERSION) {
     migrateToVersion3(database, file, onLog);
     version = readSchemaVersion(database);
   }
@@ -283,6 +288,8 @@ export class SqlitePluginStore implements PluginStore {
   private readonly factListeners = new Set<Subscription>();
   /** The last sequence any subscription has been told about. */
   private polledSequence = 0;
+  /** The polls since the store's files were last looked for; see `pollFacts`. */
+  private pollsSinceMissingCheck = 0;
   private stopPoll: (() => void) | undefined;
   /** The indexed fields each declared type has in this process. */
   private readonly indexByType = new Map<string, DeclaredIndex>();
@@ -304,7 +311,18 @@ export class SqlitePluginStore implements PluginStore {
     this.onLog = options.onLog ?? ((message: string) => console.error(message));
     const file = options.file ?? join(options.root, SCHEMA_FILE);
     this.file = file;
-    this.supportedVersion = options.supportedSchemaVersion ?? PLUGIN_STORE_SCHEMA_VERSION;
+    const supported = options.supportedSchemaVersion ?? PLUGIN_STORE_SCHEMA_VERSION;
+    if (
+      !Number.isInteger(supported) ||
+      supported < 1 ||
+      supported > PLUGIN_STORE_SCHEMA_VERSION
+    ) {
+      throw new Error(
+        `SqlitePluginStore: supportedSchemaVersion must be between 1 and ` +
+          `${PLUGIN_STORE_SCHEMA_VERSION}, got ${String(supported)}`,
+      );
+    }
+    this.supportedVersion = supported;
     this.location = { backend: "sqlite", root: options.root, file };
     mkdirSync(dirname(file), { recursive: true });
     this.db = new Database(file);
@@ -445,7 +463,20 @@ export class SqlitePluginStore implements PluginStore {
     const declared = this.indexByType.get(type);
     if (declared === undefined) return;
     const fields = [...declared.fields].sort();
-    if (this.indexMarker(type) === JSON.stringify(fields)) return;
+    const marker = this.indexMarker(type);
+    if (marker === JSON.stringify(fields)) {
+      this.refreshStaleIndexObjects(type, declared);
+      return;
+    }
+    // A non-declaring store left this marker: refresh the objects it named, not
+    // the whole type's index. An older build sees a marker it does not know and
+    // builds the type once, as it did before.
+    if (marker === this.staleIndexMarker(fields)) {
+      if (![...declared.computed].every((field) => declared.values[field] !== undefined)) return;
+      this.refreshStaleIndexObjects(type, declared);
+      this.write(() => this.setIndexMarker(type, fields));
+      return;
+    }
     const row = this.db
       .query<{ count: number }, [string]>("SELECT COUNT(*) AS count FROM objects WHERE type = ?")
       .get(type);
@@ -460,6 +491,7 @@ export class SqlitePluginStore implements PluginStore {
   /** Replaces a type's index rows from the objects it holds now. */
   private rebuildIndex(type: string, declared: DeclaredIndex): void {
     this.db.query("DELETE FROM object_index WHERE object_type = ?").run(type);
+    this.db.query("DELETE FROM stale_index_objects WHERE object_type = ?").run(type);
     const rows = this.db
       .query<{ id: string; data: string }, [string]>(
         "SELECT id, data FROM objects WHERE type = ? ORDER BY id",
@@ -512,7 +544,46 @@ export class SqlitePluginStore implements PluginStore {
       remove.finalize();
       insert.finalize();
     }
-    if (stale) this.db.query("DELETE FROM indexed_types WHERE type = ?").run(type);
+    if (stale) {
+      this.db
+        .query("INSERT OR IGNORE INTO stale_index_objects (object_type, object_id) VALUES (?, ?)")
+        .run(type, id);
+      // Keep a marker an older build can understand as "build this type again",
+      // while this build refreshes only the objects named here.
+      if (this.indexMarker(type) !== undefined) {
+        this.setIndexMarkerValue(type, this.staleIndexMarker(declared.fields));
+      }
+    }
+  }
+
+  /** Recomputes the index rows of the objects a non-declaring store changed. */
+  private refreshStaleIndexObjects(type: string, declared: DeclaredIndex): void {
+    if (declared.computed.size === 0) return;
+    if (![...declared.computed].every((field) => declared.values[field] !== undefined)) return;
+    const stale = this.db
+      .query<{ object_id: string }, [string]>(
+        "SELECT object_id FROM stale_index_objects WHERE object_type = ? ORDER BY object_id",
+      )
+      .all(type);
+    if (stale.length === 0) return;
+    this.write(() => {
+      const find = this.db.query<{ data: string }, [string, string]>(
+        "SELECT data FROM objects WHERE type = ? AND id = ?",
+      );
+      const clear = this.db.query(
+        "DELETE FROM stale_index_objects WHERE object_type = ? AND object_id = ?",
+      );
+      try {
+        for (const { object_id } of stale) {
+          const row = find.get(type, object_id);
+          if (row !== null) this.replaceObjectIndex(type, object_id, parseData(row.data));
+          clear.run(type, object_id);
+        }
+      } finally {
+        find.finalize();
+        clear.finalize();
+      }
+    });
   }
 
   private insertIndexValues(
@@ -539,11 +610,20 @@ export class SqlitePluginStore implements PluginStore {
   }
 
   private setIndexMarker(type: string, fields: readonly string[]): void {
+    this.setIndexMarkerValue(type, JSON.stringify([...fields].sort()));
+  }
+
+  /** The marker's value while objects a non-declaring store changed wait to be re-indexed. */
+  private staleIndexMarker(fields: readonly string[]): string {
+    return `stale:${JSON.stringify([...fields].sort())}`;
+  }
+
+  private setIndexMarkerValue(type: string, value: string): void {
     this.db
       .query(
         "INSERT INTO indexed_types (type, fields) VALUES (?, ?) ON CONFLICT (type) DO UPDATE SET fields = excluded.fields",
       )
-      .run(type, JSON.stringify([...fields].sort()));
+      .run(type, value);
   }
 
   put(
@@ -974,13 +1054,19 @@ export class SqlitePluginStore implements PluginStore {
   }
 
   private pollFacts(): void {
-    // A removed store has nothing left to deliver; stop the timer that outlived it.
-    if (this.missing()) {
+    // Looking for a removed directory and a newer schema costs a few stats and
+    // a query, and a poll runs every 25 ms. Checking on the first poll and then
+    // about once a second keeps a removed store's timer from outliving it and
+    // notices a newer schema, without paying that per poll.
+    const checkStore = this.pollsSinceMissingCheck === 0;
+    if (checkStore && this.missing()) {
       this.stopPolling();
       return;
     }
+    this.pollsSinceMissingCheck = (this.pollsSinceMissingCheck + 1) % 40;
     let rows: FactRow[];
     try {
+      if (checkStore) this.assertSchema();
       rows = this.db
         .query(
           `SELECT sequence, type, object_type, object_id, cause, at, data
@@ -1047,8 +1133,7 @@ export class SqlitePluginStore implements PluginStore {
     if (
       declared !== undefined &&
       declared.computed.size > 0 &&
-      [...declared.computed].every((field) => declared.values[field] !== undefined) &&
-      this.indexMarker(type) !== JSON.stringify([...declared.fields].sort())
+      [...declared.computed].every((field) => declared.values[field] !== undefined)
     ) {
       this.ensureIndexBuilt(type);
     }

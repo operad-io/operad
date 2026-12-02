@@ -362,6 +362,77 @@ describe("store lifecycle and concurrency", () => {
     }
   });
 
+  test("the older-build test hook does not run the current migration", async () => {
+    const root = join(await tempRoot(), "store");
+    mkdirSync(root, { recursive: true });
+    const file = join(root, "plugins.sqlite");
+    const older = new SqlitePluginStore({ root, follow: false, supportedSchemaVersion: 1 });
+    older.close();
+    const version = (): number | undefined => {
+      const database = new Database(file, { readonly: true });
+      try {
+        return database
+          .query<{ version: number }, []>("SELECT version FROM schema_version WHERE id = 1")
+          .get()?.version;
+      } finally {
+        database.close();
+      }
+    };
+    expect(version()).toBe(1);
+
+    // A build that supports only version 2 would not migrate a version 1 store
+    // to version 3; it refuses the store it cannot open and leaves it alone.
+    expect(
+      () => new SqlitePluginStore({ root, follow: false, supportedSchemaVersion: 2 }),
+    ).toThrow("uses schema_version 1, but this build requires 2");
+    expect(version()).toBe(1);
+  });
+
+  test("a long-lived subscription refuses a newer schema another process wrote", async () => {
+    const root = join(await tempRoot(), "store");
+    mkdirSync(root, { recursive: true });
+    const file = join(root, "plugins.sqlite");
+    const seed = new SqlitePluginStore({ root, follow: false });
+    seed.put("note", "n1", { text: "one" }, "seed");
+    seed.close();
+    const downgrade = new Database(file);
+    try {
+      downgrade.run("UPDATE schema_version SET version = 2 WHERE id = 1");
+    } finally {
+      downgrade.close();
+    }
+
+    let tick: (() => void) | undefined;
+    const stale = new SqlitePluginStore({
+      root,
+      repeat: (_ms, callback) => {
+        tick = callback;
+        return () => undefined;
+      },
+      supportedSchemaVersion: 2,
+    });
+    try {
+      stale.subscribe(() => undefined);
+      const child = Bun.spawn([process.execPath, MIGRATE_CHILD], {
+        env: { ...process.env, OPERAD_PLUGIN_STORE_ROOT: root },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const [exit, stderr] = await Promise.all([
+        child.exited,
+        new Response(child.stderr).text(),
+      ]);
+      expect({ exit, stderr }).toEqual({ exit: 0, stderr: "" });
+      const message =
+        `plugin store ${file} uses schema_version 3, but this build supports 2; ` +
+        "upgrade operad to open it";
+      if (tick === undefined) throw new Error("the subscription did not start polling");
+      expect(() => tick?.()).toThrow(message);
+    } finally {
+      stale.close();
+    }
+  });
+
   test("two writer processes assign unique, contiguous sequences", async () => {
     const root = join(await tempRoot(), "store");
     mkdirSync(root, { recursive: true });
