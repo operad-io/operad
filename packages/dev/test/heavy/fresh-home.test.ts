@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readProcessTable } from "@operad-io/engine/platform";
 import { endEnvCarriers } from "@operad-io/engine/testing";
 import { makeRemote } from "../git-support.ts";
 import { cleanupTempRoots, osTempRoot } from "../support.ts";
@@ -58,6 +59,7 @@ describe("a fresh home follows the Quickstart", () => {
   test("operad init, then the Quickstart's commands in order, start the task", async () => {
     const root = await osTempRoot();
     const home = join(root, "home");
+    mkdirSync(join(root, "tmp"), { recursive: true });
     const repository = (await makeRemote(root)).repository;
     const workerPath = join(root, "fake-worker.ts");
     writeFileSync(workerPath, workerSource());
@@ -167,6 +169,10 @@ describe("a fresh home follows the Quickstart", () => {
         Bun.sleep(20_000).then(() => "no start in 20 seconds"),
       ]);
       expect(said).toContain("T-0001-greet ready -> running");
+      // A stop of the test run signals its process group: serve has to be in it.
+      const rows = await readProcessTable();
+      const groupOf = (pid: number): number | undefined => rows.find((row) => row.pid === pid)?.pgid;
+      expect(groupOf(serve.pid)).toBe(groupOf(process.pid));
       const pending = await runOperad(home, repository, ["pending"]);
       expect(pending.out).not.toContain("plugin pool is not loaded");
     } finally {

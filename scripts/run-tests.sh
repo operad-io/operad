@@ -16,9 +16,8 @@
 # parallel 5) a full run took 714 s on main, 946 s with heavy 4 after light,
 # 761 s with 6 after, 619 s with 6 beside, 450 s with 8 beside: the heavy files
 # are mostly waiting, so they want more workers than the light step does. packages/tui keeps its own step, one
-# file after another, heavy files included: under --parallel (which implies
-# --isolate) the opentui native library fails to load ("Cannot access 'default'
-# before initialization").
+# file after another, heavy files included: --parallel=1 isolates each file, so
+# each has its own temporary directory, without running two files at once.
 # The heavy step starts beside the light and tui steps; its output is shown
 # when they end.
 # All steps run; the exit code is non-zero when any failed.

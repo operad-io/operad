@@ -1,7 +1,7 @@
 /** Scratch directories and git repositories for the dev tests. */
 
 import { applyBriefSplice, BRIEF_FACT, taskContentFacts, type BriefFactData } from "../src/content-facts.ts";
-import { afterAll, afterEach, expect } from "bun:test";
+import { afterEach, expect } from "bun:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -48,9 +48,11 @@ export {
 // A test that reads settings must never keep a copy in the real home.
 const testHome = join(realpathSync(tmpdir()), `operad-dev-test-home-${process.pid}`);
 process.env.OPERAD_HOME ??= testHome;
-// A file that gets this process's directory, made for it or for an earlier file, removes it.
+// This module is loaded once per process, so a per-file hook would belong only
+// to the first importing file. The process removes the directory after the last
+// file, including without per-file isolation.
 if (process.env.OPERAD_HOME === testHome) {
-  afterAll(() => rmSync(testHome, { recursive: true, force: true }));
+  process.on("exit", () => rmSync(testHome, { recursive: true, force: true }));
 }
 
 function git(cwd: string, args: readonly string[]): void {

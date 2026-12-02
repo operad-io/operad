@@ -284,7 +284,7 @@ passing after it.
 |---|---|---|---|
 | T-0919-M3 | scripts/run-tests.sh | the check after the last bun process no longer failed on entries left in the run's temporary directory | `run-tests.sh > a test that leaves an entry in the temporary directory fails the run and names it` (`scripts/test/run-tests.test.ts`) |
 | T-0919-M4 | scripts/test/stress-group.ts | `killAll` killed the groups but kept each run's directory, with its lock and log | `scripts/stress.sh > a run's temporary directory goes when the test ends` (`scripts/test/stress.test.ts`) |
-| T-0919-M5 | scripts/remote-check.sh | the host no longer removed an old temporary entry an earlier run left, so the host kept its `operad-test-*`, `stress.*` and other T-0919 folders | `remote-check.sh > before the command it removes a temporary entry an earlier run left a day ago, not a fresh one` (`scripts/test/remote-check.test.ts`) |
+| T-0919-M5 | scripts/remote-check.sh | the host no longer removed an old temporary entry an earlier run left, so the host kept its `operad-test-*`, `stress-test-*` and other T-0919 folders | `remote-check.sh > before the command it removes an old temporary entry but keeps the log stress.sh prints` (`scripts/test/remote-check.test.ts`) |
 | T-0919-M6 | scripts/run-tests.sh | `cleanup` no longer removed the run's own `ort.XXXXXX` temporary directory | `run-tests.sh > a failing run removes its temporary directory` and `run-tests.sh > a stopped run removes its temporary directory` (`scripts/test/run-tests.test.ts`) |
 | T-0919-M15 | scripts/run-tests.sh | the per-test-file `--preload` was removed, so all files shared the run's temporary directory and a leftover no longer named its file | `run-tests.sh > a test that leaves an entry in the temporary directory fails the run and names it` (`scripts/test/run-tests.test.ts`) |
 | T-0919-M16 | scripts/run-tests.sh | the tui step ran without `--parallel=1`, so its serial run shared the first file's temporary directory | `run-tests.sh > a serial step gives each test file its own temporary directory` (`scripts/test/run-tests.test.ts`) |
@@ -293,7 +293,8 @@ passing after it.
 
 | id | file | mutation | failing test |
 |---|---|---|---|
-| T-0937-M5 | scripts/test/run-tests.test.ts | with the nested test's marker written 3 s late, as on a loaded host, the wait for it had `waitUntil`'s 2 s limit again | `run-tests.sh > a stopped run removes its temporary directory` |
+| T-0937-M5 | scripts/test/run-tests.test.ts | the wait for the nested test's marker kept `waitUntil`'s 2 s limit again, while the marker arrives 3 s late as on a loaded host | `run-tests.sh > a stopped run removes its temporary directory` |
+| T-0937-M6 | scripts/remote-check.sh | the host cleanup matched `stress.*` again, so it removed the log stress.sh keeps and prints | `remote-check.sh > before the command it removes an old temporary entry but keeps the log stress.sh prints` (`scripts/test/remote-check.test.ts`) |
 
 ## T-0941 — follow-ups of the idle serve startup review
 

@@ -5,7 +5,7 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { stopAllKeptWorkers } from "@operad-io/engine/platform";
+import { readProcessTable, stopAllKeptWorkers } from "@operad-io/engine/platform";
 import { cleanupTempRoots, endEnvCarriers, tempRoot } from "../../../engine/test/plugin/support.ts";
 import { AGENT_DIRS_ENV } from "../../src/agent-path.ts";
 import { AGENT_WATCH_ENV } from "../../src/agent-watch.ts";
@@ -73,6 +73,7 @@ async function machine() {
   homes.push(home);
   const bin = join(root, "bin");
   const folder = join(root, ".local", "bin");
+  mkdirSync(join(root, "tmp"), { recursive: true });
   fakePi(root, bin);
   const env = testEnv({
     HOME: root,
@@ -135,6 +136,10 @@ async function machine() {
       }
     };
     await read(/^serving /m);
+    // A stop of the test run signals its process group: serve has to be in it.
+    const rows = await readProcessTable();
+    const groupOf = (pid: number): number | undefined => rows.find((row) => row.pid === pid)?.pgid;
+    expect(groupOf(child.pid)).toBe(groupOf(process.pid));
     return {
       read,
       exited: child.exited,

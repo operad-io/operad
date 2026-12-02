@@ -357,6 +357,7 @@ test("leaves ${name}", () => { mkdirSync(join(tmpdir(), "operad-leftover-${name}
       `import { writeFileSync } from "node:fs";
 import { test } from "bun:test";
 test("stays open", async () => {
+  await new Promise((resolve) => setTimeout(resolve, Number(process.env.OPERAD_TEST_MARKER_DELAY_MS)));
   writeFileSync(${JSON.stringify(started)}, String(process.pid));
   await new Promise(() => {});
 });
@@ -376,6 +377,8 @@ test("stays open", async () => {
             OPERAD_TEST_OVERLAP: "0",
             OPERAD_TEST_TIMES: times,
             OPERAD_TEST_HEARTBEAT_SECS: "0",
+            // A loaded host starts bash and bun late; the test must still wait.
+            OPERAD_TEST_MARKER_DELAY_MS: "3000",
           },
           stdin: "ignore" as const,
           stdout: "ignore" as const,
