@@ -19,7 +19,7 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { GitFinderHost } from "./git-program.ts";
@@ -68,6 +68,8 @@ export interface PtyOptions {
   readonly table?: ProcessTable | undefined;
   /** The system this terminal is for; a test can ask for the Windows path. */
   readonly platform?: NodeJS.Platform | undefined;
+  /** The Bun version the start gate checks; a test supplies its own. */
+  readonly bunVersion?: string | undefined;
   /** The kernel32 calls a Windows terminal uses; a test supplies a fake. */
   readonly jobKernel?: JobKernel | undefined;
   /** The launcher a Windows terminal starts; a test supplies its own. */
@@ -144,6 +146,40 @@ interface TerminalRuntime {
 }
 
 /**
+ * Bun before 1.4.4 on macOS can block in a synchronous `wait4` inside
+ * `Bun.spawn` when an inline terminal's child writes and exits before the spawn
+ * returns: the child cannot finish exiting until its terminal output is
+ * drained, and the loop that drains it is the one blocked in `wait4`
+ * (oven-sh/bun#45300). The gate starts the program only after the parent has the
+ * child and its exit watch; it then `exec`s the program, so its pid, session and
+ * terminal stay the same. A program that is not found is left to Bun, so spawn
+ * still reports it. This gate can be removed once operad requires Bun 1.4.4 or
+ * newer.
+ */
+const START_GATE = 'while [ ! -e "$1" ]; do sleep 0.001; done; shift; exec "$@"';
+
+interface StartGate {
+  readonly argv: string[];
+  open(): void;
+  close(): void;
+}
+
+function startGateFor(options: PtyOptions): StartGate | undefined {
+  const platform = options.platform ?? process.platform;
+  const bunVersion = options.bunVersion ?? Bun.version;
+  if (platform !== "darwin" || Bun.semver.order(bunVersion, "1.4.4") >= 0) return undefined;
+  const path = options.env?.["PATH"] ?? process.env["PATH"] ?? "";
+  if (Bun.which(options.argv[0], { PATH: path }) === null) return undefined;
+  const directory = mkdtempSync(join(tmpdir(), "operad-pty-start-"));
+  const release = join(directory, "go");
+  return {
+    argv: ["sh", "-c", START_GATE, "sh", release, ...options.argv],
+    open: () => writeFileSync(release, ""),
+    close: () => rmSync(directory, { recursive: true, force: true }),
+  };
+}
+
+/**
  * Starts `argv` on a new pseudo terminal. Throws when the program or the
  * directory does not exist, or when this Bun has no pseudo terminal.
  */
@@ -158,21 +194,36 @@ export function spawnPty(options: PtyOptions): Pty {
   const table = options.table ?? readProcessTable;
   const marker = randomUUID();
   const runtime = Bun as unknown as TerminalRuntime;
-  const child = runtime.spawn([...options.argv], {
-    cwd: options.cwd,
-    env: { ...process.env, ...markerEnv(), ...options.env, [PTY_MARKER_ENV]: marker },
-    terminal: {
-      cols: options.cols,
-      rows: options.rows,
-      data: (_terminal, bytes) => options.onData(bytes),
-      exit: () => endOutput(),
-    },
-  });
+  const gate = startGateFor(options);
+  let child: TerminalProcess;
+  try {
+    child = runtime.spawn(gate?.argv ?? [...options.argv], {
+      cwd: options.cwd,
+      env: { ...process.env, ...markerEnv(), ...options.env, [PTY_MARKER_ENV]: marker },
+      terminal: {
+        cols: options.cols,
+        rows: options.rows,
+        data: (_terminal, bytes) => options.onData(bytes),
+        exit: () => endOutput(),
+      },
+    });
+  } catch (error) {
+    gate?.close();
+    throw error;
+  }
   const device = child.terminal;
   if (device === undefined) {
     // An older Bun ignores the option and starts the child without a terminal.
     child.kill("SIGKILL");
+    gate?.close();
     throw new Error(`Bun ${Bun.version} has no pseudo terminal`);
+  }
+  try {
+    gate?.open();
+  } catch (error) {
+    child.kill("SIGKILL");
+    gate?.close();
+    throw error;
   }
   trackRoot(child.pid);
 
@@ -200,6 +251,7 @@ export function spawnPty(options: PtyOptions): Pty {
     await Promise.race([outputEnded, drainLimit]);
     clock.clearTimeout(drainTimer);
     device.close();
+    gate?.close();
     return { code, signal: child.signalCode };
   })();
 

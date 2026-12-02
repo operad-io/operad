@@ -6,6 +6,10 @@ interface VersionRow {
   readonly version: number;
 }
 
+interface DataVersionRow {
+  readonly data_version: number;
+}
+
 /** The recorded version, or undefined when the schema has not been created yet. */
 export function readSchemaVersion(database: Database): number | undefined {
   try {
@@ -38,4 +42,72 @@ export function hasIndex(database: Database, name: string): boolean {
       )
       .get(name) !== null
   );
+}
+
+/** The data version, which moves whenever another connection commits. */
+function readDataVersion(database: Database): number {
+  return (
+    database.query<DataVersionRow, []>("PRAGMA data_version").get()
+      ?.data_version ?? 0
+  );
+}
+
+/** The error a store raises for a schema version this build cannot read. */
+export type NewerSchemaError = (version: number) => Error;
+
+/**
+ * Notices a schema version another process wrote after this one opened the
+ * file. SQLite has no schema notification, but `PRAGMA data_version` moves
+ * whenever another connection commits, so the version is read again then. A
+ * write also reads it inside its immediate transaction, where no other
+ * connection can commit between that read and the write.
+ */
+export class SchemaVersionGuard {
+  readonly #database: Database;
+  readonly #supported: number;
+  readonly #newer: NewerSchemaError;
+  #dataVersion: number;
+  #version: number;
+
+  constructor(
+    database: Database,
+    supported: number,
+    newer: NewerSchemaError,
+  ) {
+    this.#database = database;
+    this.#supported = supported;
+    this.#newer = newer;
+    this.#dataVersion = readDataVersion(database);
+    this.#version = readSchemaVersion(database) ?? supported;
+  }
+
+  /** Throws when another connection committed a newer schema. */
+  check(): void {
+    const dataVersion = readDataVersion(this.#database);
+    if (dataVersion === this.#dataVersion) {
+      this.throwIfNewer();
+      return;
+    }
+    this.reload();
+  }
+
+  /** Reads the version now; a write calls this under its write lock. */
+  reload(): void {
+    // Another commit between the version and the data version would make the
+    // next check trust a version read before it; read again until they agree.
+    for (;;) {
+      const before = readDataVersion(this.#database);
+      const version = readSchemaVersion(this.#database);
+      const after = readDataVersion(this.#database);
+      if (before !== after) continue;
+      if (version !== undefined) this.#version = version;
+      this.#dataVersion = after;
+      this.throwIfNewer();
+      return;
+    }
+  }
+
+  private throwIfNewer(): void {
+    if (this.#version > this.#supported) throw this.#newer(this.#version);
+  }
 }

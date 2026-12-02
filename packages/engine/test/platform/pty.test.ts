@@ -67,6 +67,22 @@ function start(argv: PtyOptions["argv"], options: Partial<PtyOptions> = {}) {
   return { pty, seen, output: () => output };
 }
 
+/** The argv Bun.spawn was given, once the terminal ended. */
+async function spawnArgs(
+  argv: PtyOptions["argv"],
+  options: Partial<PtyOptions> = {},
+): Promise<readonly string[]> {
+  const spawn = spyOn(Bun, "spawn");
+  try {
+    const run = start(argv, options);
+    const called = spawn.mock.calls[0]?.[0] as unknown as readonly string[] | undefined;
+    await run.pty.exited;
+    return called ?? [];
+  } finally {
+    spawn.mockRestore();
+  }
+}
+
 const sh = (line: string, ...args: string[]): PtyOptions["argv"] => ["sh", "-c", line, "sh", ...args];
 
 /**
@@ -106,6 +122,49 @@ describe("spawnPty", () => {
     const run = start(["printf", "hello from the terminal"]);
     await run.pty.exited;
     expect(run.output()).toBe("hello from the terminal");
+  });
+
+  test("a command starts only after its terminal has been returned", async () => {
+    const spawn = spyOn(Bun, "spawn");
+    try {
+      const run = start(["printf", "after the gate"], {
+        platform: "darwin",
+        bunVersion: "1.4.3",
+      });
+      const argv = spawn.mock.calls[0]?.[0] as unknown as readonly string[] | undefined;
+      expect(argv?.slice(0, 2)).toEqual(["sh", "-c"]);
+      expect(argv?.[2]).toContain('while [ ! -e "$1" ]');
+      expect(argv?.slice(-2)).toEqual(["printf", "after the gate"]);
+      await run.pty.exited;
+      expect(run.output()).toBe("after the gate");
+    } finally {
+      spawn.mockRestore();
+    }
+  });
+
+  test("an older macOS Bun starts a command behind the gate too", async () => {
+    const argv = await spawnArgs(["printf", "after the gate"], {
+      platform: "darwin",
+      bunVersion: "1.3.11",
+    });
+    expect(argv.slice(0, 2)).toEqual(["sh", "-c"]);
+    expect(argv.slice(-2)).toEqual(["printf", "after the gate"]);
+  });
+
+  test("a macOS Bun with the fix starts the command directly", async () => {
+    const argv = await spawnArgs(["printf", "after the gate"], {
+      platform: "darwin",
+      bunVersion: "1.4.4",
+    });
+    expect(argv).toEqual(["printf", "after the gate"]);
+  });
+
+  test("another platform starts the command directly", async () => {
+    const argv = await spawnArgs(["printf", "after the gate"], {
+      platform: "linux",
+      bunVersion: "1.4.3",
+    });
+    expect(argv).toEqual(["printf", "after the gate"]);
   });
 
   test("input written is echoed by cat", async () => {
