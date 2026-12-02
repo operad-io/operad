@@ -73,9 +73,7 @@ export async function checkRoutineAgent(
   if (routine.agent === undefined && settings?.harness === undefined && model !== undefined) {
     await Promise.all(host.harnesses.map(listOf));
   }
-  const wantedEffort =
-    effort ??
-    (routine.agent === undefined && settings?.harness === undefined ? settings?.effort : undefined);
+  const wantedEffort = effort ?? (routine.agent === undefined ? settings?.effort : undefined);
   // The same choice a run makes (ADR 0030 D20).
   const agent =
     routine.agent ??
