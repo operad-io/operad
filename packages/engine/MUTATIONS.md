@@ -2074,3 +2074,12 @@ resume window`. Rows are append-only, so the old lines stay as history.
 |---|---|---|---|
 | T-0942-M1 | packages/engine/src/platform/pty.ts | the start gate was removed, so `Bun.spawn` started the command itself again | `a command starts only after its terminal has been returned` (`packages/engine/test/platform/pty.test.ts`) |
 | T-0942-M2 | packages/engine/src/platform/pty.ts | the version check was dropped, so a fixed macOS Bun still used the start gate | `a macOS Bun with the fix starts the command directly` (`packages/engine/test/platform/pty.test.ts`) |
+
+## T-0948 — the serve startup follow-ups
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0948-M1 | packages/engine/src/plugin/sqlite-store.ts | a put in a store without the declaration dropped the type's index marker again | `listing through an index > a store without a declaration keeps the built marker and only refreshes what it changed` (`packages/engine/test/plugin/sqlite-list-reads.test.ts`) |
+| T-0948-M2 | packages/engine/src/plugin/sqlite-store.ts | a declaring store did not refresh the objects a non-declaring store marked stale | `listing through an index > a store without a declaration keeps the built marker and only refreshes what it changed` (`packages/engine/test/plugin/sqlite-list-reads.test.ts`) |
+| T-0948-M3 | packages/engine/src/plugin/sqlite-store.ts | follow polling did not re-check the schema guard | `store lifecycle and concurrency > a long-lived subscription refuses a newer schema another process wrote` (`packages/engine/test/heavy/object-store.test.ts`) |
+| T-0948-M4 | packages/engine/src/plugin/sqlite-store.ts | the older-build test hook ran the current v3 migration for any supported version | `store lifecycle and concurrency > the older-build test hook does not run the current migration` (`packages/engine/test/heavy/object-store.test.ts`) |

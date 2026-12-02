@@ -291,7 +291,7 @@ describe("listing through an index", () => {
     }
   });
 
-  test("a store without a declaration keeps a computed index row on put", async () => {
+  test("a store without a declaration keeps the built marker and only refreshes what it changed", async () => {
     const root = await tempRoot();
     const directory = join(root, "plugins");
     const values = {
@@ -306,7 +306,7 @@ describe("listing through an index", () => {
     // A step worker opens the store without the plugin declaration.
     const bare = new SqlitePluginStore({ root: directory, follow: false });
     try {
-      bare.put("task", "a", { phase: "waiting", title: "Changed" }, "step");
+      bare.put("task", "a", { phase: "merged", title: "Changed" }, "step");
       expect(
         bare.list("task", { where: { finished: false } }).objects.map((object) => object.id),
       ).toEqual(["a"]);
@@ -314,18 +314,41 @@ describe("listing through an index", () => {
       bare.close();
     }
 
-    // The next process that declares the type builds the rows it could not compute.
+    // The marker is not dropped: it names the objects the next declaration
+    // refreshes instead of the whole type's index.
+    const database = new Database(join(directory, "plugins.sqlite"), { readonly: true });
+    try {
+      expect(
+        database
+          .query<{ fields: string }, [string]>("SELECT fields FROM indexed_types WHERE type = ?")
+          .get("task")?.fields,
+      ).toBe(`stale:${JSON.stringify(["finished", "phase"])}`);
+    } finally {
+      database.close();
+    }
+
     const declared = new SqlitePluginStore({ root: directory, follow: false });
     try {
       declared.declare("task", ["finished", "phase"], undefined, values);
       expect(
         declared.list("task", { where: { finished: false } }).objects.map((object) => object.id),
-      ).toEqual(["a"]);
+      ).toEqual([]);
       expect(
         declared.list("task", { where: { finished: true } }).objects.map((object) => object.id),
-      ).toEqual(["b"]);
+      ).toEqual(["a", "b"]);
     } finally {
       declared.close();
+    }
+
+    const after = new Database(join(directory, "plugins.sqlite"), { readonly: true });
+    try {
+      expect(
+        after
+          .query<{ fields: string }, [string]>("SELECT fields FROM indexed_types WHERE type = ?")
+          .get("task")?.fields,
+      ).toBe(JSON.stringify(["finished", "phase"]));
+    } finally {
+      after.close();
     }
   });
 
