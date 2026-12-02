@@ -2074,3 +2074,5 @@ resume window`. Rows are append-only, so the old lines stay as history.
 |---|---|---|---|
 | T-0942-M1 | packages/engine/src/platform/pty.ts | the start gate was removed, so `Bun.spawn` started the command itself again | `a command starts only after its terminal has been returned` (`packages/engine/test/platform/pty.test.ts`) |
 | T-0942-M2 | packages/engine/src/platform/pty.ts | the version check was dropped, so a fixed macOS Bun still used the start gate | `a macOS Bun with the fix starts the command directly` (`packages/engine/test/platform/pty.test.ts`) |
+| T-0942-M3 | packages/engine/src/platform/pty.ts | the start gate no longer stopped when its parent was gone or its short limit passed, and kept its temporary directory | `a gate whose parent is killed removes itself instead of waiting for ever` (`packages/engine/test/platform/pty.test.ts`) |
+| T-0942-M4 | packages/engine/src/platform/pty.ts | `Bun.which` looked for a relative program from this process's directory instead of the terminal's | `a relative program is found in the terminal's directory` (`packages/engine/test/platform/pty.test.ts`) |

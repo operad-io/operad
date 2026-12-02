@@ -21,7 +21,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import type { GitFinderHost } from "./git-program.ts";
 
 import {
@@ -156,26 +156,47 @@ interface TerminalRuntime {
  * still reports it. This gate can be removed once operad requires Bun 1.4.4 or
  * newer.
  */
-const START_GATE = 'while [ ! -e "$1" ]; do sleep 0.001; done; shift; exec "$@"';
+const START_GATE =
+  'release=$1; parent=$2; deadline=$3; shift 3; ' +
+  'stop() { rm -rf "$(dirname "$release")"; exit 1; }; ' +
+  'n=0; ' +
+  'while [ ! -e "$release" ]; do ' +
+  'kill -0 "$parent" 2>/dev/null || stop; ' +
+  'n=$((n + 1)); ' +
+  'if [ "$n" -ge 100 ]; then n=0; [ "$(date +%s)" -lt "$deadline" ] || stop; fi; ' +
+  'sleep 0.001; ' +
+  'done; ' +
+  'rm -rf "$(dirname "$release")"; ' +
+  'exec "$@"';
 
-interface StartGate {
+/** How long the gate waits for its parent to open it before it gives up. */
+const START_GATE_SECS = 5;
+
+export interface StartGate {
   readonly argv: string[];
+  readonly release: string;
   open(): void;
   close(): void;
 }
 
-function startGateFor(options: PtyOptions): StartGate | undefined {
+export function startGateFor(options: PtyOptions): StartGate | undefined {
   const platform = options.platform ?? process.platform;
   const bunVersion = options.bunVersion ?? Bun.version;
   if (platform !== "darwin" || Bun.semver.order(bunVersion, "1.4.4") >= 0) return undefined;
   const path = options.env?.["PATH"] ?? process.env["PATH"] ?? "";
-  if (Bun.which(options.argv[0], { PATH: path }) === null) return undefined;
+  const program = options.argv[0];
+  // A relative path is resolved from the terminal's directory by the spawn;
+  // Bun.which would otherwise look for it from this process's directory.
+  const lookup = !isAbsolute(program) && program.includes("/") ? resolve(options.cwd, program) : program;
+  if (Bun.which(lookup, { PATH: path }) === null) return undefined;
   const directory = mkdtempSync(join(tmpdir(), "operad-pty-start-"));
   const release = join(directory, "go");
+  const deadline = Math.floor(Date.now() / 1000) + START_GATE_SECS;
   return {
-    argv: ["sh", "-c", START_GATE, "sh", release, ...options.argv],
+    argv: ["sh", "-c", START_GATE, "sh", release, String(process.pid), String(deadline), ...options.argv],
+    release,
     open: () => writeFileSync(release, ""),
-    close: () => rmSync(directory, { recursive: true, force: true }),
+    close: () => rmSync(dirname(release), { recursive: true, force: true }),
   };
 }
 
