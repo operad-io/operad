@@ -1969,3 +1969,7 @@ the row fields.
 |---|---|---|---|
 | T-0945-M1 | packages/dev/src/git.ts | a cached answer was never returned, so every query spawned git again | `a reference answer is reused until HEAD moves` and `a configuration answer is reused until the configuration changes` (`packages/dev/test/git-cache.test.ts`) |
 | T-0945-M2 | packages/dev/src/git.ts | a reference answer was keyed on configuration only, so a moved HEAD kept the old commit | `a reference answer is reused until HEAD moves` (`packages/dev/test/git-cache.test.ts`) |
+| T-0945-M6 | packages/dev/src/git.ts | an empty answer git had already retried was kept, so the next ask returned the failure instead of asking again | `an empty answer git retried is not kept, so the next ask can answer` (`packages/dev/test/git-cache.test.ts`) |
+| T-0945-M7 | packages/dev/src/git.ts | a `git is not installed` answer was kept, so a git installed at the same PATH was not found | `a missing git is not kept, so a git installed at that PATH is found next time` (`packages/dev/test/git-cache.test.ts`) |
+| T-0945-M8 | packages/dev/src/git.ts | the answer cache never dropped its oldest entry, so it grew without the 512-entry bound | `the answer cache keeps at most 512 entries and drops the oldest` (`packages/dev/test/git-cache.test.ts`) |
+| T-0945-M9 | packages/dev/src/git.ts | a work-tree command was cached like a ref query, so a changed file kept the old status | `a work-tree answer is asked again because a file can change without a ref` (`packages/dev/test/git-cache.test.ts`) |

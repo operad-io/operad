@@ -8,7 +8,7 @@ import { afterAll, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { git } from "../src/git.ts";
-import { gitOrThrow } from "./git-support.ts";
+import { gitOrThrow, silentGit } from "./git-support.ts";
 import { cleanupTempRoots, makeGitRepository, tempRoot } from "./support.ts";
 
 afterAll(cleanupTempRoots);
@@ -87,4 +87,82 @@ test("a work-tree answer is asked again because a file can change without a ref"
   writeFileSync(join(path, "new.txt"), "new\n");
   expect(git(path, ["status", "--porcelain"], { env: counter.env }).out).toBe("?? new.txt");
   expect(counter.calls()).toBe(2);
+});
+
+
+/** A `git` first on PATH that counts each run and answers without the real git. */
+async function fakeGit(root: string): Promise<Counter> {
+  const bin = join(root, "fake-git");
+  mkdirSync(bin, { recursive: true });
+  const log = join(bin, "log");
+  writeFileSync(log, "");
+  writeFileSync(
+    join(bin, "git"),
+    `#!/bin/sh\nprintf x >> '${log}'\necho x\n`,
+  );
+  chmodSync(join(bin, "git"), 0o755);
+  return {
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` },
+    calls: () => readFileSync(log, "utf8").length,
+  };
+}
+
+test("an empty answer git retried is not kept, so the next ask can answer", async () => {
+  const root = await tempRoot();
+  const path = await makeGitRepository(root, "repo");
+  const commit = gitOrThrow(path, ["rev-parse", "HEAD"]);
+  const stub = silentGit(root, "rev-parse HEAD", 5);
+  try {
+    const empty = git(path, ["rev-parse", "HEAD"]);
+    expect(empty.ok).toBe(false);
+    expect(empty.err).toContain("printed nothing");
+    expect(git(path, ["rev-parse", "HEAD"])).toEqual({ ok: true, out: commit, err: "" });
+    expect(stub.calls()).toBe(6);
+  } finally {
+    stub.restore();
+  }
+});
+
+test("a missing git is not kept, so a git installed at that PATH is found next time", async () => {
+  const root = await tempRoot();
+  const path = await makeGitRepository(root, "repo");
+  const bin = join(root, "empty-bin");
+  mkdirSync(bin);
+  const env = { ...process.env, PATH: bin };
+  const platform = process.platform;
+  Object.defineProperty(process, "platform", { value: "linux", configurable: true });
+  try {
+    expect(git(path, ["rev-parse", "HEAD"], { env })).toEqual({
+      ok: false,
+      out: "",
+      err: "git is not installed",
+    });
+    writeFileSync(join(bin, "git"), "#!/bin/sh\necho found\n");
+    chmodSync(join(bin, "git"), 0o755);
+    expect(git(path, ["rev-parse", "HEAD"], { env })).toEqual({
+      ok: true,
+      out: "found",
+      err: "",
+    });
+  } finally {
+    Object.defineProperty(process, "platform", { value: platform, configurable: true });
+  }
+});
+
+test("the answer cache keeps at most 512 entries and drops the oldest", async () => {
+  const root = await tempRoot();
+  const path = await makeGitRepository(root, "repo");
+  const counter = await fakeGit(root);
+  const first = ["rev-parse", "--verify", "--quiet", "refs/heads/cache-0"] as const;
+  expect(git(path, first, { env: counter.env }).out).toBe("x");
+  for (let index = 1; index < 513; index += 1) {
+    expect(
+      git(path, ["rev-parse", "--verify", "--quiet", `refs/heads/cache-${index}`], {
+        env: counter.env,
+      }).out,
+    ).toBe("x");
+  }
+  expect(counter.calls()).toBe(513);
+  expect(git(path, first, { env: counter.env }).out).toBe("x");
+  expect(counter.calls()).toBe(514);
 });
