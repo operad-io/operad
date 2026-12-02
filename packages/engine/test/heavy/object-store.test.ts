@@ -27,6 +27,13 @@ const APPEND_CHILD = join(
   "append-facts-child.ts",
 );
 
+const MIGRATE_CHILD = join(
+  import.meta.dir,
+  "..",
+  "fixtures",
+  "plugin-store-migrate-child.ts",
+);
+
 const BACKENDS = ["sqlite"] as const;
 type Backend = (typeof BACKENDS)[number];
 
@@ -293,6 +300,66 @@ describe("store lifecycle and concurrency", () => {
       `plugin store ${file} uses schema_version ${PLUGIN_STORE_SCHEMA_VERSION + 1}, but this build supports ` +
         `${PLUGIN_STORE_SCHEMA_VERSION}; upgrade operad to open it`,
     );
+  });
+
+  test("a long-lived store refuses a newer schema another process migrated", async () => {
+    const root = join(await tempRoot(), "store");
+    mkdirSync(root, { recursive: true });
+    const file = join(root, "plugins.sqlite");
+    const seed = new SqlitePluginStore({ root, follow: false });
+    seed.put("note", "n1", { text: "one" }, "seed");
+    seed.close();
+    const downgrade = new Database(file);
+    try {
+      downgrade.run("UPDATE schema_version SET version = 2 WHERE id = 1");
+    } finally {
+      downgrade.close();
+    }
+
+    // This process treats version 2 as its build's, as one started by an older
+    // operad would; the child opens the same file with this build and migrates it.
+    const stale = new SqlitePluginStore({ root, follow: false, supportedSchemaVersion: 2 });
+    const count = (table: "facts" | "objects"): number => {
+      const database = new Database(file, { readonly: true });
+      try {
+        return (
+          database
+            .query<{ count: number }, []>(`SELECT COUNT(*) AS count FROM ${table}`)
+            .get()?.count ?? 0
+        );
+      } finally {
+        database.close();
+      }
+    };
+    try {
+      const child = Bun.spawn([process.execPath, MIGRATE_CHILD], {
+        env: { ...process.env, OPERAD_PLUGIN_STORE_ROOT: root },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const [exit, stderr] = await Promise.all([
+        child.exited,
+        new Response(child.stderr).text(),
+      ]);
+      expect({ exit, stderr }).toEqual({ exit: 0, stderr: "" });
+
+      const message =
+        `plugin store ${file} uses schema_version 3, but this build supports 2; ` +
+        "upgrade operad to open it";
+      const factsBefore = count("facts");
+      const objectsBefore = count("objects");
+      expect(() => stale.put("note", "n1", { text: "two" }, "edit")).toThrow(message);
+      expect(count("facts")).toBe(factsBefore);
+      expect(count("objects")).toBe(objectsBefore);
+
+      // A long-lived reader fails the same way instead of reading a shape it
+      // does not know.
+      expect(() => stale.get("note", "n1")).toThrow(message);
+      expect(() => stale.list("note")).toThrow(message);
+      expect(() => stale.facts({ type: "note", id: "n1" })).toThrow(message);
+    } finally {
+      stale.close();
+    }
   });
 
   test("two writer processes assign unique, contiguous sequences", async () => {

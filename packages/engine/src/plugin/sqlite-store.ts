@@ -36,7 +36,7 @@ import type {
 } from "./types.ts";
 import { isRecord, requireName } from "../util.ts";
 import { repeatEvery } from "../util.ts";
-import { hasIndex, hasTable, readSchemaVersion } from "../platform/sqlite-schema.ts";
+import { hasIndex, hasTable, readSchemaVersion, SchemaVersionGuard } from "../platform/sqlite-schema.ts";
 import { deepFreeze } from "./freeze.ts";
 import {
   applyObjectChange,
@@ -56,6 +56,12 @@ export interface SqlitePluginStoreOptions extends FollowOptions {
   /** Where the store says what a migration did; defaults to stderr. */
   readonly onLog?: ((message: string) => void) | undefined;
   readonly clock?: (() => number) | undefined;
+  /**
+   * Internal, for tests only: the schema version this store treats as its
+   * build's. Defaults to `PLUGIN_STORE_SCHEMA_VERSION`; a test uses it to
+   * stand in for a process started by an older build.
+   */
+  readonly supportedSchemaVersion?: number | undefined;
   /**
    * Starts a repeating timer that calls `callback` every `ms` and returns a
    * stop function. Defaults to `setInterval`. A test passes a stub it fires by
@@ -190,7 +196,12 @@ const LIST_META_SQL =
  */
 export const PLUGIN_STORE_SCHEMA_VERSION = 3;
 
-function ensureSchema(database: Database, file: string, onLog: (message: string) => void): void {
+function ensureSchema(
+  database: Database,
+  file: string,
+  onLog: (message: string) => void,
+  supported: number,
+): void {
   let version = readSchemaVersion(database);
   if (version === undefined) {
     // A store with tables but no version was written before this version
@@ -202,7 +213,7 @@ function ensureSchema(database: Database, file: string, onLog: (message: string)
       .transaction(() => {
         database.exec(SCHEMA);
         database.run("INSERT OR IGNORE INTO schema_version (id, version) VALUES (1, ?)", [
-          old ? 1 : PLUGIN_STORE_SCHEMA_VERSION,
+          old ? 1 : supported,
         ]);
       })
       .immediate();
@@ -211,10 +222,10 @@ function ensureSchema(database: Database, file: string, onLog: (message: string)
   if (version === undefined) {
     throw new Error(`plugin store ${file} has no valid schema_version`);
   }
-  if (version > PLUGIN_STORE_SCHEMA_VERSION) {
+  if (version > supported) {
     throw new Error(
       `plugin store ${file} uses schema_version ${version}, but this build supports ` +
-        `${PLUGIN_STORE_SCHEMA_VERSION}; upgrade operad to open it`,
+        `${supported}; upgrade operad to open it`,
     );
   }
   // Repair a base table or index a store lost; every statement is IF NOT EXISTS.
@@ -225,14 +236,14 @@ function ensureSchema(database: Database, file: string, onLog: (message: string)
   if (!hasIndex(database, "objects_meta")) {
     writeImmediate(database, () => database.exec(OBJECTS_META_INDEX));
   }
-  if (version < PLUGIN_STORE_SCHEMA_VERSION) {
+  if (version < supported) {
     migrateToVersion3(database, file, onLog);
     version = readSchemaVersion(database);
   }
-  if (version !== PLUGIN_STORE_SCHEMA_VERSION) {
+  if (version !== supported) {
     throw new Error(
       `plugin store ${file} uses schema_version ${String(version)}, but this build ` +
-        `requires ${PLUGIN_STORE_SCHEMA_VERSION}`,
+        `requires ${supported}`,
     );
   }
 }
@@ -256,6 +267,9 @@ export class SqlitePluginStore implements PluginStore {
   readonly root: string;
   readonly location: PluginStoreLocation;
   private readonly db: Database;
+  private readonly file: string;
+  private readonly supportedVersion: number;
+  private readonly schema: SchemaVersionGuard;
   private readonly clock: () => number;
   private readonly follow: boolean;
   private readonly repeat: (ms: number, callback: () => void) => () => void;
@@ -289,6 +303,8 @@ export class SqlitePluginStore implements PluginStore {
     this.onQuery = options.onQuery;
     this.onLog = options.onLog ?? ((message: string) => console.error(message));
     const file = options.file ?? join(options.root, SCHEMA_FILE);
+    this.file = file;
+    this.supportedVersion = options.supportedSchemaVersion ?? PLUGIN_STORE_SCHEMA_VERSION;
     this.location = { backend: "sqlite", root: options.root, file };
     mkdirSync(dirname(file), { recursive: true });
     this.db = new Database(file);
@@ -296,13 +312,39 @@ export class SqlitePluginStore implements PluginStore {
       setBusyTimeout(this.db);
       setPageCache(this.db);
       enableWal(this.db);
-      ensureSchema(this.db, file, this.onLog);
+      ensureSchema(this.db, file, this.onLog, this.supportedVersion);
+      this.schema = new SchemaVersionGuard(
+        this.db,
+        this.supportedVersion,
+        (version) => this.newerSchemaError(version),
+      );
       this.buildExistingIndexes();
       this.waiting = waitingTypes(this.db);
     } catch (error) {
       this.db.close();
       throw error;
     }
+  }
+
+  private newerSchemaError(version: number): Error {
+    return new Error(
+      `plugin store ${this.file} uses schema_version ${version}, but this build supports ` +
+        `${this.supportedVersion}; upgrade operad to open it`,
+    );
+  }
+
+  /** Throws when another process wrote a newer schema than this build knows. */
+  private assertSchema(now = false): void {
+    if (now) this.schema.reload();
+    else this.schema.check();
+  }
+
+  /** Runs a write with the schema checked under its immediate transaction. */
+  private write<T>(work: () => T): T {
+    return writeImmediate(this.db, () => {
+      this.assertSchema(true);
+      return work();
+    });
   }
 
   /**
@@ -321,11 +363,12 @@ export class SqlitePluginStore implements PluginStore {
     facts?: ObjectFactsFunction,
     values?: Readonly<Record<string, ObjectIndexValue>>,
   ): void {
+    this.assertSchema();
     if (facts === undefined) this.factsByType.delete(type);
     else this.factsByType.set(type, facts);
     if (this.waiting.has(type)) {
       const started = Date.now();
-      const objects = migrateWaitingType(this.db, type, facts);
+      const objects = migrateWaitingType(this.db, type, facts, () => this.assertSchema(true));
       this.waiting.delete(type);
       this.listedMeta.delete(type);
       this.listedIndex.delete(type);
@@ -362,7 +405,7 @@ export class SqlitePluginStore implements PluginStore {
       this.ensureIndexBuilt(type);
       return;
     }
-    writeImmediate(this.db, () => {
+    this.write(() => {
       this.db
         .query("INSERT OR IGNORE INTO declared_types (type) VALUES (?)")
         .run(type);
@@ -408,7 +451,7 @@ export class SqlitePluginStore implements PluginStore {
       .get(type);
     // An empty type has nothing to index; the first write keeps it current.
     if ((row?.count ?? 0) === 0) return;
-    writeImmediate(this.db, () => {
+    this.write(() => {
       this.rebuildIndex(type, declared);
       this.setIndexMarker(type, fields);
     });
@@ -516,7 +559,7 @@ export class SqlitePluginStore implements PluginStore {
     const write = (): StoredObject => {
       // Read the previous version under the write lock, so a put another
       // process committed since this call began is the base of this change.
-      const previous = this.get(type, id);
+      const previous = this.objectById(type, id);
       // A type whose history waits for its migration keeps whole fields, so
       // the migration loses nothing; it writes the type's own facts then.
       const waiting = this.stillWaiting(type);
@@ -558,7 +601,7 @@ export class SqlitePluginStore implements PluginStore {
       for (const fact of extra) this.insertFact(storedPutFact(fact, { type, id }, cause, written.sequence));
       return object;
     };
-    return this.withFreshList(type, () => writeImmediate(this.db, write));
+    return this.withFreshList(type, () => this.write(write));
   }
 
   /**
@@ -587,6 +630,11 @@ export class SqlitePluginStore implements PluginStore {
   }
 
   get(type: string, id: string): StoredObject | undefined {
+    this.assertSchema();
+    return this.objectById(type, id);
+  }
+
+  private objectById(type: string, id: string): StoredObject | undefined {
     const sql =
       "SELECT type, id, data, version, cause, at FROM objects WHERE type = ? AND id = ?";
     this.onQuery?.(sql);
@@ -598,7 +646,7 @@ export class SqlitePluginStore implements PluginStore {
 
   remove(type: string, id: string): void {
     this.withFreshList(type, () => {
-      writeImmediate(this.db, () => {
+      this.write(() => {
         this.db.query("DELETE FROM objects WHERE type = ? AND id = ?").run(type, id);
         this.db
           .query("DELETE FROM object_index WHERE object_type = ? AND object_id = ?")
@@ -609,6 +657,7 @@ export class SqlitePluginStore implements PluginStore {
   }
 
   list(type: string, options: ListOptions = {}): ListPage {
+    this.assertSchema();
     this.assertWhere(type, options);
     const fingerprint = whereFingerprint(options.where ?? {});
     let after: string | undefined;
@@ -668,7 +717,7 @@ export class SqlitePluginStore implements PluginStore {
         object.at !== row.at ||
         object.cause !== row.cause
       ) {
-        const full = this.get(type, row.id);
+        const full = this.objectById(type, row.id);
         if (full === undefined) continue;
         object = deepFreeze(full);
         remembered.set(row.id, object);
@@ -696,6 +745,7 @@ export class SqlitePluginStore implements PluginStore {
   }
 
   objectTypesOf(id: string): readonly string[] {
+    this.assertSchema();
     const rows = this.db
       .query(
         "SELECT DISTINCT object_type FROM facts WHERE object_id = ? AND object_type IS NOT NULL ORDER BY object_type",
@@ -710,6 +760,7 @@ export class SqlitePluginStore implements PluginStore {
     object?: ObjectRef,
     options: FactsOptions = {},
   ): readonly PluginFact[] | FactsPage {
+    this.assertSchema();
     if (object === undefined) {
       const rows = this.db
         .query(
@@ -749,6 +800,7 @@ export class SqlitePluginStore implements PluginStore {
   }
 
   latestFactSequence(object: ObjectRef): number {
+    this.assertSchema();
     const row = this.db
       .query(
         "SELECT COALESCE(MAX(sequence), 0) AS sequence FROM facts WHERE object_type = ? AND object_id = ?",
@@ -768,6 +820,7 @@ export class SqlitePluginStore implements PluginStore {
     options: FactsOptions = {},
     factListener?: (fact: PluginFact) => void,
   ): () => void {
+    this.assertSchema();
     if (typeof objectOrListener !== "function") {
       if (factListener === undefined) {
         throw new Error("subscribe: a fact listener is required");
@@ -787,6 +840,7 @@ export class SqlitePluginStore implements PluginStore {
     options: FactsOptions,
     listener: (fact: PluginFact) => void,
   ): () => void {
+    this.assertSchema();
     const key = this.key(object.type, object.id);
     let after = this.factCursor(object, options.cursor);
     if (options.cursor === undefined) {
@@ -823,7 +877,7 @@ export class SqlitePluginStore implements PluginStore {
 
   append(input: StoreFactInput): PluginFact {
     assertAppendableType(input.type);
-    return writeImmediate(this.db, () => this.insertFact(input));
+    return this.write(() => this.insertFact(input));
   }
 
   private insertFact(input: StoreFactInput): PluginFact {

@@ -43,7 +43,7 @@ import {
   type ImmediateWriter,
   type SubscriptionWatch,
 } from "../platform/index.ts";
-import { hasIndex, hasTable, readSchemaVersion } from "../platform/sqlite-schema.ts";
+import { hasIndex, hasTable, readSchemaVersion, SchemaVersionGuard } from "../platform/sqlite-schema.ts";
 import type {
   AppendResult,
   Fact,
@@ -417,6 +417,7 @@ class SqliteLogBackend implements LogBackend {
   readonly #newRunId: () => string;
   readonly #path: string;
   readonly #subscriptionWatch: SubscriptionWatch;
+  readonly #schema: SchemaVersionGuard;
   readonly #onSnapshot: (() => void) | undefined;
   readonly #onQuery: ((sql: string) => void) | undefined;
   readonly #listeners = new Set<(change: LogChange) => void>();
@@ -445,6 +446,15 @@ class SqliteLogBackend implements LogBackend {
     this.#newRunId = newRunId;
     this.#path = path;
     this.#subscriptionWatch = subscriptionWatch;
+    this.#schema = new SchemaVersionGuard(
+      database,
+      SCHEMA_VERSION,
+      (version) =>
+        new SchemaVersionError(
+          `store ${path} uses schema_version ${version}, but this build supports ` +
+            `${SCHEMA_VERSION}; upgrade operad to open it`,
+        ),
+    );
   }
 
   async startRun(
@@ -1029,11 +1039,17 @@ class SqliteLogBackend implements LogBackend {
 
   #write<T>(work: () => T): T {
     const writer = this.#immediateWriter?.(this.#database) ?? this.#database;
-    return writeImmediate(writer, work);
+    return writeImmediate(writer, () => {
+      // Under the write lock no other process can commit a newer schema
+      // between this read and the write.
+      this.#schema.reload();
+      return work();
+    });
   }
 
   #assertOpen(): void {
     if (this.#closed) throw new StoreClosedError();
+    this.#schema.check();
   }
 
   #runRow(runId: string): RunRow | null {
