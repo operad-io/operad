@@ -5,7 +5,7 @@
  * of the same checkout never reads a page that is half there.
  */
 
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -17,10 +17,17 @@ for (const folder of ["user", "plugins"]) {
   const pages = readdirSync(source).filter((name) => name.endsWith(".md"));
   if (pages.length === 0) throw new Error(`${source}: there are no pages to pack`);
   mkdirSync(target, { recursive: true });
-  for (const name of pages) {
-    const part = join(target, `.${name}.${process.pid}`);
-    writeFileSync(part, readFileSync(join(source, name)));
-    renameSync(part, join(target, name));
+  // The parts are written outside the packed folder, so a concurrent pack or a
+  // killed one never leaves a half page where it would be read or packed.
+  const staging = mkdtempSync(join(root, `.pack-${folder}-`));
+  try {
+    for (const name of pages) {
+      const part = join(staging, name);
+      writeFileSync(part, readFileSync(join(source, name)));
+      renameSync(part, join(target, name));
+    }
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
   }
   // A page the repository no longer has is not shipped.
   for (const name of readdirSync(target)) {

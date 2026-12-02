@@ -127,6 +127,7 @@ const socksAsked: { kind: number; host: string; port: number }[] = [];
 /** The method the stub picks; undefined picks the password when it is offered. */
 let socksMethod: number | undefined;
 let socksLoginStatus = 0;
+let socksLoginVersion = 1;
 let socksReply = 0;
 /** When set, the stub's whole answer to the request, after which it ends the connection. */
 let socksAnswer: number[] | undefined;
@@ -175,7 +176,7 @@ function socksProxy(socket: Socket): void {
       socksLogins.push([received.subarray(2, userEnd).toString(), received.subarray(userEnd + 1, end).toString()]);
       received = received.subarray(end);
       step = "request";
-      return answer([1, socksLoginStatus]);
+      return answer([socksLoginVersion, socksLoginStatus]);
     }
     const kind = received[3] ?? 0;
     const length = kind === 1 ? 10 : kind === 4 ? 22 : 7 + (received[4] ?? 0);
@@ -538,6 +539,17 @@ describe("a web read through a SOCKS5 proxy", () => {
       await expect(readWebPage(plain, {}, through({ ALL_PROXY: `socks5://127.0.0.1:${port}` }))).rejects.toThrow(
         `the proxy 127.0.0.1:${port} ${why}`,
       );
+    }
+  });
+
+  test("refuses a password answer that is not version 1", async () => {
+    socksLoginVersion = 2;
+    try {
+      await expect(
+        readWebPage(plain, {}, through({ ALL_PROXY: `socks5://me:pw@127.0.0.1:${socksPort}` })),
+      ).rejects.toThrow(`the proxy 127.0.0.1:${socksPort} did not answer as a SOCKS5 proxy`);
+    } finally {
+      socksLoginVersion = 1;
     }
   });
 

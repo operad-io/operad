@@ -24,7 +24,7 @@ const CRON = plugin("source-cron/src/index.ts");
 interface Env {
   readonly home: string;
   readonly tools: McpTools;
-  command(plugin: string, verb: string, args: readonly string[]): Promise<{ readonly refused: boolean; readonly text: string }>;
+  command(plugin: string, verb: string, args: readonly string[], input?: string): Promise<{ readonly refused: boolean; readonly text: string }>;
 }
 
 /** A home with `dev` on and one repository a person registered. */
@@ -50,8 +50,13 @@ async function withRepository(actions: readonly string[], run: (env: Env) => Pro
     await run({
       home,
       tools,
-      async command(name, verb, args) {
-        const result = await tools.call("command", { plugin: name, verb, args: [...args] });
+      async command(name, verb, args, input) {
+        const result = await tools.call("command", {
+          plugin: name,
+          verb,
+          args: [...args],
+          ...(input === undefined ? {} : { input }),
+        });
         return { refused: result.isError === true, text: result.content[0]?.text ?? "" };
       },
     });
@@ -75,6 +80,23 @@ describe("the command tool", () => {
   test("runs the call once the owner lists the verb", async () => {
     await withRepository(["dev:repo"], async (env) => {
       expect((await env.command("dev", "repo", ["remove", "mine"])).text).toContain("removed mine");
+    });
+  });
+
+  test("a refused command carries its input, so the person can run it", async () => {
+    await withRepository([], async (env) => {
+      const brief = "Make the greeting say hello.";
+      const refused = await env.command("dev", "task", ["edit", "T-0001"], brief);
+      expect(refused.refused).toBe(true);
+      expect(refused.text).toContain(`with input:\n${brief}`);
+    });
+  });
+
+  test("allowing an action's name does not grant a closed use of a command with the same name", async () => {
+    await withRepository(["dev:task"], async (env) => {
+      const refused = await env.command("dev", "task", ["edit", "T-0001"]);
+      expect(refused.refused).toBe(true);
+      expect(refused.text).toContain('lists "dev:task edit" in mcp.actions');
     });
   });
 
@@ -110,10 +132,13 @@ describe("the command tool", () => {
       });
       expect(task.isError === true ? task.content[0]?.text : "").toBe("");
       const id = (task.content[0]?.text ?? "").trim();
-      for (const [verb, args] of [["start", [id, "--repo", "mine"]], ["task", ["update", id, "--title", "Other"]]] as const) {
+      for (const [verb, args, grant] of [
+        ["start", [id, "--repo", "mine"], "dev:start"],
+        ["task", ["update", id, "--title", "Other"], "dev:task update"],
+      ] as const) {
         const refused = await env.command("dev", verb, args);
         expect(refused.refused).toBe(true);
-        expect(refused.text).toContain(`lists "dev:${verb}" in mcp.actions`);
+        expect(refused.text).toContain(`lists "${grant}" in mcp.actions`);
       }
     });
   });

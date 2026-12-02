@@ -2102,6 +2102,8 @@ export interface PluginShape {
   readonly check?: ((ctx: PluginBaseContext) => MaybePromise<PluginCheckReturn>) | undefined;
   /** The absolute path of the plugin's setup guide, a `SKILL.md` (ADR 0010 D7). */
   readonly guide?: string | undefined;
+  /** The title of the guide, when it is not `Setup <plugin name>` (ADR 0010 D7). */
+  readonly guideTitle?: string | undefined;
 }
 
 /** One settings file under a repository's `.operad/`, with its schema. */

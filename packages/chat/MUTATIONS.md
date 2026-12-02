@@ -844,11 +844,9 @@ The rows above reused ids that other packages hold for T-0790 (T-0790-M1, T-0790
 |---|---|---|---|
 | T-0879-M10 | packages/chat/src/views.ts | the transcript drew a hidden message | `a new home's default bot opens its first chat with the form, and no message of the person's` (`packages/bot/test/first-chat.test.ts`) |
 | T-0879-M11 | packages/chat/src/model.ts | a hidden message was queued | `serve starts the source, which opens the chat` (`packages/bot/test/first-chat.test.ts`) |
-
 | T-0882-M12 | packages/chat/src/pending.ts | a run of a routine counted as a calling chat | `what a chat's agent asks dev for > what a person or a run of a routine adds shows in no chat and is not announced` |
 | T-0895-M6 | packages/chat/src/reply.ts | the title call's tools did not name the chat | `segments of a long chat > a /new and a compaction each start a segment; the transcript marks it with its date and a generated title` |
 | T-0895-M7 | packages/chat/src/reply.ts | the brief call's tools did not name the chat | `/new > with a goal > one call builds the brief from the old session; the new session starts with it; the cost is recorded` |
-
 | T-0906-M3 | packages/chat/src/reply.ts | the folder's line was left out of the prompt | `the folder the person started operad in > rides on a new chat's first message and on a later message of the same session` (`packages/bot/test/started-in.test.ts`) |
 | T-0906-M4 | packages/chat/src/reply.ts | a message taken mid-run carried no line | `the folder the person started operad in > reaches an agent that takes a message while it is replying` (`packages/bot/test/started-in.test.ts`) |
 | T-0906-M5 | packages/chat/src/reply.ts | the path was not quoted | `the folder the person started operad in > is quoted, so a folder's name cannot add a line of its own` (`packages/bot/test/started-in.test.ts`) |
@@ -909,3 +907,9 @@ The rows above reused ids that other packages hold for T-0790 (T-0790-M1, T-0790
 | T-0946-M9 | packages/chat/src/model.ts | a handover brief made for one change still rode on a later change | `chat:agent > a handover brief of an earlier change does not ride on a later change` (`packages/chat/test/agent-change.test.ts`) |
 | T-0946-M10 | packages/chat/src/index.ts | `/new` kept the current agent's cursor beside the session it dropped | `chat:agent > /new clears only the current agent's session reference and cursor` (`packages/chat/test/agent-change.test.ts`) |
 | T-0946-M11 | packages/chat/src/reply.ts | a kept reply of the old agent named its model as the current agent's | `chat transcript: after, mark and tail > a kept reply of the old agent does not name its model as the new agent's` (`packages/chat/test/tail.test.ts`) |
+
+## T-0952 — first-run assistant follow-ups
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0952-M1 | packages/chat/src/recap.ts | a hidden message counted as the person being there | `a hidden message is not the person being there, so the away time still passes` |

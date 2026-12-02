@@ -120,7 +120,7 @@ async function makeDevHome(
       plugins: [chatPluginPath, devPluginPath],
       store: { backend: "sqlite", path: join(root, "store", "log.sqlite") },
       mcp: {
-        actions: ["dev:rework", "dev:reverify", "dev:reject", "dev:priority", "dev:concurrency", "chat:close", "dev:repo", "dev:task"],
+        actions: ["dev:rework", "dev:reverify", "dev:reject", "dev:priority", "dev:concurrency", "chat:close", "dev:repo", "dev:task", "dev:task edit", "dev:task update"],
         confirmActions: ["chat:close"],
       },
       ...extra,

@@ -24,6 +24,7 @@ import {
   BotError,
   agentRefusal,
   botDir,
+  chatSpeaker,
   newChatAgent,
   defaultBotHomeMigrated,
   ensureBotMemory,
@@ -42,7 +43,7 @@ import { MEMORY_COMMIT_STEP, memoryNotes, wikiDirectoryOfHome } from "@operad-io
 import { createBot, knownMcpServers, knownSkills } from "./create.ts";
 import { claudeSignedInAction, claudeSignInItems } from "./claude-sign-in.ts";
 import { LOGIN_EVENT, LOGIN_SOURCE, loginAction, loginFlow, loginItems, loginWaitCovers, runLogin as runLoginStep, runLoginTarget } from "./login.ts";
-import { chatSetupAction, runSetup, setupDevPrompt, setupPrompt, setupTitle } from "./setup.ts";
+import { chatSetupAction, runSetup, SETUP_BOT_TITLE, setupDevPrompt, setupPrompt, setupTitle } from "./setup.ts";
 import { BOT_SETUP_GUIDE, checkBot, startGuide } from "./guide.ts";
 import { ingestReports, runMcpCommand } from "./mcp-proposals.ts";
 import {
@@ -776,7 +777,9 @@ export async function runSettings(ctx: StepContext, params: unknown): Promise<Pl
         // The memory plugin records what this reply wrote, once the round ends.
         ...(ctx.stepLoaded !== undefined && ctx.stepLoaded(MEMORY_COMMIT_STEP) ? { after: MEMORY_COMMIT_STEP } : {}),
         // A run of a routine is not a chat: it proposes no schedule and sets no follow-up.
-        ...(chatData(stored.data).run === true ? {} : { context: scheduledChatContext(stored.id, bot.speaker ?? undefined, name) }),
+        ...(chatData(stored.data).run === true
+          ? {}
+          : { context: scheduledChatContext(stored.id, bot.speaker ?? (await chatSpeaker(ctx.home)), name) }),
         // Only the default bot's chats are told where the person started their client (ADR 0030 D23).
         ...(name === DEFAULT_BOT ? { startedIn: true } : {}),
       },
@@ -900,6 +903,7 @@ export function createBotPlugin() {
     // Setup Operad Bot (ADR 0030 D18): what the default bot still misses, and the steps.
     check: checkBot,
     guide: BOT_SETUP_GUIDE,
+    guideTitle: SETUP_BOT_TITLE,
     actions: [chatAction, setupDevAction, setupAction, chatSetupAction, createAction, loginAction, claudeSignedInAction, ...proposalActions, ...scheduleActions, ...routineActions, ...followUpActions, ...tidyActions],
     // Open to agents: each proposes, reads, or handles the agent's own follow-ups (ADR 0013 D7).
     commands: [

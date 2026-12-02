@@ -548,11 +548,16 @@ export async function runMcpServer(
   }
 }
 
+/** What a harness tells a tool call: a reply that stops ends a web read it started. */
+export interface McpCallOptions {
+  readonly signal?: AbortSignal | undefined;
+}
+
 /** The tools of the server, opened in this process for a harness that takes tools in-process. */
 export interface McpTools {
   readonly tools: readonly ToolDefinition[];
   /** Runs one tool; a refusal of a view or a bad argument is an error result, never a throw. */
-  call(name: string, args: unknown): Promise<ToolResult>;
+  call(name: string, args: unknown, options?: McpCallOptions): Promise<ToolResult>;
   close(): Promise<void>;
 }
 
@@ -624,13 +629,25 @@ export async function openMcpTools(options: OpenMcpToolsOptions = {}): Promise<M
   };
   return {
     tools: TOOLS,
-    async call(name, args) {
+    async call(name, args, callOptions) {
       await reload();
       const tool = toolByName(name);
       if (tool === undefined) return toolError(`unknown tool "${name}"`);
+      const signal = callOptions?.signal;
+      const forCall: ToolContext =
+        signal === undefined
+          ? context
+          : {
+              ...context,
+              web: {
+                ...(context.web ?? {}),
+                signal:
+                  context.web?.signal === undefined ? signal : AbortSignal.any([context.web.signal, signal]),
+              },
+            };
       try {
         const checked = validateArguments(tool.inputSchema, args === undefined ? {} : args);
-        return await runTool(name, checked, context);
+        return await runTool(name, checked, forCall);
       } catch (error) {
         if (error instanceof ViewError || error instanceof InvalidToolArguments) {
           return toolError(error.message);

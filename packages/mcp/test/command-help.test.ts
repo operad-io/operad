@@ -16,7 +16,7 @@ afterAll(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-async function called(plugin: string, verb: string, args: readonly string[] = []): Promise<ToolResult> {
+async function called(plugin: string, verb: string, args: readonly string[] = [], caller?: string): Promise<ToolResult> {
   const root = mkdtempSync(join(tmpdir(), "mcp-help-"));
   roots.push(root);
   const home = join(root, "home");
@@ -24,7 +24,7 @@ async function called(plugin: string, verb: string, args: readonly string[] = []
   const module = join(root, "who.ts");
   writeFileSync(
     module,
-    'const ran = () => { throw new Error("ran"); };\nexport default { operadPlugin: 1, name: "who", kind: "domain", version: "0.0.0", commands: [{ name: "ami", args: "", agentMayRun: true, run: ran }, { name: "rename", args: "<id> edit [--name <name>]", agentMayRun: true, run: ran }] };\n',
+    'const ran = () => { throw new Error("ran"); };\nexport default { operadPlugin: 1, name: "who", kind: "domain", version: "0.0.0", commands: [{ name: "ami", args: "", agentMayRun: true, run: ran }, { name: "rename", args: "<id> edit [--name <name>]", agentMayRun: true, run: ran }, { name: "close", args: "<id>", run: ran }] };\n',
   );
   writeFileSync(
     join(home, "config.json"),
@@ -33,7 +33,7 @@ async function called(plugin: string, verb: string, args: readonly string[] = []
       store: { backend: "sqlite", path: join(root, "store", "log.sqlite") },
     }),
   );
-  const tools = await openMcpTools({ home });
+  const tools = await openMcpTools({ home, ...(caller === undefined ? {} : { caller }) });
   try {
     return await tools.call("command", { plugin, verb, args: [...args] });
   } finally {
@@ -69,7 +69,7 @@ test("the stdio server reads config.json again when it changes", async () => {
 });
 
 const PAGE = "Read operad-docs:index.md with the `read` tool.";
-const VERBS = `the verbs of plugin "who":\n- who ami\n- who rename <id> edit [--name <name>]\n${PAGE}`;
+const VERBS = `the verbs of plugin "who":\n- who ami\n- who rename <id> edit [--name <name>]\n- who close <id>\n${PAGE}`;
 
 test("the tools read config.json again when it changes", async () => {
   const root = mkdtempSync(join(tmpdir(), "mcp-reload-"));
@@ -114,6 +114,12 @@ describe("the `command` tool and a verb it does not know", () => {
     expect(result.content[0]?.text).toBe(`usage:\n- who rename <id> edit [--name <name>]\n${PAGE}\n`);
     // With another argument the command runs as typed.
     expect((await called("who", "rename", ["x", "--help"])).content[0]?.text).toContain("ran");
+  });
+
+  test("a caller bound to a chat still gets the usage of a closed command", async () => {
+    const result = await called("who", "close", ["--help"], "chat:C-0001");
+    expect(result.isError).toBeUndefined();
+    expect(result.content[0]?.text).toContain("- who close <id>");
   });
 
   test("of a plugin that is not loaded names the plugins that declare verbs", async () => {

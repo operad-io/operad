@@ -292,3 +292,10 @@ The T-0949-M1 row above names its test as it was before round 1 renamed it;
 its current test is `the memory search commands > a person's search outside
 every bot directory reaches every bot's chats`. Rows are append-only, so the old
 line stays as history.
+
+## T-0952 — first-run assistant follow-ups
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0952-M1 | packages/memory/src/search/sources.ts | a hidden message was indexed as a person's message | `a hidden message is not the person's and stays out of what the full-text index reads` |
+| T-0952-M2 | packages/memory/src/memory.ts | a git call's environment was left to a spread that might omit it | `spawn-env.test.ts > is given an environment, so it sees PATH as it is now` |

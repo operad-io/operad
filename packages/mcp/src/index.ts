@@ -8,6 +8,7 @@ export {
   runMcpServer,
   type McpInput,
   type McpTools,
+  type McpCallOptions,
   type OpenMcpToolsOptions,
   type McpServerOptions,
 } from "./server.ts";

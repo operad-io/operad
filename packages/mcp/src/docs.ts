@@ -82,12 +82,21 @@ interface Heading {
 
 function headings(lines: readonly string[]): readonly Heading[] {
   const found: Heading[] = [];
+  const seen = new Map<string, number>();
   let fenced = false;
   for (const [at, line] of lines.entries()) {
     if (line.trimStart().startsWith("```")) fenced = !fenced;
     const match = fenced ? null : /^(#{1,6})\s+(.*)$/.exec(line);
     if (match === null) continue;
-    found.push({ line: at + 1, level: (match[1] ?? "").length, anchor: slug(match[2] ?? "") });
+    const base = slug(match[2] ?? "");
+    const count = seen.get(base) ?? 0;
+    seen.set(base, count + 1);
+    found.push({
+      line: at + 1,
+      level: (match[1] ?? "").length,
+      // GitHub adds -1, -2 to a heading that appears again.
+      anchor: count === 0 ? base : `${base}-${count}`,
+    });
   }
   return found;
 }
@@ -117,8 +126,10 @@ export function readDocs(
   const [written = "", anchor = ""] = address.slice(DOCS_SCHEME.length).split("#", 2);
   // A link as a page writes it (`../plugins/index.md`) names the same page.
   const named = written.trim().replace(/^(?:\.{0,2}\/)+/, "").replace(/^user\//, "");
-  const name = named === "" ? "index.md" : named;
   const pages = pageNames(directory);
+  // A sibling link on a plugin page names the plugin page of that name.
+  const sibling = named === "" || named.includes("/") || pages.includes(named) ? undefined : `plugins/${named}`;
+  const name = named === "" ? "index.md" : sibling !== undefined && pages.includes(sibling) ? sibling : named;
   if (!pages.includes(name)) {
     if (pages.length === 0) throw new DocsError(`operad's docs are not in this install (${directory})`);
     throw new DocsError(
@@ -166,7 +177,10 @@ export function readDocs(
 
 /** A docs page as the agent reads it. */
 export function docsText(page: DocsPage): string {
-  const head = `${page.id}, lines ${page.from}-${page.to} of ${page.lines}. A link to another page is read as ${DOCS_SCHEME}<page>.`;
+  const linkHint = page.id.startsWith(`${DOCS_SCHEME}plugins/`)
+    ? `A link to a sibling page on this plugin page is read as ${DOCS_SCHEME}plugins/<page>, and a link into the user docs as ${DOCS_SCHEME}<page>.`
+    : `A link to another page is read as ${DOCS_SCHEME}<page>.`;
+  const head = `${page.id}, lines ${page.from}-${page.to} of ${page.lines}. ${linkHint}`;
   const cut = page.next === undefined ? "" : `\n\n(cut here; read on with from=${page.next})`;
   return `${head}\n\n${page.text}${cut}\n`;
 }

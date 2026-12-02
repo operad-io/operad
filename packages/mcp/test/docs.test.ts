@@ -74,6 +74,19 @@ describe("the read tool and operad's docs", () => {
     expect(readDocs("operad-docs:./config.md").id).toBe("operad-docs:config.md");
   });
 
+  test("a sibling link on a plugin page names the plugin page, and a repeated heading gets -1", () => {
+    const root = scratch();
+    mkdirSync(join(root, "user"), { recursive: true });
+    mkdirSync(join(root, "plugins"), { recursive: true });
+    writeFileSync(join(root, "user", "index.md"), "# User index\n");
+    writeFileSync(join(root, "plugins", "index.md"), "# Plugin index\n");
+    writeFileSync(join(root, "plugins", "flows.md"), "# Flows\n");
+    writeFileSync(join(root, "user", "dup.md"), "# Dup\n\n## Same\n\nfirst\n\n## Same\n\nsecond\n");
+    expect(readDocs("operad-docs:flows.md", {}, root).id).toBe("operad-docs:plugins/flows.md");
+    expect(readDocs("operad-docs:dup.md#same-1", {}, root).text).toBe("## Same\n\nsecond");
+    expect(readDocs("operad-docs:index.md", {}, root).id).toBe("operad-docs:index.md");
+  });
+
   test("a heading gives its section alone, however the heading is capitalised", async () => {
     const section = await call("read", { id: "operad-docs:chats-and-bots.md#Routines" });
     expect(section.error).toBe(false);
@@ -148,6 +161,7 @@ describe("the read tool and operad's docs", () => {
     expect(pack()).toBe(0);
     for (const folder of ["user", "plugins"]) rmSync(join(root, "docs", folder, "renamed.md"));
     expect(pack()).toBe(0);
+    expect(readdirSync(packed).filter((name) => name.startsWith(".pack-"))).toEqual([]);
     for (const folder of ["user", "plugins"]) {
       expect(readdirSync(join(packed, "docs", folder))).toEqual(["kept.md"]);
       expect(readFileSync(join(packed, "docs", folder, "kept.md"), "utf8")).toBe(`# Kept ${folder}\n`);

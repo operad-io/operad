@@ -19,6 +19,8 @@ export interface DoctorPlugin {
   readonly problem?: string | undefined;
   /** The line of a plugin the load skips on purpose; it is no problem. */
   readonly skipped?: string | undefined;
+  /** What a loaded plugin's own check finds not set up; not a problem. */
+  readonly notSetUp?: string | undefined;
 }
 
 /** One enabled agent (harness plugin). */
@@ -106,7 +108,7 @@ function quotedCommand(text: string): string | undefined {
 /**
  * What to type for an agent its own check reports as not set up: the command
  * the reason quotes, and `signInNext` when that command is the agent's own
- * sign-in. `operad init` is never it, as it would only repeat the reason.
+ * sign-in. `operad init` is never it, since init does not set the agent up.
  */
 function notReadyNext(agent: DoctorAgent, reason: string): string {
   const named = quotedCommand(reason);
@@ -166,7 +168,9 @@ export async function runDoctor(env: DoctorEnv): Promise<DoctorReport> {
         }
         checks.push(
           plugin.loaded
-            ? good(`plugin:${plugin.name}`, `plugin ${plugin.name} is loaded`)
+            ? plugin.notSetUp === undefined
+              ? good(`plugin:${plugin.name}`, `plugin ${plugin.name} is loaded`)
+              : good(`plugin:${plugin.name}`, `plugin ${plugin.name} is not set up: ${plugin.notSetUp}`)
             : bad(
                 `plugin:${plugin.name}`,
                 `plugin ${plugin.name} did not load: ${plugin.problem ?? "no reason given"}`,

@@ -239,24 +239,28 @@ function isUserRoutine(object: StoredObject): boolean {
   return object.data.removed !== true && object.data.builtin === undefined;
 }
 
-/** The routine objects of one bot that a person made, in id order. */
-export async function routineObjects(store: ObjectStore, bot: string): Promise<readonly StoredObject[]> {
-  return (await allRoutines(store)).filter((object) => object.data.bot === bot && isUserRoutine(object));
+/** The routine objects of one bot that a person made, in id order; `removed` includes those taken off the list too. */
+export async function routineObjects(store: ObjectStore, bot: string, removed = false): Promise<readonly StoredObject[]> {
+  return (await allRoutines(store)).filter(
+    (object) =>
+      object.data.bot === bot &&
+      (isUserRoutine(object) || (removed && object.data.builtin === undefined && object.data.removed === true)),
+  );
 }
 
 /** The routines of one bot that a person made, as entries. */
-export async function routinesOf(store: ObjectStore, bot: string): Promise<readonly ScheduledPrompt[]> {
+export async function routinesOf(store: ObjectStore, bot: string, removed = false): Promise<readonly ScheduledPrompt[]> {
   const found: ScheduledPrompt[] = [];
-  for (const object of await routineObjects(store, bot)) {
+  for (const object of await routineObjects(store, bot, removed)) {
     const entry = scheduledPromptOf(object.data);
     if (entry !== undefined) found.push(entry);
   }
   return found;
 }
 
-/** The routine object of a bot with this name, when there is one. */
-export async function findRoutine(store: ObjectStore, bot: string, name: string): Promise<StoredObject | undefined> {
-  return (await routineObjects(store, bot)).find((object) => object.data.name === name);
+/** The routine object of a bot with this name, when there is one; `removed` finds one taken off the list too. */
+export async function findRoutine(store: ObjectStore, bot: string, name: string, removed = false): Promise<StoredObject | undefined> {
+  return (await routineObjects(store, bot, removed)).find((object) => object.data.name === name);
 }
 
 async function nextRoutineId(store: ObjectStore): Promise<string> {
@@ -584,7 +588,7 @@ async function replaceEntry(
 ): Promise<ScheduledPrompt | undefined> {
   return withBotLock(store, bot, async () => {
     await botObject(store, bot);
-    const object = await findRoutine(store, bot, name);
+    const object = await findRoutine(store, bot, name, true);
     const entry = scheduledPromptOf(object?.data);
     if (object === undefined || entry === undefined) return undefined;
     const changed = change(entry);
@@ -764,7 +768,9 @@ export async function addRoutine(store: ObjectStore, bot: string, input: AddInpu
   };
   if (entry.prompt.length === 0) throw new BotError("a routine needs a prompt");
   const unchecked =
-    entry.agent === undefined && entry.model === undefined ? undefined : await checkRoutineAgent(host, bot, entry);
+    entry.agent === undefined && entry.model === undefined && entry.effort === undefined
+      ? undefined
+      : await checkRoutineAgent(host, bot, entry);
   await addEntry(store, bot, entry);
   return withNote(`added routine "${entry.name}" to bot ${bot}`, unchecked);
 }
@@ -772,7 +778,7 @@ export async function addRoutine(store: ObjectStore, bot: string, input: AddInpu
 /** Changes a routine; what is left out stays, and an empty agent, model or effort clears it. */
 export async function editRoutine(store: ObjectStore, bot: string, name: string, input: EditInput, host?: AgentHost | undefined): Promise<string> {
   let unchecked: string | undefined;
-  if (input.agent !== undefined || input.model !== undefined) {
+  if (input.agent !== undefined || input.model !== undefined || input.effort !== undefined) {
     const current = scheduledPromptOf((await findRoutine(store, bot, name))?.data);
     if (current !== undefined) {
       unchecked = await checkRoutineAgent(host, bot, {
@@ -839,7 +845,8 @@ export async function resumeRoutine(store: ObjectStore, bot: string, name: strin
 
 /** Asks the source to run a routine once now; its next timed run is unchanged. */
 export async function runRoutineNow(store: ObjectStore, bot: string, name: string): Promise<string> {
-  const current = scheduledPromptOf((await findRoutine(store, bot, name))?.data);
+  const found = await findRoutine(store, bot, name);
+  const current = scheduledPromptOf(found?.data);
   if (current !== undefined && isReplying(current.last)) {
     throw new BotError(
       `routine "${name}" of bot ${bot} is still running its previous run; run it now after that run ends`,
@@ -853,7 +860,8 @@ export async function runRoutineNow(store: ObjectStore, bot: string, name: strin
     "action:bot/schedule-run-now",
   );
   if (changed === undefined) throw new BotError(`bot ${bot} has no routine "${name}"`);
-  return `running routine "${name}" of bot ${bot} now; follow it on the routine's page; its next timed run is unchanged`;
+  const id = found === undefined ? "" : ` (${found.id})`;
+  return `running routine "${name}"${id} of bot ${bot} now; follow it on the routine's page; its next timed run is unchanged`;
 }
 
 /** Removes a routine. */
@@ -1249,6 +1257,31 @@ export class BotScheduleSource {
       "source:bot/scheduled",
     );
     await forgetRuns(this.ctx.store, dropped);
+    // A firing that could not start is a failed run like a failed reply: it is delivered.
+    try {
+      const routine = await findRoutine(this.ctx.store, bot, name);
+      await this.notify({
+        routineId: routine?.id ?? "",
+        runId: failed.id,
+        title: name,
+        summary: result,
+        text: result,
+        failed: true,
+        bot,
+      });
+      await replaceEntry(
+        this.ctx.store,
+        bot,
+        name,
+        (entry) =>
+          entry.last?.plannedAt === recorded.plannedAt
+            ? { ...entry, last: { ...entry.last, notified: true } }
+            : undefined,
+        "source:bot/scheduled",
+      );
+    } catch (error) {
+      await this.chatWatches.log(`routine "${name}" of bot ${bot}: notify: ${messageOf(error)}`);
+    }
   }
 
   private async setLast(bot: string, name: string, last: ScheduledLast): Promise<void> {
@@ -1324,7 +1357,21 @@ export class BotScheduleSource {
         if (replyRun !== undefined) break;
       }
     }
-    if (replyRun === undefined) return entry;
+    if (replyRun === undefined) {
+      // A flow that ended without writing any chat fact is still a run that ended.
+      if (this.ctx.runs !== undefined && (await this.ctx.runs.active(runId)) === false) {
+        const plannedAt = last.manual === true && last.firedAt !== undefined ? last.firedAt : last.plannedAt;
+        await this.finishRun(bot, name, plannedAt, runId, {
+          result: "Stopped.",
+          quiet: false,
+          failed: false,
+          stopped: true,
+          text: "Stopped.",
+        });
+        return scheduledPromptOf((await findRoutine(this.ctx.store, bot, name))?.data) ?? entry;
+      }
+      return entry;
+    }
     if (read.messages.some((message) => message.role === "assistant" && message.runId === replyRun)) return entry;
     if (read.entries.some((item) => item.kind === "failure" && item.runId === replyRun)) return entry;
     if (this.ctx.runs !== undefined) {
@@ -1418,7 +1465,7 @@ export class BotScheduleSource {
   private async resumeWatches(): Promise<void> {
     for (const object of await this.bots()) {
       if (object.data.removed === true) continue;
-      for (const entry of await routinesOf(this.ctx.store, object.id)) {
+      for (const entry of await routinesOf(this.ctx.store, object.id, true)) {
         const watching = new Set<string>();
         const last = entry.last;
         if (last?.runId !== undefined && last.notified !== true) {

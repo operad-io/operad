@@ -5,6 +5,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { definePlugin, createViews, type PluginStepResult } from "@operad-io/engine";
 import { CHAT_TYPE, chatData } from "@operad-io/chat";
 import { cleanupRoots, rig } from "./support.ts";
+import { newChatAgent } from "../src/index.ts";
 
 afterAll(cleanupRoots);
 
@@ -75,6 +76,19 @@ describe("a bot that names no agent", () => {
     const r = await agents({ default: { model: "claude/model" } }, { signedIn: true });
     expect(await r.agentOf(await r.open("default"))).toBe("claude");
     expect(await r.items()).toEqual([]);
+  });
+
+  test("a full model id no agent lists stays on a claude that can carry the chat", async () => {
+    const choice = await newChatAgent({
+      harnesses: ["claude", "pi"],
+      level: "edits",
+      model: "claude-sonnet-4-5-20250929",
+      capabilities: () => ({ accessLevels: LEVELS }),
+      models: (name) => ({ list: [`${name}/model`], default: `${name}/model` }),
+      efforts: (name) => ({ list: [`${name}-effort`], default: null }),
+      signedIn: () => true,
+    });
+    expect(choice).toBe("claude");
   });
 
   test("a model given for one chat decides that chat's agent", async () => {

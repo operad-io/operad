@@ -1,11 +1,15 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { definePlugin } from "@operad-io/engine";
-import { chatSetupAction, setupTitle } from "../src/index.ts";
+import { chatSetupAction, createBotPlugin, setupTitle } from "../src/index.ts";
 import { cleanupRoots, rig } from "./support.ts";
 
 afterAll(cleanupRoots);
 
 type Rig = Awaited<ReturnType<typeof rig>>;
+
+test("the bot plugin's guide carries the approved title for a client", () => {
+  expect((createBotPlugin() as { readonly guideTitle?: string }).guideTitle).toBe("Setup Operad Bot");
+});
 
 /** A plugin that is set up: its check reports nothing missing. */
 function ready() {

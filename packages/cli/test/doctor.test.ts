@@ -75,6 +75,14 @@ describe("operad doctor", () => {
     );
   });
 
+  test("a plugin that is only not set up is printed, and is no problem", async () => {
+    const report = await runDoctor(
+      healthy({ plugins: async () => [{ name: "telegram", loaded: true, notSetUp: "no token is stored" }] }),
+    );
+    expect(report.ok).toBe(true);
+    expect(formatDoctor(report)).toContain("ok       plugin telegram is not set up: no token is stored\n");
+  });
+
   test("an agent that is not set up is no problem, unless no agent is set up", async () => {
     const missing = { name: "codex", notSetUp: "codex is not on PATH" };
     const some = await runDoctor(

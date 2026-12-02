@@ -19,6 +19,17 @@ function say(store: MemoryPluginStore, id: string, role: "user" | "assistant", t
   });
 }
 
+test("a hidden message is not the person's and stays out of what the full-text index reads", async () => {
+  const root = mkdtempSync(join(tmpdir(), "memory-hidden-"));
+  roots.push(root);
+  const store = new MemoryPluginStore({ root: join(root, "plugins") });
+  await store.put("chat", "c1", { title: "t", cwd: root }, "test");
+  say(store, "m1", "user", "before");
+  say(store, "m2", "user", "", { hidden: true, instruction: "you speak first" });
+  say(store, "m3", "assistant", "after");
+  expect(chatMessages(store, "c1").map((message) => message.text)).toEqual(["before", "after"]);
+});
+
 test("messages of a stretch that is not remembered stay out of what the full-text index reads", async () => {
   const root = mkdtempSync(join(tmpdir(), "memory-private-"));
   roots.push(root);

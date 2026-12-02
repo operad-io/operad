@@ -72,7 +72,13 @@ export const SETUP_GIT_INSTRUCTION =
 
 /** The language of the title: Chinese when the computer's locale is. */
 export function titleLanguage(env: NodeJS.ProcessEnv = process.env): "en" | "zh" {
-  const locale = env.LC_ALL ?? env.LC_MESSAGES ?? env.LANG ?? "";
+  return computerLanguage(env) ?? "en";
+}
+
+/** The language the computer's locale names, when it names one. */
+export function computerLanguage(env: NodeJS.ProcessEnv = process.env): "en" | "zh" | undefined {
+  const locale = env.LC_ALL ?? env.LC_MESSAGES ?? env.LANG;
+  if (locale === undefined || locale === "") return undefined;
   return /^zh/i.test(locale) ? "zh" : "en";
 }
 

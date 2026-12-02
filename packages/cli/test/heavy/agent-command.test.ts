@@ -44,7 +44,7 @@ async function devHome() {
       plugins: [pluginAt("chat"), pluginAt("dev")],
       store: { backend: "sqlite", path: join(root, "store", "log.sqlite") },
       // What the owner lets a lead do; it opens nothing to a chat's agent.
-      mcp: { actions: ["dev:repo", "dev:task"], confirmActions: [] },
+      mcp: { actions: ["dev:repo", "dev:task", "dev:task update"], confirmActions: [] },
     }),
   );
   const run = async (caller: string | undefined, verb: string, args: readonly string[], input?: string) => {
@@ -100,7 +100,7 @@ describe("the command tool of a chat's agent", () => {
     });
     expect((await s.run("chat:C-0001", "task", ["edit", id], "Do something else.\n")).refused).toBe(true);
     expect((await s.run("chat:C-0001", "start", [id])).refused).toBe(true);
-    // A lead, whose tools serve no object, changes it: the owner lists `dev:task`.
+    // A lead, whose tools serve no object, changes it: the owner lists `dev:task update`.
     expect((await s.run(undefined, "task", ["update", id, "--title", "Other words"])).refused).toBe(false);
   });
 

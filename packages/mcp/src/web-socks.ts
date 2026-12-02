@@ -7,6 +7,8 @@ import { connect, isIP, type Socket } from "node:net";
 import { WebError } from "./web-error.ts";
 
 const VERSION = 5;
+/** The reply to a user name and password has version 1 of its own (RFC 1929). */
+const PASSWORD_VERSION = 1;
 const NO_AUTHENTICATION = 0;
 const PASSWORD = 2;
 const CONNECT = 1;
@@ -118,7 +120,7 @@ export function socksConnect(proxy: SocksProxy, target: SocksTarget, signal: Abo
       const status = received[1];
       if (version === undefined || status === undefined) return false;
       // The answer to a password has a version of its own.
-      if (step !== "password" && version !== VERSION) {
+      if (version !== (step === "password" ? PASSWORD_VERSION : VERSION)) {
         refuse("did not answer as a SOCKS5 proxy");
         return false;
       }

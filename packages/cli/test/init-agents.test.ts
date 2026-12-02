@@ -716,13 +716,14 @@ describe("`operad init` with an agent that needs the person", () => {
   ];
 
   for (const { title, answers, says, next } of cases) {
-    test(`a claude ${title} is not set up, init passes, and doctor lists a problem`, async () => {
+    test(`a claude ${title} is not set up, init passes and names its next step, and doctor lists a problem`, async () => {
       const root = await tempRoot();
       claudeThat(root, answers);
       const { code, output } = await initWith(root, []);
       expect(output.errors()).toBe("");
       expect(code).toBe(0);
-      expect(output.text()).not.toContain("claude: ");
+      expect(output.text()).toContain(`claude: `);
+      expect(output.text()).toContain(says);
       expect(output.text()).toEndWith("\nrun `operad` to start chatting\n");
       const config = JSON.parse(readFileSync(join(root, "home", "config.json"), "utf8")) as {
         plugins: Record<string, { enabled: boolean }>;
@@ -740,6 +741,14 @@ describe("`operad init` with an agent that needs the person", () => {
 });
 
 describe("`operad init` says what to do next", () => {
+  test("a home with no plugin checks still ends with the line to run operad", async () => {
+    const root = await tempRoot();
+    const { code, output } = await initWith(root, [], { config: JSON.stringify({ plugins: {} }) });
+    expect(code).toBe(0);
+    expect(output.text()).toContain("no plugins loaded\n");
+    expect(output.text()).toEndWith("\nrun `operad` to start\n");
+  });
+
   test("a home with the bot off ends with a line that promises no chat", async () => {
     const root = await tempRoot();
     const config = JSON.stringify({ plugins: { shell: { module: "@operad-io/shell" } } });

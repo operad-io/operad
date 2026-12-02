@@ -888,3 +888,13 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 | T-0919-M17 | packages/cli/test/heavy/fresh-home-serve.test.ts | the fresh home's Bun folder was made a separate temporary root outside the home's root | `serve on a new home with nothing set up > the fresh home's Bun folder is inside the root removed after the test` |
 | T-0937-M2 | packages/cli/test/heavy/fresh-home-serve.test.ts | the cleanup no longer ended the processes that carry a home before it removed the roots | `serve on a new home with nothing set up > cleanup ends a process that outlived serve before it removes the root` |
 | T-0937-M4 | packages/cli/test/heavy/fresh-home-serve.test.ts | `serve` was started detached again, outside the process group a stop of the test run signals | `serve on a new home with nothing set up > with no agent but operad's pi and no token, only the bot's login waits` |
+
+## T-0952 — first-run assistant follow-ups
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0952-M1 | packages/cli/src/main.ts | an init with no plugin checks returned without the line to run operad | `a home with no plugin checks still ends with the line to run operad` |
+| T-0952-M2 | packages/cli/src/main.ts | an init with no ready agent ended with run operad and named no step | `a claude that is not signed in is not set up, init passes and names its next step, and doctor lists a problem` |
+| T-0952-M3 | packages/cli/src/main.ts | an optional plugin the file did not name could not be turned off | `an optional plugin the file does not name can be turned off, so serve does not adopt it` |
+| T-0952-M4 | packages/cli/src/doctor.ts | a plugin that was only not set up printed nothing | `a plugin that is only not set up is printed, and is no problem` |
+| T-0952-M5 | packages/cli/src/main.ts | the plugin row carried no guide title | `a plugin with a guide is marked on its row, and its setup says what is missing` |

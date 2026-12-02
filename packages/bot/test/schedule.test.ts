@@ -701,6 +701,7 @@ describe("scheduled prompts", () => {
       });
       await source.begin();
       const answer = await r.act("bot-routine", "RT-0001", "bot/run-now", {});
+      expect(String(answer)).toContain("RT-0001");
       expect(String(answer)).toContain("follow it on the routine's page");
       clock.value = Date.parse("2026-01-01T07:10:10Z");
       await source.poll();
@@ -717,6 +718,7 @@ describe("scheduled prompts", () => {
       const detail = await views.get("bot-routine:RT-0001");
       expect(detail.sections.map((section) => section.id)).toEqual([`run-${runId}`, "routine", "history"]);
       expect(detail.sections[0]?.live).toBe(true);
+      expect(detail.sections[0]?.title).toContain(runId);
       const page = await views.section("bot-routine:RT-0001", "routine", undefined, { full: true });
       expect(page.markdown).toContain("Agent: claude");
       expect(page.markdown).toContain("Model: claude-a");

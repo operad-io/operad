@@ -21,7 +21,7 @@ import type {
   StoredObject,
   ViewSection,
 } from "@operad-io/engine";
-import { BOT_TYPE } from "./bot.ts";
+import { BOT_TYPE, readBots, type BotSettings } from "./bot.ts";
 import {
   ROUTINE_TYPE,
   SCHEDULE_QUIET_RESULT,
@@ -81,7 +81,7 @@ export function lastResultOf(entry: ScheduledPrompt): RoutineResult | null {
 /** True while one of the routine's runs is in progress, recorded or just started. */
 export function routineRunning(entry: ScheduledPrompt): boolean {
   if ((entry.runs ?? []).some((run) => run.status === "running")) return true;
-  // The firing is recorded before the run joins the history and after it ends.
+  // An older home may record the firing without its history entry.
   return entry.last?.runId !== undefined && entry.last.result === undefined && entry.last.failed !== true;
 }
 
@@ -134,7 +134,7 @@ const RUN_SECTIONS = 30;
 
 function runTitle(run: RoutineRun): string {
   const how = run.status === "quiet" ? "nothing to report" : run.status;
-  return `${localStamp(run.at)} · ${how}${run.manual === true ? " · run now" : ""}`;
+  return `${localStamp(run.at)} · ${how} · ${run.id}${run.manual === true ? " · run now" : ""}`;
 }
 
 function routineSections(object: StoredObject): readonly ViewSection[] {
@@ -168,23 +168,29 @@ export function routineMarkdown(entries: readonly ScheduledPrompt[], now: number
   return lines;
 }
 
-function pageMarkdown(object: StoredObject): string {
+function pageMarkdown(object: StoredObject, settings?: BotSettings): string {
   const entry = scheduledPromptOf(object.data);
   const bot = typeof object.data.bot === "string" ? object.data.bot : "";
   if (entry === undefined) return "This routine has no usable data.";
   const now = Date.now();
   const next = nextRun(entry, now);
   const lines = [`**${markdownText(entry.name)}** · bot ${markdownText(bot)}`];
+  const botModel = entry.agent === undefined ? settings?.model : undefined;
+  const botEffort = entry.agent === undefined ? settings?.effort : undefined;
   if (object.data.removed === true) lines.push("Removed.");
   if (typeof object.data.builtin === "string") {
     lines.push(
-      `Tidies this bot's memory every night at ${entry.schedule.split(" ").slice(0, 2).reverse().map((part) => part.padStart(2, "0")).join(":")}. It first shows a pending card and waits for Run or Skip, unless the bot's settings say to run without asking.`,
+      `Tidies this bot's memory every night at ${entry.schedule.split(" ").slice(0, 2).reverse().map((part) => part.padStart(2, "0")).join(":")}. It runs at its time; a bot whose settings turn Run without asking off first shows a pending card and waits for Run or Skip.`,
     );
   } else {
     lines.push(`Prompt: ${markdownText(entry.prompt)}`);
     lines.push(`Agent: ${entry.agent === undefined ? "the bot's agent" : markdownText(entry.agent)}`);
-    lines.push(`Model: ${entry.model === undefined ? "the bot's model" : markdownText(entry.model)}`);
-    lines.push(`Effort: ${entry.effort === undefined ? "the bot's effort" : markdownText(entry.effort)}`);
+    lines.push(
+      `Model: ${entry.model === undefined ? (botModel === undefined ? "the agent's default" : "the bot's model") : markdownText(entry.model)}`,
+    );
+    lines.push(
+      `Effort: ${entry.effort === undefined ? (botEffort === undefined ? "the agent's default" : "the bot's effort") : markdownText(entry.effort)}`,
+    );
   }
   lines.push(
     `Schedule: ${markdownCode(entry.schedule)} (${zone()})${entry.paused ? ", paused" : next === null ? "" : `, next run ${localStamp(next)}`}`,
@@ -202,7 +208,16 @@ async function routineLoad(
   sectionId: string,
   options: Parameters<ObjectViews["load"]>[3],
 ): Promise<SectionContent> {
-  if (sectionId === "routine") return { markdown: pageMarkdown(object) };
+  if (sectionId === "routine") {
+    const bot = typeof object.data.bot === "string" ? object.data.bot : "";
+    let settings: BotSettings | undefined;
+    try {
+      settings = readBots(ctx.home, ctx.settings)[bot];
+    } catch {
+      settings = undefined;
+    }
+    return { markdown: pageMarkdown(object, settings) };
+  }
   if (!sectionId.startsWith("run-")) return { markdown: "" };
   const runId = sectionId.slice("run-".length);
   const entry = scheduledPromptOf(object.data);

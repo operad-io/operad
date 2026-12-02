@@ -1581,7 +1581,9 @@ function replyInbox(
       if (message === undefined || message.role !== "user") return "left";
       const text = skillMessage(message.text, skills, loadsSkills);
       const folder = tellsStartedIn ? message.startedIn : undefined;
-      if (listener(folder === undefined ? text : `${text}\n\n${startedInLine(folder)}`) === false) return "left";
+      // A typed skill command keeps its arguments: no folder line after it.
+      const skillCommand = loadsSkills && /^\s*\//.test(message.text);
+      if (listener(folder === undefined || skillCommand ? text : `${text}\n\n${startedInLine(folder)}`) === false) return "left";
       await takeLocked(ctx.store, ctx.facts, chat, runId, [id], "step:chat/reply", read);
       return "taken";
     });
@@ -2219,14 +2221,14 @@ async function replyOnce(
   );
   // The first message after `/new` says the earlier record exists and how to read it.
   const pointer = startsAfterNew(read.facts, messages) ? earlierRecordPointer(object.id) : undefined;
-  // The latest folder among these messages. It follows the messages, so a
-  // command a harness reads at the start of one stays there.
+  // The latest folder among these messages. It goes before the messages, so a
+  // skill command a harness dispatches stays the last thing in the prompt.
   const folder =
     live.startedIn === true ? pending.findLast((message) => message.startedIn !== undefined)?.startedIn : undefined;
   const folderLine = folder === undefined ? undefined : startedInLine(folder);
   const prompt = compactOnly
     ? "compact"
-    : [context, noteText, pointer, briefText, deliveryText, messagePrompt, folderLine]
+    : [context, noteText, pointer, briefText, deliveryText, folderLine, messagePrompt]
         .filter((part): part is string => part !== undefined && part.length > 0)
         .join("\n\n");
   if (compactAsked) {

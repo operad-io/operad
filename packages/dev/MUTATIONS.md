@@ -1808,7 +1808,6 @@ the row fields.
 | T-0866-M1 | packages/dev/test/stage-trail.ts | a file that could not be read threw out of the report again | `the stage trail > a file that cannot be read is named as such, and the rest is still reported` |
 | T-0874-M8 | packages/dev/src/git.ts | the file monitor was not turned off | `dev's git runs no configured file monitor, external diff or text conversion` |
 | T-0874-M9 | packages/dev/src/git.ts | a diff ran the configured external diff and text conversion | `dev's git runs no configured file monitor, external diff or text conversion` |
-
 | T-0880-M1 | packages/dev/src/settings.ts | the default auto level of a new plan was `off` again | `a new plan's auto level > is run, and confirming the plan starts its task` |
 | T-0880-M2 | packages/dev/src/commands.ts | a new plan ignored the repository's `autoDefault` and started at `run` | `a new plan's auto level > is off in a repository whose dev.json says so, and confirming starts nothing` |
 | T-0880-M3 | packages/dev/src/flaky.ts | the flaky-tests plan of a repository with no confirmed plan started at `off`, not the repository's level | `a flaky test proposes a task > a repository without any plan gets the flaky-tests plan, once, at the default level` |
@@ -1867,11 +1866,9 @@ the row fields.
 | T-0901-M3 | packages/dev/skills/setup/SKILL.md | the guide passed `--work-in` without the person asking for the other way | `the Setup Dev page > the guide does not ask which way to work, keeps today's way and passes on a requested one` |
 | T-0901-M10 | packages/dev/skills/setup/SKILL.md | the guide no longer limited the workers of a pool with `branch` | `the Setup Dev page > the guide does not ask which way to work, keeps today's way and passes on a requested one` |
 | T-0905-M1 | packages/dev/src/git-state.ts | the readiness check ignored the test hook and asked git about the known folder | `a task needs git > the test hook answers ready for its one folder only` (`packages/dev/test/heavy/task-needs-git.test.ts`) |
-
 | T-0895-M2 | packages/dev/src/commands.ts | every use of `repo` was open to agents | `the command tool of a chat's agent > refuses to remove a repository, and the person's command line still removes it` (`packages/cli/test/heavy/agent-command.test.ts`) |
 | T-0895-M3 | packages/dev/src/commands.ts | `plan add` was closed to agents | `the command tool of a chat's agent > still adds a plan and its task, and may not change or start the task` (`packages/cli/test/heavy/agent-command.test.ts`) |
-
-| T-0909-M6 | packages/dev/src/commands.ts | `repo` read its first argument as the subcommand, not the one the parser reads | `the command tool > keeps a repository the owner did not let it remove` |
+| T-0909-M6 | packages/dev/src/commands.ts | `repo` read the subcommand the parser resolves, so `--name list remove` was open to agents | `the command tool > keeps a repository the owner did not let it remove` |
 
 ## T-0909 — which calls need no grant
 

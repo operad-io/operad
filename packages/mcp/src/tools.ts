@@ -413,12 +413,13 @@ function structuredValue(value: unknown): object {
   return { value };
 }
 
-/** The refusal of a command that is closed to agents, with the line a person types. */
-function agentRefusal(argv: readonly string[]): string {
+/** The refusal of a command that is closed to agents, with the line a person types and its input. */
+function agentRefusal(argv: readonly string[], input?: string): string {
   const line = argv
     .map((word) => (/^[A-Za-z0-9_.:=@%+,/-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`))
     .join(" ");
-  return `an agent may not run this command, and nothing was changed; ask the person to run it: operad ${line}`;
+  const refused = `an agent may not run this command, and nothing was changed; ask the person to run it: operad ${line}`;
+  return input === undefined || input.length === 0 ? refused : `${refused}\n\nwith input:\n${input}`;
 }
 
 /** The verbs that ask which verbs there are. */
@@ -720,19 +721,23 @@ export async function runTool(
         // A call the plugin does not open to agents is refused to an agent
         // working on an object (ADR 0013 D7); a lead runs it only when the
         // owner lists it like an action (D9).
+        const givenInput = args.input === undefined ? "" : String(args.input);
         if (!context.registry.commandOpenToAgents(argv, context.caller)) {
-          if (context.caller !== undefined) return toolError(agentRefusal(argv));
+          if (context.caller !== undefined) return toolError(agentRefusal(argv, givenInput));
           const name = `${plugin}:${verb}`;
           const action = actionInfoNamed(context.registry.actions(), name);
-          if (!actionMayRun(mcpPolicy(context.mcp), { name, confirm: action?.confirm === true })) {
-            return toolError(commandRefusal(argv, name));
+          // An action's name must not also grant every use of a verb that has subcommands.
+          const sub = commandArgs[0];
+          const grant = action !== undefined && sub !== undefined && !sub.startsWith("-") ? `${name} ${sub}` : name;
+          if (!actionMayRun(mcpPolicy(context.mcp), { name: grant, confirm: action?.confirm === true })) {
+            return toolError(commandRefusal(argv, grant, givenInput));
           }
         }
         const run = await context.registry.runCommand(
           argv,
           {
             ...(context.cwd === undefined ? {} : { cwd: context.cwd }),
-            input: args.input === undefined ? "" : String(args.input),
+            input: givenInput,
             ...(context.caller === undefined ? {} : { caller: context.caller }),
           },
         );

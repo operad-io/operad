@@ -41,6 +41,8 @@ export interface PluginInfo {
   readonly progress?: string | undefined;
   /** True when the plugin ships a setup guide (ADR 0010 D7): a client offers "Setup <name>". */
   readonly guide?: true | undefined;
+  /** The guide's title, when the plugin names one other than `Setup <name>`. */
+  readonly guideTitle?: string | undefined;
   /**
    * One line saying what the plugin gives, from its package; absent when its
    * package says none. For an entry that is on and skipped, the line that says

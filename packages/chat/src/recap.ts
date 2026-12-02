@@ -49,7 +49,7 @@ export function recapOf(
   let lastAt = -1;
   let lastSequence = -1;
   const activity: { readonly at: number; readonly sequence: number }[] = [
-    ...messages.filter((message) => message.role === "user"),
+    ...messages.filter((message) => message.role === "user" && message.hidden !== true),
     ...facts.filter((fact) => fact.type === COMMAND_FACT),
   ];
   for (const item of activity) {

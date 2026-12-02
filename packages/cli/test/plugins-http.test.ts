@@ -1205,8 +1205,9 @@ export default definePlugin({ name: "declared", kind: "domain", version: "2.0.0"
   test("a plugin with a guide is marked on its row, and its setup says what is missing", async () => {
     await withRig(
       async (rig) => {
-        const rows = ((await (await call(rig, "GET")).json()) as { plugins: (Row & { guide?: boolean })[] }).plugins;
+        const rows = ((await (await call(rig, "GET")).json()) as { plugins: (Row & { guide?: boolean; guideTitle?: string })[] }).plugins;
         expect(rows.find((row) => row.name === "guided")?.guide).toBe(true);
+        expect(rows.find((row) => row.name === "guided")?.guideTitle).toBe("Setup Guided Thing");
         expect(rows.find((row) => row.name === "demo")?.guide).toBeUndefined();
         const asked = await fetch(`${rig.base}/v1/plugins/guided/setup`, {
           headers: { authorization: `Bearer ${rig.token}` },
