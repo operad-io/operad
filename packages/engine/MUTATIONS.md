@@ -2082,3 +2082,7 @@ resume window`. Rows are append-only, so the old lines stay as history.
 The fallback in T-0919-M9 is caught by `the credential fallback waits for settled()`, and
 T-0919-M11 by `runWorker waits for an async provider hook before it goes on`, both in
 `packages/harness/pi/test/heavy/model-choice.test.ts`.
+
+## T-0942 — note on the moved gate
+
+T-0942-M2's version check now sits in `packages/engine/src/platform/pty-start-gate.ts`; the same test still fails.
