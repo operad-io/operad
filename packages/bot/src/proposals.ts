@@ -1115,7 +1115,12 @@ async function startMcp(
   await store.put(
     PROPOSAL_TYPE,
     id,
-    { ...data, state: "applied", appliedAt: Date.now() } as unknown as Record<string, JsonValue>,
+    {
+      ...data,
+      title: `MCP server ${change.server} started`,
+      state: "applied",
+      appliedAt: Date.now(),
+    } as unknown as Record<string, JsonValue>,
     "action:bot/approve",
   );
   if (facts !== undefined && data.chat !== undefined) await referToProposal(facts, data.chat, id);
