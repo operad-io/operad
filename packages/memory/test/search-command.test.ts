@@ -55,13 +55,28 @@ async function chat(r: Rig, id: string, cwd: string, text: string): Promise<void
 }
 
 describe("the memory search commands", () => {
-  test("a person's search reaches a chat owned by a bot directory", async () => {
+  test("a person's search outside every bot directory reaches every bot's chats", async () => {
     const r = rig();
     await chat(r, "C-30", r.bot, "the ontology of agents");
+    await chat(r, "C-31", join(r.home, "bot", "other"), "the ontology elsewhere");
     const found = record(
       (await r.registry.runCommand(["memory", "search", "--scope", "chats", "ontology"], { cwd: tmpdir() }))?.value,
     );
-    expect(found["hits"]).toMatchObject([{ id: "chat:C-30" }]);
+    const hits = Array.isArray(found["hits"]) ? found["hits"].filter(isRecord) : [];
+    expect(hits.map((hit) => hit["id"]).sort()).toEqual(["chat:C-30", "chat:C-31"]);
+  });
+
+  test("a CLI-style call from a bot's directory or below reaches only that bot's chats", async () => {
+    const r = rig();
+    await chat(r, "C-A", r.bot, "the ontology at home");
+    await chat(r, "C-B", join(r.home, "bot", "other"), "the ontology at the other home");
+    for (const cwd of [r.bot, join(r.bot, "work", "project")]) {
+      const found = record(
+        (await r.registry.runCommand(["memory", "search", "--scope", "chats", "ontology"], { cwd }))?.value,
+      );
+      const hits = Array.isArray(found["hits"]) ? found["hits"].filter(isRecord) : [];
+      expect(hits.map((hit) => hit["id"])).toEqual(["chat:C-A"]);
+    }
   });
 
   test("a bot's search through its agent reaches only its own chats", async () => {
