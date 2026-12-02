@@ -93,6 +93,43 @@ describe("the hold fixture", () => {
     }
   }, 30_000);
 
+  test("an announce that blocks does not outlive its owner", async () => {
+    const dir = await osTempRoot();
+    const path = join(dir, "release");
+    const goOn = join(dir, "go-on");
+    const done = join(dir, "done");
+    fifo(path);
+    fifo(goOn);
+    const owner = Bun.spawn(["sleep", "300"], {
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "ignore",
+    });
+    const child = start(
+      holdUntilReleased(
+        path,
+        owner.pid,
+        3,
+        `exec 4<>'${goOn}'; echo ready; read -r _ <&4`,
+      ) + `; echo done > '${done}'`,
+    );
+    try {
+      await ready(child);
+      owner.kill("SIGKILL");
+      await owner.exited;
+      expect(await child.exited).toBe(0);
+      expect(existsSync(done)).toBe(true);
+      expect(await new Response(child.stderr).text()).toContain("owner gone");
+    } finally {
+      owner.kill("SIGKILL");
+      await owner.exited;
+      await release(goOn);
+      await release(path);
+      child.kill("SIGKILL");
+      await child.exited;
+    }
+  }, 30_000);
+
   test("ends when its owner is gone, without a release line", async () => {
     const dir = await osTempRoot();
     const path = join(dir, "release");

@@ -1886,6 +1886,7 @@ the row fields.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0922-M1 | packages/dev/test/fixtures/hold.ts | the ready event ran before the fifo was opened, so a release sent on it was dropped | `the hold fixture > a release written as soon as the hold says it is ready is not lost` |
+| T-0922-M2 | packages/dev/test/fixtures/hold.ts | the announcement ran before the owner watcher and was not ended by it, so a blocked announce outlived its owner | `the hold fixture > an announce that blocks does not outlive its owner` (`packages/dev/test/heavy/hold.test.ts`) |
 ## T-0925 — follow-ups of the guide questions in the chat
 
 | id | file | mutation | failing test |

@@ -10,7 +10,7 @@
 
 import { readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { systemClock, watchDirectory } from "../platform/index.ts";
 import type { Clock } from "../platform/index.ts";
@@ -132,7 +132,7 @@ export function fingerprintCode(
       }
       return;
     }
-    if (!top && !isCodeFile(path)) return;
+    if (!top && !isCodeFile(basename(path))) return;
     directories.add(dirname(path));
     const hash = hashFile(path, cache);
     if (hash === undefined || hashes.has(path)) return;

@@ -95,9 +95,15 @@ describe("code fingerprints", () => {
     const page = join(root, "docs", "cli.md");
     mkdirSync(join(root, "docs"), { recursive: true });
     writeFileSync(page, "# cli\n");
+    // A pack may already be in progress when the baseline is taken.
+    const hidden = join(root, "docs", ".cli.md.1234");
+    writeFileSync(hidden, "# cli\n");
     const before = fingerprintCode(roots);
+    // Its temporary name may vanish again without the page changing.
+    rmSync(hidden);
+    expect(diffFingerprints(before, fingerprintCode(roots))).toBeUndefined();
     // A packed page is replaced through a hidden temporary name beside it.
-    writeFileSync(join(root, "docs", ".cli.md.1234"), "# cli\n");
+    writeFileSync(hidden, "# cli\n");
     expect(diffFingerprints(before, fingerprintCode(roots))).toBeUndefined();
     writeFileSync(join(root, "docs", ".other.md.5678"), "# other\n");
     expect(diffFingerprints(before, fingerprintCode(roots))).toBeUndefined();
