@@ -254,7 +254,6 @@ export interface ViewEvent {
 export type ViewErrorKind =
   | "not-found"
   | "ambiguous"
-  | "no-views"
   | "type-not-loaded"
   | "section"
   | "timeout"

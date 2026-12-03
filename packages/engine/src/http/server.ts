@@ -469,7 +469,6 @@ function viewErrorStatus(kind: ViewError["kind"]): number {
       return 400;
     case "not-found":
     case "section":
-    case "no-views":
     case "type-not-loaded":
     case "action":
       return 404;
