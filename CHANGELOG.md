@@ -7,9 +7,17 @@ the same version.
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-02
+
+The release makes a task you cancel leave Pending at once, also when an operad
+started before 0.6.0 is still running, and says which plugin to turn on when a
+list needs a plugin that is off.
+
 ### Fixed
 
-- Listing a type that no loaded plugin shows answers a distinct `type-not-loaded` error instead of `this type has no filters`, over HTTP as a `404` and in `operad list`. Its message says which plugin to turn on when operad ships or offers one of that name.
+- A task you cancel leaves Pending at once, also when an operad started before 0.6.0 is still running. Before, that older operad could leave the cancelled task waiting in Pending. Cancelling a draft plan leaves Pending too.
+- A list whose plugin is off, such as chats with the chat plugin off, says no loaded plugin shows them and names `operad plugin enable <name>`; over HTTP it answers `404` with code `type-not-loaded`.
+- On a Chinese computer the first chat of a new home is titled 设置 Operad Bot.
 
 ## [0.6.0] - 2026-12-02
 
@@ -590,7 +598,8 @@ The first public release. Install it with `bun add -g @operad-io/cli`; it needs
   `operad http token rotate` replaces it. The app itself is not in this
   repository.
 
-[Unreleased]: https://github.com/operad-io/operad/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/operad-io/operad/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/operad-io/operad/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/operad-io/operad/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/operad-io/operad/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/operad-io/operad/compare/v0.4.1...v0.5.0
