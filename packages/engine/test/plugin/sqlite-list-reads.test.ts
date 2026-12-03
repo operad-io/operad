@@ -377,4 +377,71 @@ describe("listing through an index", () => {
       reopened.close();
     }
   });
+
+  test("a write that skips the index marks its object for the next list", async () => {
+    const root = await tempRoot();
+    const directory = join(root, "plugins");
+    const store = new SqlitePluginStore({ root: directory, follow: false });
+    try {
+      store.declare("task", ["phase"]);
+      store.put("task", "a", { phase: "proposed" }, "seed");
+      expect(
+        store.list("task", { where: { phase: "proposed" } }).objects.map((object) => object.id),
+      ).toEqual(["a"]);
+
+      // A process that opened the store before the index writes the object row
+      // alone, as one holding the old build did.
+      const old = new Database(join(directory, "plugins.sqlite"));
+      try {
+        old
+          .query(
+            "UPDATE objects SET data = ?, version = version + 1, cause = ? WHERE type = ? AND id = ?",
+          )
+          .run(JSON.stringify({ phase: "cancelled" }), "old:write", "task", "a");
+      } finally {
+        old.close();
+      }
+
+      expect(store.list("task", { where: { phase: "proposed" } }).objects).toEqual([]);
+      expect(
+        store.list("task", { where: { phase: "cancelled" } }).objects.map((object) => object.id),
+      ).toEqual(["a"]);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("an index an older build left stale is rebuilt when this build opens the store", async () => {
+    const root = await tempRoot();
+    const directory = join(root, "plugins");
+    const file = join(directory, "plugins.sqlite");
+    const first = new SqlitePluginStore({ root: directory, follow: false });
+    first.declare("task", ["phase"]);
+    first.put("task", "a", { phase: "proposed" }, "seed");
+    first.close();
+
+    const old = new Database(file);
+    try {
+      old.exec("DROP TRIGGER IF EXISTS objects_index_stale_insert");
+      old.exec("DROP TRIGGER IF EXISTS objects_index_stale_update");
+      old
+        .query(
+          "UPDATE objects SET data = ?, version = version + 1, cause = ? WHERE type = ? AND id = ?",
+        )
+        .run(JSON.stringify({ phase: "cancelled" }), "old:write", "task", "a");
+    } finally {
+      old.close();
+    }
+
+    const reopened = new SqlitePluginStore({ root: directory, follow: false });
+    try {
+      reopened.declare("task", ["phase"]);
+      expect(reopened.list("task", { where: { phase: "proposed" } }).objects).toEqual([]);
+      expect(
+        reopened.list("task", { where: { phase: "cancelled" } }).objects.map((object) => object.id),
+      ).toEqual(["a"]);
+    } finally {
+      reopened.close();
+    }
+  });
 });

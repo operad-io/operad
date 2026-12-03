@@ -2104,3 +2104,9 @@ T-0942-M2's version check now sits in `packages/engine/src/platform/pty-start-ga
 | T-0952-M2 | packages/engine/src/plugin/registry.ts | `agentMayRun` was not consulted for a lead's call | `the command tool > keeps a repository the owner did not let it remove` |
 
 The T-0909-M5 row above is part of this file at the check base; rows are append-only, so it stays. T-0952-M2 names the mutation that test catches.
+
+## T-0954 — a cancelled proposed task leaves pending
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0954-M1 | packages/engine/src/plugin/sqlite-store.ts | the objects update trigger no longer marked the object's index stale, so a write from a store opened before the index left its old index rows in place | `a proposed task is pending > a task cancelled by a store opened before the index leaves pending on the next read` (`packages/dev/test/heavy/proposed-pending.test.ts`), `listing through an index > a write that skips the index marks its object for the next list` (`packages/engine/test/plugin/sqlite-list-reads.test.ts`) |
