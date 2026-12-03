@@ -36,7 +36,7 @@ import type {
 } from "./types.ts";
 import { isRecord, requireName } from "../util.ts";
 import { repeatEvery } from "../util.ts";
-import { hasIndex, hasTable, readSchemaVersion, SchemaVersionGuard } from "../platform/sqlite-schema.ts";
+import { hasIndex, hasTable, hasTrigger, readSchemaVersion, SchemaVersionGuard } from "../platform/sqlite-schema.ts";
 import { deepFreeze } from "./freeze.ts";
 import {
   applyObjectChange,
@@ -175,6 +175,22 @@ const SCHEMA = `
     object_id   TEXT NOT NULL,
     PRIMARY KEY (object_type, object_id)
   );
+  CREATE TRIGGER IF NOT EXISTS objects_index_stale_insert
+    AFTER INSERT ON objects
+    WHEN EXISTS (SELECT 1 FROM declared_index WHERE type = NEW.type)
+  BEGIN
+    INSERT INTO stale_index_objects (object_type, object_id)
+      VALUES (NEW.type, NEW.id)
+      ON CONFLICT (object_type, object_id) DO NOTHING;
+  END;
+  CREATE TRIGGER IF NOT EXISTS objects_index_stale_update
+    AFTER UPDATE ON objects
+    WHEN EXISTS (SELECT 1 FROM declared_index WHERE type = NEW.type)
+  BEGIN
+    INSERT INTO stale_index_objects (object_type, object_id)
+      VALUES (NEW.type, NEW.id)
+      ON CONFLICT (object_type, object_id) DO NOTHING;
+  END;
   CREATE TABLE IF NOT EXISTS waiting_types (
     type TEXT PRIMARY KEY
   );
@@ -235,9 +251,14 @@ function ensureSchema(
   }
   // Repair a base table or index a store lost; every statement is IF NOT EXISTS.
   const hadObjectIndex = hasTable(database, "object_index");
+  const hadStaleTriggers =
+    hasTrigger(database, "objects_index_stale_insert") &&
+    hasTrigger(database, "objects_index_stale_update");
   database.exec(SCHEMA);
-  // An object index a store lost has to be built again, from its objects.
-  if (!hadObjectIndex) database.run("DELETE FROM indexed_types");
+  // An object index a store lost, or one first kept without the triggers that
+  // mark an object stale, has to be built again from its objects. The triggers
+  // then catch writes from a process whose build predates the index.
+  if (!hadObjectIndex || !hadStaleTriggers) database.run("DELETE FROM indexed_types");
   if (!hasIndex(database, "objects_meta")) {
     writeImmediate(database, () => database.exec(OBJECTS_META_INDEX));
   }
@@ -553,13 +574,21 @@ export class SqlitePluginStore implements PluginStore {
       if (this.indexMarker(type) !== undefined) {
         this.setIndexMarkerValue(type, this.staleIndexMarker(declared.fields));
       }
+    } else {
+      this.db
+        .query("DELETE FROM stale_index_objects WHERE object_type = ? AND object_id = ?")
+        .run(type, id);
     }
   }
 
   /** Recomputes the index rows of the objects a non-declaring store changed. */
   private refreshStaleIndexObjects(type: string, declared: DeclaredIndex): void {
-    if (declared.computed.size === 0) return;
-    if (![...declared.computed].every((field) => declared.values[field] !== undefined)) return;
+    if (
+      declared.computed.size > 0 &&
+      ![...declared.computed].every((field) => declared.values[field] !== undefined)
+    ) {
+      return;
+    }
     const stale = this.db
       .query<{ object_id: string }, [string]>(
         "SELECT object_id FROM stale_index_objects WHERE object_type = ? ORDER BY object_id",
@@ -1132,7 +1161,6 @@ export class SqlitePluginStore implements PluginStore {
     const declared = this.indexByType.get(type);
     if (
       declared !== undefined &&
-      declared.computed.size > 0 &&
       [...declared.computed].every((field) => declared.values[field] !== undefined)
     ) {
       this.ensureIndexBuilt(type);

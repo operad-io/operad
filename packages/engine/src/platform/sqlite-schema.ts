@@ -44,6 +44,17 @@ export function hasIndex(database: Database, name: string): boolean {
   );
 }
 
+/** Whether the database has a trigger with this name. */
+export function hasTrigger(database: Database, name: string): boolean {
+  return (
+    database
+      .query<{ name: string }, [string]>(
+        "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name = ?",
+      )
+      .get(name) !== null
+  );
+}
+
 /** The data version, which moves whenever another connection commits. */
 function readDataVersion(database: Database): number {
   return (

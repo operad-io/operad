@@ -1,4 +1,5 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -15,7 +16,7 @@ import { saveTaskGuarded } from "../../src/steps.ts";
 import { trackFlakyTests } from "../../src/flaky.ts";
 import { repositoryMark } from "../../src/marks.ts";
 import { idOfKey, listAll, planData, repositoryData, taskData } from "../../src/model.ts";
-import { addPlan, addRepository, addTask, cancelTask, confirmPlan, confirmTask } from "../../src/service.ts";
+import { addPlan, addRepository, addTask, cancelPlan, cancelTask, confirmPlan, confirmTask } from "../../src/service.ts";
 import { cleanupTempRoots, guardLockHandles, makeGitRepository, storeAt, tempRoot, setTaskPhase } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -53,6 +54,30 @@ async function setup() {
 }
 
 type Setup = Awaited<ReturnType<typeof setup>>;
+
+/**
+ * Writes an object row as a process that opened the store before the index did:
+ * the object changes and its index rows stay where they were. A store open
+ * across the index's first build does this (T-0954).
+ */
+function writeWithoutIndex(
+  s: Setup,
+  type: string,
+  id: string,
+  data: Record<string, unknown>,
+  version: number,
+): void {
+  const database = new Database(join(s.store.root, "plugins.sqlite"));
+  try {
+    database
+      .query(
+        "UPDATE objects SET data = ?, version = ?, cause = ?, at = ? WHERE type = ? AND id = ?",
+      )
+      .run(JSON.stringify(data), version, "dev:task-cancel", Date.now(), type, id);
+  } finally {
+    database.close();
+  }
+}
 
 const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -114,6 +139,57 @@ describe("a proposed task is pending", () => {
     expect(after.mark).toBe("todo");
     expect(after.note).not.toContain("waiting");
     expect(planData((await s.store.get("plan", s.plan.id))?.data ?? {}).waitingCount).toBe(0);
+  });
+
+  test("a task cancelled by a store opened before the index leaves pending on the next read", async () => {
+    const s = await setup();
+    const task = await addTask(s.store, { plan: s.plan.id, slug: "second", title: "Second" });
+    expect(await s.proposed()).toHaveLength(1);
+
+    const current = await s.store.get("task", task.id);
+    if (current === undefined) throw new Error("the task was not stored");
+    const data: Record<string, unknown> = {
+      ...current.data,
+      phase: "cancelled",
+      run: null,
+      claim: null,
+    };
+    delete data.state;
+    writeWithoutIndex(s, "task", task.id, data, current.version + 1);
+
+    expect(await s.proposed()).toEqual([]);
+    expect(
+      (await listAll(s.store, "task", { phase: "cancelled" })).map((object) => object.id),
+    ).toContain(task.id);
+  });
+
+  test("a draft plan leaves pending when it is cancelled", async () => {
+    const s = await setup();
+    const draft = await addPlan(s.store, { repository: s.repository, slug: "draft", title: "Draft" });
+    await addTask(s.store, { plan: draft.id, slug: "one", title: "One" });
+    const shown = async () =>
+      (await s.items()).filter((item) => item.object === `plan:${draft.id}`);
+    expect(await shown()).toHaveLength(1);
+
+    await cancelPlan(s.store, draft.id);
+    expect(await shown()).toEqual([]);
+  });
+
+  test("a task leaves its old phase filter when cancelled from ready or paused", async () => {
+    const s = await setup();
+    const task = (await listAll(s.store, "task"))[0];
+    if (task === undefined) throw new Error("no task");
+    for (const phase of ["ready", "paused"] as const) {
+      await setTaskPhase(s.store, task.id, phase);
+      expect(
+        (await listAll(s.store, "task", { phase })).map((object) => object.id),
+      ).toContain(task.id);
+      await cancelTask(s.store, task.id);
+      expect(await listAll(s.store, "task", { phase })).toEqual([]);
+      expect(
+        (await listAll(s.store, "task", { phase: "cancelled" })).map((object) => object.id),
+      ).toContain(task.id);
+    }
   });
 
   test("a task opened by the flaky detector is pending and leaves on cancel", async () => {
