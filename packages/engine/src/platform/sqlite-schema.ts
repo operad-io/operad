@@ -55,6 +55,24 @@ export function hasTrigger(database: Database, name: string): boolean {
   );
 }
 
+/** The SQL a trigger was created from, or undefined when it is missing. */
+export function triggerSql(database: Database, name: string): string | undefined {
+  const row = database
+    .query<{ sql: string | null }, [string]>(
+      "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = ?",
+    )
+    .get(name);
+  return row?.sql ?? undefined;
+}
+
+/** Whether a table was created with a column of this name. */
+export function hasColumn(database: Database, table: string, column: string): boolean {
+  return database
+    .query<{ name: string }, []>(`PRAGMA table_info(${table})`)
+    .all()
+    .some((item) => item.name === column);
+}
+
 /** The data version, which moves whenever another connection commits. */
 function readDataVersion(database: Database): number {
   return (
