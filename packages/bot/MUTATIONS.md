@@ -812,3 +812,9 @@ changes for bots, in the order they were recorded. The root
 | T-0952-M18 | packages/bot/src/proposals.ts | the started server proposal and its tools proposal carried the same title | `the first approval starts the server once and shows its tools in a second item; only that approval adds it` (`packages/bot/test/heavy/mcp.test.ts`) |
 
 The blank lines and the two T-0895-M10 rows above are part of this file at the check base; rows are append-only, so they stay. The later T-0895-M10 row names ADR 0013 D7 and its test.
+
+## T-0958 — Setup Operad Bot's Chinese title
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0958-M1 | packages/bot/src/guide.ts | the guide kept the old Chinese title 配置 Operad Bot, so a Chinese computer's chat was titled the old title | `on a Chinese computer the chat is titled 设置 Operad Bot and the agent is told the language` (`packages/bot/test/first-chat.test.ts`) |

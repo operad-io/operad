@@ -29,8 +29,8 @@ import { computerLanguage } from "./setup-git.ts";
 /** The `SKILL.md` a bot follows for Setup Operad Bot. */
 export const BOT_SETUP_GUIDE = fileURLToPath(new URL("../skills/setup/SKILL.md", import.meta.url));
 
-/** The guide's Chinese title. */
-export const SETUP_BOT_TITLE_ZH = "配置 Operad Bot";
+/** The guide's Chinese title. A chat opened before the title changed keeps its own title. */
+export const SETUP_BOT_TITLE_ZH = "设置 Operad Bot";
 
 /** The actor that opens the guide's chat; it is not the routines' source, so a chat is made, not a run. */
 const GUIDE_ACTOR = { via: "bot-guide", id: DEFAULT_BOT } as const;
