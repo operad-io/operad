@@ -6,6 +6,69 @@ import { cleanupTempRoots, tempRoot } from "./support.ts";
 
 afterAll(cleanupTempRoots);
 
+/** Adds a table and a trigger that keep every row written to the stale marks. */
+function logStaleMarks(file: string): void {
+  const database = new Database(file);
+  try {
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS stale_marks (object_id TEXT NOT NULL);
+      CREATE TRIGGER IF NOT EXISTS log_stale_marks
+        AFTER INSERT ON stale_index_objects
+      BEGIN
+        INSERT INTO stale_marks (object_id) VALUES (NEW.object_id);
+      END;
+    `);
+  } finally {
+    database.close();
+  }
+}
+
+/** The objects a write marked for the next declaring store to refresh, in order. */
+function staleMarks(file: string): string[] {
+  const database = new Database(file, { readonly: true });
+  try {
+    return database
+      .query<{ object_id: string }, []>("SELECT object_id FROM stale_marks ORDER BY rowid")
+      .all()
+      .map((row) => row.object_id);
+  } finally {
+    database.close();
+  }
+}
+
+/** The columns a store's `objects` table has. */
+function objectColumns(file: string): string[] {
+  const database = new Database(file, { readonly: true });
+  try {
+    return database
+      .query<{ name: string }, []>("PRAGMA table_info(objects)")
+      .all()
+      .map((column) => column.name);
+  } finally {
+    database.close();
+  }
+}
+
+/** Writes an object row alone, as a process that opened the store before the index did. */
+function writeWithoutIndex(
+  file: string,
+  type: string,
+  id: string,
+  data: Record<string, unknown>,
+  version: number,
+): void {
+  const database = new Database(file);
+  try {
+    database
+      .query(
+        "UPDATE objects SET data = ?, version = ?, cause = ? WHERE type = ? AND id = ?",
+      )
+      .run(JSON.stringify(data), version, "old:write", type, id);
+  } finally {
+    database.close();
+  }
+}
+
 describe("listing objects of a large type", () => {
   test("an object that did not change is not read or parsed again", async () => {
     const root = await tempRoot();
@@ -376,6 +439,86 @@ describe("listing through an index", () => {
     } finally {
       reopened.close();
     }
+  });
+
+  test("a declared put writes no stale mark for the store to take back", async () => {
+    const root = await tempRoot();
+    const directory = join(root, "plugins");
+    const file = join(directory, "plugins.sqlite");
+    const store = new SqlitePluginStore({ root: directory, follow: false });
+    try {
+      store.declare("task", ["phase"]);
+      logStaleMarks(file);
+
+      store.put("task", "a", { phase: "proposed" }, "seed");
+      store.put("task", "a", { phase: "cancelled" }, "cancel");
+      expect(staleMarks(file)).toEqual([]);
+
+      // The row a write from a store older than the index leaves behind is
+      // still marked, so the next declaring store refreshes it.
+      writeWithoutIndex(file, "task", "a", { phase: "proposed" }, 9);
+      expect(staleMarks(file)).toEqual(["a"]);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a store kept without the indexed version column gains it and the new triggers", async () => {
+    const root = await tempRoot();
+    const directory = join(root, "plugins");
+    const file = join(directory, "plugins.sqlite");
+    const first = new SqlitePluginStore({ root: directory, follow: false });
+    first.declare("task", ["phase"]);
+    first.put("task", "a", { phase: "proposed" }, "seed");
+    first.close();
+
+    // The shape a build before the indexed version column wrote: it marks every
+    // write of a declared type, because its rows cannot say the index moved.
+    const old = new Database(file);
+    try {
+      old.exec("DROP TRIGGER IF EXISTS objects_index_stale_insert");
+      old.exec("DROP TRIGGER IF EXISTS objects_index_stale_update");
+      old.exec(`
+        CREATE TRIGGER objects_index_stale_insert
+          AFTER INSERT ON objects
+          WHEN EXISTS (SELECT 1 FROM declared_index WHERE type = NEW.type)
+        BEGIN
+          INSERT INTO stale_index_objects (object_type, object_id)
+            VALUES (NEW.type, NEW.id)
+            ON CONFLICT (object_type, object_id) DO NOTHING;
+        END;
+        CREATE TRIGGER objects_index_stale_update
+          AFTER UPDATE ON objects
+          WHEN EXISTS (SELECT 1 FROM declared_index WHERE type = NEW.type)
+        BEGIN
+          INSERT INTO stale_index_objects (object_type, object_id)
+            VALUES (NEW.type, NEW.id)
+            ON CONFLICT (object_type, object_id) DO NOTHING;
+        END;
+      `);
+      old.exec("ALTER TABLE objects DROP COLUMN indexed_version");
+    } finally {
+      old.close();
+    }
+    logStaleMarks(file);
+
+    const reopened = new SqlitePluginStore({ root: directory, follow: false });
+    try {
+      reopened.declare("task", ["phase"]);
+      reopened.put("task", "a", { phase: "cancelled" }, "cancel");
+      expect(
+        reopened.list("task", { where: { phase: "cancelled" } }).objects.map((object) => object.id),
+      ).toEqual(["a"]);
+    } finally {
+      reopened.close();
+    }
+
+    expect(objectColumns(file)).toContain("indexed_version");
+    // The triggers name the column now, so a put that indexed its object is
+    // left alone; a row written without its index rows is still marked.
+    expect(staleMarks(file)).toEqual([]);
+    writeWithoutIndex(file, "task", "a", { phase: "proposed" }, 9);
+    expect(staleMarks(file)).toEqual(["a"]);
   });
 
   test("a write that skips the index marks its object for the next list", async () => {

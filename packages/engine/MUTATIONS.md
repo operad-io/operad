@@ -2110,3 +2110,10 @@ The T-0909-M5 row above is part of this file at the check base; rows are append-
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0954-M1 | packages/engine/src/plugin/sqlite-store.ts | the objects update trigger no longer marked the object's index stale, so a write from a store opened before the index left its old index rows in place | `a proposed task is pending > a task cancelled by a store opened before the index leaves pending on the next read` (`packages/dev/test/heavy/proposed-pending.test.ts`), `listing through an index > a write that skips the index marks its object for the next list` (`packages/engine/test/plugin/sqlite-list-reads.test.ts`) |
+
+## T-0955 — cancelled task pending follow-ups
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0955-M1 | packages/engine/src/plugin/sqlite-store.ts | the stale triggers dropped the condition that the write indexed the row, so every declared put marked its own object and then took the mark back | `listing through an index > a declared put writes no stale mark for the store to take back`, and `listing through an index > a store kept without the indexed version column gains it and the new triggers` (`packages/engine/test/plugin/sqlite-list-reads.test.ts`) |
+| T-0955-M2 | packages/engine/src/plugin/sqlite-store.ts | a store whose triggers predate the indexed version column kept them instead of gaining the column and the new triggers | `listing through an index > a store kept without the indexed version column gains it and the new triggers` (`packages/engine/test/plugin/sqlite-list-reads.test.ts`) |

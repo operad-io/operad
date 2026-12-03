@@ -36,7 +36,7 @@ import type {
 } from "./types.ts";
 import { isRecord, requireName } from "../util.ts";
 import { repeatEvery } from "../util.ts";
-import { hasIndex, hasTable, hasTrigger, readSchemaVersion, SchemaVersionGuard } from "../platform/sqlite-schema.ts";
+import { hasColumn, hasIndex, hasTable, hasTrigger, readSchemaVersion, SchemaVersionGuard, triggerSql } from "../platform/sqlite-schema.ts";
 import { deepFreeze } from "./freeze.ts";
 import {
   applyObjectChange,
@@ -123,12 +123,13 @@ const SCHEMA = `
     version INTEGER NOT NULL
   );
   CREATE TABLE IF NOT EXISTS objects (
-    type    TEXT NOT NULL,
-    id      TEXT NOT NULL,
-    data    TEXT NOT NULL,
-    version INTEGER NOT NULL,
-    cause   TEXT NOT NULL,
-    at      INTEGER NOT NULL,
+    type            TEXT NOT NULL,
+    id              TEXT NOT NULL,
+    data            TEXT NOT NULL,
+    version         INTEGER NOT NULL,
+    cause           TEXT NOT NULL,
+    at              INTEGER NOT NULL,
+    indexed_version INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (type, id)
   );
   CREATE TABLE IF NOT EXISTS facts (
@@ -175,26 +176,45 @@ const SCHEMA = `
     object_id   TEXT NOT NULL,
     PRIMARY KEY (object_type, object_id)
   );
-  CREATE TRIGGER IF NOT EXISTS objects_index_stale_insert
-    AFTER INSERT ON objects
-    WHEN EXISTS (SELECT 1 FROM declared_index WHERE type = NEW.type)
-  BEGIN
-    INSERT INTO stale_index_objects (object_type, object_id)
-      VALUES (NEW.type, NEW.id)
-      ON CONFLICT (object_type, object_id) DO NOTHING;
-  END;
-  CREATE TRIGGER IF NOT EXISTS objects_index_stale_update
-    AFTER UPDATE ON objects
-    WHEN EXISTS (SELECT 1 FROM declared_index WHERE type = NEW.type)
-  BEGIN
-    INSERT INTO stale_index_objects (object_type, object_id)
-      VALUES (NEW.type, NEW.id)
-      ON CONFLICT (object_type, object_id) DO NOTHING;
-  END;
   CREATE TABLE IF NOT EXISTS waiting_types (
     type TEXT PRIMARY KEY
   );
 `;
+
+/**
+ * The triggers that mark an object whose row was written without its index
+ * rows. A write that keeps the index current records the version it indexed in
+ * `objects.indexed_version`, so the trigger stays quiet for it; a process whose
+ * build predates the index writes the row alone, and the version it wrote and
+ * the one the index holds no longer agree. Written apart from `SCHEMA` because
+ * a store built before `indexed_version` gains the column before the triggers
+ * name it.
+ */
+const STALE_TRIGGERS = `
+  DROP TRIGGER IF EXISTS objects_index_stale_insert;
+  DROP TRIGGER IF EXISTS objects_index_stale_update;
+  CREATE TRIGGER objects_index_stale_insert
+    AFTER INSERT ON objects
+    WHEN EXISTS (SELECT 1 FROM declared_index WHERE type = NEW.type)
+     AND NEW.indexed_version IS NOT NEW.version
+  BEGIN
+    INSERT INTO stale_index_objects (object_type, object_id)
+      VALUES (NEW.type, NEW.id)
+      ON CONFLICT (object_type, object_id) DO NOTHING;
+  END;
+  CREATE TRIGGER objects_index_stale_update
+    AFTER UPDATE ON objects
+    WHEN EXISTS (SELECT 1 FROM declared_index WHERE type = NEW.type)
+     AND NEW.indexed_version IS NOT NEW.version
+  BEGIN
+    INSERT INTO stale_index_objects (object_type, object_id)
+      VALUES (NEW.type, NEW.id)
+      ON CONFLICT (object_type, object_id) DO NOTHING;
+  END;
+`;
+
+/** The column a write records its indexed version in, when it had one to record. */
+const INDEXED_VERSION_COLUMN = "indexed_version";
 
 const SCHEMA_FILE = "plugins.sqlite";
 
@@ -259,6 +279,7 @@ function ensureSchema(
   // mark an object stale, has to be built again from its objects. The triggers
   // then catch writes from a process whose build predates the index.
   if (!hadObjectIndex || !hadStaleTriggers) database.run("DELETE FROM indexed_types");
+  ensureStaleTriggers(database);
   if (!hasIndex(database, "objects_meta")) {
     writeImmediate(database, () => database.exec(OBJECTS_META_INDEX));
   }
@@ -272,6 +293,27 @@ function ensureSchema(
         `requires ${supported}`,
     );
   }
+}
+
+/**
+ * Gives a store the column and the triggers that mark an object stale: the
+ * column first, because a trigger may only name a column its table has. A
+ * store written by a build that kept the triggers without the column is
+ * rewritten here, once; a current store needs no write.
+ */
+function ensureStaleTriggers(database: Database): void {
+  const current =
+    triggerSql(database, "objects_index_stale_insert")?.includes(INDEXED_VERSION_COLUMN) === true &&
+    triggerSql(database, "objects_index_stale_update")?.includes(INDEXED_VERSION_COLUMN) === true;
+  if (current) return;
+  writeImmediate(database, () => {
+    if (!hasColumn(database, "objects", INDEXED_VERSION_COLUMN)) {
+      database.exec(
+        `ALTER TABLE objects ADD COLUMN ${INDEXED_VERSION_COLUMN} INTEGER NOT NULL DEFAULT 0`,
+      );
+    }
+    database.exec(STALE_TRIGGERS);
+  });
 }
 
 function parseData(text: string): ObjectData {
@@ -530,6 +572,15 @@ export class SqlitePluginStore implements PluginStore {
     }
   }
 
+  /** Whether this process holds every function the type's index needs. */
+  private indexesWhole(type: string): boolean {
+    const declared = this.indexByType.get(type);
+    return (
+      declared !== undefined &&
+      [...declared.computed].every((field) => declared.values[field] !== undefined)
+    );
+  }
+
   /** Replaces one object's index rows in this write's transaction. */
   private replaceObjectIndex(type: string, id: string, data: ObjectData): void {
     const declared = this.indexByType.get(type);
@@ -539,7 +590,7 @@ export class SqlitePluginStore implements PluginStore {
         .run(type, id);
       return;
     }
-    let stale = false;
+    const stale = !this.indexesWhole(type);
     const remove = this.db.query(
       "DELETE FROM object_index WHERE object_type = ? AND object_id = ? AND field = ?",
     );
@@ -552,10 +603,7 @@ export class SqlitePluginStore implements PluginStore {
         // A store that did not call declare cannot compute this field. Keep the
         // rows the last declaring process wrote, and make the next declaration
         // build them again from the objects.
-        if (value === undefined && declared.computed.has(field)) {
-          stale = true;
-          continue;
-        }
+        if (value === undefined && declared.computed.has(field)) continue;
         remove.run(type, id, field);
         const indexed = value === undefined ? data[field] : value(data);
         if (indexed === undefined) continue;
@@ -689,13 +737,14 @@ export class SqlitePluginStore implements PluginStore {
       };
       this.db
         .query(
-          `INSERT INTO objects (type, id, data, version, cause, at)
-           VALUES (?, ?, ?, ?, ?, ?)
+          `INSERT INTO objects (type, id, data, version, cause, at, indexed_version)
+           VALUES (?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT (type, id) DO UPDATE SET
              data = excluded.data,
              version = excluded.version,
              cause = excluded.cause,
-             at = excluded.at`,
+             at = excluded.at,
+             indexed_version = excluded.indexed_version`,
         )
         .run(
           type,
@@ -704,6 +753,9 @@ export class SqlitePluginStore implements PluginStore {
           object.version,
           cause,
           object.at,
+          // The stale triggers stay quiet for a row this write indexes whole,
+          // and mark it when this process could not index it.
+          this.indexesWhole(type) ? object.version : 0,
         );
       this.replaceObjectIndex(type, id, object.data);
       const written = this.insertFact({ type: OBJECT_CHANGE_FACT, object: { type, id }, data: change, cause });
