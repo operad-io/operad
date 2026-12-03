@@ -755,6 +755,31 @@ describe("operad presentation commands", () => {
     expect(await main(["list", "job", "--filter", "x"], { home, io: unknown.io })).not.toBe(0);
     expect(unknown.errors()).toContain("allowed: active, all, done");
   });
+  test("list refuses a type no loaded plugin shows, and names an offered plugin", async () => {
+    const { root, home } = await makePresentationHome();
+    writeFileSync(
+      join(home, "config.json"),
+      JSON.stringify({
+        plugins: { filtered: filteredPath },
+        store: { backend: "sqlite", path: join(root, "store", "log.sqlite") },
+      }),
+    );
+
+    const absent = capture();
+    expect(await main(["list", "absent"], { home, io: absent.io })).toBe(1);
+    expect(absent.errors()).toContain("operad: no loaded plugin shows absent objects\n");
+
+    const filtered = capture();
+    expect(await main(["list", "absent", "--filter", "all"], { home, io: filtered.io })).toBe(1);
+    expect(filtered.errors()).toContain("operad: no loaded plugin shows absent objects\n");
+
+    const chat = capture();
+    expect(await main(["list", "chat"], { home, io: chat.io })).toBe(1);
+    expect(chat.errors()).toContain(
+      "operad: no loaded plugin shows chat objects; turn on the plugin that does, as with operad plugin enable chat\n",
+    );
+  });
+
   test("the printed next: command shell-quotes the repo value", async () => {
     const { root, home } = await makePresentationHome();
     writeFileSync(

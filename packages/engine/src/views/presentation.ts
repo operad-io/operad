@@ -255,6 +255,7 @@ export type ViewErrorKind =
   | "not-found"
   | "ambiguous"
   | "no-views"
+  | "type-not-loaded"
   | "section"
   | "timeout"
   | "action"
@@ -892,6 +893,20 @@ export class Views {
   }
 
   /**
+   * The refusal of a type no loaded plugin shows. It names the plugin a person
+   * turns on when the distribution ships or offers one of that name.
+   */
+  private typeNotLoaded(type: string): ViewError {
+    const base = `no loaded plugin shows ${type} objects`;
+    return new ViewError(
+      "type-not-loaded",
+      this.registry.objectType(type) === undefined && this.registry.isPluginOffered(type)
+        ? `${base}; turn on the plugin that does, as with operad plugin enable ${type}`
+        : base,
+    );
+  }
+
+  /**
    * One page of rows for a type, with the kernel's flags. A `filter` keeps the
    * rows whose state it names and counts the rest in `hidden`; a list without
    * one shows every row.
@@ -942,10 +957,7 @@ export class Views {
       }
     } else {
       if (this.registry.viewsFor(type) === undefined) {
-        throw new ViewError(
-          "no-views",
-          `no loaded plugin shows objects of type "${type}"`,
-        );
+        throw this.typeNotLoaded(type);
       }
       types.push(type);
     }
@@ -1098,6 +1110,8 @@ export class Views {
     name: string,
     options: ListOptions,
   ): Promise<ViewListPage> {
+    const owner = this.registry.viewsFor(type);
+    if (owner === undefined) throw this.typeNotLoaded(type);
     const declared = typeFilters(this.registry.objectType(type));
     if (declared === undefined) {
       throw new ViewError("filter", `type "${type}": this type has no filters`);
@@ -1113,13 +1127,6 @@ export class Views {
     }
     if (chosen.name === ALL_FILTER) return this.listPlain(type, options);
 
-    const owner = this.registry.viewsFor(type);
-    if (owner === undefined) {
-      throw new ViewError(
-        "no-views",
-        `no loaded plugin shows objects of type "${type}"`,
-      );
-    }
     const label = `list "${type}"`;
     const fingerprint = whereFingerprint(options.where ?? {});
     let after: string | undefined;
@@ -1219,12 +1226,7 @@ export class Views {
 
   private async listPlain(type: string, options: ListOptions): Promise<ViewListPage> {
     const owner = this.registry.viewsFor(type);
-    if (owner === undefined) {
-      throw new ViewError(
-        "no-views",
-        `no loaded plugin shows objects of type "${type}"`,
-      );
-    }
+    if (owner === undefined) throw this.typeNotLoaded(type);
 
     if (options.where !== undefined) {
       try {

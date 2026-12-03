@@ -106,6 +106,15 @@ export function defaultPluginsFor(found: readonly string[]): readonly string[] {
   return [...NEW_HOME_PLUGINS, ...new Set([...found, ...NEW_HOME_HARNESSES])];
 }
 
+/**
+ * Every plugin operad ships or offers: the ones a new home turns on and the
+ * optional ones `plugin enable` adds. A list of a type no loaded plugin shows
+ * names one of these when it has the type's name.
+ */
+export const SHIPPED_PLUGINS: readonly string[] = [
+  ...new Set([...defaultPluginsFor([]), ...OPTIONAL_PLUGINS]),
+];
+
 /** The config a new home starts with; `found` names the agents on this machine. */
 export function distributionConfig(
   home: string,

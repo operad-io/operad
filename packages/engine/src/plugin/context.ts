@@ -62,6 +62,8 @@ export interface OpenHomeOptions {
   readonly installOnEnable?: readonly string[] | undefined;
   /** Shipped plugins that may be off and unnamed in the file; their guides are readable. */
   readonly optional?: Readonly<Record<string, string>> | undefined;
+  /** Every plugin the distribution ships or offers, by name (`LoadPluginRegistryOptions.offered`). */
+  readonly offered?: readonly string[] | undefined;
   /** What loads in place of a package not installed yet (`LoadPluginRegistryOptions.standIns`). */
   readonly standIns?: Readonly<Record<string, string>> | undefined;
   readonly rules?: readonly TriggerRule[] | undefined;
@@ -212,6 +214,7 @@ export async function openHome(options: OpenHomeOptions): Promise<OpenedHome> {
     registry = await loadPluginRegistry({
       installOnEnable: options.installOnEnable,
       optional: options.optional,
+      offered: options.offered,
       standIns: options.standIns,
       home,
       cwd,

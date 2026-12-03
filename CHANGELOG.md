@@ -7,6 +7,10 @@ the same version.
 
 ## [Unreleased]
 
+### Fixed
+
+- Listing a type that no loaded plugin shows answers a distinct `type-not-loaded` error instead of `this type has no filters`, over HTTP as a `404` and in `operad list`. Its message says which plugin to turn on when operad ships or offers one of that name.
+
 ## [0.6.0] - 2026-12-02
 
 The release upgrades operad's plugin store on its first start, after keeping the

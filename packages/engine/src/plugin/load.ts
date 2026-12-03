@@ -36,6 +36,11 @@ export interface LoadPluginRegistryOptions extends PluginRegistryOptions {
    */
   readonly optional?: Readonly<Record<string, string>> | undefined;
   /**
+   * Every plugin the distribution ships or offers, by name: what a list of a
+   * type no loaded plugin shows may name to turn on.
+   */
+  readonly offered?: readonly string[] | undefined;
+  /**
    * What loads in place of a package the distribution has not installed yet,
    * by the package's module name, each the path of a plugin module, of a
    * `SKILL.md` for a plugin whose guide alone is readable while it is off and
@@ -403,6 +408,7 @@ export async function loadPluginRegistry(
     disabled: options.disabled ?? config.disabled,
     skipped: config.skipped,
     off: offNames(config.entries, options.optional ?? {}),
+    offered: options.offered,
     disabledGuide: options.disabledGuide ?? offGuideReader(config.entries, options.optional ?? {}, home, options.standIns ?? {}),
   });
   // The person's own flows load once every plugin's steps are known; a file

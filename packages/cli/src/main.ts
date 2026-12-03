@@ -12,6 +12,7 @@ import {
   defaultPluginModule,
   distributionConfig,
   pluginOffer,
+  SHIPPED_PLUGINS,
   standInPlugins,
 } from "./defaults.ts";
 import { arrivedPlugins, awaitedPlugins, installAfterStart, packageArrived } from "./after-start.ts";
@@ -681,6 +682,7 @@ export async function openContext(
     follow,
     installOnEnable: INSTALL_ON_ENABLE,
     optional,
+    offered: SHIPPED_PLUGINS,
     standIns,
     ...(scope === undefined ? {} : { scope }),
     ...(viewsCwd === undefined ? {} : { viewsCwd }),
@@ -1014,6 +1016,7 @@ async function commandInit(home: string, io: CliIo, installRun?: InstallRunner):
   const storeRoot = storeRootOf(config);
   const registry = await loadPluginRegistry({
     installOnEnable: INSTALL_ON_ENABLE,
+    offered: SHIPPED_PLUGINS,
     standIns: standInPlugins(),
     home,
     cwd: home,
