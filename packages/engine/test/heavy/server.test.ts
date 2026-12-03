@@ -557,7 +557,24 @@ describe("http server", () => {
 
       const unknown = await api(h, "/v1/objects?type=absent");
       expect(unknown.status).toBe(404);
-      expect((await json(unknown)).error).toMatchObject({ kind: "no-views" });
+      expect((await json(unknown)).error).toEqual({
+        kind: "type-not-loaded",
+        message: "no loaded plugin shows absent objects",
+      });
+
+      const unknownFiltered = await api(h, "/v1/objects?type=absent&filter=all");
+      expect(unknownFiltered.status).toBe(404);
+      expect((await json(unknownFiltered)).error).toEqual({
+        kind: "type-not-loaded",
+        message: "no loaded plugin shows absent objects",
+      });
+
+      const noFilters = await api(h, "/v1/objects?type=item&filter=all");
+      expect(noFilters.status).toBe(400);
+      expect((await json(noFilters)).error).toEqual({
+        kind: "filter",
+        message: 'type "item": this type has no filters',
+      });
 
       const one = await api(h, "/v1/objects/one");
       expect(one.status).toBe(200);

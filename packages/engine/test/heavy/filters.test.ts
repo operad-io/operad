@@ -181,7 +181,32 @@ describe("object type filters", () => {
     expect((unknown as ViewError).kind).toBe("filter");
     expect((unknown as ViewError).message).toContain("allowed: active, all, done, cancelled");
     const none = await views.list("plain", { filter: "x" }).catch((e: unknown) => e);
-    expect((none as ViewError).message).toContain("this type has no filters");
+    expect(none).toBeInstanceOf(ViewError);
+    expect((none as ViewError).kind).toBe("filter");
+    expect((none as ViewError).message).toBe('type "plain": this type has no filters');
+    const all = await views.list("plain", { filter: "all" }).catch((e: unknown) => e);
+    expect((all as ViewError).kind).toBe("filter");
+    expect((all as ViewError).message).toBe('type "plain": this type has no filters');
+  });
+
+  test("a type no loaded plugin shows is type-not-loaded, and names an offered plugin", async () => {
+    const { views } = setup();
+    for (const options of [{}, { filter: "all" }]) {
+      const refused = await views.list("ghost", options).catch((e: unknown) => e);
+      expect(refused).toBeInstanceOf(ViewError);
+      expect((refused as ViewError).kind).toBe("type-not-loaded");
+      expect((refused as ViewError).message).toBe("no loaded plugin shows ghost objects");
+    }
+
+    const store = new MemoryPluginStore({ root: "unused" });
+    const registry = new PluginRegistry([plugin()], { store, offered: ["chat"] });
+    const withOff = createViews({ registry, store, onLog: () => undefined });
+    opened.push(withOff);
+    const refused = await withOff.list("chat", { filter: "all" }).catch((e: unknown) => e);
+    expect((refused as ViewError).kind).toBe("type-not-loaded");
+    expect((refused as ViewError).message).toBe(
+      "no loaded plugin shows chat objects; turn on the plugin that does, as with operad plugin enable chat",
+    );
   });
 
   test("paging works within the filtered list and never returns a short page early", async () => {

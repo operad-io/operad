@@ -2117,3 +2117,9 @@ The T-0909-M5 row above is part of this file at the check base; rows are append-
 |---|---|---|---|
 | T-0955-M1 | packages/engine/src/plugin/sqlite-store.ts | the stale triggers dropped the condition that the write indexed the row, so every declared put marked its own object and then took the mark back | `listing through an index > a declared put writes no stale mark for the store to take back`, and `listing through an index > a store kept without the indexed version column gains it and the new triggers` (`packages/engine/test/plugin/sqlite-list-reads.test.ts`) |
 | T-0955-M2 | packages/engine/src/plugin/sqlite-store.ts | a store whose triggers predate the indexed version column kept them instead of gaining the column and the new triggers | `listing through an index > a store kept without the indexed version column gains it and the new triggers` (`packages/engine/test/plugin/sqlite-list-reads.test.ts`) |
+
+## T-0956 — an undeclared type is type-not-loaded
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0956-M1 | packages/engine/src/views/presentation.ts | the filtered list checked the filters before whether any loaded plugin shows the type, so an undeclared type still answered `filter` | `a type no loaded plugin shows is type-not-loaded, and names an offered plugin` (`packages/engine/test/heavy/filters.test.ts`) |

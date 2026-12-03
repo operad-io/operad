@@ -211,6 +211,12 @@ export interface PluginRegistryOptions {
   /** The plugins that are off, switched off or not in the file yet; defaults to `disabled`. */
   readonly off?: readonly string[] | undefined;
   /**
+   * The plugins the distribution ships or offers: the ones a person may turn
+   * on. A list of a type no loaded plugin shows names one of them when it is
+   * the same name as the type.
+   */
+  readonly offered?: readonly string[] | undefined;
+  /**
    * The path of a switched-off plugin's guide, read from its module; undefined
    * when it has none. Absent: an off plugin's guide is not readable.
    */
@@ -355,6 +361,7 @@ export class PluginRegistry {
   private readonly skippedList: readonly SkippedPlugin[];
   private readonly disabledNames: ReadonlySet<string>;
   private readonly offNames: ReadonlySet<string>;
+  private readonly offeredNames: ReadonlySet<string>;
   private readonly disabledGuide: ((plugin: string) => Promise<string | undefined>) | undefined;
   private readonly pluginSwitch: PluginSwitch | undefined;
   private readonly needs: Readonly<Record<string, readonly string[]>>;
@@ -401,6 +408,7 @@ export class PluginRegistry {
     this.pluginSwitch = options.switchPlugin;
     this.needs = options.needs ?? sharedPluginNeeds() ?? {};
     this.offNames = new Set(options.off ?? options.disabled ?? []);
+    this.offeredNames = new Set(options.offered ?? []);
 
     const settingsByPlugin = new Map<
       string,
@@ -608,6 +616,14 @@ export class PluginRegistry {
     return found === undefined
       ? undefined
       : { plugin: found.plugin.name, views: found.views };
+  }
+
+  /**
+   * True when a plugin of this name is one the distribution ships or offers.
+   * A list of a type no loaded plugin shows names it to say which to turn on.
+   */
+  isPluginOffered(name: string): boolean {
+    return this.offeredNames.has(name);
   }
 
   /** The definition of one action, or undefined when it is not loaded. */

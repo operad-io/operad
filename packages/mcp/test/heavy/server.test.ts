@@ -681,7 +681,7 @@ describe("operad mcp", () => {
       });
       expect(resultOf(unknownType).isError).toBe(true);
       expect((resultOf(unknownType).content as { text: string }[])[0]?.text).toContain(
-        'no loaded plugin shows objects of type "nope"',
+        "no loaded plugin shows nope objects",
       );
 
       const unknownSection = await child.request(11, "tools/call", {
