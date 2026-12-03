@@ -328,7 +328,7 @@ describe("Setup Operad Bot in the first chat (ADR 0030 D18)", () => {
 
   for (const [locale, title, language] of [
     ["en_US.UTF-8", "Setup Operad Bot", "English"],
-    ["zh_CN.UTF-8", "配置 Operad Bot", "Chinese"],
+    ["zh_CN.UTF-8", "设置 Operad Bot", "Chinese"],
   ] as const) {
     test(`on a ${language} computer the chat is titled ${title} and the agent is told the language`, async () => {
       await inLocale(locale, async () => {
@@ -342,6 +342,19 @@ describe("Setup Operad Bot in the first chat (ADR 0030 D18)", () => {
       });
     });
   }
+
+  test("a chat opened with the guide's older Chinese title keeps it and is the one the guide opens", async () => {
+    const w = await world();
+    const opened = await w.open({ title: "配置 Operad Bot" });
+    await w.settle();
+    await w.guide().poll();
+    const chats = await w.chats();
+    expect(chats.map((chat) => chat.id)).toEqual([opened]);
+    expect(chats.map((chat) => chat.data.title)).toEqual(["配置 Operad Bot"]);
+    expect(readChat(w.store, opened).messages.map((message) => message.hidden)).toContain(true);
+    await answerForm(w, SKIPPED);
+    await w.close();
+  });
 
   test("a computer that names no language is not called English", async () => {
     await withoutLocale(async () => {
