@@ -1,6 +1,6 @@
 {
   "name": "@operad-io/terminal",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "terminals in any folder that keep running when you close their window",
   "type": "module",
   "exports": {
