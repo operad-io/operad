@@ -7,6 +7,14 @@ the same version.
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-06
+
+operad itself is unchanged from 0.6.1; the change is in the desktop app, which
+updates itself from now on: it checks for a new version when it starts and every
+six hours, downloads it in the background and asks before it restarts, and
+Settings > About shows the version and Check for updates. A person on 0.6.1 or
+older downloads the app once more.
+
 ## [0.6.1] - 2026-12-02
 
 The release makes a task you cancel leave Pending at once, also when an operad
@@ -598,7 +606,8 @@ The first public release. Install it with `bun add -g @operad-io/cli`; it needs
   `operad http token rotate` replaces it. The app itself is not in this
   repository.
 
-[Unreleased]: https://github.com/operad-io/operad/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/operad-io/operad/compare/v0.6.2...HEAD
+[0.6.2]: https://github.com/operad-io/operad/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/operad-io/operad/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/operad-io/operad/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/operad-io/operad/compare/v0.5.0...v0.5.1
