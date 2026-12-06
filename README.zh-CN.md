@@ -15,7 +15,7 @@
 <a href="https://x.com/zyinghai"><img alt="X: @zyinghai" src="https://img.shields.io/badge/%40zyinghai-000000?logo=x&logoColor=white"></a>
 </p>
 
-<p align="center"><a href="https://github.com/operad-io/operad/releases/download/v0.6.1/operad-0.6.1-arm64.dmg"><b>下载 macOS 版</b></a>（Apple 芯片） · <a href="#安装">安装命令行</a></p>
+<p align="center"><a href="https://github.com/operad-io/operad/releases/download/v0.6.2/operad-0.6.2-arm64.dmg"><b>下载 macOS 版</b></a>（Apple 芯片） · <a href="#安装">安装命令行</a></p>
 
 <p align="center"><img alt="operad 桌面应用：一个计划、它的任务和各自的状态" src="docs/assets/desktop-plan.png" width="820"></p>
 
@@ -56,6 +56,8 @@ operad
 聊天和添加文件夹都不需要 `git`，也不需要 remote；只有创建任务时才需要 git，届时 operad 会提议[在这里配置 git](docs/user/chats-and-bots.md#set-up-git-here)。不用先装 agent：`PATH` 里没有 `claude` 也没有 `pi` 时，operad 第一次运行会装一份自己的 pi，这需要联网一次。
 
 agent 需要一个模型。还没登录模型时，`operad doctor` 和 `operad pending` 会指出来，并给出下一条要敲的命令：`operad bot:login default` 填 API key；ChatGPT 套餐用 pi 自己的 `pi auth login openai-codex` 登录。
+
+macOS 版 app 只需下载一次，之后 app 会自己更新：新版本在后台下载，重启前会先问你。
 
 ## 快速上手
 

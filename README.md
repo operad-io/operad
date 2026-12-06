@@ -15,7 +15,7 @@ A desktop app and an open kernel that run agents through verified flows: plan, w
 <a href="https://x.com/zyinghai"><img alt="X: @zyinghai" src="https://img.shields.io/badge/%40zyinghai-000000?logo=x&logoColor=white"></a>
 </p>
 
-<p align="center"><a href="https://github.com/operad-io/operad/releases/download/v0.6.1/operad-0.6.1-arm64.dmg"><b>Download for macOS</b></a> (Apple Silicon) · <a href="#install">Install the CLI</a></p>
+<p align="center"><a href="https://github.com/operad-io/operad/releases/download/v0.6.2/operad-0.6.2-arm64.dmg"><b>Download for macOS</b></a> (Apple Silicon) · <a href="#install">Install the CLI</a></p>
 
 <p align="center"><img alt="The operad desktop app: one plan, its tasks and their states" src="docs/assets/desktop-plan.png" width="820"></p>
 
@@ -61,6 +61,8 @@ A folder needs no git and no remote to be added and chatted with; git is needed 
 The agent needs a model. When it is not signed in to one, `operad doctor` and `operad pending` say so and name the command to type next: `operad bot:login default` takes an API key, and a ChatGPT plan logs in with pi's own `pi auth login openai-codex`. For a signed-out `claude`, the item names `claude auth login` and offers `bot:done`, which asks claude again once you have signed in.
 
 A new home turns every shipped plugin on, except `claude` when `claude` is not on your `PATH`: it needs a download, so you turn it on with `operad plugin enable claude`. A plugin you have not set up stays quiet.
+
+The macOS app, once you download it, updates itself: a new version downloads in the background and the app asks before it restarts.
 
 ## Quickstart
 
