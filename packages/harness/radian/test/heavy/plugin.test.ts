@@ -392,6 +392,74 @@ describe("radian/agent over ACP", () => {
     expect(recordOf(env).decisions).toEqual(["allow_once"]);
   });
 
+  test("allow_always writes the exact call to the user access file", async () => {
+    const env = await setup("permission");
+    const result = await runAgent(env, { prompt: "hello", cwd: env.root }, {
+      access: { askCommands: ["make test"] },
+      asker: {
+        ask: () => Promise.resolve({ kind: "answered", answer: { choice: "allow_always" } }),
+      },
+    });
+    expect(result.result).toBe("done");
+    const entries = JSON.parse(readFileSync(join(env.root, "access-user.json"), "utf8")) as unknown[];
+    expect(entries).toEqual([{ kind: "command", value: "make test", cwd: env.root }]);
+  });
+
+  test("an MCP tool whose title has no command or path is judged by its server and tool", async () => {
+    const env = await setup("mcp");
+    const asked: Record<string, unknown>[] = [];
+    const result = await runAgent(env, { prompt: "hello", cwd: env.root }, {
+      access: { allowMcp: [] },
+      asker: {
+        ask: (request) => {
+          asked.push(request as unknown as Record<string, unknown>);
+          return Promise.resolve({ kind: "answered", answer: { choice: "allow_once" } });
+        },
+      },
+    });
+    expect(result.result).toBe("done");
+    expect(asked).toHaveLength(1);
+    expect(String(asked[0]?.["prompt"])).toContain("mcp notes.echo");
+    expect(recordOf(env).decisions).toEqual(["allow_once"]);
+  });
+
+  test("a background MCP call with no command or path asks before it runs", async () => {
+    const env = await setup("mcp");
+    const asked: Record<string, unknown>[] = [];
+    const result = await runAgent(env, { prompt: "hello", cwd: env.root }, {
+      access: { allowMcp: [] },
+      trigger: { source: "cron", type: "tick", key: "t", hops: 0 },
+      asker: {
+        ask: (request) => {
+          asked.push(request as unknown as Record<string, unknown>);
+          return Promise.resolve({ kind: "answered", answer: { choice: "reject_once" } });
+        },
+      },
+    });
+    expect(result.result).toBe("done");
+    expect(asked).toHaveLength(1);
+    expect(String(asked[0]?.["prompt"])).toContain("Call mcp notes.echo?");
+    expect(recordOf(env).decisions).toEqual(["reject_once"]);
+  });
+
+  test("a permission request for a tool radian does not name is refused, not allowed", async () => {
+    const env = await setup("unknown-tool");
+    let asked = 0;
+    const result = await runAgent(env, { prompt: "hello", cwd: env.root }, {
+      asker: {
+        ask: () => {
+          asked += 1;
+          return Promise.resolve({ kind: "answered", answer: { choice: "allow_once" } });
+        },
+      },
+    });
+    expect(result.result).toBe("done");
+    expect(asked).toBe(0);
+    expect(recordOf(env).decisions).toEqual(["reject_once"]);
+    const log = await Bun.file(String(dataOf(result).log)).text();
+    expect(log).toContain("not one the access profile can judge");
+  });
+
   test("a one-time grant lets its exact call run and is used up before the call", async () => {
     const env = await setup("permission");
     let asked = 0;

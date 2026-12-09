@@ -1,8 +1,7 @@
 /**
  * Radian's tool calls as the calls the shared access profile judges: its own
  * tool names, a patch's every path, operad's tools, and a user's MCP tools.
- * `radianRefusal` is the old one-shot answer; the ACP step reads the verdict so
- * it can tell a deny from an ask.
+ * The ACP step reads the verdict so it can tell a deny from an ask.
  */
 
 import { match, MCP_TOOL, type AccessProfile, type ToolCall, type Verdict } from "@operad-io/access-match";
@@ -35,6 +34,12 @@ export const READ_ONLY_ADVICE = "Do not retry it; tell the person what you want 
 /** The tools that only read, in a read-only directory (radian's names). */
 const READ_ONLY_TOOLS = new Set(["read", "glob", "grep", "list", "memory_search", "ask_user", "skill", "job"]);
 
+/** Radian's own tools that run no workspace command and write no file. */
+const SAFE_TOOLS = new Set(["ask_user", "skill", "subagent", "goal", "job", "memory_search"]);
+
+/** The tool names the shared matcher knows, after radian's names were mapped. */
+const MATCHED_TOOLS = new Set(["bash", "read", "write", "edit", "grep", "find", "ls", MCP_TOOL]);
+
 /** The server id of operad's own tools: its tools are `operad__<tool>`. */
 const OPERAD_TOOL_PREFIX = "operad__";
 
@@ -53,15 +58,6 @@ function patchPaths(args: Record<string, unknown>): readonly string[] {
     }
   }
   return paths;
-}
-
-function describe(profile: AccessProfile, verdict: { readonly rule?: string | undefined; readonly ask?: true | undefined }): string {
-  if (verdict.rule === "readOnly" || (verdict.ask === true && profile.readOnly === true)) {
-    return `is refused: this chat is read-only here. ${READ_ONLY_ADVICE}`;
-  }
-  return verdict.rule === undefined
-    ? "is refused by the access profile"
-    : `is refused by the access profile (rule: ${verdict.rule.replace(/\s+/g, " ").slice(0, 120)})`;
 }
 
 const DENIED = (reason: string, rule?: string): Verdict => ({
@@ -99,6 +95,7 @@ export function radianVerdict(
       ),
     };
   }
+  if (SAFE_TOOLS.has(lower)) return { call, verdict: { allow: true } };
   if (lower === "patch") {
     const paths = patchPaths(record);
     if (paths.length === 0) {
@@ -119,18 +116,14 @@ export function radianVerdict(
     const mcpCall: ToolCall = { tool: MCP_TOOL, input: { server, tool }, cwd };
     return { call: mcpCall, verdict: match(profile, mcpCall) };
   }
+  if (!MATCHED_TOOLS.has(call.tool)) {
+    return {
+      call,
+      verdict: DENIED(
+        `is refused: radian's tool "${toolName}" is not one the access profile can judge`,
+        "unknown tool",
+      ),
+    };
+  }
   return { call, verdict: match(profile, call) };
 }
-
-/**
- * Why the access profile refuses a radian tool call, or undefined when it lets
- * it run. A call that would ask is refused too, which is what the old hook did.
- */
-export function radianRefusal(profile: AccessProfile, toolName: string, args: unknown, cwd: string): string | undefined {
-  const { verdict } = radianVerdict(profile, toolName, args, cwd);
-  if (verdict.allow) return undefined;
-  if (verdict.ask === true) return describe(profile, verdict);
-  return describe(profile, verdict);
-}
-
-export { describe };

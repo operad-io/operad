@@ -161,3 +161,7 @@ the row fields.
 | T-0961-M11 | packages/harness/radian/src/index.ts | the step ignored a one-time grant, so the matching call asked a person again | `radian/agent over ACP > a one-time grant lets its exact call run and is used up before the call` |
 | T-0961-M12 | packages/harness/radian/src/index.ts | the check accepted a radian below the version floor | `radian check > reports a radian older than the floor as not set up` |
 | T-0961-M13 | packages/harness/radian/src/index.ts | the plugin stopped declaring the access levels radian can carry | `the capabilities radian declares > every access level, no mid-run message` |
+| T-0961-M14 | packages/harness/radian/src/index.ts | a bare title lost its tool name and fell back to `tool`, so an MCP call with no command or path was allowed instead of judged | `radian/agent over ACP > an MCP tool whose title has no command or path is judged by its server and tool` |
+| T-0961-M15 | packages/harness/radian/src/index.ts | the asker was given no access-user layer, so `allow_always` wrote nothing | `radian/agent over ACP > allow_always writes the exact call to the user access file` |
+| T-0961-M16 | packages/harness/radian/src/index.ts | `_meta.radian.error` was ignored, so a refused turn was not a model error | `radian/agent over ACP > a stopped turn with a model error is a failed model_error` |
+| T-0961-M17 | packages/harness/radian/src/refusal.ts | an unknown tool name fell through to the matcher's ALLOW | `radian/agent over ACP > a permission request for a tool radian does not name is refused, not allowed` |

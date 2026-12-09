@@ -91,8 +91,6 @@ import {
 } from "@operad-io/harness-process";
 import { mapRadianCall, radianVerdict } from "./refusal.ts";
 
-export { radianRefusal } from "./refusal.ts";
-
 /** How long an agent may run before the step stops it. */
 export const DEFAULT_WALL_TIME_SECS = 300;
 
@@ -348,12 +346,24 @@ function stageFailure(end: Extract<AcpEnd, { kind: "error" }>, resumeSession: st
   return { reason: "protocol", message: `radian failed while answering: ${message}` };
 }
 
-/** The name of the tool a permission request is about, from its title or kind. */
-function toolNameOf(request: AcpPermissionRequest): string {
+/**
+ * The name of the tool a permission request is about. radian titles an
+ * argument as `<name>: <argument>` and a tool without a main argument by its
+ * bare name (`server__tool` for most MCP tools). A title with no name prefix is
+ * the name; a request that names no tool is undefined, never a made-up name.
+ */
+function toolNameOf(request: AcpPermissionRequest): string | undefined {
   const title = request.toolCall["title"];
   if (typeof title === "string") {
-    const found = /^([A-Za-z][\w.-]*):\s/.exec(title);
-    if (found?.[1] !== undefined) return found[1];
+    const trimmed = title.trim();
+    if (trimmed.length > 0) {
+      const colon = trimmed.indexOf(": ");
+      if (colon > 0) {
+        const prefix = trimmed.slice(0, colon).trim();
+        if (prefix.length > 0) return prefix;
+      }
+      return trimmed;
+    }
   }
   switch (request.toolCall["kind"]) {
     case "execute":
@@ -364,7 +374,7 @@ function toolNameOf(request: AcpPermissionRequest): string {
     case "search":
       return "read";
     default:
-      return "tool";
+      return undefined;
   }
 }
 
@@ -626,7 +636,6 @@ export function createRadianHarnessPlugin(settings: RadianHarnessSettings = {}) 
           const open = new Map<string, { readonly at: number; readonly name: string; denied: boolean }>();
           let context: { used: number; window?: number } | undefined;
 
-          const logToolName = (request: AcpPermissionRequest): string => toolNameOf(request);
           const log = {
             update(update: Readonly<Record<string, unknown>>): void {
               const kind = update["sessionUpdate"];
@@ -642,11 +651,8 @@ export function createRadianHarnessPlugin(settings: RadianHarnessSettings = {}) 
               }
               if (kind === "tool_call") {
                 const id = typeof update["toolCallId"] === "string" ? update["toolCallId"] : "";
-                const name = logToolName({
-                  sessionId: "",
-                  toolCall: update,
-                  options: [],
-                });
+                const name =
+                  toolNameOf({ sessionId: "", toolCall: update, options: [] }) ?? "tool";
                 const raw = update["rawInput"];
                 const mapped = mapRadianCall(name, isRecord(raw) ? raw : {});
                 const summary = summarizeCall(profile, mapped.mapped, mapped.input, cwd, {
@@ -783,13 +789,19 @@ export function createRadianHarnessPlugin(settings: RadianHarnessSettings = {}) 
 
           const answerPermission = async (request: AcpPermissionRequest): Promise<string | boolean> => {
             if (isQuestion(request)) return await answerQuestion(request);
-            const name = logToolName(request);
+            const name = toolNameOf(request);
+            const id = String(request.toolCall["toolCallId"] ?? "");
+            if (name === undefined) {
+              const begun = open.get(id);
+              if (begun !== undefined) begun.denied = true;
+              log.blocked("tool", "radian sent a permission request without a tool name, so the access profile cannot judge it");
+              return false;
+            }
             const raw = request.toolCall["rawInput"];
             const live = liveAccess(profile);
             const { call, verdict } = radianVerdict(live, name, raw, cwd);
             if (verdict.allow) return true;
             if (verdict.ask !== true) {
-              const id = String(request.toolCall["toolCallId"] ?? "");
               const begun = open.get(id);
               if (begun !== undefined) begun.denied = true;
               log.blocked(name, verdict.reason);
@@ -810,7 +822,6 @@ export function createRadianHarnessPlugin(settings: RadianHarnessSettings = {}) 
             }
             const shown =
               summarizeCall(live, call.tool, call.input, cwd, { secrets, forQuestion: true }) ?? verdict.value;
-            const id = String(request.toolCall["toolCallId"] ?? "");
             if (secrets.some((secret) => secret.length > 0 && (verdict.value.includes(secret) || shown.includes(secret)))) {
               const begun = open.get(id);
               if (begun !== undefined) begun.denied = true;

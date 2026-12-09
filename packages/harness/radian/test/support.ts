@@ -310,6 +310,36 @@ async function prompted(id, params) {
     finish(id, "end_turn");
     return;
   }
+  if (mode === "mcp" || mode === "unknown-tool") {
+    const toolCall = mode === "mcp"
+      ? {
+          toolCallId: "mcp-1",
+          title: "notes__echo",
+          kind: "other",
+          status: "pending",
+          locations: [],
+          rawInput: { text: "hello" },
+        }
+      : {
+          toolCallId: "unknown-1",
+          title: "mystery",
+          kind: "other",
+          status: "pending",
+          locations: [],
+          rawInput: {},
+        };
+    update(promptSession, { sessionUpdate: "tool_call", ...toolCall, status: "in_progress" });
+    const options = [
+      { optionId: "allow_once", name: "Allow once", kind: "allow_once" },
+      { optionId: "allow_always", name: "Allow for this session", kind: "allow_always" },
+      { optionId: "reject_once", name: "Reject", kind: "reject_once" },
+    ];
+    const response = await permission(toolCall, options);
+    record.decisions.push(optionSelected(response) ?? null);
+    save();
+    finish(id, "end_turn");
+    return;
+  }
   if (mode === "tool-detail") {
     update(promptSession, {
       sessionUpdate: "tool_call",
