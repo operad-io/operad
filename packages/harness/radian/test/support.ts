@@ -315,7 +315,7 @@ async function prompted(id, params) {
     finish(id, "end_turn");
     return;
   }
-  if (mode === "mcp" || mode === "unknown-tool") {
+  if (mode === "mcp" || mode === "unknown-tool" || mode === "unknown-tool-path") {
     const toolCall = mode === "mcp"
       ? {
           toolCallId: "mcp-1",
@@ -325,14 +325,23 @@ async function prompted(id, params) {
           locations: [],
           rawInput: { text: "hello" },
         }
-      : {
-          toolCallId: "unknown-1",
-          title: "mystery",
-          kind: "other",
-          status: "pending",
-          locations: [],
-          rawInput: {},
-        };
+      : mode === "unknown-tool-path"
+        ? {
+            toolCallId: "unknown-path-1",
+            title: "mystery",
+            kind: "other",
+            status: "pending",
+            locations: [],
+            rawInput: { path: "notes.txt" },
+          }
+        : {
+            toolCallId: "unknown-1",
+            title: "mystery",
+            kind: "other",
+            status: "pending",
+            locations: [],
+            rawInput: {},
+          };
     update(promptSession, { sessionUpdate: "tool_call", ...toolCall, status: "in_progress" });
     const options = [
       { optionId: "allow_once", name: "Allow once", kind: "allow_once" },

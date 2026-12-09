@@ -20,6 +20,12 @@ delegation and continuation stay operad's (ADR 0022 D3 and D5). A radian that
 refuses `--tools core` is older than the floor (`0.5.1`); the step fails as
 `not_set_up` and never falls back to another tool set.
 
+## One process per run
+
+Every run starts its own `radian acp` process and ends it when the run ends. A
+chat reply does not keep the process for the next reply: the next reply starts
+a new `radian acp` and continues the conversation with `session/load`.
+
 ## Asking, resuming and cancelling
 
 The step is `resumable: true`: its params may carry `resumeSession`, which is

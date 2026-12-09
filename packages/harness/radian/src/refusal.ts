@@ -22,9 +22,6 @@ export function mapRadianCall(
     const where = typeof args.path === "string" && args.path.length > 0 ? args.path : args.pattern;
     input = typeof where === "string" ? { ...args, path: where } : args;
   } else if (lower === "list") mapped = "ls";
-  else if (!["bash", "read", "write", "edit", "grep", "find", "ls"].includes(lower) && typeof args.path === "string") {
-    mapped = "read";
-  }
   return { mapped, input };
 }
 

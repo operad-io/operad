@@ -515,6 +515,24 @@ describe("radian/agent over ACP", () => {
     expect(log).toContain("not one the access profile can judge");
   });
 
+  test("an unknown tool that names a path is refused, not judged as a read", async () => {
+    const env = await setup("unknown-tool-path");
+    let asked = 0;
+    const result = await runAgent(env, { prompt: "hello", cwd: env.root }, {
+      asker: {
+        ask: () => {
+          asked += 1;
+          return Promise.resolve({ kind: "answered", answer: { choice: "allow_once" } });
+        },
+      },
+    });
+    expect(result.result).toBe("done");
+    expect(asked).toBe(0);
+    expect(recordOf(env).decisions).toEqual(["reject_once"]);
+    const log = await Bun.file(String(dataOf(result).log)).text();
+    expect(log).toContain("not one the access profile can judge");
+  });
+
   test("a one-time grant lets its exact call run and is used up before the call", async () => {
     const env = await setup("permission");
     let asked = 0;
