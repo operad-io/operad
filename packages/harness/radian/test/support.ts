@@ -143,6 +143,7 @@ const record = {
   decisions: [],
   methods: [],
   prompt: null,
+  steers: [],
   cancelled: false,
 };
 function save() {
@@ -213,12 +214,16 @@ function optionSelected(response) {
   return outcome?.outcome === "selected" ? outcome.optionId : undefined;
 }
 
+function promptText(prompt) {
+  return Array.isArray(prompt)
+    ? prompt.map((block) => (block && block.type === "text" ? block.text : "")).join("")
+    : "";
+}
+
 async function prompted(id, params) {
   activePrompt = id;
   promptSession = params.sessionId;
-  record.prompt = Array.isArray(params.prompt)
-    ? params.prompt.map((block) => (block && block.type === "text" ? block.text : "")).join("")
-    : "";
+  record.prompt = promptText(params.prompt);
   save();
   if (mode === "stall" || mode === "wall") {
     if (marker) writeFileSync(marker, String(process.pid));
@@ -389,7 +394,10 @@ lines.on("line", (line) => {
     case "initialize":
       result(message.id, {
         protocolVersion: 1,
-        agentCapabilities: { loadSession: true },
+        agentCapabilities: {
+          loadSession: true,
+          ...(process.env.FAKE_RADIAN_NO_STEER === "1" ? {} : { _meta: { radian: { steer: true } } }),
+        },
         authMethods: [],
         agentInfo: { name: "radian", version: "0.5.1" },
       });
@@ -407,6 +415,18 @@ lines.on("line", (line) => {
     case "session/set_config_option":
       result(message.id, {});
       break;
+    case "_radian/steer": {
+      const session = message.params?.sessionId;
+      const text = promptText(message.params?.prompt);
+      const taken =
+        session === promptSession &&
+        activePrompt !== null &&
+        process.env.FAKE_RADIAN_STEER_TAKEN !== "false";
+      record.steers.push({ sessionId: session, text });
+      save();
+      result(message.id, { taken });
+      break;
+    }
     case "session/prompt":
       void prompted(message.id, message.params);
       break;

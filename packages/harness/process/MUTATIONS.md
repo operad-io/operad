@@ -395,3 +395,9 @@ Fails in `packages/harness/codex/test/plugin.test.ts`.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0961-M10 | packages/harness/process/src/acp.ts | a string `onPermission` answer was ignored, so the client picked the first `allow_once` option | `radian/agent over ACP > an ask_user question becomes ctx.ask and the chosen option is the permission answer` (`packages/harness/radian/test/heavy/plugin.test.ts`) |
+
+## T-0962 — radian's `_radian/steer` answer
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0962-M2 | packages/harness/process/src/acp.ts | `_radian/steer`'s `taken` answer was ignored and every message was counted as taken | `radian/agent over ACP > a message radian did not take is not counted` (`packages/harness/radian/test/heavy/plugin.test.ts`) |

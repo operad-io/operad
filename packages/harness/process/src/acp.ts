@@ -159,6 +159,9 @@ export class AcpClient {
   private settle: (end: AcpEnd) => void = () => undefined;
   /** What each request in flight waits for, by id. */
   private readonly pending = new Map<number, AcpStage>();
+  /** The answer each `_radian/steer` request waits for, by id. */
+  private readonly steerWaiters = new Map<number, (taken: boolean) => void>();
+  private steers = false;
   private cancelling = false;
   private promptSent = false;
 
@@ -192,6 +195,11 @@ export class AcpClient {
     return this.phase === "done";
   }
 
+  /** Whether `initialize` advertised `_radian/steer`. */
+  get steerSupported(): boolean {
+    return this.steers;
+  }
+
   private request(method: string, params: Record<string, unknown>, stage: AcpStage): string {
     const id = this.nextId;
     this.nextId += 1;
@@ -206,7 +214,32 @@ export class AcpClient {
   private end(end: AcpEnd): void {
     if (this.phase === "done") return;
     this.phase = "done";
+    for (const resolve of this.steerWaiters.values()) resolve(false);
+    this.steerWaiters.clear();
     this.settle(end);
+  }
+
+  /**
+   * Hands one text message to the running turn with `_radian/steer`. The
+   * answer is whether radian took it: false when no turn runs, when the run
+   * has ended, or when radian refuses the request.
+   */
+  steer(text: string): Promise<boolean> {
+    const session = this.session;
+    if (session === null || this.finished) return Promise.resolve(false);
+    const id = this.nextId;
+    this.nextId += 1;
+    return new Promise<boolean>((resolve) => {
+      this.steerWaiters.set(id, resolve);
+      this.send(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id,
+          method: "_radian/steer",
+          params: { sessionId: session, prompt: [{ type: "text", text }] },
+        }),
+      );
+    });
   }
 
   private fail(stage: AcpStage, error: AcpError): void {
@@ -297,6 +330,12 @@ export class AcpClient {
   }
 
   private handleResponse(id: number, message: Record<string, unknown>): void {
+    const steer = this.steerWaiters.get(id);
+    if (steer !== undefined) {
+      this.steerWaiters.delete(id);
+      steer(isRecord(message.result) && message.result["taken"] === true);
+      return;
+    }
     const stage = this.pending.get(id);
     if (stage === undefined) return;
     this.pending.delete(id);
@@ -308,6 +347,9 @@ export class AcpClient {
     switch (stage) {
       case "initialize": {
         const capabilities = isRecord(result.agentCapabilities) ? result.agentCapabilities : {};
+        const meta = isRecord(capabilities._meta) ? capabilities._meta : {};
+        const radian = isRecord(meta.radian) ? meta.radian : {};
+        this.steers = radian["steer"] === true;
         const resume = this.options.resumeSession;
         if (resume !== undefined) {
           if (capabilities.loadSession !== true) {

@@ -45,6 +45,18 @@ Cancel sends `session/cancel`; a radian that does not answer within ten
 seconds is ended. A run that times out on a question ends `waiting`, and the
 late answer returns through `resumeSession` and `askAnswer`.
 
+## A message during a run
+
+When `initialize` advertises `agentCapabilities._meta.radian.steer: true`, the
+step listens to its inbox once the session is open. Each message becomes one
+`_radian/steer` request with the session id and a text content block, and the
+listener answers with radian's own `taken` value: `true` only when radian took
+the message into the running turn, so a message radian did not take waits for
+the next run. A message that arrives while a permission request is open is
+handed over after that request is answered, as radian's own protocol defines. A
+radian that does not advertise the request gets no listener, so its chat keeps
+the message for the next run as before.
+
 ## Settings
 
 The `radian` section of `config.json`.
@@ -103,6 +115,7 @@ field; the stream's `tool_call_update` is where it appears.
 ## Capabilities
 
 The plugin declares that radian loads no skills itself (so the step lists
-them in the prompt, ADR 0022 D9), takes no message mid-run, and carries every
-access level (`plan`, `ask`, `edits`, `full`). It lists no models and no
-effort levels: radian cannot honour a chat's choice of either.
+them in the prompt, ADR 0022 D9), takes a message mid-run when the radian it
+starts advertises `_radian/steer`, and carries every access level (`plan`,
+`ask`, `edits`, `full`). It lists no models and no effort levels: radian cannot
+honour a chat's choice of either.

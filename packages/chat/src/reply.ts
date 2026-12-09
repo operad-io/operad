@@ -1565,7 +1565,7 @@ function replyInbox(
   loadsSkills: boolean,
   tellsStartedIn: boolean,
 ): ReplyInbox {
-  let listener: ((text: string) => boolean | void) | undefined;
+  let listener: ((text: string) => boolean | void | Promise<boolean | void>) | undefined;
   const waiting: string[] = [];
   const handed: string[] = [];
   let open = true;
@@ -1583,7 +1583,11 @@ function replyInbox(
       const folder = tellsStartedIn ? message.startedIn : undefined;
       // A typed skill command keeps its arguments: no folder line after it.
       const skillCommand = loadsSkills && /^\s*\//.test(message.text);
-      if (listener(folder === undefined || skillCommand ? text : `${text}\n\n${startedInLine(folder)}`) === false) return "left";
+      if (
+        (await listener(folder === undefined || skillCommand ? text : `${text}\n\n${startedInLine(folder)}`)) === false
+      ) {
+        return "left";
+      }
       await takeLocked(ctx.store, ctx.facts, chat, runId, [id], "step:chat/reply", read);
       return "taken";
     });

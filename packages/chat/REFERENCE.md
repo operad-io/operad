@@ -269,7 +269,8 @@ a third time. The flow's `maxVisits`
 step `waiting`; the answer comes back with the session.
 
 When the chat's agent declares `capabilities.takesMessagesMidRun` (`claude`,
-`pi`, `codex`), the step passes it an inbox. A message that arrives while the
+`pi`, `codex`, and `radian` when the radian it starts advertises `_radian/steer`),
+the step passes it an inbox. A message that arrives while the
 reply is being written is handed to the agent at once, after the tool calls
 already running, and the reply's `replyTo` names it, so that reply answers it and
 no next round does. A message with an attachment waits for the next round, where
@@ -278,9 +279,9 @@ text only. A message the attempt took is recorded as answered even when the
 attempt ends waiting, fails or is stopped; a harness answers false when it can
 no longer take a message, so one the run ended before queuing waits. A message
 that arrives after the harness has returned stays unanswered and the next round
-answers it. An agent without the capability (`radian`, which operad does not ship) gets no inbox and keeps
-the next-round behaviour. A command is never
-a message fact, so it is never handed to the agent.
+answers it. An agent without the capability gets no inbox and keeps the
+next-round behaviour. A command is never a message fact, so it is never handed
+to the agent.
 
 The agent gets `operadTools: { home }`, so it calls operad through MCP tools and
 never through a shell.

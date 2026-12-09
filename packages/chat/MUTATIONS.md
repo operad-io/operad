@@ -918,3 +918,9 @@ The rows above reused ids that other packages hold for T-0790 (T-0790-M1, T-0790
 | T-0952-M2 | packages/chat/src/reply.ts | the folder line followed a typed skill command, or a mid-run command carried it | `a typed skill command keeps its text last in the prompt and whole in a mid-run message` (`packages/bot/test/started-in.test.ts`) |
 
 The blank lines above are part of this file at the check base; rows are append-only, so they stay.
+
+## T-0962 — an inbox listener that answers after waiting
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0962-M4 | packages/chat/src/reply.ts | the chat did not await an inbox listener's answer, so a message the listener left was counted as taken | `a message that arrives while a chat reply is being written > a listener that answers after waiting is awaited before a message is counted` (`packages/chat/test/mid-run.test.ts`) |
