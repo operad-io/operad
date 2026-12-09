@@ -10,6 +10,10 @@ This package is part of [operad](https://github.com/operad-io/operad). Most peop
 
 The plugin's `signedIn` answer, which `GET /v1/plugins` carries for clients, reports whether radian's credentials file (`$RADIAN_HOME/credentials/auth.json`, or the file under the user's home directory) holds a credential. Only the presence of a credential is read; no key or token is read into operad, kept or returned. A missing file is `false`; a file that cannot be read or parsed is absent.
 
+## During a run
+
+When the radian it starts advertises `agentCapabilities._meta.radian.steer` in `initialize`, the step hands a message that arrives during the run to radian with `_radian/steer`. The message is counted as taken only when radian answers `taken: true`; any other answer leaves it for the next run. A radian that does not advertise the request gets no inbox.
+
 ## Documentation
 
 - User guide: [docs/user/dev.md](https://github.com/operad-io/operad/blob/main/docs/user/dev.md)

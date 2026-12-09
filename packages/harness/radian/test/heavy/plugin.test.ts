@@ -154,10 +154,65 @@ function recordOf(env: TestEnv): {
   readonly requests: readonly Record<string, unknown>[];
   readonly decisions: readonly (string | null)[];
   readonly methods: readonly string[];
+  readonly steers: readonly { readonly sessionId: string; readonly text: string }[];
   readonly loadedSession?: string;
   readonly cancelled: boolean;
 } {
   return JSON.parse(readFileSync(env.record, "utf8")) as never;
+}
+
+interface QueuedInbox {
+  readonly inbox: {
+    listen(handler: (text: string) => boolean | void | Promise<boolean | void>): () => void;
+    begin(): void;
+  };
+  send(text: string): void;
+  readonly kept: readonly string[];
+  readonly taken: readonly string[];
+}
+
+/**
+ * The inbox a chat gives a harness: it keeps a message until a listener takes
+ * it, and waits for an answer the listener gives after asking the agent.
+ */
+function queuedInbox(): QueuedInbox {
+  let listener: ((text: string) => boolean | void | Promise<boolean | void>) | undefined;
+  const kept: string[] = [];
+  const taken: string[] = [];
+  const take = (text: string): void => {
+    if (listener === undefined) {
+      kept.push(text);
+      return;
+    }
+    void Promise.resolve(listener(text))
+      .then((answer) => {
+        if (answer === false) kept.push(text);
+        else taken.push(text);
+      })
+      .catch(() => {
+        kept.push(text);
+      });
+  };
+  return {
+    inbox: {
+      listen(handler) {
+        listener = handler;
+        for (const text of kept.splice(0)) take(text);
+        return () => {
+          if (listener === handler) listener = undefined;
+        };
+      },
+      begin() {
+        // The tests send after the run has begun.
+      },
+    },
+    send(text) {
+      if (listener === undefined) kept.push(text);
+      else take(text);
+    },
+    kept,
+    taken,
+  };
 }
 
 describe("radian/agent over ACP", () => {
@@ -531,6 +586,54 @@ describe("radian/agent over ACP", () => {
     expect(alive(pids.pid)).toBe(false);
   });
 
+  test("a message during a run is steered and counted as taken", async () => {
+    const env = await setup("gated");
+    const inbox = queuedInbox();
+    const running = runAgent(env, { prompt: "hello", cwd: env.root, inbox: inbox.inbox });
+    await waitForFile(env.marker);
+    inbox.send("change direction");
+    await waitUntil(() => inbox.taken.length === 1);
+    writeFileSync(env.release, "go");
+    const result = await running;
+    expect(result.result).toBe("done");
+    expect(inbox.taken).toEqual(["change direction"]);
+    expect(inbox.kept).toEqual([]);
+    expect(recordOf(env).methods).toContain("_radian/steer");
+    expect(recordOf(env).steers).toEqual([{ sessionId: "fake-session", text: "change direction" }]);
+  });
+
+  test("a message radian did not take is not counted", async () => {
+    const env = await setup("gated", {}, undefined, { FAKE_RADIAN_STEER_TAKEN: "false" });
+    const inbox = queuedInbox();
+    const running = runAgent(env, { prompt: "hello", cwd: env.root, inbox: inbox.inbox });
+    await waitForFile(env.marker);
+    inbox.send("leave me for the next run");
+    await waitUntil(() => inbox.kept.length === 1);
+    expect(inbox.taken).toEqual([]);
+    writeFileSync(env.release, "go");
+    const result = await running;
+    expect(result.result).toBe("done");
+    expect(recordOf(env).methods).toContain("_radian/steer");
+    expect(recordOf(env).steers).toEqual([
+      { sessionId: "fake-session", text: "leave me for the next run" },
+    ]);
+  });
+
+  test("a radian without the steer capability gets no inbox", async () => {
+    const env = await setup("gated", {}, undefined, { FAKE_RADIAN_NO_STEER: "1" });
+    const inbox = queuedInbox();
+    const running = runAgent(env, { prompt: "hello", cwd: env.root, inbox: inbox.inbox });
+    await waitForFile(env.marker);
+    inbox.send("wait for the next round");
+    writeFileSync(env.release, "go");
+    const result = await running;
+    expect(result.result).toBe("done");
+    expect(inbox.taken).toEqual([]);
+    expect(inbox.kept).toEqual(["wait for the next round"]);
+    expect(recordOf(env).methods).not.toContain("_radian/steer");
+    expect(recordOf(env).steers).toEqual([]);
+  });
+
   test("a radian too old for --tools core is not set up, never started with another tool set", async () => {
     const env = await setup("too-old");
     const result = await runAgent(env, { prompt: "hello", cwd: env.root });
@@ -710,10 +813,12 @@ describe("radian:prompt", () => {
 });
 
 describe("the capabilities radian declares", () => {
-  test("every access level, no mid-run message", () => {
+  test("every access level and a mid-run message", () => {
     const plugin = createRadianHarnessPlugin();
-    expect(plugin.capabilities).toEqual({ accessLevels: ["plan", "ask", "edits", "full"] });
-    expect(plugin.capabilities).not.toHaveProperty("takesMessagesMidRun");
+    expect(plugin.capabilities).toEqual({
+      takesMessagesMidRun: true,
+      accessLevels: ["plan", "ask", "edits", "full"],
+    });
   });
 });
 

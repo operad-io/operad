@@ -10,7 +10,7 @@ afterAll(cleanupRoots);
 type Rig = Awaited<ReturnType<typeof rig>>;
 
 interface Inbox {
-  listen(handler: (text: string) => boolean | void): () => void;
+  listen(handler: (text: string) => boolean | void | Promise<boolean | void>): () => void;
 }
 
 function latch(): { readonly promise: Promise<void>; open(): void } {
@@ -273,6 +273,54 @@ describe("a message that arrives while a chat reply is being written", () => {
     release.open();
     expect((await round).result).toBe("more");
     expect(assistantReplyTo(r, chat)[0]).toHaveLength(1);
+
+    expect((await r.round(chat)).result).toBe("done");
+    expect(r.calls.map((call) => call.params.prompt)).toEqual(["first", "second"]);
+    expect(unanswered(allMessages(r.store, chat), chatFacts(r.store, chat))).toEqual([]);
+  });
+
+  test("a listener that answers after waiting is awaited before a message is counted", async () => {
+    let chat = "";
+    const ready = latch();
+    const listening = latch();
+    const release = latch();
+    const finish = latch();
+    const r = await rig(
+      async (_ctx, call) => {
+        if (r.calls.length === 1) {
+          const inbox = call.params.inbox as Inbox | undefined;
+          if (inbox === undefined) throw new Error("the harness was given no inbox");
+          inbox.listen(async () => {
+            listening.open();
+            await release.promise;
+            return false;
+          });
+          ready.open();
+          await finish.promise;
+          return reply("first answer");
+        }
+        return reply("second answer");
+      },
+      undefined,
+      "fake",
+      "fake",
+      [],
+      { takesMessagesMidRun: true },
+    );
+    chat = await r.chat();
+    await r.say(chat, "first");
+
+    const round = r.round(chat);
+    await ready.promise;
+    const saying = r.say(chat, "second");
+    await listening.promise;
+    release.open();
+    await saying;
+    finish.open();
+    const first = await round;
+    expect(first.result).toBe("more");
+    expect(assistantReplyTo(r, chat)[0]).toHaveLength(1);
+    expect(unanswered(allMessages(r.store, chat)).map((message) => message.text)).toEqual(["second"]);
 
     expect((await r.round(chat)).result).toBe("done");
     expect(r.calls.map((call) => call.params.prompt)).toEqual(["first", "second"]);

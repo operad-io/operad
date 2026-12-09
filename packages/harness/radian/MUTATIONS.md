@@ -165,3 +165,10 @@ the row fields.
 | T-0961-M15 | packages/harness/radian/src/index.ts | the asker was given no access-user layer, so `allow_always` wrote nothing | `radian/agent over ACP > allow_always writes the exact call to the user access file` |
 | T-0961-M16 | packages/harness/radian/src/index.ts | `_meta.radian.error` was ignored, so a refused turn was not a model error | `radian/agent over ACP > a stopped turn with a model error is a failed model_error` |
 | T-0961-M17 | packages/harness/radian/src/refusal.ts | an unknown tool name fell through to the matcher's ALLOW | `radian/agent over ACP > a permission request for a tool radian does not name is refused, not allowed` |
+
+## T-0962 — a message during a radian run
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0962-M1 | packages/harness/radian/src/index.ts | the inbox listener was never registered when radian advertised steer | `radian/agent over ACP > a message during a run is steered and counted as taken` (`packages/harness/radian/test/heavy/plugin.test.ts`) |
+| T-0962-M3 | packages/harness/radian/src/index.ts | the listener was registered without checking `agentCapabilities._meta.radian.steer` | `radian/agent over ACP > a radian without the steer capability gets no inbox` (`packages/harness/radian/test/heavy/plugin.test.ts`) |

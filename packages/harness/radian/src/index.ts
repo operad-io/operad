@@ -51,6 +51,7 @@ import {
   findCommand,
   flagValue,
   formAnswer,
+  inboxOf,
   isSkipped,
   JsonlLog,
   deliverLine,
@@ -484,7 +485,7 @@ export function createRadianHarnessPlugin(settings: RadianHarnessSettings = {}) 
     version: pkg.version,
     models: RADIAN_MODELS,
     efforts: RADIAN_EFFORTS,
-    capabilities: { accessLevels: ["plan", "ask", "edits", "full"] },
+    capabilities: { takesMessagesMidRun: true, accessLevels: ["plan", "ask", "edits", "full"] },
     signedIn: (_settings: Readonly<Record<string, unknown>>) => radianSignedIn(authPath),
     // A command the owner set is the check's to judge.
     agentMissing: (settings) =>
@@ -843,6 +844,9 @@ export function createRadianHarnessPlugin(settings: RadianHarnessSettings = {}) 
             return false;
           };
 
+          const inbox = inboxOf(params);
+          let stopInbox: (() => void) | undefined;
+          let inboxClosed = false;
           client = new AcpClient({
             cwd,
             prompt: [{ type: "text", text: promptWithNote }],
@@ -851,6 +855,16 @@ export function createRadianHarnessPlugin(settings: RadianHarnessSettings = {}) 
             clientVersion: pkg.version,
             onReady: (sessionId) => {
               write({ type: "session", sessionId, model });
+              // A radian that advertises `_radian/steer` takes a message during
+              // its turn. One that does not gets no listener, so the message
+              // waits for the next run.
+              const ready = client;
+              if (inbox === undefined || ready?.steerSupported !== true) return;
+              inbox.begin?.(wallTimeSecs * 1000);
+              stopInbox = inbox.listen((message) => {
+                if (inboxClosed || ready.finished) return false;
+                return ready.steer(message);
+              });
             },
             onUpdate: (update) => {
               log.update(update);
@@ -895,6 +909,8 @@ export function createRadianHarnessPlugin(settings: RadianHarnessSettings = {}) 
               client?.handleLine(line, reply);
             },
           });
+          inboxClosed = true;
+          stopInbox?.();
           ctx.signal.removeEventListener("abort", onAbort);
           if (graceTimer !== undefined) defaults.clock.clearTimeout(graceTimer);
 
