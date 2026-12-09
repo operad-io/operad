@@ -111,204 +111,319 @@ export async function waitForJson(path: string): Promise<unknown> {
   }
 }
 
-/** The fake radian, written as an executable on PATH for one test. */
+/** The fake `radian acp`, written as an executable on PATH for one test. */
 export const FAKE_RADIAN = String.raw`#!/usr/bin/env bun
 import { appendFileSync, existsSync, writeFileSync } from "node:fs";
+import { createInterface } from "node:readline";
 
 const argv = process.argv.slice(2);
 const mode = process.env.FAKE_RADIAN_MODE ?? "done";
 const recordPath = process.env.FAKE_RADIAN_RECORD;
 const marker = process.env.FAKE_RADIAN_MARKER;
 const calls = process.env.FAKE_RADIAN_CALLS;
+const release = process.env.FAKE_RADIAN_RELEASE;
 
 function after(name) {
   const index = argv.indexOf(name);
   return index >= 0 ? argv[index + 1] : undefined;
 }
 
-let prompt = after("-p") ?? "";
-if (prompt === "-") prompt = await Bun.stdin.text();
+if (argv.includes("--version")) {
+  console.log("radian " + (process.env.FAKE_RADIAN_VERSION ?? "0.5.1"));
+  process.exit(0);
+}
 
 if (calls) appendFileSync(calls, String(process.pid) + "\n");
-if (recordPath) {
-  writeFileSync(
-    recordPath,
-    JSON.stringify({
-      argv,
-      cwd: process.cwd(),
-      workspace: after("--workspace"),
-      prompt,
-      promptBytes: Buffer.byteLength(prompt, "utf8"),
-    }),
-  );
+
+const record = {
+  argv,
+  cwd: process.cwd(),
+  workspace: after("--workspace"),
+  requests: [],
+  decisions: [],
+  methods: [],
+  prompt: null,
+  cancelled: false,
+};
+function save() {
+  if (recordPath) writeFileSync(recordPath, JSON.stringify(record));
+}
+save();
+
+if (mode === "too-old" && argv.includes("--tools")) {
+  console.error("error: unexpected argument '--tools' found");
+  process.exit(2);
 }
 
-function result(extra = {}) {
-  return {
-    type: "Result",
-    session_id: process.env.FAKE_RADIAN_NEW_SESSION ? "fresh-session" : (after("--resume") ?? "fake-session"),
-    outcome: "completed",
-    exit_code: 0,
-    stop_reason: "completed",
-    turns: 1,
-    usage: { input: 11, output: 7 },
-    cost: { micros: 1234, incomplete: false, estimated: false },
-    run_turns: 1,
-    run_usage: { input: 11, output: 7 },
-    run_cost: null,
-    text: "fake final message",
+let nextId = 1;
+const pending = new Map();
+let promptSession = null;
+let activePrompt = null;
+let cancelResolve = null;
+
+function send(value) {
+  process.stdout.write(JSON.stringify(value) + "\n");
+}
+function result(id, value) {
+  send({ jsonrpc: "2.0", id, result: value });
+}
+function update(sessionId, value) {
+  send({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update: value } });
+}
+function cost() {
+  const kind = process.env.FAKE_RADIAN_COST ?? mode;
+  if (kind === "none" || kind === "no-cost") return null;
+  return { micros: kind === "incomplete" || kind === "estimated" ? 900 : 1234, incomplete: kind === "incomplete", estimated: kind === "estimated" };
+}
+function finish(id, stopReason, extra = {}) {
+  if (activePrompt === id) activePrompt = null;
+  const text = process.env.FAKE_RADIAN_TEXT ?? "fake final message";
+  const radian = {
+    cost: cost(),
+    text,
+    metrics: {
+      requests: 1,
+      compaction_requests: 0,
+      input_uncached: 11,
+      cache_read: 0,
+      cache_write: 0,
+      output: 7,
+      reasoning: null,
+      fee_micros: 1234,
+      fee_incomplete: false,
+      peak_context: 18,
+      context_window: 200000,
+      compactions: 0,
+      model_errors: 0,
+      retries: 0,
+    },
     ...extra,
   };
+  result(id, { stopReason, _meta: { radian } });
+}
+async function permission(toolCall, options) {
+  const id = nextId++;
+  record.requests.push({ method: "session/request_permission", id, toolCall, options });
+  save();
+  send({ jsonrpc: "2.0", id, method: "session/request_permission", params: { sessionId: promptSession, toolCall, options } });
+  return await new Promise((resolve) => pending.set(id, resolve));
+}
+function optionSelected(response) {
+  const outcome = response?.result?.outcome;
+  return outcome?.outcome === "selected" ? outcome.optionId : undefined;
 }
 
-function line(value) {
-  console.log(JSON.stringify(value));
-}
-
-const stderrText = process.env.FAKE_RADIAN_STDERR;
-if (stderrText) process.stderr.write(stderrText.endsWith("\n") ? stderrText : stderrText + "\n");
-
-if (mode === "tool-detail") {
-  line({ type: "journal", event: "ToolExecutionStarted", toolCallId: "t1", toolName: "Bash", input: { command: "token=supersecret make test" } });
-  line({ type: "journal", event: "ToolExecutionSettled", toolCallId: "t1", toolName: "Bash", isError: true, error: "boom\nSECRET OUTPUT" });
-  line(result());
-  process.exit(0);
-}
-
-if (mode === "timed") {
-  line({ type: "journal", event: "TurnStarted" });
-  line({ type: "ToolExecutionStarted", toolCallId: "t1", toolName: "Bash", input: { command: "ls" } });
-  line(result());
-  process.exit(0);
-}
-
-if (mode === "secret-line") {
-  line({ type: "journal", event: "Said", text: "the key is store-secret-9" });
-  line(result());
-  process.exit(0);
-}
-
-if (mode === "done") {
-  line({ type: "journal", event: "TurnStarted" });
-  line(result());
-  process.exit(0);
-}
-
-if (mode === "gated") {
-  if (marker) writeFileSync(marker, String(process.pid));
-  const release = process.env.FAKE_RADIAN_RELEASE;
-  if (release) {
-    while (!existsSync(release)) {
+async function prompted(id, params) {
+  activePrompt = id;
+  promptSession = params.sessionId;
+  record.prompt = Array.isArray(params.prompt)
+    ? params.prompt.map((block) => (block && block.type === "text" ? block.text : "")).join("")
+    : "";
+  save();
+  if (mode === "stall" || mode === "wall") {
+    if (marker) writeFileSync(marker, String(process.pid));
+    return;
+  }
+  if (mode === "gated") {
+    if (marker) writeFileSync(marker, String(process.pid));
+    while (release && !existsSync(release)) {
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
   }
-  line({ type: "journal", event: "TurnStarted" });
-  line(result());
-  process.exit(0);
+  if (mode === "cancel") {
+    if (marker) writeFileSync(marker, String(process.pid));
+    await new Promise((resolve) => {
+      cancelResolve = resolve;
+    });
+    finish(id, "cancelled");
+    return;
+  }
+  if (mode === "exit1") {
+    process.exit(1);
+  }
+  if (mode === "no-result") {
+    process.exit(0);
+  }
+  if (mode === "refusal") {
+    finish(id, "refusal", { error: "usage limit exceeded; retry after 30s" });
+    return;
+  }
+  if (mode === "permission") {
+    const command = process.env.FAKE_RADIAN_COMMAND ?? "make test";
+    const toolCall = {
+      toolCallId: "c1",
+      title: "shell: " + command,
+      kind: "execute",
+      status: "pending",
+      locations: [],
+      rawInput: { command },
+    };
+    update(promptSession, { sessionUpdate: "tool_call", ...toolCall, status: "in_progress" });
+    const options = [
+      { optionId: "allow_once", name: "Allow once", kind: "allow_once" },
+      { optionId: "allow_always", name: "Allow for this session", kind: "allow_always" },
+      { optionId: "reject_once", name: "Reject", kind: "reject_once" },
+    ];
+    const response = await permission(toolCall, options);
+    const selected = optionSelected(response);
+    record.decisions.push(selected ?? null);
+    save();
+    const allowed = selected === "allow_once" || selected === "allow_always";
+    update(promptSession, {
+      sessionUpdate: "tool_call_update",
+      toolCallId: "c1",
+      title: "shell",
+      status: allowed ? "completed" : "failed",
+      ...(allowed ? {} : { rawOutput: { text: "the user rejected this call" } }),
+    });
+    update(promptSession, { sessionUpdate: "usage_update", used: 18, size: 200000 });
+    finish(id, "end_turn");
+    return;
+  }
+  if (mode === "ask_user") {
+    const rawInput = {
+      id: "tier",
+      prompt: "Which tier?",
+      kind: "single",
+      options: [
+        { id: "a", label: "A" },
+        { id: "b", label: "B" },
+      ],
+      required: true,
+    };
+    const toolCall = {
+      toolCallId: "ask-1",
+      title: "Which tier?",
+      kind: "other",
+      status: "pending",
+      locations: [],
+      rawInput,
+    };
+    const options = [
+      { optionId: "tier:a", name: "A", kind: "allow_once" },
+      { optionId: "tier:b", name: "B", kind: "allow_once" },
+      { optionId: "tier:__decline", name: "Decline", kind: "reject_once" },
+    ];
+    const response = await permission(toolCall, options);
+    record.decisions.push(optionSelected(response) ?? null);
+    save();
+    finish(id, "end_turn");
+    return;
+  }
+  if (mode === "mcp" || mode === "unknown-tool") {
+    const toolCall = mode === "mcp"
+      ? {
+          toolCallId: "mcp-1",
+          title: "notes__echo",
+          kind: "other",
+          status: "pending",
+          locations: [],
+          rawInput: { text: "hello" },
+        }
+      : {
+          toolCallId: "unknown-1",
+          title: "mystery",
+          kind: "other",
+          status: "pending",
+          locations: [],
+          rawInput: {},
+        };
+    update(promptSession, { sessionUpdate: "tool_call", ...toolCall, status: "in_progress" });
+    const options = [
+      { optionId: "allow_once", name: "Allow once", kind: "allow_once" },
+      { optionId: "allow_always", name: "Allow for this session", kind: "allow_always" },
+      { optionId: "reject_once", name: "Reject", kind: "reject_once" },
+    ];
+    const response = await permission(toolCall, options);
+    record.decisions.push(optionSelected(response) ?? null);
+    save();
+    finish(id, "end_turn");
+    return;
+  }
+  if (mode === "tool-detail") {
+    update(promptSession, {
+      sessionUpdate: "tool_call",
+      toolCallId: "t1",
+      title: "shell: token=supersecret make test",
+      kind: "execute",
+      status: "in_progress",
+      locations: [],
+      rawInput: { command: "token=supersecret make test" },
+    });
+    update(promptSession, {
+      sessionUpdate: "tool_call_update",
+      toolCallId: "t1",
+      title: "shell",
+      status: "failed",
+      rawOutput: { text: "boom\nSECRET OUTPUT" },
+    });
+    update(promptSession, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "fake final message" } });
+    update(promptSession, { sessionUpdate: "usage_update", used: 18, size: 200000 });
+    finish(id, "end_turn");
+    return;
+  }
+  update(promptSession, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: process.env.FAKE_RADIAN_TEXT ?? "fake final message" } });
+  update(promptSession, { sessionUpdate: "usage_update", used: 18, size: 200000 });
+  finish(id, "end_turn");
 }
 
-if (mode === "incomplete" || mode === "estimated") {
-  line(result({ cost: { micros: 900, incomplete: mode === "incomplete", estimated: mode === "estimated" } }));
-  process.exit(0);
-}
-
-if (mode === "no-cost") {
-  line(result({ cost: null }));
-  process.exit(0);
-}
-
-if (mode === "exit1") {
-  line(result({ outcome: "failed", exit_code: 1, stop_reason: "failed" }));
-  process.exit(1);
-}
-
-if (mode === "model-error-unavailable" || mode === "model-error-usage-limit") {
-  const usage = mode === "model-error-usage-limit";
-  line(
-    result({
-      outcome: "failed",
-      exit_code: 1,
-      stop_reason: "failed",
-      model_error: usage
-        ? { kind: "usage_limit", status: null, retry_after_secs: 3600 }
-        : { kind: "unavailable", status: 429, retry_after_secs: 30 },
-    }),
-  );
-  process.exit(1);
-}
-
-if (mode === "no-result") {
-  line({ type: "journal", event: "TurnStarted" });
-  process.exit(0);
-}
-
-if (mode === "exit-no-result") {
-  line({ type: "journal", event: "TurnStarted" });
-  process.exit(1);
-}
-
-if (mode === "signal") {
-  line({ type: "journal", event: "TurnStarted" });
-  process.kill(process.pid, "SIGKILL");
-  await new Promise(() => {});
-}
-
-if (mode === "stall") {
-  line({ type: "journal", event: "TurnStarted" });
-  if (marker) writeFileSync(marker, String(process.pid));
-  await new Promise(() => {});
-}
-
-if (mode === "tool-silent") {
-  line({ type: "journal", event: "ToolExecutionStarted" });
-  if (marker) writeFileSync(marker, String(process.pid));
-  const release = process.env.FAKE_RADIAN_RELEASE;
-  if (release) {
-    while (!existsSync(release)) {
-      await new Promise((resolve) => setTimeout(resolve, 20));
+const lines = createInterface({ input: process.stdin });
+lines.on("line", (line) => {
+  let message;
+  try {
+    message = JSON.parse(line);
+  } catch {
+    return;
+  }
+  if (message.id !== undefined && message.method === undefined && pending.has(message.id)) {
+    const resolve = pending.get(message.id);
+    pending.delete(message.id);
+    resolve(message);
+    return;
+  }
+  if (message.method) {
+    record.methods.push(message.method);
+    save();
+  }
+  switch (message.method) {
+    case "initialize":
+      result(message.id, {
+        protocolVersion: 1,
+        agentCapabilities: { loadSession: true },
+        authMethods: [],
+        agentInfo: { name: "radian", version: "0.5.1" },
+      });
+      break;
+    case "session/new":
+      result(message.id, { sessionId: process.env.FAKE_RADIAN_SESSION ?? "fake-session" });
+      break;
+    case "session/load": {
+      record.loadedSession = message.params.sessionId;
+      save();
+      const loaded = process.env.FAKE_RADIAN_LOAD_SESSION;
+      result(message.id, loaded ? { sessionId: loaded } : {});
+      break;
     }
+    case "session/set_config_option":
+      result(message.id, {});
+      break;
+    case "session/prompt":
+      void prompted(message.id, message.params);
+      break;
+    case "session/cancel":
+      record.cancelled = true;
+      save();
+      if (cancelResolve) cancelResolve();
+      else if (activePrompt !== null) {
+        const id = activePrompt;
+        activePrompt = null;
+        finish(id, "cancelled");
+      }
+      break;
+    default:
+      break;
   }
-  line({ type: "journal", event: "ToolExecutionSettled" });
-  line(result());
-  process.exit(0);
-}
-
-if (mode === "tool-wall") {
-  line({ type: "journal", event: "ToolExecutionStarted" });
-  if (marker) writeFileSync(marker, String(process.pid));
-  await new Promise(() => {});
-}
-
-if (mode === "lines") {
-  const records = [];
-  for (let index = 0; index < 4; index += 1) {
-    records.push(JSON.stringify({ type: "journal", event: "Line", index }));
-  }
-  records.push(JSON.stringify(result()));
-  await new Promise((resolve) => process.stdout.write(records.join("\n") + "\n", resolve));
-  process.exit(0);
-}
-
-if (mode === "flood") {
-  const chunk = Buffer.alloc(256 * 1024, 120);
-  for (;;) {
-    if (!process.stdout.write(chunk)) {
-      await new Promise((resolve) => process.stdout.once("drain", resolve));
-    }
-  }
-}
-
-if (mode === "wall") {
-  if (marker) writeFileSync(marker, String(process.pid));
-  await new Promise(() => {});
-}
-
-if (mode === "cancel") {
-  const child = Bun.spawn(["sleep", "30"], { stdio: ["ignore", "ignore", "ignore"] });
-  if (marker) writeFileSync(marker, JSON.stringify({ pid: process.pid, child: child.pid }));
-  await child.exited;
-  await new Promise(() => {});
-}
+});
 `;
 
 /** Writes the fake radian and returns its directory. */

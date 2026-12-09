@@ -1,8 +1,8 @@
 /**
- * The lines the child programs of the claude and pi harnesses, and radian's
- * journal once `radianLogLine` has turned it into the same shapes, write to a
- * step's log. A harness keeps in its own protocol only the lines that are its
- * own (a session, a message's usage, a result).
+ * The lines the harnesses write to a step's log, including radian's ACP
+ * `session/update` stream after the step has turned it into these shapes. A
+ * harness keeps in its own protocol only the lines that are its own (a
+ * session, a message's usage, a result).
  */
 
 /** The longest tool output one `tool_output` line carries, in bytes of UTF-8. */

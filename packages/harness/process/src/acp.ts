@@ -94,8 +94,13 @@ export interface AcpClientOptions {
   readonly onReady?: ((sessionId: string) => void) | undefined;
   /** Each `session/update` of the running prompt, in order. */
   readonly onUpdate: (update: Readonly<Record<string, unknown>>) => void | Promise<void>;
-  /** True lets the call run once; false refuses it. */
-  readonly onPermission: (request: AcpPermissionRequest) => Promise<boolean>;
+  /**
+   * Whether the call runs once, or the `optionId` of one option the agent
+   * offered. False, or an option id the agent did not offer, refuses it. A
+   * string lets a question answer the choice the person picked, not only the
+   * first `allow_once` option.
+   */
+  readonly onPermission: (request: AcpPermissionRequest) => Promise<boolean | string>;
 }
 
 /** The option an answer picks, or undefined when the agent offered no option for it. */
@@ -270,15 +275,19 @@ export class AcpClient {
     // The reader does not wait: a person may take long to answer, and the
     // agent's other lines (the answer to a cancel) must still be read.
     void (async () => {
-      let allow = false;
+      let answerValue: boolean | string = false;
       if (!this.cancelling) {
         try {
-          allow = await this.options.onPermission(request);
+          answerValue = await this.options.onPermission(request);
         } catch {
-          allow = false;
+          answerValue = false;
         }
       }
-      const option = permissionOptionFor(request.options, allow);
+      const chosen =
+        typeof answerValue === "string"
+          ? request.options.find((option) => option.optionId === answerValue)
+          : undefined;
+      const option = chosen ?? permissionOptionFor(request.options, answerValue === true);
       answer({
         result: {
           outcome: option === undefined ? { outcome: "cancelled" } : { outcome: "selected", optionId: option.optionId },
@@ -327,6 +336,10 @@ export class AcpClient {
             return;
           }
           this.session = sessionId;
+        } else if (typeof result.sessionId === "string" && result.sessionId.length > 0) {
+          // An agent may answer a load with the id it loaded. A different id
+          // means it opened another session, which the caller reports.
+          this.session = result.sessionId;
         }
         const ready = this.session;
         if (ready !== null) this.options.onReady?.(ready);

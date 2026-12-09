@@ -1,34 +1,49 @@
 # @operad-io/harness-radian
 
-The `radian` plugin: one `agent` step that runs `radian exec` in a
-directory and reads its closing result, and the `radian:prompt` flow
-that runs one prompt.
+The `radian` plugin: one `agent` step that starts `radian acp` in a directory
+and reads its prompt answer, and the `radian:prompt` flow that runs one prompt.
 
 operad does not ship this package (ADR 0012 D6). Add it with
 `operad plugin add @operad-io/harness-radian`, then
 `operad plugin enable radian`.
 
-## Asking and resuming
+The step starts:
 
-The step is `resumable: true`: its params may carry `resumeSession` (passed as
-`--resume`) and `askAnswer`, which adds `You asked: <prompt>. The answer is:
-<answer>. Continue.` to the prompt.
+```sh
+radian acp --workspace <cwd> --tools core --approval always --profile full
+```
 
-radian has no hook that sees its tool calls, so this harness cannot let one call
-through and no other. The step says `grants: false`, so `ctx.ask` refuses a
-question that offers a one-time permission before anyone is asked. A run whose
-access profile has one anyway is refused by the step with the reason
-`grant_unsupported`, naming radian; use `pi` for flows that grant.
+with the step's `args` (model, provider, thinking and other radian flags) and
+`--mcp-config` when operad's tools or a bot's MCP servers are given. `--tools
+core` mounts `read`, `write`, `patch`, `shell`, `job` and `ask_user`;
+delegation and continuation stay operad's (ADR 0022 D3 and D5). A radian that
+refuses `--tools core` is older than the floor (`0.5.1`); the step fails as
+`not_set_up` and never falls back to another tool set.
 
-radian is the degraded harness for questions (ADR 0008 D1 to D5):
-its step declares no `enforces`, so a profile with `askCommands` is refused at
-start with the field named, and a question the step asks is `reject_once` with no
-grant (`degradedAskRequest` in `@operad-io/harness-process`): once the grace
-passes it is refused, because a late `allow_once` could not be carried out.
-`claude` and `pi` do the full loop.
+## Asking, resuming and cancelling
 
-With `resumeSession`, the `Result` must name that same session; another id fails
-the step with `session_missing`, because radian started afresh.
+The step is `resumable: true`: its params may carry `resumeSession`, which is
+sent as ACP `session/load`, and `askAnswer`, which adds `You asked: <prompt>.
+The answer is: <answer>. Continue.` to the prompt. A loaded session that
+answers with another session id fails the step with `session_missing`, as does
+a load radian refuses.
+
+A permission request (`session/request_permission`) is judged against the
+run's access profile with the shared matcher (ADR 0025): a deny is refused, a
+call the profile allows runs without a question, and a call it asks about goes
+to `ctx.ask`. A person's `allow_once` answers that one request; `allow_always`
+writes the exact call to the shared user layer; a one-time grant from a late
+answer is used up with `ctx.useGrant` before the matching call runs.
+
+An `ask_user` question is one `session/request_permission` with one
+`allow_once` option per choice (`optionId` `<question>:<choice>`, `name` the
+label) and a `reject_once` `Decline` (ADR 0026 D6). The step puts the question
+to `ctx.ask` as a form and sends the chosen option back. A text question is not
+available over ACP and fails the tool inside radian.
+
+Cancel sends `session/cancel`; a radian that does not answer within ten
+seconds is ended. A run that times out on a question ends `waiting`, and the
+late answer returns through `resumeSession` and `askAnswer`.
 
 ## Settings
 
@@ -44,20 +59,50 @@ The `radian` section of `config.json`.
 How `concurrency` limits runs, what the key is and how a queued step shows
 are in [the manual](../../../docs/user/dev.md#limiting-runs-of-one-model).
 
-## The log's tool lines
+## Facts from ACP
 
 Every line the step writes carries `receivedAt` (epoch milliseconds). The step
-writes a `session` line when radian starts, before any of its output; radian has
-no session handshake, so the start of the process is the point at which the
-prompt is handed to it.
-The step rewrites radian's `ToolExecutionStarted` and `ToolExecutionSettled`
-journal lines as `tool_execution_start` and `tool_execution_end`, the lines
-`claude` and `pi` write. The start carries `at` and `input`
-(the command, first 500 characters, or the path or main argument; environment
-assignment values and secret values are masked); the end carries `durationMs` and, for an
-error, its first line as `error`. The tool name, call id and arguments are
-read from `toolName`, `toolCallId` and `input` (also `tool`, `args` and
-`id`), at the top of the line or under `data`. A call the run's
-access profile denies is written as `<tool> denied by the access profile`.
-Tool output is never written. The dev task's Log section renders these lines
-like the other harnesses'.
+writes a `session` line when radian's ACP session is open, before the prompt.
+
+The `session/update` stream becomes the lines the other harnesses write:
+
+- `agent_message_chunk` becomes `text_delta`, and `agent_thought_chunk`
+  becomes `thinking_delta`.
+- `tool_call` becomes `tool_execution_start` with the call's id, its radian
+  tool name and a summary of its main argument (a command's text, a path or
+  another main argument; secret values are masked).
+- `tool_call_update` becomes `tool_execution_end` with its duration and, for a
+  failure, the first line of its error. Tool output is never written whole.
+- The final `_meta.radian.text` is written as a `message_end` with the
+  assistant's text, so a reader sees the closing answer even when no text
+  chunk arrived.
+
+A call the profile refuses is written as a `blocked` line with its reason; a
+denied call's error is not logged. The dev task's Log section renders these
+lines like the other harnesses'.
+
+The step's result keeps what the JSONL path reported:
+
+- `sessionId` is the ACP session id.
+- `usage` is `_meta.radian.metrics`: `input_uncached` as input, `output` as
+  output, `cache_read` and `cache_write`.
+- `cost` is `_meta.radian.cost` (`micros`, `incomplete`, `estimated`); a null
+  cost is unknown, not zero.
+- `finalMessage` is `_meta.radian.text`.
+- `context` is the last `usage_update`'s `used` and `size`, which is also the
+  context window when it is known.
+- A `refusal` whose `_meta.radian.error` is a model error becomes
+  `model_error`; the error text is classified into the same `kind`, `status`
+  and `retry_after_secs` the JSONL path carried.
+
+ACP does not carry the structured `model_error` object of the old JSONL
+`Result`: only its masked text is present, so its fields are read from that
+text. It also does not carry a tool call's raw output as a separate result
+field; the stream's `tool_call_update` is where it appears.
+
+## Capabilities
+
+The plugin declares that radian loads no skills itself (so the step lists
+them in the prompt, ADR 0022 D9), takes no message mid-run, and carries every
+access level (`plan`, `ask`, `edits`, `full`). It lists no models and no
+effort levels: radian cannot honour a chat's choice of either.

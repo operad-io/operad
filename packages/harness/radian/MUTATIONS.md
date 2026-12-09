@@ -144,3 +144,24 @@ the row fields.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0873-M6 | packages/harness/radian/skills/setup/SKILL.md | the guide checked only at the end, not after each step | `how a setup guide talks to the person > harness/radian/skills/setup/SKILL.md checks after each step` |
+
+## T-0961 — radian over `radian acp`
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0961-M1 | packages/harness/radian/src/index.ts | radian was started without `--tools core`, so it mounted every built-in tool | `radian/agent over ACP > starts `radian acp` with the core tools and the profile's asks, then reads the prompt answer` |
+| T-0961-M2 | packages/harness/radian/src/index.ts | the step did not pass `resumeSession` to the ACP client, so it started a new session instead of loading one | `radian/agent over ACP > a continuation passes the session and adds the answered question paragraph` |
+| T-0961-M3 | packages/harness/radian/src/index.ts | a loaded session that answered with another id was accepted | `radian/agent over ACP > a resumed run that answers with another session fails as session_missing` |
+| T-0961-M4 | packages/harness/radian/src/index.ts | every permission request was allowed before the access profile was judged | `radian/agent over ACP > a permission request the profile denies is refused` |
+| T-0961-M5 | packages/harness/radian/src/index.ts | an `ask_user` answer picked the first allow option instead of the person's choice | `radian/agent over ACP > an ask_user question becomes ctx.ask and the chosen option is the permission answer` |
+| T-0961-M6 | packages/harness/radian/src/index.ts | cancel ended the process without sending `session/cancel` | `radian/agent over ACP > cancel sends session/cancel and reports interrupted` |
+| T-0961-M7 | packages/harness/radian/src/index.ts | the failure text of an old radian was never read as a refusal of `--tools core` | `radian/agent over ACP > a radian too old for --tools core is not set up, never started with another tool set` |
+| T-0961-M8 | packages/harness/radian/src/index.ts | the usage dropped `_meta.radian.metrics.input_uncached` | `radian/agent over ACP > starts `radian acp` with the core tools and the profile's asks, then reads the prompt answer` |
+| T-0961-M9 | packages/harness/radian/src/index.ts | a `usage_update` was ignored, so the result carried no context size | `radian/agent over ACP > starts `radian acp` with the core tools and the profile's asks, then reads the prompt answer` |
+| T-0961-M11 | packages/harness/radian/src/index.ts | the step ignored a one-time grant, so the matching call asked a person again | `radian/agent over ACP > a one-time grant lets its exact call run and is used up before the call` |
+| T-0961-M12 | packages/harness/radian/src/index.ts | the check accepted a radian below the version floor | `radian check > reports a radian older than the floor as not set up` |
+| T-0961-M13 | packages/harness/radian/src/index.ts | the plugin stopped declaring the access levels radian can carry | `the capabilities radian declares > every access level, no mid-run message` |
+| T-0961-M14 | packages/harness/radian/src/index.ts | a bare title lost its tool name and fell back to `tool`, so an MCP call with no command or path was allowed instead of judged | `radian/agent over ACP > an MCP tool whose title has no command or path is judged by its server and tool` |
+| T-0961-M15 | packages/harness/radian/src/index.ts | the asker was given no access-user layer, so `allow_always` wrote nothing | `radian/agent over ACP > allow_always writes the exact call to the user access file` |
+| T-0961-M16 | packages/harness/radian/src/index.ts | `_meta.radian.error` was ignored, so a refused turn was not a model error | `radian/agent over ACP > a stopped turn with a model error is a failed model_error` |
+| T-0961-M17 | packages/harness/radian/src/refusal.ts | an unknown tool name fell through to the matcher's ALLOW | `radian/agent over ACP > a permission request for a tool radian does not name is refused, not allowed` |

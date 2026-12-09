@@ -1,4 +1,10 @@
-import { match, MCP_TOOL, type AccessProfile } from "@operad-io/access-match";
+/**
+ * Radian's tool calls as the calls the shared access profile judges: its own
+ * tool names, a patch's every path, operad's tools, and a user's MCP tools.
+ * The ACP step reads the verdict so it can tell a deny from an ask.
+ */
+
+import { match, MCP_TOOL, type AccessProfile, type ToolCall, type Verdict } from "@operad-io/access-match";
 import { isRecord } from "@operad-io/engine";
 
 /** One radian tool call as the access-match call it stands for. */
@@ -28,6 +34,12 @@ export const READ_ONLY_ADVICE = "Do not retry it; tell the person what you want 
 /** The tools that only read, in a read-only directory (radian's names). */
 const READ_ONLY_TOOLS = new Set(["read", "glob", "grep", "list", "memory_search", "ask_user", "skill", "job"]);
 
+/** Radian's own tools that run no workspace command and write no file. */
+const SAFE_TOOLS = new Set(["ask_user", "skill", "subagent", "goal", "job", "memory_search"]);
+
+/** The tool names the shared matcher knows, after radian's names were mapped. */
+const MATCHED_TOOLS = new Set(["bash", "read", "write", "edit", "grep", "find", "ls", MCP_TOOL]);
+
 /** The server id of operad's own tools: its tools are `operad__<tool>`. */
 const OPERAD_TOOL_PREFIX = "operad__";
 
@@ -48,47 +60,70 @@ function patchPaths(args: Record<string, unknown>): readonly string[] {
   return paths;
 }
 
-function describe(profile: AccessProfile, verdict: { readonly rule?: string | undefined; readonly ask?: true | undefined }): string {
-  if (verdict.rule === "readOnly" || (verdict.ask === true && profile.readOnly === true)) {
-    return `is refused: this chat is read-only here. ${READ_ONLY_ADVICE}`;
-  }
-  return verdict.rule === undefined
-    ? "is refused by the access profile"
-    : `is refused by the access profile (rule: ${verdict.rule.replace(/\s+/g, " ").slice(0, 120)})`;
-}
+const DENIED = (reason: string, rule?: string): Verdict => ({
+  allow: false,
+  reason,
+  ...(rule === undefined ? {} : { rule }),
+});
 
 /**
- * Why the access profile refuses a radian tool call, or undefined when it lets
- * it run. radian has no way to ask, so a call that would ask is refused too. In
- * a read-only directory only tools known to read run, and operad's own tools;
- * any other tool, a user's MCP server included, is refused. A `patch` is judged
- * on every path it names, and refused when it names none.
+ * The access verdict for one radian tool call. The result carries the
+ * access-match call too, so a caller can use the same call for a grant or a
+ * log summary. A patch is judged on every path it names, a read-only directory
+ * lets only reading tools and operad's tools run, and an MCP tool is judged by
+ * its server and tool.
  */
-export function radianRefusal(profile: AccessProfile, toolName: string, args: unknown, cwd: string): string | undefined {
+export function radianVerdict(
+  profile: AccessProfile,
+  toolName: string,
+  args: unknown,
+  cwd: string,
+): { readonly call: ToolCall; readonly verdict: Verdict } {
   const lower = toolName.toLowerCase();
   const record = isRecord(args) ? args : {};
+  const mapped = mapRadianCall(toolName, record);
+  const call: ToolCall = { tool: mapped.mapped, input: mapped.input, cwd };
+
   if (profile.readOnly === true && !lower.startsWith(OPERAD_TOOL_PREFIX) && lower !== "shell" && !READ_ONLY_TOOLS.has(lower)) {
-    return lower === "write" || lower === "patch"
-      ? `is refused: this chat is read-only here. ${READ_ONLY_ADVICE}`
-      : `is refused: this chat is read-only here and only reading tools and operad's tools run. ${READ_ONLY_ADVICE}`;
+    return {
+      call,
+      verdict: DENIED(
+        lower === "write" || lower === "patch"
+          ? `is refused: this chat is read-only here. ${READ_ONLY_ADVICE}`
+          : `is refused: this chat is read-only here and only reading tools and operad's tools run. ${READ_ONLY_ADVICE}`,
+        "readOnly",
+      ),
+    };
   }
+  if (SAFE_TOOLS.has(lower)) return { call, verdict: { allow: true } };
   if (lower === "patch") {
     const paths = patchPaths(record);
-    if (paths.length === 0) return "is refused: it names no file, so the access profile cannot judge it";
+    if (paths.length === 0) {
+      return { call, verdict: DENIED("is refused: it names no file, so the access profile cannot judge it") };
+    }
     for (const path of paths) {
       const verdict = match(profile, { tool: "edit", input: { path }, cwd });
-      if (!verdict.allow) return describe(profile, verdict);
+      if (!verdict.allow) return { call: { tool: "edit", input: { path }, cwd }, verdict };
     }
-    return undefined;
+    return { call: { tool: "edit", input: { path: paths[0] ?? "" }, cwd }, verdict: { allow: true } };
   }
-  if (lower.startsWith(OPERAD_TOOL_PREFIX)) return undefined;
+  if (lower.startsWith(OPERAD_TOOL_PREFIX)) return { call, verdict: { allow: true } };
   // A tool of another MCP server is `<server>__<tool>`; it is judged by server and tool.
   const split = toolName.indexOf("__");
-  if (profile.allowMcp !== undefined && split > 0 && split + 2 < toolName.length) {
-    const verdict = match(profile, { tool: MCP_TOOL, input: { server: toolName.slice(0, split), tool: toolName.slice(split + 2) }, cwd });
-    return verdict.allow ? undefined : describe(profile, verdict);
+  if (split > 0 && split + 2 < toolName.length) {
+    const server = toolName.slice(0, split);
+    const tool = toolName.slice(split + 2);
+    const mcpCall: ToolCall = { tool: MCP_TOOL, input: { server, tool }, cwd };
+    return { call: mcpCall, verdict: match(profile, mcpCall) };
   }
-  const { mapped, input } = mapRadianCall(toolName, record);
-  const verdict = match(profile, { tool: mapped, input, cwd });
-  return verdict.allow ? undefined : describe(profile, verdict);
+  if (!MATCHED_TOOLS.has(call.tool)) {
+    return {
+      call,
+      verdict: DENIED(
+        `is refused: radian's tool "${toolName}" is not one the access profile can judge`,
+        "unknown tool",
+      ),
+    };
+  }
+  return { call, verdict: match(profile, call) };
 }
