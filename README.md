@@ -21,7 +21,7 @@ A desktop app and an open kernel that run agents through verified flows: plan, w
 
 ---
 
-operad runs coding agents (Claude Code, Codex, pi and others) through flows that check their work, keeps what happened as history, and reaches you where a person is needed. You see three things:
+operad is an open-source agentic development environment (ADE) with a Telegram bot. It runs coding agents (Claude Code, Codex, pi and others) through flows that check their work, keeps what happened as history, and reaches you where a person is needed. You see three things:
 
 - **flow**: the path a piece of work follows.
 - **pending**: everything that waits for you, in one list, with the actions each item offers.

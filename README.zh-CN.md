@@ -21,7 +21,7 @@
 
 ---
 
-operad 让编码 agent（Claude Code、Codex、pi 等）走一条会检查它们工作的流程，把发生过的事记成 history，需要人的时候再来找你。你只会看到三样东西：
+operad 是一个开源的 ADE（agentic development environment），带 Telegram bot。它让编码 agent（Claude Code、Codex、pi 等）走一条会检查它们工作的流程，把发生过的事记成 history，需要人的时候再来找你。你只会看到三样东西：
 
 - **flow**：一件事要走的路。
 - **pending**：所有在等你的事，放在一个列表里，每一项带着它能做的操作。
