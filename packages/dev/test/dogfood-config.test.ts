@@ -68,9 +68,8 @@ describe("this repository's dev.json with the pi worker", () => {
     );
     expect(registry.refusals()).toEqual([]);
     expect(registry.flow("dev")).toBeDefined();
-    // The step the switch names exists and reports what radian's step reports,
-    // plus `waiting`: a question about a call that ran out of grace. radian is
-    // the degraded harness and never waits for a late answer.
+    // The step the switch names exists and reports what radian's step reports:
+    // a question about a call that ran out of grace waits for a late answer.
     const results = registry.stepResults(settings.worker.use);
     expect(results).toBeDefined();
     const radian = (await plugin("../../harness/radian/src/index.ts")).default;
@@ -79,7 +78,9 @@ describe("this repository's dev.json with the pi worker", () => {
       cwd: root,
       store: storeAt(root),
     });
-    expect(results).toEqual([...(withRadian.stepResults("radian/agent") ?? []), "waiting"]);
+    const radianResults = withRadian.stepResults("radian/agent") ?? [];
+    expect(radianResults).toContain("waiting");
+    expect(results).toEqual(radianResults);
   });
 
   test("without the plugin enabled the same step name does not resolve", async () => {
@@ -118,12 +119,11 @@ describe("this repository's dev.json with the claude worker", () => {
     );
     expect(registry.refusals()).toEqual([]);
     expect(registry.flow("dev")).toBeDefined();
-    // The step reports what radian's step reports, plus `waiting`.
+    // The step reports what radian's step reports, `waiting` included.
     const radian = (await plugin("../../harness/radian/src/index.ts")).default;
     const withRadian = new PluginRegistry([radian], { home: root, cwd: root, store: storeAt(root) });
-    expect(registry.stepResults(settings.worker.use)).toEqual([
-      ...(withRadian.stepResults("radian/agent") ?? []),
-      "waiting",
-    ]);
+    const radianResults = withRadian.stepResults("radian/agent") ?? [];
+    expect(radianResults).toContain("waiting");
+    expect(registry.stepResults(settings.worker.use)).toEqual(radianResults);
   });
 });
