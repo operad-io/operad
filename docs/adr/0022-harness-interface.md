@@ -22,7 +22,7 @@ A capability is declared for the agent, not assumed by a step. `loadsSkills` say
 
 - `claude` uses `@anthropic-ai/claude-agent-sdk` (`sdk`, ADR 0024); `pi` uses `@earendil-works/pi-coding-agent` (`sdk`, ADR 0023).
 - `codex` speaks Codex's own `codex app-server` JSON-RPC over stdio. It is this harness's own connection, as `sdk` is for `claude` and `pi`, not a third reference connection (D2).
-- `radian` (a package operad does not ship, ADR 0012 D6) uses `radian acp`; other harnesses use their own ACP entry (`acp`). ACP stays for `radian` and for harnesses that only have an ACP entry.
+- `radian` (a package operad does not ship, ADR 0012 D6) uses `radian acp`; other harnesses use their own ACP entry (`acp`). ACP stays for `radian` and for harnesses that only have an ACP entry. The radian step starts `radian acp --workspace <cwd> --tools core`, with the model, provider, thinking and MCP flags its args name, so radian mounts only the read, write, patch, shell, job and ask_user tools; delegation and continuation stay operad's (D5). A radian that refuses `--tools core` is older than the harness's floor and is reported as not set up, never started with another tool set (D6).
 - The built-in command adapter stays as the fallback for tools that can only run once and cannot interact: the prompt goes in, the last message comes out, and the receipt is a JSON code block at the end of the message. It has no session face. A receipt holds at least `done`, `nothing`, `failed`, `needs_decision` or `waiting`, and `waiting` carries `wait_check`.
 
 ### D4: Permission requests are answered by operad
@@ -31,13 +31,13 @@ A permission request (ACP `request_permission`, the SDK's `canUseTool`) is answe
 
 ### D5: radian is only an agent
 
-`radian` calls only `radian exec` and `radian acp`. operad does not call, start or depend on `radian hub` or `radian arc`, and `dev` neither reads nor writes `.radian/arc/` in a repository. Orchestration (plans, tasks, gates, merge, push) lives only in operad.
+`radian` is started only as `radian acp`; operad starts no `radian exec` for a run. operad does not call, start or depend on `radian hub` or `radian arc`, and `dev` neither reads nor writes `.radian/arc/` in a repository. Orchestration (plans, tasks, gates, merge, push) lives only in operad.
 
 ### D6: The harness itself is the user's, except the pi operad installs for a first run
 
 operad does not install a harness the user runs. Claude is started from the `claude` on `PATH`, and operad carries only the Agent SDK client code, with the eight platform binary packages replaced by empty packages through `overrides`; codex is the user's own `codex app-server`. The exception is pi: when no `pi` command is on `PATH` and the home has `pi` on, operad installs a pinned `@earendil-works/pi-coding-agent` into the operad home and starts the `pi` harness from there, so a person reaches a model on a first run without installing an agent first, and has pi beside another agent without installing it by hand (ADR 0023 D9). A `pi` on `PATH` is used instead, and nothing is installed then. The reason: login state, auto-update and quota belong to the user's own installation, and operad should neither download a binary of hundreds of megabytes for the user nor make a login of its own. The pi it installs is a library that uses the user's pi login (ADR 0023 D4), and claude is not installed this way.
 
-The version coupling follows. The client library operad carries is not pinned: `package.json` holds a range, the lock file records the version last tested, and `bun update` moves it forward. The harness itself has a version floor. The pi library operad installs is pinned exactly and moves with an operad release, because it is the copy a new home starts on. `operad plugin check` reports both versions; only the harness's own version and login can make it not set up (D14).
+The version coupling follows. The client library operad carries is not pinned: `package.json` holds a range, the lock file records the version last tested, and `bun update` moves it forward. The harness itself has a version floor. The pi library operad installs is pinned exactly and moves with an operad release, because it is the copy a new home starts on. `operad plugin check` reports both versions; only the harness's own version and login can make it not set up (D14). radian's floor is the first version that offers `radian acp` with `--tools core` (0.5.1).
 
 ### D7: A harness is named after the agent it connects
 
