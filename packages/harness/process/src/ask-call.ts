@@ -15,8 +15,8 @@
  *   threw, which the kernel turns into the result `waiting`. The answer comes
  *   later through the flow with the session and a one-time grant for this call.
  *
- * `pi` and `claude` share this. `radian` has no such
- * line: no hook sees its calls, so it offers no grant (`degradedAskRequest`).
+ * `pi`, `claude` and `radian` share this; `radian` writes the line from its
+ * ACP `session/request_permission` handler.
  */
 
 import { messageOf } from "@operad-io/engine";
@@ -312,8 +312,8 @@ function actorOf(value: unknown): { readonly via: string; readonly id: string } 
 
 /**
  * The question of a harness that cannot enforce a one-time permission
- * (`radian`; ADR 0008 D1 to D5): no grant, and a refusal
- * once the grace passes, because a late `allow_once` could not be carried out.
+ * (ADR 0008 D1 to D5): no grant, and a refusal once the grace passes, because
+ * a late `allow_once` could not be carried out. No shipped harness uses it.
  */
 export function degradedAskRequest(prompt: string): AskRequest {
   return { prompt, choices: [ALLOW_ONCE, REJECT_ONCE], onTimeout: "reject_once" };

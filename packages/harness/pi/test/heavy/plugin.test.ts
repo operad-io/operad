@@ -264,7 +264,26 @@ describe("pi/agent", () => {
     const bin = join(env.root, "fake-radian");
     writeFileSync(
       bin,
-      `#!/usr/bin/env bun\nconsole.log(JSON.stringify({type:"Result",session_id:"fake-session",usage:{input:11,output:7},cost:{micros:1234},text:"fake final message"}));\n`,
+      [
+        "#!/usr/bin/env bun",
+        'import { createInterface } from "node:readline";',
+        'const lines = createInterface({ input: process.stdin });',
+        'function send(value) { process.stdout.write(JSON.stringify(value) + "\\n"); }',
+        'lines.on("line", (line) => {',
+        "  const message = JSON.parse(line);",
+        '  if (message.method === "initialize") send({ jsonrpc: "2.0", id: message.id, result: { agentCapabilities: { loadSession: true } } });',
+        '  else if (message.method === "session/new") send({ jsonrpc: "2.0", id: message.id, result: { sessionId: "fake-session" } });',
+        '  else if (message.method === "session/prompt") send({',
+        '    jsonrpc: "2.0", id: message.id,',
+        '    result: { stopReason: "end_turn", _meta: { radian: {',
+        '      cost: { micros: 1234, incomplete: false, estimated: false },',
+        '      text: "fake final message",',
+        '      metrics: { input_uncached: 11, cache_read: 0, cache_write: 0, output: 7 },',
+        "    } } },",
+        "  });",
+        "});",
+        "",
+      ].join("\n"),
       { mode: 0o755 },
     );
     const radian = new PluginRegistry([radianModule.createRadianHarnessPlugin({})], {

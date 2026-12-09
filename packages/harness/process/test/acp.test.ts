@@ -124,6 +124,40 @@ describe("AcpClient", () => {
     expect(h.sent.at(-1)).toEqual({ jsonrpc: "2.0", id: 7, result: { outcome: { outcome: "selected", optionId: "once" } } });
   });
 
+  test("a question answers the option id a person picked, not the first allow option", async () => {
+    const h = harness({
+      onPermission: () => Promise.resolve("b"),
+    });
+    h.answer(lastId(h.sent), {});
+    h.answer(lastId(h.sent), { sessionId: "s1" });
+    const replied = h.nextReply();
+    h.feed({
+      jsonrpc: "2.0",
+      id: 8,
+      method: "session/request_permission",
+      params: {
+        sessionId: "s1",
+        toolCall: { toolCallId: "c" },
+        options: [
+          { optionId: "a", name: "A", kind: "allow_once" },
+          { optionId: "b", name: "B", kind: "allow_once" },
+          { optionId: "no", name: "No", kind: "reject_once" },
+        ],
+      },
+    });
+    await replied;
+    expect(h.sent.at(-1)).toEqual({ jsonrpc: "2.0", id: 8, result: { outcome: { outcome: "selected", optionId: "b" } } });
+  });
+
+  test("a resumed load that names another session reports that id", async () => {
+    const h = harness({ resumeSession: "old" });
+    h.answer(lastId(h.sent), { agentCapabilities: { loadSession: true } });
+    h.answer(lastId(h.sent), { sessionId: "fresh" });
+    expect(h.client.sessionId).toBe("fresh");
+    h.feed({ jsonrpc: "2.0", id: lastId(h.sent), result: { stopReason: "end_turn" } });
+    expect(await h.end()).toMatchObject({ kind: "stopped", sessionId: "fresh" });
+  });
+
   test("an agent request this client does not serve gets a method-not-found error", () => {
     const h = harness();
     h.feed({ jsonrpc: "2.0", id: 9, method: "fs/read_text_file", params: {} });

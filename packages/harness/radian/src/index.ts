@@ -1,8 +1,8 @@
 /**
- * The radian harness: one `agent` step that runs `radian exec` in a directory
- * and reads its closing Result record, plus the `radian:prompt` flow
- * that runs one prompt. Only the plugin interface and the process helper are
- * used; the kernel never knows how radian is started.
+ * The radian harness: one `agent` step that starts `radian acp` and speaks
+ * Agent Client Protocol with it (ADR 0022 D3), plus the `radian:prompt` flow.
+ * The ACP client is shared with every harness that has an ACP entry; this
+ * package reads radian's `_meta`, its permission requests and its updates.
  */
 
 import pkg from "../package.json" with { type: "json" };
@@ -10,53 +10,88 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { mapRadianCall } from "./refusal.ts";
-export { radianRefusal } from "./refusal.ts";
-import { firstErrorLine, match, readProfile, secretValuesOf, summarizeCall, withDefaultAccess, type AccessProfile } from "@operad-io/access-match";
+import {
+  findGrant,
+  firstErrorLine,
+  liveAccess,
+  personStarted,
+  readProfile,
+  secretValuesOf,
+  summarizeCall,
+  withDefaultAccess,
+  type AccessProfile,
+} from "@operad-io/access-match";
 import {
   isMissingFile,
   isRecord,
   paramsObject,
-  defineFlow,
   definePlugin,
+  type AskQuestion,
   type PluginStepResult,
   type StepContext,
 } from "@operad-io/engine";
 import {
+  AcpClient,
+  ALLOW_ALWAYS,
+  accessWithAlwaysAllow,
+  agentNotSetUp,
+  alwaysAllowFromGrant,
+  appendAlwaysAllow,
   CONCURRENCY_SETTING,
+  askFormRequest,
   askNote,
-  eventNote,
+  askedForm,
+  askQuestions,
+  answerText,
+  answerFor,
+  createCallAsker,
   directoryError,
+  eventNote,
   failure,
   findCommand,
   flagValue,
+  formAnswer,
+  isSkipped,
   JsonlLog,
   deliverLine,
+  maskSecrets,
+  modelErrorOf,
+  modelLimit,
+  mountedServersOf,
   OPERAD_SERVER,
   operadToolsOf,
-  mountedServersOf,
   optionalText,
+  promptFlowOf,
   promptWithSkills,
+  readAlwaysAllow,
+  recordTargetGrantFromAnswer,
+  refuseResult,
+  resultFor,
+  runAgent,
   secs,
   serverCommand,
-  refuseResult,
+  skippedLineRecord,
   StepTimings,
   stringListParam,
+  systemClock,
   text,
+  versionAtLeast,
   withTimings,
+  type AcpEnd,
+  type AcpPermissionRequest,
+  type AcpPermissionOption,
+  type AgentRunOutcome,
+  type AgentWorkerResult,
+  type AskForm,
+  type CallAnswer,
+  type Clock,
   type RawCost,
   type RawCounts,
   type UsageSource,
-  type AgentWorkerResult,
-  modelLimit,
-  personStarted,
-  resultFor,
-  runAgent,
-  skippedLineRecord,
-  systemClock,
-  type Clock,
-  type ToolEvent,
 } from "@operad-io/harness-process";
+import { mapRadianCall, radianVerdict } from "./refusal.ts";
+
+export { radianRefusal } from "./refusal.ts";
 
 /** How long an agent may run before the step stops it. */
 export const DEFAULT_WALL_TIME_SECS = 300;
@@ -65,128 +100,14 @@ export const DEFAULT_WALL_TIME_SECS = 300;
 export const DEFAULT_STALL_SECS = 600;
 
 /**
- * A prompt longer than this goes through stdin. It is well below the OS
- * argument limit, so the argv never approaches it.
+ * The oldest radian this harness is known to drive over ACP: the version that
+ * offers `--tools core` and the `_meta.radian` fields the step reads. An older
+ * radian is reported as not set up, never started with another tool set.
  */
-export const PROMPT_ARG_SAFE_BYTES = 128 * 1024;
+export const RADIAN_FLOOR = "0.5.1";
 
-/**
- * Reads one radian JSONL line and reports the tool call it starts or settles.
- * Radian writes the event under `event` and a type under `type`.
- */
-export function radianToolEvent(line: string): ToolEvent | undefined {
-  let value: unknown;
-  try {
-    value = JSON.parse(line);
-  } catch {
-    return undefined;
-  }
-  if (!isRecord(value)) return undefined;
-  const event = typeof value.event === "string" ? value.event : value.type;
-  if (event === "ToolExecutionStarted") return "tool-start";
-  if (event === "ToolExecutionSettled") return "tool-end";
-  return undefined;
-}
-
-function firstString(record: Record<string, unknown>, keys: readonly string[]): string | undefined {
-  for (const key of keys) {
-    const value = record[key];
-    if (typeof value === "string" && value.length > 0) return value;
-  }
-  return undefined;
-}
-
-/**
- * Radian's own tool names, read as the access-match tool the profile judges:
- * `shell` is a bash command, `patch` an edit, `glob` a find, and any other tool
- * with a `path` is a read of it. The log still names the radian tool.
- */
-function summarizeRadianCall(
-  profile: AccessProfile,
-  toolName: string,
-  args: unknown,
-  cwd: string,
-  secrets: readonly string[],
-): string | undefined {
-  if (!isRecord(args)) return undefined;
-  const lower = toolName.toLowerCase();
-  const { mapped, input } = mapRadianCall(toolName, args);
-  const summary = summarizeCall(profile, mapped, input, cwd, { secrets, keepLines: true });
-  const denied = `${mapped} denied by the access profile`;
-  if (summary !== undefined && summary.startsWith(denied)) return `${toolName}${summary.slice(mapped.length)}`;
-  // Unknown tools keep the plain summary of their main argument.
-  if (mapped === "read" && lower !== "read") return summarizeCall({}, toolName, args, cwd, { secrets });
-  return summary;
-}
-
-/**
- * Turns radian's tool journal lines into the log lines the other harnesses
- * write: `tool_execution_start` with the command or path summary and its start
- * time, `tool_execution_end` with the duration and an error's first line. Any
- * other line, and a tool line it cannot read, is returned as radian wrote it.
- * The summary is cut, has secret values masked, and says only that the call
- * was denied where the run's access profile refuses it.
- */
-export function radianLogLine(
-  line: string,
-  now: () => number,
-  open: Map<string, { at: number; name: string; denied?: boolean }>,
-  cwd: string,
-  profile: AccessProfile = {},
-  secrets: readonly string[] = [],
-): string {
-  const kind = radianToolEvent(line);
-  if (kind === undefined) return line;
-  let value: unknown;
-  try {
-    value = JSON.parse(line);
-  } catch {
-    return line;
-  }
-  if (!isRecord(value)) return line;
-  const nested = isRecord(value.data) ? value.data : isRecord(value.payload) ? value.payload : {};
-  const field = (keys: readonly string[]): string | undefined =>
-    firstString(value as Record<string, unknown>, keys) ?? firstString(nested, keys);
-  const id = field(["toolCallId", "tool_call_id", "callId", "call_id", "id"]) ?? "";
-  const name = field(["toolName", "tool_name", "tool", "name"]);
-  if (kind === "tool-start") {
-    const at = now();
-    const toolName = name ?? "tool";
-    const args = value.input ?? value.args ?? value.arguments ?? nested.input ?? nested.args ?? nested.arguments;
-    const summary = summarizeRadianCall(profile, toolName, args, cwd, secrets);
-    open.set(id, { at, name: toolName, denied: summary?.includes(" denied by the access profile") === true });
-    return JSON.stringify({
-      type: "tool_execution_start",
-      toolCallId: id,
-      toolName,
-      at,
-      ...(summary === undefined ? {} : { input: summary }),
-    });
-  }
-  const begun = open.get(id);
-  open.delete(id);
-  // Radian settles a call as data.result: `is_error` and content blocks of
-  // `{ text: { text } }`. Only the first error line of that text is kept.
-  const settled = isRecord(nested.result) ? nested.result : {};
-  const isError =
-    value.isError === true || nested.isError === true || value.is_error === true || settled.is_error === true;
-  const blocks = Array.isArray(settled.content) ? settled.content : [];
-  const first: unknown = blocks[0];
-  const blockText =
-    isRecord(first) && isRecord(first.text) && typeof first.text.text === "string" ? first.text.text : undefined;
-  const error =
-    isError && begun?.denied !== true
-      ? firstErrorLine(field(["error", "message"]) ?? blockText, { secrets })
-      : undefined;
-  return JSON.stringify({
-    type: "tool_execution_end",
-    toolCallId: id,
-    toolName: name ?? begun?.name ?? "tool",
-    isError,
-    durationMs: begun === undefined ? 0 : Math.max(0, now() - begun.at),
-    ...(error === undefined ? {} : { error }),
-  });
-}
+/** How long a cancel waits for radian to answer `session/cancel`. */
+export const CANCEL_GRACE_MS = 10_000;
 
 /**
  * The model a step passes to radian as `<provider>/<model>`, from `--provider`
@@ -289,144 +210,243 @@ const PLUGIN_SETTINGS = {
   additionalProperties: false as const,
 };
 
-interface ParsedResult {
-  readonly sessionId: string | null;
-  readonly finalMessage: string | null;
-  /** radian's own counts and cost, as it prints them. */
+/** A value radian's `_meta.radian` carries, read without trusting its shape. */
+function metaOf(end: AcpEnd | undefined): Readonly<Record<string, unknown>> | undefined {
+  if (end?.kind !== "stopped" || end.meta === null) return undefined;
+  const radian = end.meta["radian"];
+  return isRecord(radian) ? radian : undefined;
+}
+
+function numberOrUndefined(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
+/** The token counts and cost radian reports for the answering turn. */
+function usageOf(meta: Readonly<Record<string, unknown>> | undefined): {
   readonly counts: RawCounts;
   readonly cost: RawCost | null;
-  /** The `model_error` of a run that ended on a model failure, as data. */
-  readonly modelError: Readonly<Record<string, unknown>> | null;
-}
-
-/** Reads the closing `Result` record of radian's JSONL, or undefined. */
-function resultValue(value: unknown): ParsedResult | undefined {
-  if (!isRecord(value) || value.type !== "Result") return undefined;
-
-  const counts = isRecord(value.usage) ? (value.usage as RawCounts) : {};
+} {
+  const metrics = meta !== undefined && isRecord(meta["metrics"]) ? meta["metrics"] : {};
+  const counts: RawCounts = {
+    input: numberOrUndefined(metrics["input_uncached"]),
+    output: numberOrUndefined(metrics["output"]),
+    cache_read: numberOrUndefined(metrics["cache_read"]),
+    cache_write: numberOrUndefined(metrics["cache_write"]),
+  };
+  const raw = meta !== undefined && isRecord(meta["cost"]) ? meta["cost"] : undefined;
+  const micros = raw === undefined ? undefined : numberOrUndefined(raw["micros"]);
   const cost: RawCost | null =
-    isRecord(value.cost) &&
-    typeof value.cost.micros === "number" &&
-    Number.isFinite(value.cost.micros)
-      ? {
-          micros: value.cost.micros,
-          incomplete: value.cost.incomplete === true,
-          estimated: value.cost.estimated === true,
-        }
-      : null;
+    micros === undefined
+      ? null
+      : {
+          micros,
+          incomplete: raw?.["incomplete"] === true,
+          estimated: raw?.["estimated"] === true,
+        };
+  return { counts, cost };
+}
+
+/** The text radian reports for the answering turn; null when it names none. */
+function finalTextOf(meta: Readonly<Record<string, unknown>> | undefined): string | null {
+  const value = meta?.["text"];
+  return typeof value === "string" ? value : null;
+}
+
+/** The masked model error a refused turn carries, classified from its text. */
+function modelErrorOfMeta(meta: Readonly<Record<string, unknown>> | undefined): Record<string, unknown> | undefined {
+  const value = meta?.["error"];
+  if (typeof value !== "string" || value.trim().length === 0) return undefined;
+  return modelErrorOf(value);
+}
+
+/** The closing worker result from one ACP prompt, or undefined when it never ended. */
+interface EndedRun {
+  readonly worker: AgentWorkerResult | undefined;
+  readonly context: { readonly used: number; readonly window?: number } | undefined;
+  readonly stopReason: string | undefined;
+}
+
+function workerCost(cost: RawCost | null): AgentWorkerResult["cost"] {
+  return cost === null
+    ? null
+    : {
+        micros: cost.micros,
+        ...(cost.incomplete === true ? { incomplete: true as const } : {}),
+        ...(cost.estimated === true ? { quality: "estimated" as const } : {}),
+      };
+}
+
+function endedRun(
+  end: AcpEnd | undefined,
+  context: { readonly used: number; readonly window?: number } | undefined,
+  model: string | null,
+): EndedRun {
+  if (end === undefined) return { worker: undefined, context, stopReason: undefined };
+  if (end.kind === "error") return { worker: undefined, context, stopReason: undefined };
+  const meta = metaOf(end);
+  const { counts, cost } = usageOf(meta);
+  const finalMessage = finalTextOf(meta);
+  const base = {
+    type: "result" as const,
+    sessionId: end.sessionId.length > 0 ? end.sessionId : null,
+    usage: counts,
+    cost: workerCost(cost),
+    finalMessage,
+    model,
+    ...(context === undefined ? {} : { context }),
+  };
+  if (end.stopReason === "end_turn") {
+    return { worker: { ...base, result: "done" }, context, stopReason: end.stopReason };
+  }
+  if (end.stopReason === "cancelled") {
+    return { worker: { ...base, result: "cancelled" }, context, stopReason: end.stopReason };
+  }
+  const error = modelErrorOfMeta(meta);
+  const message =
+    typeof meta?.["error"] === "string" && meta["error"].length > 0
+      ? meta["error"]
+      : `radian stopped with ${end.stopReason}`;
   return {
-    sessionId: typeof value.session_id === "string" ? value.session_id : null,
-    finalMessage: typeof value.text === "string" ? value.text : null,
-    counts,
-    cost,
-    modelError: isRecord(value.model_error) ? value.model_error : null,
+    worker: {
+      ...base,
+      result: "failed",
+      finalMessage: null,
+      reason: error === undefined ? "stop_reason" : "model_error",
+      message,
+      ...(error === undefined ? {} : { modelError: error as NonNullable<AgentWorkerResult["modelError"]> }),
+    },
+    context,
+    stopReason: end.stopReason,
   };
 }
 
-/** `{ modelError }` when radian reported one, so a caller can classify it. */
-function modelErrorData(
-  result: ParsedResult | undefined,
-): Record<string, unknown> {
-  return result?.modelError == null ? {} : { modelError: result.modelError };
-}
-
-/**
- * Radian's Result record as the worker result the shared mapping reads. A
- * Result names no worker result of its own in this step: a non-zero exit is
- * the failure, so a present Result maps to `done`. Only its model_error is
- * kept by the step, because radian prints the whole error object and dev reads
- * its kind from there.
- */
-function workerResultOf(result: ParsedResult | undefined): AgentWorkerResult | undefined {
-  if (result === undefined) return undefined;
-  const cost = result.cost;
-  return {
-    type: "result",
-    result: "done",
-    sessionId: result.sessionId,
-    usage: result.counts,
-    cost:
-      cost === null
-        ? null
-        : {
-            micros: cost.micros,
-            ...(cost.incomplete === true ? { incomplete: true as const } : {}),
-            ...(cost.estimated === true ? { quality: "estimated" as const } : {}),
-          },
-    finalMessage: result.finalMessage,
-  };
-}
-
-/** Adds radian's own model_error, whole, to a step result when it reported one. */
-function withModelError(result: ParsedResult | undefined, step: PluginStepResult): PluginStepResult {
-  return { ...step, data: { ...(step.data ?? {}), ...modelErrorData(result) } };
-}
-
-/** Whether the profile has a rule radian's calls must be judged by. */
-function hasProfileRules(profile: AccessProfile): boolean {
+/** Whether a failed radian says it does not take `acp` or `--tools core`. */
+function tooOld(stderr: readonly string[]): boolean {
+  const text = stderr.join("\n");
   return (
-    profile.readOnly === true ||
-    [profile.denyPaths, profile.denyCommands, profile.askCommands, profile.askPaths].some((rules) => (rules?.length ?? 0) > 0)
+    /unexpected argument ['"]?--tools/i.test(text) ||
+    /unrecognized subcommand ['"]?acp/i.test(text) ||
+    /unknown (?:flag|option|argument) ['"]?--tools/i.test(text) ||
+    /--tools.*(?:not (?:supported|recognized|recognised)|unknown)/i.test(text)
   );
 }
 
-const HOOK_PATH = fileURLToPath(new URL("./hook.ts", import.meta.url));
-
-function quoted(text: string): string {
-  return `'${text.replace(/'/g, `'\\''`)}'`;
-}
-
-/**
- * Writes the profile and a radian config that runs the hook before every tool
- * call; returns the config's path. The user's own radian config (`RADIAN_CONFIG`
- * or the default file) is kept, because `--config` replaces it.
- */
-async function writeHookConfig(base: string, profile: AccessProfile): Promise<string> {
-  const profileFile = `${base}.profile.json`;
-  const configFile = `${base}.config.toml`;
-  await mkdir(dirname(configFile), { recursive: true });
-  await writeFile(profileFile, JSON.stringify(profile));
-  const own = process.env.RADIAN_CONFIG ?? `${process.env.HOME ?? ""}/.radian/config/config.toml`;
-  let existing = "";
-  try {
-    existing = await readFile(own, "utf8");
-  } catch {
-    existing = "";
+/** The reason a stage error names for the step. */
+function stageFailure(end: Extract<AcpEnd, { kind: "error" }>, resumeSession: string | undefined) {
+  const message = end.error.message;
+  if (resumeSession !== undefined && end.stage === "session") {
+    return { reason: "session_missing", message: `radian did not continue the session ${resumeSession}: ${message}` };
   }
-  const command = `${quoted(process.execPath)} ${quoted(HOOK_PATH)} ${quoted(profileFile)}`;
-  const hook = [
-    "",
-    "[[hooks.PreToolUse]]",
-    'matcher = "*"',
-    "[[hooks.PreToolUse.hooks]]",
-    'type = "command"',
-    `command = ${JSON.stringify(command)}`,
-    "timeout = 30",
-    "",
-  ].join("\n");
-  await writeFile(configFile, existing + hook);
-  return configFile;
+  if (end.stage === "session") return { reason: "protocol", message: `radian failed to open a session: ${message}` };
+  if (end.stage === "initialize") return { reason: "protocol", message: `radian failed to initialize ACP: ${message}` };
+  if (end.stage === "config") {
+    return {
+      reason: "invalid_args",
+      message: `radian refused the setting ${end.configId ?? "it was given"}: ${message}`,
+    };
+  }
+  return { reason: "protocol", message: `radian failed while answering: ${message}` };
 }
 
-/** Builds the argv radian receives; the prompt itself may travel on stdin. */
-function radianArgs(
-  cwd: string,
-  args: readonly string[],
-  prompt: string,
-  resumeSession: string | undefined,
-  mcpConfig?: string | undefined,
-  config?: string | undefined,
-): { readonly args: string[]; readonly stdin: string | undefined } {
-  const argv = ["exec", "--workspace", cwd, "--output", "jsonl"];
-  if (resumeSession !== undefined) argv.push("--resume", resumeSession);
-  if (mcpConfig !== undefined) argv.push("--mcp-config", mcpConfig);
-  if (config !== undefined) argv.push("--config", config);
-  argv.push(...args);
+/** The name of the tool a permission request is about, from its title or kind. */
+function toolNameOf(request: AcpPermissionRequest): string {
+  const title = request.toolCall["title"];
+  if (typeof title === "string") {
+    const found = /^([A-Za-z][\w.-]*):\s/.exec(title);
+    if (found?.[1] !== undefined) return found[1];
+  }
+  switch (request.toolCall["kind"]) {
+    case "execute":
+      return "shell";
+    case "edit":
+      return "write";
+    case "read":
+    case "search":
+      return "read";
+    default:
+      return "tool";
+  }
+}
 
-  const stdin =
-    Buffer.byteLength(prompt, "utf8") > PROMPT_ARG_SAFE_BYTES ? prompt : undefined;
-  argv.push("-p", stdin === undefined ? prompt : "-");
-  return { args: argv, stdin };
+/** The question one `ask_user` permission request carries. */
+function questionOf(request: AcpPermissionRequest): Record<string, unknown> | undefined {
+  const raw = request.toolCall["rawInput"];
+  if (!isRecord(raw)) return undefined;
+  if (typeof raw["prompt"] === "string" && typeof raw["id"] === "string") return raw;
+  const questions = raw["questions"];
+  if (Array.isArray(questions) && isRecord(questions[0])) return questions[0];
+  return undefined;
+}
+
+/** Whether a request is an agent's own question rather than a permission for a call. */
+function isQuestion(request: AcpPermissionRequest): boolean {
+  const raw = request.toolCall["rawInput"];
+  if (!isRecord(raw)) return false;
+  return (typeof raw["prompt"] === "string" && Array.isArray(raw["options"])) || Array.isArray(raw["questions"]);
+}
+
+/** The kernel's form from one radian question. */
+function formOf(question: Record<string, unknown>): AskQuestion[] {
+  const choices = Array.isArray(question["options"])
+    ? question["options"].flatMap((option) => {
+        if (!isRecord(option) || typeof option["label"] !== "string") return [];
+        return [{ label: option["label"] }];
+      })
+    : [];
+  return askQuestions([
+    {
+      id: typeof question["id"] === "string" ? question["id"] : "question",
+      text: typeof question["prompt"] === "string" ? question["prompt"] : "Question",
+      header: typeof question["header"] === "string" ? question["header"] : undefined,
+      choices,
+    },
+  ]);
+}
+
+/** The option a person's answer selects, or the question's refusal option. */
+function chosenOption(
+  request: AcpPermissionRequest,
+  question: Record<string, unknown>,
+  label: string | undefined,
+): AcpPermissionOption | undefined {
+  if (label !== undefined && label.length > 0) {
+    const found = request.options.find((option) => option.name === label);
+    if (found !== undefined) return found;
+  }
+  return (
+    request.options.find((option) => option.kind === "reject_once") ??
+    request.options.find((option) => option.optionId.endsWith(":__decline"))
+  );
+}
+
+/** A line the step writes from an ACP `session/update`, in the shared shapes. */
+function contentText(value: unknown): string {
+  if (!isRecord(value)) return "";
+  const text = value["text"];
+  return typeof text === "string" ? text : "";
+}
+
+function toolEvent(line: string): "tool-start" | "tool-end" | undefined {
+  let value: unknown;
+  try {
+    value = JSON.parse(line);
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(value)) return undefined;
+  const method = value["method"];
+  if (method !== "session/update") return undefined;
+  const params = value["params"];
+  if (!isRecord(params) || !isRecord(params["update"])) return undefined;
+  const kind = params["update"]["sessionUpdate"];
+  if (kind === "tool_call") return "tool-start";
+  if (kind === "tool_call_update") return "tool-end";
+  return undefined;
+}
+
+/** The model a step's args name, as the usage source shows it. */
+function rawModelOf(args: unknown): string | null {
+  return radianModel(args) ?? null;
 }
 
 /** The `SKILL.md` a bot follows to set this agent up (ADR 0010 D7). */
@@ -446,27 +466,7 @@ export function createRadianHarnessPlugin(settings: RadianHarnessSettings = {}) 
   };
   const authPath = settings.authPath ?? defaultRadianAuthPath();
 
-  const promptFlow = defineFlow({
-    name: "radian:prompt",
-    entry: "agent",
-    steps: [
-      {
-        id: "agent",
-        kind: "plugin",
-        params: { use: "radian/agent", params: {} },
-        replay: "unsafe",
-        next: { done: "done", failed: "failed", interrupted: "cancelled" },
-      },
-      { id: "done", kind: "end", params: { status: "done" }, replay: "safe" },
-      { id: "failed", kind: "end", params: { status: "failed" }, replay: "safe" },
-      {
-        id: "cancelled",
-        kind: "end",
-        params: { status: "cancelled" },
-        replay: "safe",
-      },
-    ],
-  });
+  const promptFlow = promptFlowOf("radian:prompt", "radian/agent");
 
   return definePlugin({
     name: "radian",
@@ -474,6 +474,7 @@ export function createRadianHarnessPlugin(settings: RadianHarnessSettings = {}) 
     version: pkg.version,
     models: RADIAN_MODELS,
     efforts: RADIAN_EFFORTS,
+    capabilities: { accessLevels: ["plan", "ask", "edits", "full"] },
     signedIn: (_settings: Readonly<Record<string, unknown>>) => radianSignedIn(authPath),
     // A command the owner set is the check's to judge.
     agentMissing: (settings) =>
@@ -488,10 +489,11 @@ export function createRadianHarnessPlugin(settings: RadianHarnessSettings = {}) 
         name: "agent",
         // A question's answer comes back as `resumeSession` and `askAnswer`.
         resumable: true,
-        // No hook sees radian's tool calls: `ctx.ask` refuses a question that
-        // offers a one-time permission before it asks anyone.
-        grants: false,
-        results: ["done", "failed", "interrupted"],
+        // `waiting`: a question about a call, or the agent's own question, was
+        // not answered within the grace.
+        results: ["done", "failed", "interrupted", "waiting"],
+        // The profile is judged for each permission request radian sends.
+        enforces: ["level", "denyPaths", "denyCommands", "askCommands", "askPaths", "readPaths", "alwaysAllow"],
         // The model is what the step passes to radian: `<provider>/<model>`.
         limit: modelLimit("radian", (params) =>
           isRecord(params) ? radianModel(params.args) : undefined,
@@ -533,37 +535,48 @@ export function createRadianHarnessPlugin(settings: RadianHarnessSettings = {}) 
             ctx.settings.command === undefined
               ? defaults.command
               : text(ctx.settings.command, `${at}: settings.command`);
+          const model = rawModelOf(args);
 
           // A generated step that names no profile still starts from the default.
           const startAccess = withDefaultAccess(ctx.access as AccessProfile | undefined);
-          const access = personStarted(ctx.trigger) ? startAccess : { ...startAccess, background: true };
-          const readAccess = readProfile(access);
-          const logSecrets = await secretValuesOf(ctx.secrets);
-          const logProfile: AccessProfile = readAccess.ok ? readAccess.profile : {};
-
-          const who: UsageSource = {
-            harness: "radian",
-            model: radianModel(args) ?? null,
-          };
-
-          // radian has no hook that sees a tool call, so it cannot let one
-          // call through and no other: a one-time permission is refused.
-          if (isRecord(access) && Array.isArray(access.grants) && access.grants.length > 0) {
-            return await refuseResult({
-              log: (message) => ctx.logger.write(message),
-              timings,
-              who,
-              reason: "grant_unsupported",
-              message: `${at}: radian cannot enforce a one-time permission (no hook sees its tool calls); ask with pi, or without a grant`,
-            });
+          const allowAlways = personStarted(ctx.trigger);
+          const access = allowAlways ? startAccess : { ...startAccess, background: true };
+          const rawAskAnswer = input.askAnswer ?? flow.askAnswer;
+          if (allowAlways && isRecord(rawAskAnswer) && rawAskAnswer["choice"] === ALLOW_ALWAYS) {
+            const entry = alwaysAllowFromGrant(access, cwd);
+            if (entry !== undefined) {
+              try {
+                await appendAlwaysAllow(ctx.home, entry);
+              } catch (error) {
+                await ctx.logger.write(
+                  `allow_always could not be written to the user access file: ${String(error)}; this call runs once`,
+                );
+              }
+            }
           }
+          if (ctx.flow !== undefined) {
+            try {
+              await recordTargetGrantFromAnswer(ctx.home, ctx.flow, access, rawAskAnswer, defaults.now);
+            } catch (error) {
+              await ctx.logger.write(`the target grant could not be written: ${String(error)}; this call runs once`);
+            }
+          }
+          let runAccess: AccessProfile | undefined = accessWithAlwaysAllow(access, [], false);
+          if (allowAlways) {
+            const user = await readAlwaysAllow(ctx.home);
+            if (user.problem !== undefined) await ctx.logger.write(user.problem);
+            runAccess = accessWithAlwaysAllow(access, user.entries, true);
+          }
+          const readAccess = readProfile(runAccess ?? {});
+          const profile: AccessProfile = readAccess.ok ? readAccess.profile : {};
+          const secrets = await secretValuesOf(ctx.secrets);
 
           const cwdProblem = await directoryError(cwd);
           if (cwdProblem !== undefined) {
             return await refuseResult({
               log: (message) => ctx.logger.write(message),
               timings,
-              who,
+              who: { harness: "radian", model },
               reason: "cwd",
               message: cwdProblem,
             });
@@ -591,89 +604,367 @@ export function createRadianHarnessPlugin(settings: RadianHarnessSettings = {}) 
             await mkdir(dirname(mcpConfig), { recursive: true });
             await writeFile(mcpConfig, JSON.stringify({ mcpServers: servers }));
           }
-          // radian runs its own tools and has no way to ask, so the profile's
-          // rules are given to it as a hook it runs before each call.
-          const hookConfig = hasProfileRules(logProfile)
-            ? await writeHookConfig(`${ctx.logger.path}.hook`, logProfile)
-            : undefined;
-          const command = radianArgs(cwd, args, promptWithNote, resumeSession, mcpConfig, hookConfig);
+
+          const argv = ["acp", "--workspace", cwd, "--tools", "core", "--approval", "always", "--profile", "full"];
+          if (mcpConfig !== undefined) argv.push("--mcp-config", mcpConfig);
+          argv.push(...args);
+
           const jsonl = new JsonlLog(ctx.logger, defaults.clock, defaults.now);
-          let result: ParsedResult | undefined;
-          const openTools = new Map<string, { at: number; name: string }>();
-          // radian has no session handshake: the prompt is handed to the
-          // process at its start, so its session is ready then, not at its
-          // first output (which may wait for the model).
-          const writeSession = (): void => {
-            const session = jsonl.stamp(JSON.stringify({
-              type: "session",
-              ...(resumeSession === undefined ? {} : { sessionId: resumeSession }),
-            }));
-            timings.record(session.value, session.at);
-            void jsonl.pushStamped(session);
-            deliverLine(ctx.receiver, session.text, logSecrets);
+          const writeLine = (line: string): Promise<void> | undefined => {
+            const received = jsonl.stamp(line);
+            timings.record(received.value, received.at);
+            const writing = jsonl.pushStamped(received);
+            deliverLine(ctx.receiver, received.text, secrets);
+            return writing;
           };
+          const write = (value: Record<string, unknown>): void => {
+            void writeLine(JSON.stringify(value));
+          };
+
+          const stopper = new AbortController();
+          const endRun = (): void => stopper.abort();
+          const open = new Map<string, { readonly at: number; readonly name: string; denied: boolean }>();
+          let context: { used: number; window?: number } | undefined;
+
+          const logToolName = (request: AcpPermissionRequest): string => toolNameOf(request);
+          const log = {
+            update(update: Readonly<Record<string, unknown>>): void {
+              const kind = update["sessionUpdate"];
+              if (kind === "agent_message_chunk") {
+                const text = contentText(update["content"]);
+                if (text.length > 0) write({ type: "text_delta", text: maskSecrets(text, secrets) });
+                return;
+              }
+              if (kind === "agent_thought_chunk") {
+                const text = contentText(update["content"]);
+                if (text.length > 0) write({ type: "thinking_delta", text: maskSecrets(text, secrets) });
+                return;
+              }
+              if (kind === "tool_call") {
+                const id = typeof update["toolCallId"] === "string" ? update["toolCallId"] : "";
+                const name = logToolName({
+                  sessionId: "",
+                  toolCall: update,
+                  options: [],
+                });
+                const raw = update["rawInput"];
+                const mapped = mapRadianCall(name, isRecord(raw) ? raw : {});
+                const summary = summarizeCall(profile, mapped.mapped, mapped.input, cwd, {
+                  secrets,
+                  keepLines: true,
+                });
+                open.set(id, { at: defaults.now(), name, denied: false });
+                write({
+                  type: "tool_execution_start",
+                  toolCallId: id,
+                  toolName: name,
+                  at: defaults.now(),
+                  ...(summary === undefined ? {} : { input: summary }),
+                });
+                return;
+              }
+              if (kind === "tool_call_update") {
+                const id = typeof update["toolCallId"] === "string" ? update["toolCallId"] : "";
+                const begun = open.get(id);
+                open.delete(id);
+                const status = update["status"];
+                const isError = status === "failed" || status === "declined";
+                const rawOutput = isRecord(update["rawOutput"]) ? update["rawOutput"] : undefined;
+                const output = rawOutput?.["text"];
+                const error =
+                  isError && begun?.denied !== true
+                    ? firstErrorLine(typeof output === "string" ? output : undefined, { secrets })
+                    : undefined;
+                const name =
+                  typeof update["title"] === "string" && update["title"].length > 0
+                    ? update["title"]
+                    : (begun?.name ?? "tool");
+                write({
+                  type: "tool_execution_end",
+                  toolCallId: id,
+                  toolName: name,
+                  isError,
+                  durationMs: begun === undefined ? 0 : Math.max(0, defaults.now() - begun.at),
+                  ...(error === undefined ? {} : { error }),
+                });
+                return;
+              }
+              if (kind === "usage_update") {
+                const used = numberOrUndefined(update["used"]);
+                const size = numberOrUndefined(update["size"]);
+                if (used !== undefined) {
+                  context = { used, ...(size !== undefined && size > 0 ? { window: size } : {}) };
+                }
+              }
+            },
+            blocked(name: string, reason: string): void {
+              write({ type: "blocked", toolName: name, reason });
+            },
+          };
+
+          const asker = createCallAsker({
+            ask: (request) => ctx.ask(request),
+            ...(ctx.forms === false
+              ? {}
+              : { askForm: async (form: AskForm) => formAnswer(await ctx.ask(askFormRequest(form))) }),
+            onStop: endRun,
+            secrets,
+            ...(allowAlways ? { alwaysAllow: { home: ctx.home, cwd } } : {}),
+            ...(ctx.flow === undefined ? {} : { targetGrants: { home: ctx.home, flow: ctx.flow } }),
+            onLog: (message) => {
+              void ctx.logger.write(message);
+            },
+          });
+          let askId = 0;
+          const askCall = (call: {
+            readonly kind: "command" | "path";
+            readonly value: string;
+            readonly tool?: string;
+            readonly outward?: import("@operad-io/engine").OutwardWrite | undefined;
+            readonly shown: string;
+            readonly session: string | null;
+          }): Promise<CallAnswer> =>
+            new Promise<CallAnswer>((resolve) => {
+              askId += 1;
+              const line = JSON.stringify({
+                type: "ask_call",
+                id: askId,
+                kind: call.kind,
+                value: call.value,
+                ...(call.tool === undefined ? {} : { tool: call.tool }),
+                ...(call.outward === undefined ? {} : { outward: call.outward }),
+                shown: call.shown,
+                session: call.session,
+              });
+              void asker.handle(line, (reply) => {
+                try {
+                  const ack: unknown = JSON.parse(reply);
+                  if (isRecord(ack) && (ack["decision"] === "allow" || ack["decision"] === "deny" || ack["decision"] === "stop")) {
+                    resolve({
+                      decision: ack["decision"],
+                      ...(typeof ack["reason"] === "string" ? { reason: ack["reason"] } : {}),
+                    });
+                    return;
+                  }
+                } catch {
+                  // Fall through to a refusal.
+                }
+                resolve({ decision: "deny", reason: "the question could not be asked" });
+              });
+            });
+
+          let client: AcpClient | undefined;
+          const usedGrants = new Set<string>();
+          const answerQuestion = async (request: AcpPermissionRequest): Promise<string | boolean> => {
+            const raw = questionOf(request);
+            const form = raw === undefined ? [] : formOf(raw);
+            if (raw === undefined || form.length === 0) return false;
+            const held = JSON.stringify(raw);
+            if (secrets.some((secret) => secret.length > 0 && held.includes(secret))) {
+              log.blocked("ask_user", "the question holds a secret value, so nobody is asked about it");
+              const option = chosenOption(request, raw, undefined);
+              return option?.optionId ?? false;
+            }
+            const got = await askedForm(asker, ++askId, {
+              questions: form,
+              session: client?.sessionId ?? null,
+            });
+            if (got.decision !== "answered") {
+              const option = chosenOption(request, raw, undefined);
+              return option?.optionId ?? false;
+            }
+            const question = form[0];
+            if (question === undefined) return false;
+            const answer = answerFor(got.answers, question.id);
+            const label = isSkipped(answer) ? undefined : answerText(answer);
+            const option = chosenOption(request, raw, label);
+            return option?.optionId ?? false;
+          };
+
+          const answerPermission = async (request: AcpPermissionRequest): Promise<string | boolean> => {
+            if (isQuestion(request)) return await answerQuestion(request);
+            const name = logToolName(request);
+            const raw = request.toolCall["rawInput"];
+            const live = liveAccess(profile);
+            const { call, verdict } = radianVerdict(live, name, raw, cwd);
+            if (verdict.allow) return true;
+            if (verdict.ask !== true) {
+              const id = String(request.toolCall["toolCallId"] ?? "");
+              const begun = open.get(id);
+              if (begun !== undefined) begun.denied = true;
+              log.blocked(name, verdict.reason);
+              return false;
+            }
+            const grant = findGrant(live, call);
+            if (grant !== undefined && !usedGrants.has(grant.waitId)) {
+              let used = false;
+              try {
+                used = await ctx.useGrant(grant.waitId);
+              } catch {
+                used = false;
+              }
+              if (used) {
+                usedGrants.add(grant.waitId);
+                return true;
+              }
+            }
+            const shown =
+              summarizeCall(live, call.tool, call.input, cwd, { secrets, forQuestion: true }) ?? verdict.value;
+            const id = String(request.toolCall["toolCallId"] ?? "");
+            if (secrets.some((secret) => secret.length > 0 && (verdict.value.includes(secret) || shown.includes(secret)))) {
+              const begun = open.get(id);
+              if (begun !== undefined) begun.denied = true;
+              log.blocked(name, "the call holds a secret value, so nobody is asked about it");
+              return false;
+            }
+            const got = await askCall({
+              kind: verdict.kind,
+              value: verdict.value,
+              ...(verdict.tool === undefined ? {} : { tool: verdict.tool }),
+              ...(verdict.outward === undefined ? {} : { outward: verdict.outward }),
+              shown,
+              session: client?.sessionId ?? null,
+            });
+            if (got.decision === "allow") return true;
+            const begun = open.get(id);
+            if (begun !== undefined) begun.denied = true;
+            log.blocked(name, got.reason ?? (got.decision === "stop" ? "nobody answered in time" : "a person refused it"));
+            return false;
+          };
+
+          client = new AcpClient({
+            cwd,
+            prompt: [{ type: "text", text: promptWithNote }],
+            ...(resumeSession === undefined ? {} : { resumeSession }),
+            clientName: "operad",
+            clientVersion: pkg.version,
+            onReady: (sessionId) => {
+              write({ type: "session", sessionId, model });
+            },
+            onUpdate: (update) => {
+              log.update(update);
+            },
+            onPermission: answerPermission,
+          });
+
+          const state: { end: AcpEnd | undefined } = { end: undefined };
+          void client.ended.then((value) => {
+            state.end = value;
+            endRun();
+          });
+
+          let graceTimer: unknown;
+          const onAbort = (): void => {
+            const running = client;
+            if (running === undefined || running.finished) return;
+            if (!running.cancel()) {
+              endRun();
+              return;
+            }
+            graceTimer = defaults.clock.setTimeout(endRun, CANCEL_GRACE_MS);
+          };
+          if (ctx.signal.aborted) endRun();
+          else ctx.signal.addEventListener("abort", onAbort, { once: true });
 
           const outcome = await runAgent({
             command: commandName,
-            args: command.args,
+            args: argv,
             cwd,
-            stdin: command.stdin,
+            stdin: client.first,
+            interactive: true,
             wallMs: wallTimeSecs * 1000,
             stallMs: stallSecs * 1000,
-            signal: ctx.signal,
+            signal: stopper.signal,
             clock: defaults.clock,
-            toolEvent: radianToolEvent,
-            onStart: writeSession,
+            toolEvent,
             onSkipped: (chars) => {
-              void jsonl.pushStamped(jsonl.stamp(skippedLineRecord(chars)));
+              void writeLine(skippedLineRecord(chars));
             },
-            onLine(line) {
-              const logged = radianLogLine(line, defaults.now, openTools, cwd, logProfile, logSecrets);
-              const received = jsonl.stamp(logged);
-              timings.record(received.value, received.at);
-              const writing = jsonl.pushStamped(received);
-              deliverLine(ctx.receiver, received.text, logSecrets);
-              const parsed = resultValue(received.value);
-              if (parsed !== undefined) result = parsed;
-              return writing;
+            onLine(line, reply) {
+              client?.handleLine(line, reply);
             },
           });
+          ctx.signal.removeEventListener("abort", onAbort);
+          if (graceTimer !== undefined) defaults.clock.clearTimeout(graceTimer);
+
+          // The grace passed with a question open: the program was ended on
+          // purpose. The kernel turns this into the result `waiting`, and the
+          // answer comes back with the session and a one-time grant.
+          const unanswered = asker.stopped();
+          if (unanswered !== undefined && !ctx.signal.aborted) {
+            await jsonl.end();
+            throw unanswered.error;
+          }
+
+          const end = state.end;
+          const meta = metaOf(end);
+          if (end?.kind === "stopped") {
+            const text = finalTextOf(meta);
+            if (text !== null && text.length > 0) {
+              write({ type: "message_end", role: "assistant", text: maskSecrets(text, secrets) });
+            }
+          }
           await jsonl.end();
-          const worker = workerResultOf(result);
+
+          const timing = timings.finish();
+          const who: UsageSource = { harness: "radian", model };
+
+          if (end === undefined && tooOld(outcome.stderrTail)) {
+            return withTimings(
+              failure(who, "failed", outcome, undefined, ctx.logger.path, timing.totalMs, {
+                reason: "not_set_up",
+                message:
+                  `radian does not take \`acp --tools core\`; this harness needs radian ${RADIAN_FLOOR} or newer ` +
+                  "(the version that offers ACP and the core tool set); upgrade radian",
+              }),
+              timing,
+            );
+          }
+
+          if (end?.kind === "error") {
+            const failed = stageFailure(end, resumeSession);
+            return withTimings(
+              failure(who, "failed", outcome, undefined, ctx.logger.path, timing.totalMs, failed),
+              timing,
+            );
+          }
+
+          const ended = endedRun(end, context, model);
+          let worker = ended.worker;
 
           // A resumed run continues the session it was given. Another id means
           // radian started afresh and the earlier conversation is lost.
           if (
             resumeSession !== undefined &&
-            result !== undefined &&
-            !outcome.cancelled &&
-            outcome.exitCode === 0 &&
-            result.sessionId !== resumeSession
+            end?.kind === "stopped" &&
+            end.stopReason !== "cancelled" &&
+            end.sessionId !== resumeSession
           ) {
-            const timing = timings.finish();
             return withTimings(
-              withModelError(
-                result,
-                failure(who, "failed", outcome, worker, ctx.logger.path, timing.totalMs, {
-                  reason: "session_missing",
-                  message: `radian did not continue the session ${resumeSession}; it answered with ${result.sessionId ?? "no session"}`,
-                }),
-              ),
+              failure(who, "failed", outcome, worker, ctx.logger.path, timing.totalMs, {
+                reason: "session_missing",
+                message: `radian did not continue the session ${resumeSession}; it answered with ${
+                  end.sessionId.length > 0 ? end.sessionId : "no session"
+                }`,
+              }),
               timing,
             );
           }
 
-          const timing = timings.finish();
+          // The run ended on purpose once ACP answered: the signal that stopped
+          // the process is not the agent's own verdict.
+          const settled: AgentRunOutcome =
+            end === undefined ? outcome : { ...outcome, exitCode: 0, signal: null, cancelled: false };
           const stepResult = resultFor(
             who,
-            outcome,
+            settled,
             worker,
             ctx.logger.path,
             timing.totalMs,
             { wallTimeSecs, stallSecs },
             commandName,
           );
-          return withTimings(withModelError(result, stepResult), timing);
+          return withTimings(stepResult, timing);
         },
       },
     ],
@@ -687,7 +978,25 @@ export function createRadianHarnessPlugin(settings: RadianHarnessSettings = {}) 
       if (found === undefined) {
         throw new Error(`${command} was not found on PATH`);
       }
-      return `${command} is available`;
+      const ran = Bun.spawnSync([found, "--version"], {
+        stdin: "ignore",
+        env: { ...process.env },
+        stdout: "pipe",
+        stderr: "pipe",
+        timeout: 30_000,
+      });
+      const printed = `${ran.stdout.toString()}\n${ran.stderr.toString()}`;
+      const version = /(\d+\.\d+\.\d+)/.exec(printed)?.[1];
+      if (ran.exitCode !== 0 || version === undefined) {
+        throw new Error(`\`${command} --version\` did not print a version this check can read`);
+      }
+      if (!versionAtLeast(version, RADIAN_FLOOR)) {
+        return agentNotSetUp(
+          `radian ${version} is older than the floor ${RADIAN_FLOOR}; upgrade radian ` +
+            "(the version that offers `radian acp` with `--tools core`)",
+        );
+      }
+      return `${command} ${version} is available (floor ${RADIAN_FLOOR})`;
     },
   });
 }
