@@ -173,3 +173,9 @@ the row fields.
 | T-0962-M1 | packages/harness/radian/src/index.ts | the inbox listener was never registered when radian advertised steer | `radian/agent over ACP > a message during a run is steered and counted as taken` (`packages/harness/radian/test/heavy/plugin.test.ts`) |
 | T-0962-M3 | packages/harness/radian/src/index.ts | the listener was registered without checking `agentCapabilities._meta.radian.steer` | `radian/agent over ACP > a radian without the steer capability gets no inbox` (`packages/harness/radian/test/heavy/plugin.test.ts`) |
 | T-0962-M5 | packages/harness/radian/src/index.ts | the plugin stopped declaring `takesMessagesMidRun`, so a chat never passed it an inbox | `the capabilities radian declares > every access level and a mid-run message` (`packages/harness/radian/test/heavy/plugin.test.ts`) |
+
+## T-0963 — radian over ACP follow-ups
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0963-M1 | packages/harness/radian/src/refusal.ts | an unknown tool with a `path` argument was mapped to `read`, so it was allowed instead of refused | `radian/agent over ACP > an unknown tool that names a path is refused, not judged as a read` (`allow_once` instead of `reject_once`) |
