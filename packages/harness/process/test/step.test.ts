@@ -152,6 +152,40 @@ describe("resultFor", () => {
     });
   });
 
+  test("a wall or stall limit that ended the run is carried as the limit in seconds", () => {
+    const base = {
+      exitCode: null,
+      signal: "SIGTERM",
+      cancelled: false,
+      wall: false,
+      stall: false,
+      lineTooLong: false,
+      missing: false,
+      spawnError: undefined,
+      stderrTail: [],
+    };
+    const wall = resultFor(
+      { harness: "fake", model: null },
+      { ...base, wall: true },
+      undefined,
+      "/tmp/log",
+      1,
+      { wallTimeSecs: 300, stallSecs: 60 },
+      "fake",
+    );
+    expect(wall.data).toMatchObject({ reason: "wall", limitSecs: 300 });
+    const stall = resultFor(
+      { harness: "fake", model: null },
+      { ...base, stall: true },
+      undefined,
+      "/tmp/log",
+      1,
+      { wallTimeSecs: 300, stallSecs: 60 },
+      "fake",
+    );
+    expect(stall.data).toMatchObject({ reason: "stall", limitSecs: 60 });
+  });
+
   test("a done result keeps the reason the worker gave for answering with nothing", () => {
     const outcome = {
       exitCode: 0,

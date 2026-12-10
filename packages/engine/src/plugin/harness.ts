@@ -8,6 +8,12 @@ import type { Usage } from "./usage.ts";
  * next. Types only: the kernel never runs a harness itself.
  */
 
+/** The wall time every shipped harness allows one run when nothing sets it. */
+export const DEFAULT_AGENT_WALL_TIME_SECS = 3600;
+
+/** The silence every shipped harness allows one run when nothing sets it. */
+export const DEFAULT_AGENT_STALL_SECS = 600;
+
 /** The params every harness `agent` step accepts. */
 export interface AgentStepParams {
   readonly prompt: string;
@@ -88,6 +94,8 @@ export interface AgentResultData {
   readonly chosenModel?: string | undefined;
   /** Set on `failed`: which limit or condition ended the run. */
   readonly reason?: string | undefined;
+  /** The limit that ended a timed-out run, in seconds. */
+  readonly limitSecs?: number | undefined;
   readonly message?: string | undefined;
   /** The last lines of the harness's own error output. */
   readonly stderr: readonly string[];

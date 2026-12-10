@@ -70,9 +70,15 @@ The `radian` section of `config.json`.
 | setting | type | default | meaning |
 |---|---|---|---|
 | `command` | string | `radian` | the radian executable to run |
-| `wallTimeSecs` | number | `300` | the longest one run may take |
-| `stallSecs` | number | `600` | how long a run may print nothing |
+| `wallTimeSecs` | number | `3600` | the longest one run may take; at most `28500` |
+| `stallSecs` | number | `600` | how long a run may print nothing; at least `1` |
 | `concurrency` | object, model to positive integer | `{}` | how many runs of one model may go at once, such as `{ "opencode-go/deepseek-v4.1-flash": 2 }`; a model not listed has no limit |
+
+The step passes `--max-model-calls 1000` unless the step's `args` name one.
+Radian's library default of 32 calls is a fuse for unattended runs and stops a
+task long before its one-hour wall time; 1000 is radian's CLI default and fits
+that limit. The step's own step timeout is above both limits, so the wall time,
+not the engine's default step timeout, ends a run.
 
 How `concurrency` limits runs, what the key is and how a queued step shows
 are in [the manual](../../../docs/user/dev.md#limiting-runs-of-one-model).

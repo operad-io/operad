@@ -86,12 +86,12 @@ export function waitingReason(
         return { reason: "run stopped during work", step: "work" };
       }
       if (conflicted) return { reason: "conflict" };
+      if (attempt?.workTimedOut === true) {
+        return { reason: "work timed out", detail: nonEmpty(attempt.workNote) };
+      }
       if (edge.result === "nothing") {
         // The only note a "nothing" visit carries is the main-checkout line.
         return { reason: "work did nothing", detail: nonEmpty(attempt?.workNote) };
-      }
-      if (attempt?.workTimedOut === true) {
-        return { reason: "work timed out", detail: nonEmpty(attempt.workNote) };
       }
       return {
         reason: "work failed",

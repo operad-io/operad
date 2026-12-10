@@ -17,9 +17,11 @@ import {
 import {
   createRadianHarnessPlugin,
   RADIAN_FLOOR,
+  RADIAN_MAX_MODEL_CALLS,
   radianModel,
   type RadianHarnessSettings,
 } from "../../src/index.ts";
+import { STEP_TIMEOUT_SECS } from "@operad-io/harness-process";
 import { FLUSH_MS } from "@operad-io/harness-process";
 import {
   alive,
@@ -250,6 +252,8 @@ describe("radian/agent over ACP", () => {
       "always",
       "--profile",
       "full",
+      "--max-model-calls",
+      "1000",
       "--thinking",
       "off",
     ]);
@@ -604,6 +608,21 @@ describe("radian/agent over ACP", () => {
     expect(alive(pids.pid)).toBe(false);
   });
 
+  test("a wallTimeSecs above the shared maximum is refused", async () => {
+    const env = await setup("done");
+    await expect(
+      runAgent(env, { prompt: "hello", cwd: env.root, wallTimeSecs: 30_000 }),
+    ).rejects.toThrow(/wallTimeSecs/);
+  });
+
+  test("the radian settings refuse a wallTimeSecs above the shared maximum", async () => {
+    const env = await setup("done", {}, { radian: { wallTimeSecs: 30_000 } });
+    expect(env.registry.names()).not.toContain("radian");
+    expect(env.registry.refusals().find((item) => item.plugin === "radian")?.message).toContain(
+      "wallTimeSecs",
+    );
+  });
+
   test("a message during a run is steered and counted as taken", async () => {
     const env = await setup("gated");
     const inbox = queuedInbox();
@@ -677,6 +696,46 @@ describe("radian/agent over ACP", () => {
     expect(dataOf(result).reason).toBe("stall");
     await waitUntil(() => !alive(pid));
     expect(alive(pid)).toBe(false);
+  });
+
+  test("with no wallTimeSecs the step uses the shared one-hour wall and the longer step timeout", async () => {
+    const env = await setup("wall");
+    const plugin = createRadianHarnessPlugin({ clock: env.clock });
+    expect(plugin.steps[0]?.timeoutSecs).toBe(STEP_TIMEOUT_SECS);
+    const running = runAgent(env, {
+      prompt: "hello",
+      cwd: env.root,
+      stallSecs: 3000,
+    });
+    await waitForFile(env.marker);
+    const pid = await waitForPid(env.marker);
+    env.clock.fireUpTo(3_600_000);
+    const result = await running;
+    expect(result.result).toBe("failed");
+    expect(dataOf(result).reason).toBe("wall");
+    expect(dataOf(result).limitSecs).toBe(3600);
+    await waitUntil(() => !alive(pid));
+    expect(alive(pid)).toBe(false);
+  });
+
+  test("passes the CLI model-call fuse, and an argument may choose another", async () => {
+    const one = await setup("done");
+    await runAgent(one, { prompt: "hello", cwd: one.root, args: ["--thinking", "off"] });
+    const argv = recordOf(one).argv;
+    const at = argv.indexOf("--max-model-calls");
+    expect(at).toBeGreaterThanOrEqual(0);
+    expect(argv[at + 1]).toBe(String(RADIAN_MAX_MODEL_CALLS));
+
+    const two = await setup("done");
+    await runAgent(two, {
+      prompt: "hello",
+      cwd: two.root,
+      args: ["--max-model-calls", "12"],
+    });
+    const chosen = recordOf(two).argv;
+    expect(chosen.filter((entry) => entry === "--max-model-calls")).toHaveLength(1);
+    expect(chosen[chosen.indexOf("--max-model-calls") + 1]).toBe("12");
+    expect(chosen).not.toContain(String(RADIAN_MAX_MODEL_CALLS));
   });
 
   test("wallTimeSecs stops a run that never ends", async () => {

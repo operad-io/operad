@@ -19,7 +19,7 @@ import { PROGRESS_FILE, WIP_MESSAGE } from "../../src/progress.ts";
 import { stepTestHooks, WORKER_START_GRACE_MS } from "../../src/steps.ts";
 import { STEP_TIMEOUT_SECS } from "../../src/timeouts.ts";
 import { validateDevSettings } from "../../src/settings.ts";
-import { waitingReason } from "../../src/announce.ts";
+import { waitingPrompt, waitingReason } from "../../src/announce.ts";
 import { gitOrThrow, makeRemote } from "../git-support.ts";
 import { cleanupTempRoots, guardLockHandles, storeAt, tempRoot } from "../support.ts";
 import { manualClock } from "@operad-io/engine/testing";
@@ -37,7 +37,7 @@ const LIMIT_MS = STEP_TIMEOUT_SECS * 1000;
 const WRAP_MS = Math.floor(LIMIT_MS * 0.85);
 const HARD_MS = LIMIT_MS - 30_000;
 
-type Mode = "wrap-up" | "ignore" | "deaf" | "plain" | "wall" | "commits-note" | "never-starts" | "late";
+type Mode = "wrap-up" | "wrap-up-nothing" | "ignore" | "deaf" | "plain" | "wall" | "stall" | "commits-note" | "never-starts" | "late";
 
 interface Seen {
   prompts: string[];
@@ -111,7 +111,12 @@ function fakeHarness(modes: Mode[], seen: Seen[], runMs?: number) {
           if (mode === "wall") {
             // The harness's own wall time ended the run before the step's limit.
             writeFileSync(join(input.cwd, "unfinished.txt"), "half\n");
-            return { result: "failed", data: { reason: "wall", message: "the harness ran longer than 1s" } };
+            return { result: "failed", data: { reason: "wall", message: "the harness ran longer than 1s", limitSecs: 1 } };
+          }
+          if (mode === "stall") {
+            // The harness's own stall limit ended the run before the step's limit.
+            writeFileSync(join(input.cwd, "unfinished.txt"), "half\n");
+            return { result: "failed", data: { reason: "stall", message: "the harness printed no new line for 60s", limitSecs: 60 } };
           }
           if (mode === "wrap-up") {
             input.inbox?.begin(runMs ?? LIMIT_MS);
@@ -125,6 +130,19 @@ function fakeHarness(modes: Mode[], seen: Seen[], runMs?: number) {
             await message;
             commitFile(input.cwd, "part.txt", "part one");
             writeFileSync(join(input.cwd, PROGRESS_FILE), "done: part one\nleft: part two\n");
+            return { result: "done", data: {} };
+          }
+          if (mode === "wrap-up-nothing") {
+            input.inbox?.begin(runMs ?? LIMIT_MS);
+            const message = new Promise<string>((resolve) => {
+              input.inbox?.listen((text) => {
+                record.messages.push(text);
+                resolve(text);
+              });
+            });
+            record.start();
+            await message;
+            writeFileSync(join(input.cwd, PROGRESS_FILE), "done: nothing yet\nleft: all of it\n");
             return { result: "done", data: {} };
           }
           if (mode === "ignore") {
@@ -200,10 +218,11 @@ describe("a work step that runs out of time", () => {
     expect(seen.messages).toHaveLength(1);
     expect(seen.messages[0]).toContain(PROGRESS_FILE);
     expect(seen.messages[0]).toContain("Stop starting new things");
-    expect(result.result).toBe("done");
+    expect(result.result).toBe("failed");
+    expect(result.data?.reason).toBe("timeout");
   });
 
-  test("a step that commits and writes its note before the limit keeps the note in the history", async () => {
+  test("a step that commits and writes its note before the limit is still a timeout and keeps the note", async () => {
     const clock = manualClock();
     stepTestHooks.workClock = clock;
     const state = await fixture(["wrap-up"]);
@@ -212,12 +231,33 @@ describe("a work step that runs out of time", () => {
     await seen.started;
     clock.advanceTo(WRAP_MS);
     const result = await running;
-    expect(result.result).toBe("done");
+    expect(result.result).toBe("failed");
+    expect(result.data?.reason).toBe("timeout");
+    expect(result.data?.message).toContain(`${Math.round(LIMIT_MS / 1000)}s`);
     expect(result.data?.progress).toBe("done: part one\nleft: part two\n");
-    expect((await state.attempt()).attempt?.progress).toMatchObject({ timedOut: false });
+    expect((await state.attempt()).attempt?.progress).toMatchObject({ timedOut: true });
     // The note is not work: the tree is clean and nothing of it is committed.
     expect(gitOrThrow(state.path, ["status", "--porcelain"])).not.toContain("part.txt");
     expect(gitOrThrow(state.path, ["ls-files"])).not.toContain(PROGRESS_FILE);
+  });
+
+  test("a wrap-up that changes nothing is a timeout with the limit, never changed nothing", async () => {
+    const clock = manualClock();
+    stepTestHooks.workClock = clock;
+    const state = await fixture(["wrap-up-nothing"]);
+    const running = state.work();
+    const seen = await waitFor(state.seen, 0);
+    await seen.started;
+    clock.advanceTo(WRAP_MS);
+    const result = await running;
+    expect(result.result).toBe("failed");
+    expect(result.data?.reason).toBe("timeout");
+    expect(result.data?.message).toContain(`${Math.round(LIMIT_MS / 1000)}s`);
+    expect(result.data?.progress).toContain("done: nothing yet");
+    const reason = waitingReason({ from: "work", result: "failed" }, await state.attempt(), 2, false);
+    expect(reason.reason).toBe("work timed out");
+    expect(reason.detail).toContain("ran out of time");
+    expect(waitingPrompt(reason, await state.attempt(), "major")).toContain("The worker timed out");
   });
 
   test("a step that ignores the message and times out gets a work-in-progress commit and its note kept", async () => {
@@ -288,6 +328,19 @@ describe("a work step that runs out of time", () => {
     const state = await fixture(["wall", "plain"]);
     const result = await state.work();
     expect(result.data?.reason).toBe("timeout");
+    expect(result.data?.message).toContain("(1s)");
+    expect(gitOrThrow(state.path, ["log", "-1", "--format=%s"])).toBe(WIP_MESSAGE);
+    await state.worktree();
+    await state.work();
+    expect(state.seen[1]?.prompts[0]).toContain(WIP_MESSAGE);
+  });
+
+  test("a run the harness's own stall limit ended is a timeout with that limit too", async () => {
+    const state = await fixture(["stall", "plain"]);
+    const result = await state.work();
+    expect(result.result).toBe("failed");
+    expect(result.data?.reason).toBe("timeout");
+    expect(result.data?.message).toContain("(60s)");
     expect(gitOrThrow(state.path, ["log", "-1", "--format=%s"])).toBe(WIP_MESSAGE);
     await state.worktree();
     await state.work();
@@ -349,7 +402,10 @@ describe("the limit a harness reports", () => {
     expect(live).toContain(Math.floor(7_200_000 * 0.85));
     expect(live).toContain(7_200_000 - 30_000);
     clock.advanceTo(Math.floor(7_200_000 * 0.85));
-    expect((await running).result).toBe("done");
+    const result = await running;
+    expect(result.result).toBe("failed");
+    expect(result.data?.reason).toBe("timeout");
+    expect(result.data?.message).toContain("(7200s)");
     expect(seen.messages).toHaveLength(1);
   });
 
@@ -395,6 +451,15 @@ describe("work.wrapUpAt", () => {
 });
 
 describe("the reason a timed-out task waits", () => {
+  test("a timed-out attempt is a timeout even when its edge says nothing", () => {
+    const task = {
+      attempt: { workTimedOut: true, workNote: "the work ran out of time (3600s)" },
+    } as unknown as Parameters<typeof waitingReason>[1];
+    const found = waitingReason({ from: "work", result: "nothing" }, task, 2, false);
+    expect(found.reason).toBe("work timed out");
+    expect(found.detail).toContain("3600s");
+  });
+
   test("work timed out, with the step's message as the detail", async () => {
     const clock = manualClock();
     stepTestHooks.workClock = clock;

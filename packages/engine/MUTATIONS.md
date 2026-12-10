@@ -2136,3 +2136,9 @@ The T-0909-M5 row above is part of this file at the check base; rows are append-
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0965-M1 | packages/engine/src/config/config.ts | a repo name was checked with `trim()` but stored with its surrounding spaces | `operad config > trims the names in mcp.channel.repos` (`packages/engine/test/config.test.ts`) |
+
+## T-0966 — one default wall and stall time for every harness
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0966-M1 | packages/engine/src/plugin/harness.ts | `DEFAULT_AGENT_WALL_TIME_SECS` was 300 again instead of 3600 | `radian/agent over ACP > with no wallTimeSecs the step uses the shared one-hour wall and the longer step timeout` (`packages/harness/radian/test/heavy/plugin.test.ts`) |

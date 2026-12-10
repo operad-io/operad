@@ -401,3 +401,10 @@ Fails in `packages/harness/codex/test/plugin.test.ts`.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0962-M2 | packages/harness/process/src/acp.ts | `_radian/steer`'s `taken` answer was ignored and every message was counted as taken | `radian/agent over ACP > a message radian did not take is not counted` (`packages/harness/radian/test/heavy/plugin.test.ts`) |
+
+## T-0966 — every harness reports the limit that ended a run
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0966-M6 | packages/harness/process/src/step.ts | a wall or stall failure dropped `limitSecs` | `resultFor > a wall or stall limit that ended the run is carried as the limit in seconds` (`packages/harness/process/test/step.test.ts`) |
+| T-0966-M11 | packages/harness/process/src/agent-settings.ts | `WALL_TIME_SETTING` lost its `maximum`, so radian's settings accepted more than `MAX_WALL_TIME_SECS` | `radian/agent over ACP > the radian settings refuse a wallTimeSecs above the shared maximum` (`packages/harness/radian/test/heavy/plugin.test.ts`) |

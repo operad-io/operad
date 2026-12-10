@@ -161,6 +161,7 @@ import {
 } from "./code-reload.ts";
 import type { CodeSnapshot } from "./code-reload.ts";
 import { formatDoctor, runDoctor, type DoctorAgent, type DoctorEnv, type DoctorReport } from "./doctor.ts";
+import { listWorkerTimeLimits, workerTimeSettings } from "./worker-times.ts";
 import {
   BindFailed,
   HandOverStuck,
@@ -1193,6 +1194,10 @@ function systemDoctorEnv(home: string, io: CliIo): DoctorEnv & { close(): Promis
       if (host.length === 0) return undefined;
       const probe = startSshProbe(host);
       return { host, reachable: (await probe.exited) === 0 };
+    },
+    workers: async () => {
+      const { registry, store } = await context();
+      return await listWorkerTimeLimits({ registry, store });
     },
     setup: async () => {
       const ctx = await context();
@@ -3765,7 +3770,15 @@ async function commandSettings(
     if (!setting) {
       if (rest.length > 0) throw new UsageError("settings takes no arguments");
       if (yesFlag.present) throw new UsageError("settings does not take --yes");
-      const settings = await context.views.settings(repoFlag.value);
+      const settings = [
+        ...(await context.views.settings(repoFlag.value)),
+      ];
+      try {
+        settings.push(...workerTimeSettings(await listWorkerTimeLimits(context, repoFlag.value)));
+      } catch {
+        // A store or plugin that stops the worker lookup must not hide the
+        // settings a person asked for; doctor reports what is wrong there.
+      }
       if (jsonFlag.present) {
         io.write(`${JSON.stringify(settings, null, 2)}\n`);
         return 0;

@@ -62,6 +62,14 @@ describe("dev settings through operad settings", () => {
     expect(byName.get("dev.review.default.levels.major")?.title).toBe("Major level");
     expect(byName.get("dev.review.default.levels.minor")?.title).toBe("Minor level");
     expect(byName.get("dev.review.default.rules")?.title).toBe("Review rules");
+    expect(byName.get("dev.workerTimes.pi.wallTimeSecs")).toMatchObject({
+      value: 3600,
+      default: 3600,
+      editable: false,
+      title: "Worker wall time: pi",
+    });
+    expect(byName.get("dev.workerTimes.pi.wallTimeSecs")?.description).toContain("the default");
+    expect(byName.get("dev.workerTimes.pi.stallSecs")).toMatchObject({ value: 600, default: 600 });
     expect(byName.get("dev.reviewer.use")?.description).toContain("reviews a task");
     expect(byName.get("dev.reviewer.timeoutSecs")?.editable).toBe(true);
     expect(byName.get("dev.gate.commandTimeoutSecs")?.editable).toBe(true);
@@ -83,14 +91,36 @@ describe("dev settings through operad settings", () => {
     for (const item of items) {
       expect(item.title).toBeTruthy();
       expect(item.description).toBeTruthy();
-      // dev.flowList is the one read-only setting: the flows a client reads.
-      expect(item.editable).toBe(item.name !== "dev.flowList");
+      // dev.flowList and the effective worker times are read-only.
+      expect(item.editable).toBe(
+        item.name !== "dev.flowList" && !item.name.startsWith("dev.workerTimes."),
+      );
     }
     const old = await run(home, repository, [
       "settings", "set", "dev.dev.concurrency", "2", "--repo", name,
     ]);
     expect(old.code).toBe(1);
     expect(old.err).toContain('no setting "dev.dev.concurrency"');
+  });
+
+  test("a worker's own wall and stall time are shown as its own, with the default still named", async () => {
+    const { home, repository, name } = await setup();
+    writeFileSync(
+      join(repository, ".operad", "dev.json"),
+      JSON.stringify({
+        name,
+        workers: { slow: { use: "pi/agent", wallTimeSecs: 7200, stallSecs: 900 } },
+      }),
+    );
+    const listed = await run(home, repository, ["settings", "--repo", name, "--json"]);
+    expect(listed.code).toBe(0);
+    const items = JSON.parse(listed.out) as { name: string; value?: unknown; default?: unknown; description?: string }[];
+    const wall = items.find((item) => item.name === "dev.workerTimes.slow.wallTimeSecs");
+    const stall = items.find((item) => item.name === "dev.workerTimes.slow.stallSecs");
+    expect(wall).toMatchObject({ value: 7200, default: 3600 });
+    expect(wall?.description).toContain("set on the worker");
+    expect(stall).toMatchObject({ value: 900, default: 600 });
+    expect(stall?.description).toContain("set on the worker");
   });
 
   test("an invalid review.json level is refused and nothing is written; a valid one needs --yes", async () => {

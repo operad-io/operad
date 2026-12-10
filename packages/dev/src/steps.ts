@@ -2044,6 +2044,7 @@ export async function runWork(ctx: StepContext, stepParams?: unknown): Promise<P
     (typeof attempt.previousSession === "string" ? attempt.previousSession : undefined);
   const clock = stepTestHooks.workClock ?? realWorkClock;
   let timedOut = false;
+  let warned = false;
   const timeOut = (): void => {
     timedOut = true;
     stopper.abort();
@@ -2067,7 +2068,10 @@ export async function runWork(ctx: StepContext, stepParams?: unknown): Promise<P
       hardMs,
     );
     runTimers = [
-      clock.setTimeout(() => outbox.send(wrapUpMessage()), wrapMs),
+      clock.setTimeout(() => {
+        warned = true;
+        outbox.send(wrapUpMessage());
+      }, wrapMs),
       clock.setTimeout(timeOut, hardMs),
     ];
   });
@@ -2271,12 +2275,12 @@ export async function runWork(ctx: StepContext, stepParams?: unknown): Promise<P
     workerChanged: workerChangedFrom ?? null,
   };
 
-  // The worker ran past its limit: the step stopped it, or the harness's own
-  // wall time did.
+  // The worker ran past its limit: the step stopped it, the harness's own
+  // wall or stall time did, or it wrapped up after the warning. A done result
+  // after the warning is still a run time ended, not work that finished.
   const timedOutRun =
-    outcome?.result !== "done" &&
-    (timedOut ||
-      (outcomeData.reason === "wall" && hostError === undefined));
+    hostError === undefined &&
+    (timedOut || warned || outcomeData.reason === "wall" || outcomeData.reason === "stall");
 
   // The changes a worker ended normally without committing, when dev saved
   // them so the check can run on a commit.
@@ -2414,7 +2418,11 @@ export async function runWork(ctx: StepContext, stepParams?: unknown): Promise<P
   if (timedOutRun) {
     const committed = commitWip(path);
     const left = changedFiles(path);
-    const seconds = Math.round(limitMs / 1000);
+    const runLimitSecs =
+      typeof outcomeData.limitSecs === "number" && Number.isFinite(outcomeData.limitSecs)
+        ? outcomeData.limitSecs
+        : Math.round(limitMs / 1000);
+    const seconds = Math.round(runLimitSecs);
     return finish("failed", {
       reason: "timeout",
       message: `the work ran out of time (${seconds}s); ${
