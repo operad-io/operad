@@ -67,6 +67,7 @@ import { classifyStop, isConnectionError, STOP_REASONS } from "./stops.ts";
 import { findRepository, putTaskKeepingPlanCost, withRepoLock } from "./service.ts";
 import {
   createOutbox,
+  LEFT_UNCOMMITTED_MESSAGE,
   NOTE_REMOVED_MESSAGE,
   previousAttemptText,
   progressOf,
@@ -743,6 +744,26 @@ function commitMainFirstMutations(
 
 /** Merges the fetched main into a reused branch and reports a conflict. */
 function mergeLatest(path: string, mainRef: string): Prepared {
+  // A merge already in progress belongs to the worker, not to this call: the
+  // conflict is handed over as it is instead of trying to commit it.
+  if (mergeInProgress(path)) {
+    return {
+      kind: "conflict",
+      base: headOf(path),
+      files: conflictedFiles(path),
+      merged: {
+        ref: mainRef,
+        commit: git(path, ["rev-parse", "--short", mainRef]).out,
+        conflict: true,
+      },
+    };
+  }
+  // A dirty tree cannot be merged into. Save what the worker left on the
+  // branch first, never discard it, so the merge can run.
+  const left = commitUncommitted(path, LEFT_UNCOMMITTED_MESSAGE);
+  if (left.error !== undefined) {
+    return failed(`cannot commit what the worker left before merging: ${left.error}`);
+  }
   const before = headOf(path);
   const commit = git(path, ["rev-parse", "--short", mainRef]).out;
   const mutationFiles =
@@ -968,9 +989,11 @@ export async function prepareBranch(
     if (mergeInProgress(path)) {
       return { kind: "conflict", base: headOf(path), files: conflictedFiles(path), startBranch };
     }
-    if (!options.mergeMain || changedFiles(path).length > 0) {
+    if (!options.mergeMain) {
       return { kind: "ready", base: headOf(path), startBranch };
     }
+    // mergeLatest saves what the worker left before it merges, so a rework
+    // on a dirty clone loses nothing.
     return { ...mergeLatest(path, mainRef), startBranch };
   }
 
@@ -1144,29 +1167,76 @@ function untrackNote(worktree: string): void {
   if (removed.ok) git(worktree, ["commit", "-q", "-m", NOTE_REMOVED_MESSAGE]);
 }
 
-/** Commits what a timed-out step left, except the note. False when nothing was committed. */
-function commitWip(worktree: string): boolean {
-  if (conflictedFiles(worktree).length > 0) return false;
-  if (changedFiles(worktree).length === 0) return false;
-  const added = git(worktree, ["add", "-A", "--", ".", `:(exclude)${PROGRESS_FILE}`]);
-  if (!added.ok) return false;
-  return git(worktree, ["commit", "-q", "--no-verify", "-m", WIP_MESSAGE]).ok;
+/** What was committed from a worktree, and what went wrong when it could not be. */
+interface LeftoverCommit {
+  readonly committed: boolean;
+  readonly files: readonly string[];
+  readonly error?: string | undefined;
 }
 
 /**
- * Commits everything left in the worktree (honouring .gitignore) with the given
- * message. Returns what went wrong when it could not, so the step can report it.
+ * Commits everything a worker left in the worktree (tracked and untracked,
+ * honouring .gitignore) with the given message. The progress note is the
+ * worker's report, not part of the change: it is left out and, when the worker
+ * committed it anyway, taken out of the branch in the same commit. Conflicted
+ * files cannot be committed and are reported instead.
  */
-function commitLeft(worktree: string, message: string): string | undefined {
+function commitUncommitted(
+  worktree: string,
+  message: string,
+  knownFiles?: readonly string[],
+): LeftoverCommit {
   const conflicted = conflictedFiles(worktree);
-  if (conflicted.length > 0) return `unresolved conflicts in ${conflicted.join(", ")}`;
+  if (conflicted.length > 0) {
+    return {
+      committed: false,
+      files: conflicted,
+      error: `unresolved conflicts in ${conflicted.join(", ")}`,
+    };
+  }
+  const files = knownFiles ?? changedFiles(worktree);
+  if (files.length === 0) return { committed: false, files };
   const added = git(worktree, ["add", "-A", "--", "."]);
-  if (!added.ok) return `git add failed: ${(added.err || added.out).trim()}`;
+  if (!added.ok) {
+    return { committed: false, files, error: `git add failed: ${(added.err || added.out).trim()}` };
+  }
+  // Leave the note in the worktree but out of the commit; a note the worker
+  // committed anyway is taken out of the branch here.
+  if (git(worktree, ["ls-files", "--error-unmatch", PROGRESS_FILE]).ok) {
+    const removed = git(worktree, ["rm", "--cached", "-q", "--", PROGRESS_FILE]);
+    if (!removed.ok) {
+      return {
+        committed: false,
+        files,
+        error: `git rm --cached failed: ${(removed.err || removed.out).trim()}`,
+      };
+    }
+  }
   const committed = git(worktree, ["commit", "-q", "--no-verify", "-m", message]);
-  // The note is the worker's report, not part of the change: take it out of the
-  // branch again, leaving the file for the step to read.
-  untrackNote(worktree);
-  return committed.ok ? undefined : `git commit failed: ${(committed.err || committed.out).trim()}`;
+  return committed.ok
+    ? { committed: true, files }
+    : {
+        committed: false,
+        files,
+        error: `git commit failed: ${(committed.err || committed.out).trim()}`,
+      };
+}
+
+/** Commits what a timed-out step left, except the note. False when nothing was committed. */
+function commitWip(worktree: string): boolean {
+  return commitUncommitted(worktree, WIP_MESSAGE).committed;
+}
+
+/**
+ * Commits everything left in the worktree with the given message. Returns what
+ * went wrong when it could not, so the step can report it.
+ */
+function commitLeft(
+  worktree: string,
+  message: string,
+  files?: readonly string[],
+): string | undefined {
+  return commitUncommitted(worktree, message, files).error;
 }
 
 /**
@@ -2224,6 +2294,10 @@ export async function runWork(ctx: StepContext, stepParams?: unknown): Promise<P
     hostError === undefined &&
     (timedOut || warned || outcomeData.reason === "wall" || outcomeData.reason === "stall");
 
+  // The changes a worker ended normally without committing, when dev saved
+  // them so the check can run on a commit.
+  let leftoversLine: string | undefined;
+
   const finish = async (
     result: string,
     extra: Readonly<Record<string, unknown>>,
@@ -2246,6 +2320,9 @@ export async function runWork(ctx: StepContext, stepParams?: unknown): Promise<P
       ...extra,
       ...(mainMessage === undefined ? {} : { message: mainMessage }),
     };
+    const briefLines = [mainLine, leftoversLine].filter(
+      (line): line is string => line !== undefined,
+    );
     const note = readNote(path);
     const progress: Progress | undefined =
       note === null && !timedOutRun
@@ -2308,9 +2385,9 @@ export async function runWork(ctx: StepContext, stepParams?: unknown): Promise<P
         run: ctx.runId,
         attempts,
         attempt: nextAttempt,
-        ...(mainLine === undefined
+        ...(briefLines.length === 0
           ? {}
-          : { brief: appendChange(task.brief, mainLine) }),
+          : { brief: appendChange(task.brief, briefLines.join("; ")) }),
         ...(reading.cost === null
           ? {}
           : { cost: reading.cost, costQuality: reading.costQuality }),
@@ -2410,7 +2487,23 @@ export async function runWork(ctx: StepContext, stepParams?: unknown): Promise<P
     outcome?.result === "done" &&
     dirty.length > 0
   ) {
-    commitError = commitLeft(path, `${context.taskId}: ${task.title}`);
+    commitError = commitLeft(path, `${context.taskId}: ${task.title}`, dirty);
+    dirty = changedFiles(path);
+  }
+  // A worker that ends normally and leaves changes uncommitted does not fail
+  // the task: dev saves them on the task branch, never discards them, and the
+  // check runs on that commit. The progress note stays out of it.
+  if (
+    hostError === undefined &&
+    outcome?.result === "done" &&
+    dirty.length > 0
+  ) {
+    const left = commitUncommitted(path, LEFT_UNCOMMITTED_MESSAGE, dirty);
+    if (left.committed) {
+      leftoversLine = `committed what the worker left uncommitted: ${namedFiles(left.files)}`;
+    } else if (left.error !== undefined) {
+      commitError = commitError ?? left.error;
+    }
     dirty = changedFiles(path);
   }
 
@@ -2541,9 +2634,12 @@ export async function runWork(ctx: StepContext, stepParams?: unknown): Promise<P
       message: `cannot push "${branch}" to "${context.settings.remote}": ${push.err || push.out}`,
     });
   }
+  const doneMessage = [leftoversLine, note]
+    .filter((line): line is string => line !== undefined)
+    .join("; ");
   return finish("done", {
     head,
     pushed: push !== undefined,
-    ...(note === undefined ? {} : { message: note }),
+    ...(doneMessage.length === 0 ? {} : { message: doneMessage }),
   });
 }
