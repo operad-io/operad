@@ -353,7 +353,7 @@ describe("a work step that runs out of time", () => {
     expect(result.result).toBe("done");
     expect(result.data?.progress).toBe("left: everything\n");
     expect(gitOrThrow(state.path, ["ls-tree", "-r", "--name-only", "HEAD"])).not.toContain(PROGRESS_FILE);
-    expect(gitOrThrow(state.path, ["status", "--porcelain"])).toBe("");
+    expect(gitOrThrow(state.path, ["status", "--porcelain"])).toBe(`?? ${PROGRESS_FILE}`);
     expect(readFileSync(join(state.path, PROGRESS_FILE), "utf8")).toBe("left: everything\n");
   });
 

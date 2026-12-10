@@ -744,6 +744,20 @@ function commitMainFirstMutations(
 
 /** Merges the fetched main into a reused branch and reports a conflict. */
 function mergeLatest(path: string, mainRef: string): Prepared {
+  // A merge already in progress belongs to the worker, not to this call: the
+  // conflict is handed over as it is instead of trying to commit it.
+  if (mergeInProgress(path)) {
+    return {
+      kind: "conflict",
+      base: headOf(path),
+      files: conflictedFiles(path),
+      merged: {
+        ref: mainRef,
+        commit: git(path, ["rev-parse", "--short", mainRef]).out,
+        conflict: true,
+      },
+    };
+  }
   // A dirty tree cannot be merged into. Save what the worker left on the
   // branch first, never discard it, so the merge can run.
   const left = commitUncommitted(path, LEFT_UNCOMMITTED_MESSAGE);
@@ -839,7 +853,6 @@ export function prepareWorktree(
         `${path} is on "${currentBranch(path) ?? "no branch"}", not "${branch}"`,
       );
     }
-    excludeFromStatus(path, PROGRESS_FILE);
     if (!mergeMain) {
       return { kind: "ready", base: headOf(path) };
     }
@@ -884,7 +897,6 @@ export function prepareWorktree(
   if (!add.ok) {
     return failed(`cannot create worktree at ${path}: ${add.err || add.out}`);
   }
-  excludeFromStatus(path, PROGRESS_FILE);
   // A branch kept from an earlier attempt continues from its old base, so the
   // freshly fetched main is merged before the worker sees it.
   if (reused && mergeMain) return mergeLatest(path, mainRef);

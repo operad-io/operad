@@ -272,6 +272,19 @@ function fakeHarness(record: string) {
             writeFileSync(join(input.cwd, "dirty.txt"), "not committed\n");
             writeFileSync(join(input.cwd, PROGRESS_FILE), "left: dirty note\n");
           }
+          if (mode === "resolve-conflict") {
+            writeFileSync(join(input.cwd, "README.md"), "# both\n");
+            gitOrThrow(input.cwd, ["add", "README.md"]);
+            gitOrThrow(input.cwd, [
+              "-c",
+              "user.name=worker",
+              "-c",
+              "user.email=worker@example.com",
+              "commit",
+              "-qm",
+              "resolve the conflict",
+            ]);
+          }
           if (mode === "resolve-wrong-mutations") {
             const wrong = join(input.cwd, ".wrong-mutations");
             writeFileSync(join(input.cwd, "README.md"), "# resolved\n");
@@ -966,8 +979,8 @@ describe("dev/work", () => {
     const result = await runWork(state);
     expect(result.result).toBe("done");
     const path = join(state.remote.repository, ".operad-worktrees", state.taskId);
-    expect(gitOrThrow(path, ["status", "--porcelain"])).toBe("");
     expect(gitOrThrow(path, ["ls-tree", "-r", "--name-only", "HEAD"])).not.toContain(PROGRESS_FILE);
+    expect(gitOrThrow(path, ["status", "--porcelain"])).toBe(`?? ${PROGRESS_FILE}`);
     expect(gitOrThrow(path, ["show", "HEAD:dirty.txt"])).toBe("not committed");
     expect(readFileSync(join(path, PROGRESS_FILE), "utf8")).toBe("left: dirty note\n");
   });
@@ -1250,6 +1263,39 @@ describe("dev/work", () => {
     expect(prompt).toContain("Start by resolving every conflict");
   });
 
+  test("beforeAttempt merge-main hands an open conflict to the worker instead of failing", async () => {
+    const state = await fixture("resolve-conflict");
+    const worktree = join(
+      state.remote.repository,
+      ".operad-worktrees",
+      state.taskId,
+    );
+    await commitIn(worktree, "README.md", "# branch\n", "branch changes readme");
+    await advanceMain(
+      state.remote,
+      "README.md",
+      "# main\n",
+      "main changes readme",
+    );
+    const conflict = await state.registry.runStep("dev/worktree", {}, {
+      runId: "before-conflict-run",
+      object: { type: "task", id: state.taskKey, data: {} },
+    });
+    expect(conflict.result).toBe("conflict");
+
+    const result = await state.registry.runStep("dev/work", {}, {
+      runId: "before-conflict-work",
+      object: { type: "task", id: state.taskKey, data: {} },
+      params: { beforeAttempt: "merge-main" },
+    });
+    expect(result.result).toBe("done");
+    expect(result.data?.reason).toBeUndefined();
+    expect(readRecord(state).prompt.startsWith(
+      "The worktree has an unresolved merge conflict",
+    )).toBe(true);
+    expect(gitOrThrow(worktree, ["show", "HEAD:README.md"])).toBe("# both");
+  });
+
   test("a worker's conflict commit keeps main's MUTATIONS.md rows first", async () => {
     const base = "# Mutation records\n\n| id | file |\n|---|---|\n| T-1-M1 | a.ts |\n";
     const taskSection = "\n## T-2 — task rows\n\n| id | file |\n|---|---|\n| T-2-M1 | b.ts |\n";
@@ -1354,7 +1400,7 @@ describe("dev/work after main moved", () => {
     expect(gitOrThrow(path, ["show", "HEAD:README.md"])).toContain("FOUR");
     expect(gitOrThrow(path, ["ls-tree", "-r", "--name-only", "HEAD"])).not.toContain(PROGRESS_FILE);
     expect(readFileSync(join(path, PROGRESS_FILE), "utf8")).toBe("left: still here\n");
-    expect(gitOrThrow(path, ["status", "--porcelain"])).toBe("");
+    expect(gitOrThrow(path, ["status", "--porcelain"])).toBe(`?? ${PROGRESS_FILE}`);
   });
 
   test("a clean merge and no change by the worker is nothing", async () => {
