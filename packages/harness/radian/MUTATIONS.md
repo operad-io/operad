@@ -186,3 +186,4 @@ the row fields.
 |---|---|---|---|
 | T-0966-M2 | packages/harness/radian/src/index.ts | the agent step dropped `timeoutSecs: STEP_TIMEOUT_SECS`, so the engine's five-minute default ended the step | `radian/agent over ACP > with no wallTimeSecs the step uses the shared one-hour wall and the longer step timeout` |
 | T-0966-M3 | packages/harness/radian/src/index.ts | the step stopped passing `--max-model-calls` | `radian/agent over ACP > passes the CLI model-call fuse, and an argument may choose another` |
+| T-0966-M10 | packages/harness/radian/src/index.ts | the step's `wallTimeSecs > MAX_WALL_TIME_SECS` refusal was removed | `radian/agent over ACP > a wallTimeSecs above the shared maximum is refused` (`packages/harness/radian/test/heavy/plugin.test.ts`) |

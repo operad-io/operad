@@ -608,6 +608,21 @@ describe("radian/agent over ACP", () => {
     expect(alive(pids.pid)).toBe(false);
   });
 
+  test("a wallTimeSecs above the shared maximum is refused", async () => {
+    const env = await setup("done");
+    await expect(
+      runAgent(env, { prompt: "hello", cwd: env.root, wallTimeSecs: 30_000 }),
+    ).rejects.toThrow(/wallTimeSecs/);
+  });
+
+  test("the radian settings refuse a wallTimeSecs above the shared maximum", async () => {
+    const env = await setup("done", {}, { radian: { wallTimeSecs: 30_000 } });
+    expect(env.registry.names()).not.toContain("radian");
+    expect(env.registry.refusals().find((item) => item.plugin === "radian")?.message).toContain(
+      "wallTimeSecs",
+    );
+  });
+
   test("a message during a run is steered and counted as taken", async () => {
     const env = await setup("gated");
     const inbox = queuedInbox();

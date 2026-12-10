@@ -37,7 +37,7 @@ const LIMIT_MS = STEP_TIMEOUT_SECS * 1000;
 const WRAP_MS = Math.floor(LIMIT_MS * 0.85);
 const HARD_MS = LIMIT_MS - 30_000;
 
-type Mode = "wrap-up" | "wrap-up-nothing" | "ignore" | "deaf" | "plain" | "wall" | "commits-note" | "never-starts" | "late";
+type Mode = "wrap-up" | "wrap-up-nothing" | "ignore" | "deaf" | "plain" | "wall" | "stall" | "commits-note" | "never-starts" | "late";
 
 interface Seen {
   prompts: string[];
@@ -112,6 +112,11 @@ function fakeHarness(modes: Mode[], seen: Seen[], runMs?: number) {
             // The harness's own wall time ended the run before the step's limit.
             writeFileSync(join(input.cwd, "unfinished.txt"), "half\n");
             return { result: "failed", data: { reason: "wall", message: "the harness ran longer than 1s", limitSecs: 1 } };
+          }
+          if (mode === "stall") {
+            // The harness's own stall limit ended the run before the step's limit.
+            writeFileSync(join(input.cwd, "unfinished.txt"), "half\n");
+            return { result: "failed", data: { reason: "stall", message: "the harness printed no new line for 60s", limitSecs: 60 } };
           }
           if (mode === "wrap-up") {
             input.inbox?.begin(runMs ?? LIMIT_MS);
@@ -324,6 +329,18 @@ describe("a work step that runs out of time", () => {
     const result = await state.work();
     expect(result.data?.reason).toBe("timeout");
     expect(result.data?.message).toContain("(1s)");
+    expect(gitOrThrow(state.path, ["log", "-1", "--format=%s"])).toBe(WIP_MESSAGE);
+    await state.worktree();
+    await state.work();
+    expect(state.seen[1]?.prompts[0]).toContain(WIP_MESSAGE);
+  });
+
+  test("a run the harness's own stall limit ended is a timeout with that limit too", async () => {
+    const state = await fixture(["stall", "plain"]);
+    const result = await state.work();
+    expect(result.result).toBe("failed");
+    expect(result.data?.reason).toBe("timeout");
+    expect(result.data?.message).toContain("(60s)");
     expect(gitOrThrow(state.path, ["log", "-1", "--format=%s"])).toBe(WIP_MESSAGE);
     await state.worktree();
     await state.work();
