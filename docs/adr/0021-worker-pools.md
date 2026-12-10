@@ -29,6 +29,8 @@ A harness not listed has no total limit. The home layer holds no model, argument
 
 `dev.json` has `workers`, keyed by worker name: `use`, `args` (the model and so on), `wallTimeSecs`, `stallSecs`, `count` (how many of this worker run at once in the repository: the repository share) and optionally `fallback`. One harness may have two workers in a repository, for example two `pi` workers with different models; together they count against that harness's total. `pools` groups workers by name; without `pools` there is one `default` pool holding every worker. A pool naming a worker that `workers` does not define is refused when `dev.json` loads, with the field path.
 
+A worker that names neither `wallTimeSecs` nor `stallSecs` uses its harness's defaults. Every shipped harness has the same defaults: `3600` seconds of wall time and `600` seconds of stall time, so a repository that names neither gets the same limits whichever harness it chooses. `operad settings` and `operad doctor` show each worker's wall time and stall time in effect, and say when a value is the default.
+
 ### D4: A worker starts only when both layers have room
 
 A worker may start when its repository `count` has room and its harness's home total has room. Each pool counts its task places separately: a pool's limit is by default the sum of the `count` of its workers, and a pool may set its own `concurrency` to limit itself further. The repository's `concurrency` may still be set and is a total limit over all pools together. Without `workers`, the single `worker` form stays valid and means one pool with that one worker whose `count` is `concurrency`; it also counts towards its harness's home total. `worker` and `workers` together are refused at load.
@@ -60,3 +62,7 @@ The task object shows the worker of the latest attempt. The history line of a wo
 ### D11: The reviewer is not in a pool
 
 The reviewer keeps its own `reviewer` setting and its `fallback`. The per-model `concurrency` of a harness plugin stays and applies together with the two layers of the pool.
+
+### D12: A run that a time limit ended waits as a timeout
+
+A work run that a time limit ended is a timeout, with the limit in seconds, and the task waits with the reason `work timed out`; it is never reported as `work did nothing`. This includes the harness's own wall time, a stall, the step stopping the worker before its limit, and an agent that committed what it had, wrote its progress note and ended its turn after the step warned it that the limit was close. The warning is the signal: a run that ends after it is over, whether it returns `done`, `nothing` or `failed`. What it left is committed as work in progress as before, and the next attempt starts from the note and those commits.
