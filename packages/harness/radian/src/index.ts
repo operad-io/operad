@@ -45,6 +45,8 @@ import {
   answerText,
   answerFor,
   createCallAsker,
+  DEFAULT_STALL_SECS,
+  DEFAULT_WALL_TIME_SECS,
   directoryError,
   eventNote,
   failure,
@@ -56,6 +58,7 @@ import {
   JsonlLog,
   deliverLine,
   maskSecrets,
+  MAX_WALL_TIME_SECS,
   modelErrorOf,
   modelLimit,
   mountedServersOf,
@@ -72,11 +75,14 @@ import {
   secs,
   serverCommand,
   skippedLineRecord,
+  STALL_SETTING,
+  STEP_TIMEOUT_SECS,
   StepTimings,
   stringListParam,
   systemClock,
   text,
   versionAtLeast,
+  WALL_TIME_SETTING,
   withTimings,
   type AcpEnd,
   type AcpPermissionRequest,
@@ -92,11 +98,11 @@ import {
 } from "@operad-io/harness-process";
 import { mapRadianCall, radianVerdict } from "./refusal.ts";
 
-/** How long an agent may run before the step stops it. */
-export const DEFAULT_WALL_TIME_SECS = 300;
+/** The per-turn model call fuse radian is given: its CLI default, not the core's 32. */
+export const RADIAN_MAX_MODEL_CALLS = 1000;
 
-/** How long an agent may go without a new output line. */
-export const DEFAULT_STALL_SECS = 600;
+/** The shared agent time defaults, kept exported from this package. */
+export { DEFAULT_STALL_SECS, DEFAULT_WALL_TIME_SECS };
 
 /**
  * The oldest radian this harness is known to drive over ACP: the version that
@@ -194,16 +200,8 @@ const PLUGIN_SETTINGS = {
       title: "Radian command",
       description: "The radian executable to run.",
     },
-    wallTimeSecs: {
-      type: "number" as const,
-      title: "Run time limit",
-      description: "The longest one agent run may take.",
-    },
-    stallSecs: {
-      type: "number" as const,
-      title: "Stall limit",
-      description: "How long an agent may be silent between tool calls.",
-    },
+    wallTimeSecs: WALL_TIME_SETTING,
+    stallSecs: STALL_SETTING,
     concurrency: CONCURRENCY_SETTING,
   },
   additionalProperties: false as const,
@@ -503,6 +501,7 @@ export function createRadianHarnessPlugin(settings: RadianHarnessSettings = {}) 
         // `waiting`: a question about a call, or the agent's own question, was
         // not answered within the grace.
         results: ["done", "failed", "interrupted", "waiting"],
+        timeoutSecs: STEP_TIMEOUT_SECS,
         // The profile is judged for each permission request radian sends.
         enforces: ["level", "denyPaths", "denyCommands", "askCommands", "askPaths", "readPaths", "alwaysAllow"],
         // The model is what the step passes to radian: `<provider>/<model>`.
@@ -542,6 +541,9 @@ export function createRadianHarnessPlugin(settings: RadianHarnessSettings = {}) 
             input.stallSecs ?? ctx.settings.stallSecs ?? defaults.stallSecs,
             `${at}: params.stallSecs`,
           );
+          if (wallTimeSecs > MAX_WALL_TIME_SECS) {
+            throw new Error(`${at}: params.wallTimeSecs: must be at most ${MAX_WALL_TIME_SECS}`);
+          }
           const commandName =
             ctx.settings.command === undefined
               ? defaults.command
@@ -617,6 +619,9 @@ export function createRadianHarnessPlugin(settings: RadianHarnessSettings = {}) 
           }
 
           const argv = ["acp", "--workspace", cwd, "--tools", "core", "--approval", "always", "--profile", "full"];
+          if (!args.some((arg) => arg === "--max-model-calls" || arg.startsWith("--max-model-calls="))) {
+            argv.push("--max-model-calls", String(RADIAN_MAX_MODEL_CALLS));
+          }
           if (mcpConfig !== undefined) argv.push("--mcp-config", mcpConfig);
           argv.push(...args);
 

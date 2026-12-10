@@ -1,6 +1,6 @@
 # @operad-io/harness-radian
 
-**The radian harness.** Starts `radian acp` in a directory as one agent step and reads the prompt answer over the Agent Client Protocol.
+**The radian harness.** Starts `radian acp` in a directory as one agent step and reads the prompt answer over the Agent Client Protocol. The step passes `--max-model-calls 1000` (radian's CLI default) unless its `args` name one, so radian's library default of 32 does not end a task early; see `REFERENCE.md`.
 
 operad does not ship this package. Add it with `operad plugin add @operad-io/harness-radian`, then `operad plugin enable radian`.
 

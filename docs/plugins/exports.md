@@ -75,6 +75,9 @@ Types (`StepContext`, `ActionTypeDefinition`, `ObjectRow`, ...) are exported too
 | `askWaitId` | `askWaitId(runId, stepRunId, n)`: the stable id of a question, `<run>:<step run>:<n>` | [Asking](asking.md) |
 | `paramsObject` | `paramsObject(params, at)`: a step's params as an object, or `<at>: params: must be an object` | [Steps](steps.md#the-step-context) |
 | `modelIds` | `modelIds(models)`: the model ids a harness declaration lists, in order, whether an entry is a bare id or a description | [Harness plugins](harness.md#models-and-efforts) |
+| `DEFAULT_AGENT_WALL_TIME_SECS` | `3600`: the wall time every shipped harness allows one run when nothing sets it | [Harness plugins](harness.md#the-step) |
+| `DEFAULT_AGENT_STALL_SECS` | `600`: the silence every shipped harness allows one run when nothing sets it | [Harness plugins](harness.md#the-step) |
+
 
 ## Views, rows and sections
 

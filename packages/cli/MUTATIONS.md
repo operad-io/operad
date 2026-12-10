@@ -898,3 +898,10 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 | T-0952-M3 | packages/cli/src/main.ts | an optional plugin the file did not name could not be turned off | `an optional plugin the file does not name can be turned off, so serve does not adopt it` |
 | T-0952-M4 | packages/cli/src/doctor.ts | a plugin that was only not set up printed nothing | `a plugin that is only not set up is printed, and is no problem` |
 | T-0952-M5 | packages/cli/src/main.ts | the plugin row carried no guide title | `a plugin with a guide is marked on its row, and its setup says what is missing` |
+
+## T-0966 — the effective worker time limits in settings and doctor
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0966-M7 | packages/cli/src/main.ts | `operad settings` did not append the effective worker time rows | `dev settings through operad settings > lists the home's and the repository's settings with descriptions` (`packages/dev/test/heavy/settings-api.test.ts`) |
+| T-0966-M8 | packages/cli/src/doctor.ts | the worker time checks were skipped | `operad doctor > each worker's wall and stall time is an ok line, naming the default` (`packages/cli/test/doctor.test.ts`) |

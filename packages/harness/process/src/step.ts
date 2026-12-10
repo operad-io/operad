@@ -316,12 +316,14 @@ export function resultFor(
     return fail({
       reason: "wall",
       message: `the harness ran longer than ${limits.wallTimeSecs}s`,
+      limitSecs: limits.wallTimeSecs,
     });
   }
   if (outcome.stall) {
     return fail({
       reason: "stall",
       message: `the harness printed no new line for ${limits.stallSecs}s`,
+      limitSecs: limits.stallSecs,
     });
   }
   if (outcome.lineTooLong) {
