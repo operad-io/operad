@@ -27,7 +27,7 @@ A harness not listed has no total limit. The home layer holds no model, argument
 
 ### D3: The repository layer says how each harness is used
 
-`dev.json` has `workers`, keyed by worker name: `use`, `args` (the model and so on), `wallTimeSecs`, `stallSecs`, `count` (how many of this worker run at once in the repository: the repository share) and optionally `fallback`. One harness may have two workers in a repository, for example two `pi` workers with different models; together they count against that harness's total. `pools` groups workers by name; without `pools` there is one `default` pool holding every worker. A pool naming a worker that `workers` does not define is refused when `dev.json` loads, with the field path.
+`dev.json` has `workers`, keyed by worker name: `use`, `args` (the model and so on), `wallTimeSecs`, `stallSecs`, `count` (how many of this worker run at once in the repository: the repository share), `reworkWaitSecs` (how long a rework waits for this worker before another worker of the pool may take it, `300` seconds by default) and optionally `fallback`. One harness may have two workers in a repository, for example two `pi` workers with different models; together they count against that harness's total. `pools` groups workers by name; without `pools` there is one `default` pool holding every worker. A pool naming a worker that `workers` does not define is refused when `dev.json` loads, with the field path.
 
 A worker that names neither `wallTimeSecs` nor `stallSecs` uses its harness's defaults. Every shipped harness has the same defaults: `3600` seconds of wall time and `600` seconds of stall time, so a repository that names neither gets the same limits whichever harness it chooses. `operad settings` and `operad doctor` show each worker's wall time and stall time in effect, and say when a value is the default.
 
@@ -45,7 +45,7 @@ The `dev` flow uses the repository's `default` pool. Another flow names a pool i
 
 ### D7: Rework goes to the worker that ran last
 
-`dev` records the worker of each attempt. The work after a rework or a reject names the worker that ran the latest attempt, which is the fallback worker when a fallback ran it, because that worker holds the session to continue; if it is busy the step waits for it, and continues its session when it can. If that worker is no longer in the repository's `workers`, the free worker takes it and the history says the worker changed.
+`dev` records the worker of each attempt. The work after a rework or a reject names the worker that ran the latest attempt, which is the fallback worker when a fallback ran it, because that worker holds the session to continue. While that worker is busy, the step waits for it for its `reworkWaitSecs`, and the waiting reason says how long that wait is. If the worker frees in time the step continues its session; when the wait is over, any free worker in the task's pool may take the work, and the history says the earlier worker did not free in time. If that worker is no longer in the repository's `workers`, a free worker takes it at once and the history says the worker changed.
 
 ### D8: Fallback is configured in the repository layer
 
