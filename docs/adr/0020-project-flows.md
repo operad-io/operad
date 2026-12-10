@@ -58,7 +58,7 @@ These serve flows whose work differs from writing code, such as producing images
 
 - `pool`: the pool of the repository's `dev.json` the stage takes its worker from; unset is `default` (ADR 0021). A task's `--flow` therefore chooses its pool; `task add` accepts it and it can change until the first attempt starts (D5). The stage takes a place in that pool.
 - `workerBrief`: a file path whose text replaces the repository's `workerBrief` for this stage; it does not add to it. `brief` stays an additional paragraph.
-- `commit`: when true, `dev` commits the uncommitted changes in the worktree after the worker ends, with a message carrying the task id. It serves workers whose sandbox cannot write `.git`. Unset is false for a repository that works in a worktree: the worker commits itself. In `branch` mode (ADR 0039) unset is true; `commit: false` says the worker commits itself.
+- `commit`: when true, `dev` commits the uncommitted changes in the worktree after the worker ends, with a message carrying the task id. It serves workers whose sandbox cannot write `.git`. Unset is false for a repository that works in a worktree: the worker commits itself. In `branch` mode (ADR 0039) unset is true; `commit: false` says the worker commits itself. A worker that ends normally without committing does not fail the task: `dev` commits what it left on the task branch, with a message saying the worker left it uncommitted, and the check runs on that commit. The progress note is never part of such a commit.
 
 ### D10: A client may change `dev.json` flows through settings; `dev` checks them on save
 

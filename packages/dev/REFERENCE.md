@@ -242,9 +242,9 @@ integrate step, when there is no test, review or human step, or when
 
 | step | results | what it does |
 |---|---|---|
-| `dev/worktree` | `ready`, `conflict`, `blocked`, `failed` | fetches, creates `worktreeRoot/<task id>` on `work/<task id>` from `<remote>/<mainBranch>`, and on a later attempt reuses it after merging the latest main; a start that carries a `blockedBy` dependency records the person wait instead |
+| `dev/worktree` | `ready`, `conflict`, `blocked`, `failed` | fetches, creates `worktreeRoot/<task id>` on `work/<task id>` from `<remote>/<mainBranch>`, and on a later attempt reuses it after committing what a worker left uncommitted and merging the latest main; a start that carries a `blockedBy` dependency records the person wait instead |
 | `dev/reverify` | `ready`, `conflict`, `failed` | the first step of a reverify: fetches and merges the current main into the task branch in the existing worktree, keeping the attempt; `ready` goes to verify, `conflict` to the worker |
-| `dev/work` | `done`, `nothing`, `failed`, `waiting` | builds the worker prompt, runs the configured harness step in the worktree, then requires new commits, a clean tree and a pushed branch. A worker's own question that outlives its grace ends `waiting` and becomes a pending item on the task; its answer resumes the same worker |
+| `dev/work` | `done`, `nothing`, `failed`, `waiting` | builds the worker prompt, runs the configured harness step in the worktree, commits what a worker ended without committing (except its progress note), then requires new commits and a pushed branch. A worker's own question that outlives its grace ends `waiting` and becomes a pending item on the task; its answer resumes the same worker |
 | `dev/verify` | `pass`, `fail`, `not_code` | recreates `<worktreeRoot>/<task id>-gate` detached at the branch head, runs `gate.commands` through `shell/check`, and records the verified commit. A check result that says nothing about the code (see Checks that are not the code) does not go to the worker: verify waits for a quiet machine, runs the check once more, and a second such result ends `not_code`, which waits for a person |
 | `dev/review` | `pass`, `fail`, `failed`, `unavailable`, `timed_out` | runs the reviewer harness step in the gate worktree on the diff from the merge base to the verified commit; the previous review is the newest report for another commit (see Rework rounds); in a rework round a finding far from the task's own change and from the previous review's findings is moved out of the failing set as pre-existing, while a critical one or one without a place still fails; an attempt whose work left `changed the main checkout: <files>` gets a `## The main checkout` section in its prompt and a major finding per named file added by dev itself, whatever the reviewer reported |
 | `dev/review_due` | `ready`, `interrupted` | the wait a review enters after a model was unavailable; it lets the flow run the same review round again at the recorded time |
@@ -276,9 +276,10 @@ line of its output) the same way; the fast-forward stays. A running serve keeps 
 restarted; new runs use the new code.
 
 A conflict leaves the worktree mid-merge. The next `dev/work` prompt starts by
-asking the worker to resolve it. A failed attempt names the uncommitted files.
-The task records its attempt count, phase, session id and cost while these steps
-run.
+asking the worker to resolve it. A failed attempt names the uncommitted files;
+a worker that ended normally and left files is committed instead, so the check
+runs. The task records its attempt count, phase, session id and cost while these
+steps run.
 
 Before the worker starts, `dev/work` records the main checkout's `git status`
 and the content of the files it already calls changed. When the step ends, a
