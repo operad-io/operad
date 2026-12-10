@@ -1916,6 +1916,53 @@ describe("operad mcp --claude-channel", () => {
     }
   });
 
+  test("--repos= and repeated flags are read together", async () => {
+    const { home } = await makeMcpHome({
+      plugins: [channelPluginPath],
+      mcp: { channel: { notify: ["changes"], repos: ["comonad"] } },
+    });
+    putObject(home, "task", "t-comonad", {
+      title: "Other",
+      phase: "ready",
+      repo: "comonad",
+    });
+    putObject(home, "task", "t-operad", {
+      title: "Ours",
+      phase: "ready",
+      repo: "operad",
+    });
+    const child = startProcess(home, home, [
+      "--claude-channel",
+      "--repos=operad",
+      "--repos=comonad",
+    ]);
+    try {
+      await child.request(1, "initialize", { protocolVersion: PROTOCOL_VERSION });
+      child.notify("notifications/initialized");
+      putObject(home, "task", "t-comonad", {
+        title: "Other",
+        phase: "running",
+        repo: "comonad",
+      });
+      putObject(home, "task", "t-operad", {
+        title: "Ours",
+        phase: "running",
+        repo: "operad",
+      });
+      const seen = [
+        JSON.parse(await child.lines.next()) as { params: { meta: { id: string } } },
+        JSON.parse(await child.lines.next()) as { params: { meta: { id: string } } },
+      ];
+      expect(seen.map((line) => line.params.meta.id).sort()).toEqual([
+        "t-comonad",
+        "t-operad",
+      ]);
+    } finally {
+      const closed = await child.close();
+      expect(closed.code).toBe(0);
+    }
+  });
+
   test("--repos names an unknown repo, and a missing value, as a usage error", async () => {
     const { home } = await makeMcpHome({
       plugins: [channelPluginPath],
@@ -1924,6 +1971,8 @@ describe("operad mcp --claude-channel", () => {
     for (const [args, message] of [
       [["--claude-channel", "--repos", "operad,ghost"], '"ghost"'],
       [["--claude-channel", "--repos"], "--repos needs"],
+      [["--claude-channel", "--repos="], "--repos needs"],
+      [["--claude-channel", "--repos", ","], "--repos needs"],
     ] as const) {
       const child = startProcess(home, home, args);
       const closed = await child.close();

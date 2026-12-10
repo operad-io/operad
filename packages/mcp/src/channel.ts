@@ -605,12 +605,9 @@ class ClaudeChannel implements ChannelHandle {
       return;
     }
     const row = current.row;
-    if (
-      current.scope !== undefined &&
-      this.repos !== undefined &&
-      !this.repos.has(current.scope)
-    ) {
-      return;
+    if (this.repos !== undefined) {
+      const repo = await this.views.scopeOf(object.type, object.id);
+      if (repo !== undefined && !this.repos.has(repo)) return;
     }
     const key = rowKey(object.type, row.id);
     const next = seenRow(row);

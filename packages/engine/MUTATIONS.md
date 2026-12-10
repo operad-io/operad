@@ -2128,5 +2128,5 @@ The T-0909-M5 row above is part of this file at the check base; rows are append-
 
 | id | file | mutation | failing test |
 |---|---|---|---|
-| T-0964-M7 | packages/engine/src/config/config.ts | a channel's repo list was read as an empty list | `operad config > reads mcp.channel and keeps it when written` (`packages/engine/test/config.test.ts`) |
-| T-0964-M8 | packages/engine/src/views/presentation.ts | a get dropped the row's scope, so a channel could not see an object's repository | `a get carries the row's scope > a row's scope is on the object, and absent when the row has none` (`packages/engine/test/views/get-scope.test.ts`) |
+| T-0964-M9 | packages/engine/src/config/config.ts | a channel's repo list was read as an empty list | `operad config > reads mcp.channel and keeps it when written` (`packages/engine/test/config.test.ts`) |
+| T-0964-M10 | packages/engine/src/views/presentation.ts | `scopeOf` returned no namespace, so a channel could not see an object's repository | `a view can read an object row's scope > scopeOf reads it without adding it to the object a get returns` (`packages/engine/test/views/get-scope.test.ts`) |

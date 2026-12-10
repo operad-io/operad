@@ -166,8 +166,6 @@ export interface ViewObject {
   /** The link that opens this object in the app. */
   readonly link: string;
   readonly row: ViewRow;
-  /** The namespace the object's id lives in, such as its repository. */
-  readonly scope?: string | undefined;
   readonly sections: readonly ViewSectionInfo[];
   readonly actions: readonly ViewAction[];
   /** The skills this object offers as `/name` commands, such as a chat's. */
@@ -1379,6 +1377,18 @@ export class Views {
     return findAttachment(this.home, rel);
   }
 
+  /**
+   * The namespace an object's row lives in, such as its repository. A channel
+   * reads it without putting it in the object a client sees from `get`.
+   */
+  async scopeOf(type: string, id: string): Promise<string | undefined> {
+    const owner = this.registry.viewsFor(type);
+    if (owner === undefined) return undefined;
+    const object = await this.store.get(type, id);
+    if (object === undefined) return undefined;
+    return this.guardedRow(owner.plugin, type, object).scope;
+  }
+
   /** One object: its row, its section directory and the actions available now. */
   async get(id: string): Promise<ViewObject> {
     const resolved = await this.resolve(id);
@@ -1405,7 +1415,6 @@ export class Views {
     let unavailable: string | undefined;
     let dependents: readonly string[] = [];
     let skills: readonly ViewSkill[] | undefined;
-    let scope: string | undefined;
     let context:
       | {
           readonly used: number;
@@ -1415,12 +1424,11 @@ export class Views {
       | undefined;
 
     if (owner !== undefined && object !== undefined) {
-      const { scope: rowScope, ...guarded } = this.guardedRow(
+      const { scope, ...guarded } = this.guardedRow(
         owner.plugin,
         resolved.type,
         object,
       );
-      scope = rowScope;
       row = {
         ...guarded,
         ...flags,
@@ -1484,7 +1492,6 @@ export class Views {
       type: resolved.type,
       link: objectLink(resolved.type, resolved.id),
       row,
-      ...(scope === undefined ? {} : { scope }),
       sections,
       actions,
       ...(skills === undefined ? {} : { skills }),

@@ -160,7 +160,7 @@ export function openSession(
   let types: string[] | undefined;
   let repos: string[] | undefined;
   for (let index = 0; index < extra.length; index += 1) {
-    const arg = extra[index];
+    const arg = extra[index] ?? "";
     if (arg === "--claude-channel") {
       claudeChannel = true;
       continue;
@@ -173,13 +173,16 @@ export function openSession(
         .filter((name) => name.length > 0);
       index += 1;
     }
-    if (arg === "--repos") {
-      const value = extra[index + 1] ?? "";
-      repos = value
+    if (arg === "--repos" || arg.startsWith("--repos=")) {
+      const value =
+        arg === "--repos" ? (extra[index + 1] ?? "") : arg.slice("--repos=".length);
+      const names = value
         .split(",")
         .map((name) => name.trim())
         .filter((name) => name.length > 0);
-      index += 1;
+      repos = [...new Set([...(repos ?? []), ...names])];
+      if (arg === "--repos") index += 1;
+      continue;
     }
   }
   return new Session({ home, cwd, claudeChannel, types, repos });

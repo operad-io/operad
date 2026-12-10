@@ -39,14 +39,15 @@ function setup() {
   return { store, views };
 }
 
-describe("a get carries the row's scope", () => {
-  test("a row's scope is on the object, and absent when the row has none", async () => {
+describe("a view can read an object row's scope", () => {
+  test("scopeOf reads it without adding it to the object a get returns", async () => {
     const { store, views } = setup();
     store.put("task", "operad/T-0001-one", { repo: "operad" }, "seed");
     store.put("task", "T-0002-two", {}, "seed");
+    expect(await views.scopeOf("task", "operad/T-0001-one")).toBe("operad");
     const scoped = await views.get("task:operad/T-0001-one");
-    expect(scoped.scope).toBe("operad");
+    expect(scoped).not.toHaveProperty("scope");
     expect(scoped.row.scope).toBeUndefined();
-    expect((await views.get("task:T-0002-two")).scope).toBeUndefined();
+    expect(await views.scopeOf("task", "T-0002-two")).toBeUndefined();
   });
 });
