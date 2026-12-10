@@ -228,7 +228,10 @@ explained on [the MCP page](mcp.md#claude-code-channel). `mcp.channel.repos`
 keeps the channel to objects of the named repositories; objects with no
 repository still send, and a name no registered repository has is refused when
 the channel starts, unless no loaded plugin registers repositories or one
-cannot list them; then the list is used unchecked and the channel says so.
+cannot list them. With no registered plugin the list is not checked; when a
+plugin cannot list its repositories, its rows' scopes still count as
+repositories and the list keeps filtering them, but its names are not checked
+and the channel says so.
 
 ### `ask`
 

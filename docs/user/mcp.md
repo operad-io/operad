@@ -86,8 +86,8 @@ use `show`, `section`, `pending` and `history` for the details.
 `--types <t,…>` limits the channel to some object types, separated by commas.
 The default is every type with views; a name that is not one is a usage error.
 `--repos <r,…>` limits it to some repositories, also separated by commas;
-the default is `mcp.channel.repos` from `config.json`. When a loaded plugin
-registers repositories, a name that none has is a usage error; objects whose
+the default is `mcp.channel.repos` from `config.json`. When the loaded plugins
+list their repositories, a name that none has is a usage error; objects whose
 scope is not a registered repository, such as a chat, still send. For example:
 
 ```json
@@ -188,9 +188,11 @@ no repository, or one whose scope is not a registered repository still sends.
 When a loaded plugin registers repositories, the list is checked when the
 channel starts, so a name that no registered repository has is refused with a
 message naming it instead of silently dropping every block. When no loaded
-plugin registers repositories, or one cannot list them, the list is used
-unchecked and the channel says so. With no list every repository sends, as
-before.
+plugin registers repositories, the list is not checked, and there is no
+repository scope to filter. When a plugin cannot list its repositories, its
+rows' scopes still count as repositories, so the list keeps filtering them,
+but its names are not checked against the registered ones; the channel says so.
+With no list every repository sends, as before.
 
 The setting is in the home `config.json`, and is read when the server starts:
 
@@ -239,9 +241,9 @@ the other read tools give the details.
 `--types <t,…>` limits the channel to the named object types, separated by
 commas; the default is every type with views. A name that is not a type with
 views is a usage error that names it. `--repos <r,…>` limits it the same way to
-the named repositories, overriding `mcp.channel.repos` for this process; when a
-loaded plugin registers repositories, a name that none has is a usage error that
-names it. Neither flag changes the read tools.
+the named repositories, overriding `mcp.channel.repos` for this process; when
+the loaded plugins list their repositories, a name that none has is a usage
+error that names it. Neither flag changes the read tools.
 
 Claude Code enables the extension with its development-channel flag, naming the
 server from `.mcp.json`:
@@ -266,7 +268,7 @@ settings are in `config.json` and are read when `operad mcp` starts:
 | `mcp.channel` | object | see the three keys below | `notify`, `loopAfter`, `repos` | When `operad mcp --claude-channel` starts. |
 | `mcp.channel.notify` | array of strings | `["waiting", "ended", "loop"]` | `waiting`, `ended`, `loop`, `changes` | When the channel starts: what sends a block. `waiting` is a wait opening; `ended` a final state; `loop` the same state reached `loopAfter` times with no wait or end between; `changes` every state change. An unknown value is a config error naming it. |
 | `mcp.channel.loopAfter` | integer | `3` | A whole number from 2 | When the channel starts: how many times in a row an object reaches the same state before a `loop` block. A value below 2 is a config error naming it. |
-| `mcp.channel.repos` | array of strings | every repository | repository names | When the channel starts: sends a block only for an object of one of these repositories. An object with no repository, or whose scope is not a registered repository, still sends. A name that no registered repository has is refused with a message naming it, unless no loaded plugin registers repositories or one cannot list them; then the list is used unchecked and the channel says so. |
+| `mcp.channel.repos` | array of strings | every repository | repository names | When the channel starts: sends a block only for an object of one of these repositories. An object with no repository, or whose scope is not a registered repository, still sends. A name that no registered repository has is refused with a message naming it, unless no loaded plugin registers repositories or one cannot list them. With no registered plugin the list is not checked; when a plugin cannot list its repositories, its rows' scopes still count as repositories and the list keeps filtering them, but its names are not checked and the channel says so. |
 
 `mcp.actions` and `mcp.confirmActions` never change an action already running.
 The MCP server never offers the owner's actions as its own; `show` lists them

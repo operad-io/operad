@@ -777,8 +777,12 @@ describe("the channel's sources", () => {
     let channel: ChannelHandle | undefined;
     try {
       s = await setup();
+      put(s, "task", "t-comonad", { title: "Other", phase: "ready", repo: "comonad" });
+      put(s, "task", "t-operad", { title: "Ours", phase: "ready", repo: "operad" });
+      put(s, "note", "n-1", { title: "Note", state: "open" });
       const sent = new Sent();
       channel = await startClaudeChannel({
+        notify: ["changes"],
         views: s.views,
         registry: s.registry,
         log: s.log,
@@ -787,6 +791,16 @@ describe("the channel's sources", () => {
         onLog: (message) => s?.logs.push(message),
       });
       expect(s.logs.some((line) => line.includes("repository list was not checked"))).toBe(true);
+      put(s, "task", "t-comonad", { title: "Other", phase: "running", repo: "comonad" });
+      put(s, "note", "n-1", { title: "Note", state: "closed" });
+      // The no-repo note is the barrier: a comonad block would come before it.
+      const barrier = await sent.next();
+      expect(barrier.meta.id).toBe("n-1");
+      put(s, "task", "t-operad", { title: "Ours", phase: "running", repo: "operad" });
+      put(s, "note", "n-1", { title: "Note", state: "open" });
+      const seen = [await sent.next(), await sent.next()];
+      expect(seen.map((one) => one.meta.id).sort()).toEqual(["n-1", "t-operad"]);
+      expect(sent.all.some((one) => one.meta.id === "t-comonad")).toBe(false);
     } finally {
       if (previous === undefined) delete process.env.OPERAD_TEST_REPOS_FAIL;
       else process.env.OPERAD_TEST_REPOS_FAIL = previous;

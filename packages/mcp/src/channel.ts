@@ -237,6 +237,8 @@ class ClaudeChannel implements ChannelHandle {
   private readonly reposSource: "flag" | "config";
   /** The names the loaded plugins register; only these scopes are repositories. */
   private registeredRepos: ReadonlySet<string> = new Set();
+  /** Plugins that could not list their repositories, whose scopes still count. */
+  private readonly failedRepoPlugins = new Set<string>();
   private readonly sendNotification: (
     notification: ChannelNotification,
   ) => void | Promise<void>;
@@ -317,7 +319,8 @@ class ClaudeChannel implements ChannelHandle {
     if (this.repos !== undefined) {
       const failed: string[] = [];
       const repositories = await this.registry.registeredRepositories({
-        onError: (_plugin, message) => {
+        onError: (plugin, message) => {
+          this.failedRepoPlugins.add(plugin);
           failed.push(message);
         },
       });
@@ -331,7 +334,7 @@ class ClaudeChannel implements ChannelHandle {
         );
       } else if (failed.length > 0) {
         this.onLog(
-          `channel: the repository list was not checked because ${failed.join("; ")}`,
+          `channel: the repository list was not checked because ${failed.join("; ")}; its scopes still count as repositories`,
         );
       } else {
         const source =
@@ -632,13 +635,14 @@ class ClaudeChannel implements ChannelHandle {
     const row = current.row;
     if (this.repos !== undefined) {
       const scope = await this.views.scopeOf(object.type, object.id);
-      // A row's scope is a namespace, not necessarily a repository. Only a
-      // scope that names a registered repository is filtered by this list.
-      if (
-        scope !== undefined &&
-        this.registeredRepos.has(scope) &&
-        !this.repos.has(scope)
-      ) {
+      // A row's scope is a namespace, not necessarily a repository. It is a
+      // repository when it names one that was registered, or when its plugin
+      // registers repositories but could not list them this time.
+      const owner = this.registry.viewsFor(object.type)?.plugin;
+      const isRepository =
+        (scope !== undefined && this.registeredRepos.has(scope)) ||
+        (owner !== undefined && this.failedRepoPlugins.has(owner));
+      if (scope !== undefined && isRepository && !this.repos.has(scope)) {
         return;
       }
     }

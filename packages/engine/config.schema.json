@@ -152,7 +152,7 @@
                 "type": "string",
                 "minLength": 1
               },
-              "description": "The repositories whose objects send a block. An object with no repository, or whose scope is not a registered repository, still sends. Absent means every repository. A name that no registered repository has is refused when the channel starts, unless no loaded plugin registers repositories or one cannot list them; then the list is used unchecked."
+              "description": "The repositories whose objects send a block. An object with no repository, or whose scope is not a registered repository, still sends. Absent means every repository. A name that no registered repository has is refused when the channel starts, unless no loaded plugin registers repositories or one cannot list them. With no registered plugin the list is not checked; when a plugin cannot list its repositories, its rows' scopes still count as repositories and the list keeps filtering them, but its names are not checked."
             }
           },
           "additionalProperties": false
