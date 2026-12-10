@@ -2009,3 +2009,11 @@ this branch does not change that check.
 | T-0952-M6 | packages/dev/src/commands.ts | `repo` read the subcommand the parser resolves, so `--name list remove` was open to agents | `the command tool > keeps a repository the owner did not let it remove` |
 
 The blank lines and the T-0909-M6 row above are part of this file at the check base; rows are append-only, so they stay. T-0952-M6 names the mutation that test catches.
+
+## T-0967 — a worker's uncommitted changes are saved, not failed
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0967-M1 | packages/dev/src/steps.ts | a worker that ended normally with uncommitted changes failed the work instead of committing them | `dev/work > done: uncommitted changes are committed and the work reaches the check` (`packages/dev/test/heavy/work.test.ts`) |
+| T-0967-M2 | packages/dev/src/steps.ts | a step that merges main no longer committed what was left in a dirty worktree first, so the merge failed | `dev/work after main moved > a rework on a dirty worktree commits what was left and merges main` (`packages/dev/test/heavy/work.test.ts`) |
+| T-0967-M3 | packages/dev/src/steps.ts | the progress note was neither excluded from the worktree's status nor kept out of the commit | `dev/work > a worker's progress note is not committed with the changes it left` (`packages/dev/test/heavy/work.test.ts`) |

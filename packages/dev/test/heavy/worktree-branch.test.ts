@@ -18,6 +18,7 @@ import {
   taskData,
   type RepositoryData,
 } from "../../src/index.ts";
+import { LEFT_UNCOMMITTED_MESSAGE } from "../../src/progress.ts";
 import { advanceMain, git, gitOrThrow, makeRemote, silentGit, type RemoteSetup } from "../git-support.ts";
 import { cleanupTempRoots, guardLockHandles, storeAt, tempRoot } from "../support.ts";
 
@@ -270,7 +271,7 @@ describe("dev/worktree with workIn branch", () => {
     expect((await taskOf(state)).attempt?.startBranch).toBe("feature");
   });
 
-  test("a crash before the step saved its result, with edits already in the tree, keeps the edits", async () => {
+  test("a crash before the step saved its result commits the edits and merges main", async () => {
     const state = await fixture();
     await crashAt(state, "run-1", "before-save");
     // The worker had already started when the process died: the tree is dirty.
@@ -280,9 +281,11 @@ describe("dev/worktree with workIn branch", () => {
     const result = await step(state, "worktree", "run-1");
     expect(result.result).toBe("ready");
     expect(branchOf(state.clone)).toBe(state.branch);
-    // The worker's file stays; main is not merged into a dirty tree.
+    // The worker's file is committed, not discarded, and main is merged.
     expect(readFileSync(join(state.clone, "worker.txt"), "utf8")).toBe("half done\n");
-    expect(existsSync(join(state.clone, "main-news.txt"))).toBe(false);
+    expect(existsSync(join(state.clone, "main-news.txt"))).toBe(true);
+    expect(gitOrThrow(state.clone, ["show", "HEAD:worker.txt"])).toBe("half done");
+    expect(gitOrThrow(state.clone, ["log", "--format=%s", "-2"])).toContain(LEFT_UNCOMMITTED_MESSAGE);
     expect((await taskOf(state)).attempt?.startBranch).toBe("main");
   });
 
@@ -376,7 +379,7 @@ describe("dev/work with workIn branch", () => {
     expect(gitOrThrow(state.clone, ["log", "-1", "--format=%s"])).toBe("worker work");
   });
 
-  test("a stage that says the worker commits itself gets no commit from dev", async () => {
+  test("a stage that says the worker commits itself still gets the worker's leftovers committed", async () => {
     const state = await fixture("leave");
     await step(state, "worktree", "run-1");
     const result = await state.registry.runStep("dev/work", {}, {
@@ -384,9 +387,10 @@ describe("dev/work with workIn branch", () => {
       object: { type: "task", id: state.taskKey, data: {} },
       params: { flowCommit: false },
     });
-    expect(result.result).toBe("failed");
-    expect(result.data?.reason).toBe("changes");
-    expect(gitOrThrow(state.clone, ["status", "--porcelain"])).toContain("worker.txt");
+    expect(result.result).toBe("done");
+    expect(gitOrThrow(state.clone, ["status", "--porcelain"])).toBe("");
+    expect(gitOrThrow(state.clone, ["log", "-1", "--format=%s"])).toBe(LEFT_UNCOMMITTED_MESSAGE);
+    expect(gitOrThrow(state.clone, ["show", "HEAD:worker.txt"])).toBe("done");
   });
 
   test("a note the worker leaves is not committed and not a change", async () => {

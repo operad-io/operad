@@ -10,6 +10,9 @@ export const PROGRESS_FILE = ".operad-progress.md";
 /** The message of the commit dev makes of whatever a timed-out step left. */
 export const WIP_MESSAGE = "work in progress: the work step ran out of time";
 
+/** The message of the commit that saves changes a worker ended without committing. */
+export const LEFT_UNCOMMITTED_MESSAGE = "the worker left these changes uncommitted";
+
 /** The message of the commit that takes the note out of the branch again. */
 export const NOTE_REMOVED_MESSAGE = "remove the progress note from the branch";
 

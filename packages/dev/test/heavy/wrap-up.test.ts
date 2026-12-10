@@ -55,9 +55,9 @@ function newSeen(): Seen {
   return { prompts: [], messages: [], started, start };
 }
 
-function commitFile(cwd: string, name: string, message: string, content = "x\n"): void {
+function commitFile(cwd: string, name: string, message: string, content = "x\n", force = false): void {
   writeFileSync(join(cwd, name), content);
-  gitOrThrow(cwd, ["add", name]);
+  gitOrThrow(cwd, ["add", ...(force ? ["-f"] : []), name]);
   gitOrThrow(cwd, ["-c", "user.name=w", "-c", "user.email=w@example.com", "commit", "-qm", message]);
 }
 
@@ -104,8 +104,8 @@ function fakeHarness(modes: Mode[], seen: Seen[], runMs?: number) {
             return { result: "done", data: {} };
           }
           if (mode === "commits-note") {
-            // A worker that did not follow the instruction and committed the note.
-            commitFile(input.cwd, PROGRESS_FILE, "oops the note", "left: everything\n");
+            // A worker that did not follow the instruction and force-added the note.
+            commitFile(input.cwd, PROGRESS_FILE, "oops the note", "left: everything\n", true);
             return { result: "done", data: {} };
           }
           if (mode === "wall") {
@@ -300,7 +300,8 @@ describe("a work step that runs out of time", () => {
     expect(result.result).toBe("done");
     expect(result.data?.progress).toBe("left: everything\n");
     expect(gitOrThrow(state.path, ["ls-tree", "-r", "--name-only", "HEAD"])).not.toContain(PROGRESS_FILE);
-    expect(gitOrThrow(state.path, ["status", "--porcelain"])).toBe(`?? ${PROGRESS_FILE}`);
+    expect(gitOrThrow(state.path, ["status", "--porcelain"])).toBe("");
+    expect(readFileSync(join(state.path, PROGRESS_FILE), "utf8")).toBe("left: everything\n");
   });
 
   test("a step that finishes normally leaves the next attempt nothing to read", async () => {
