@@ -442,14 +442,27 @@ describe("operad config", () => {
     const home = join(root, "home");
     await Bun.write(
       join(home, "config.json"),
-      JSON.stringify({ mcp: { channel: { notify: ["changes"], loopAfter: 5 } } }),
+      JSON.stringify({
+        mcp: {
+          channel: {
+            notify: ["changes"],
+            loopAfter: 5,
+            repos: ["operad", "comonad"],
+          },
+        },
+      }),
     );
     const config = await readConfig(home);
-    expect(config.mcp.channel).toEqual({ notify: ["changes"], loopAfter: 5 });
+    expect(config.mcp.channel).toEqual({
+      notify: ["changes"],
+      loopAfter: 5,
+      repos: ["operad", "comonad"],
+    });
     await writeConfig(home, config);
     expect((await readConfig(home)).mcp.channel).toEqual({
       notify: ["changes"],
       loopAfter: 5,
+      repos: ["operad", "comonad"],
     });
   });
 
@@ -464,6 +477,8 @@ describe("operad config", () => {
       [{ channel: { notify: ["waiting", "bogus"] } }, /mcp.channel.notify.*"bogus"/],
       [{ channel: { notify: "waiting" } }, /mcp.channel.notify/],
       [{ channel: { loopAfter: 1 } }, /mcp.channel.loopAfter/],
+      [{ channel: { repos: "operad" } }, /mcp.channel.repos/],
+      [{ channel: { repos: ["operad", ""] } }, /mcp.channel.repos/],
       [{ channel: [] }, /mcp.channel: must be an object/],
     ] as const) {
       await Bun.write(join(home, "config.json"), JSON.stringify({ mcp }));

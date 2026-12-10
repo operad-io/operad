@@ -15,6 +15,14 @@ export default definePlugin({
     },
     { name: "note" },
   ],
+  // The repositories this fixture registers, so a channel can check its list.
+  projectSettings: {
+    repositories: () => [
+      { name: "operad", path: "/repos/operad" },
+      { name: "comonad", path: "/repos/comonad" },
+    ],
+    files: [],
+  },
   // Every proposed task is pending; only one the plugin opened itself is announced.
   async standing(ctx) {
     const page = await ctx.store.list("task", { limit: 100 });
@@ -35,6 +43,7 @@ export default definePlugin({
           id: object.id,
           title: String(object.data.title ?? ""),
           state: String(object.data.phase ?? "new"),
+          ...(typeof object.data.repo === "string" ? { scope: object.data.repo } : {}),
           ...(typeof note === "string" ? { note } : {}),
           final: object.data.phase === "merged",
           // A proposed task waits for a person without a run.

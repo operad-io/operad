@@ -140,7 +140,7 @@ import {
   serveRequestAction,
   stopAllKeptWorkers,
 } from "@operad-io/engine/platform";
-import { ChannelTypeError, runMcpServer } from "@operad-io/mcp";
+import { ChannelRepoError, ChannelTypeError, runMcpServer } from "@operad-io/mcp";
 import {
   guardBackgroundBusy,
   recordServeFailure,
@@ -377,7 +377,7 @@ const HELP = [
   "                       show the address and token as a QR code for the operad app",
   "  tui [--url <url>] [--token <token>] [--no-start] [--theme <name>]",
   "                       open the terminal client; starts serve when none answers",
-  "  mcp [--claude-channel] [--types t,...]",
+  "  mcp [--claude-channel] [--types t,...] [--repos r,...]",
   "                       run the MCP server on stdio; --claude-channel",
   "                       pushes object changes to Claude Code",
   "  trigger <source> <key> [--type t] [--object o] [--summary text] [--data file]",
@@ -553,7 +553,7 @@ function commandUsage(args: readonly string[]): string | undefined {
     case "tui":
       return "usage: operad tui [--url <url>] [--token <token>] [--no-start] [--theme <name>]";
     case "mcp":
-      return "usage: operad mcp [--claude-channel] [--types t,...]";
+      return "usage: operad mcp [--claude-channel] [--types t,...] [--repos r,...]";
     case "trigger":
       return sub === "rules"
         ? "usage: operad trigger rules"
@@ -4138,6 +4138,7 @@ export async function main(
     if (command === "mcp") {
       let claudeChannel = false;
       let types: string[] | undefined;
+      let repos: string[] | undefined;
       const rest = args.slice(1);
       for (let index = 0; index < rest.length; index += 1) {
         const arg = rest[index] ?? "";
@@ -4162,6 +4163,23 @@ export async function main(
           types = [...new Set([...(types ?? []), ...names])];
           continue;
         }
+        if (arg === "--repos" || arg.startsWith("--repos=")) {
+          const value =
+            arg === "--repos" ? rest[index + 1] : arg.slice("--repos=".length);
+          if (value === undefined || value.startsWith("--")) {
+            throw new UsageError("mcp --repos needs a comma-separated list of repositories");
+          }
+          if (arg === "--repos") index += 1;
+          const names = value
+            .split(",")
+            .map((name) => name.trim())
+            .filter((name) => name.length > 0);
+          if (names.length === 0) {
+            throw new UsageError("mcp --repos needs at least one repository");
+          }
+          repos = [...new Set([...(repos ?? []), ...names])];
+          continue;
+        }
         throw new UsageError(`mcp does not take "${arg}"`);
       }
       try {
@@ -4175,9 +4193,10 @@ export async function main(
           standIns: standInPlugins(),
           ...(claudeChannel ? { claudeChannel: true } : {}),
           ...(types === undefined ? {} : { types }),
+          ...(repos === undefined ? {} : { repos }),
         });
       } catch (error) {
-        if (error instanceof ChannelTypeError) {
+        if (error instanceof ChannelTypeError || error instanceof ChannelRepoError) {
           throw new UsageError(error.message);
         }
         throw error;

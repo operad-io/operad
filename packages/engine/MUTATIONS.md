@@ -2123,3 +2123,10 @@ The T-0909-M5 row above is part of this file at the check base; rows are append-
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0956-M1 | packages/engine/src/views/presentation.ts | the filtered list checked the filters before whether any loaded plugin shows the type, so an undeclared type still answered `filter` | `a type no loaded plugin shows is type-not-loaded, and names an offered plugin` (`packages/engine/test/heavy/filters.test.ts`) |
+
+## T-0964 — a repo filter for the Claude Code channel
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0964-M7 | packages/engine/src/config/config.ts | a channel's repo list was read as an empty list | `operad config > reads mcp.channel and keeps it when written` (`packages/engine/test/config.test.ts`) |
+| T-0964-M8 | packages/engine/src/views/presentation.ts | a get dropped the row's scope, so a channel could not see an object's repository | `a get carries the row's scope > a row's scope is on the object, and absent when the row has none` (`packages/engine/test/views/get-scope.test.ts`) |

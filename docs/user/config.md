@@ -216,6 +216,7 @@ the new process read another history; it does not move the old file.
 | `mcp.channel` | object | `{ "notify": ["waiting", "ended", "loop"], "loopAfter": 3 }` | the keys below | When `operad mcp` starts | Refused: `mcp.channel: must be an object` |
 | `mcp.channel.notify` | array of strings | `["waiting", "ended", "loop"]` | `waiting`, `ended`, `loop`, `changes` | When `operad mcp` starts | Refused: `mcp.channel.notify: unknown entry <value>; use "waiting", "ended", "loop", "changes"` |
 | `mcp.channel.loopAfter` | integer | `3` | `2` or more | When `operad mcp` starts | Refused: `mcp.channel.loopAfter: must be an integer of 2 or more` |
+| `mcp.channel.repos` | array of strings | every repository | repository names | When `operad mcp` starts | Refused at start: `mcp --repos: "<name>" is not a configured repository`; a value that is not an array of names is refused as `mcp.channel.repos: must be an array of repository names` |
 | `mcp.actions` | array of strings | `[]` (`operad init` writes `["chat:close"]` into a new file) | `<plugin>:<action>` names | When `operad mcp` starts | Refused: `mcp.actions: must be an array of "<plugin>:<action>" names` |
 | `mcp.confirmActions` | array of strings | `[]` (`operad init` writes `["chat:close"]` into a new file) | `<plugin>:<action>` names that are also in `mcp.actions` and ask to confirm | When `operad mcp` starts | Refused: `mcp.confirmActions: must be an array of "<plugin>:<action>" names` |
 
@@ -223,7 +224,10 @@ the new process read another history; it does not move the old file.
 is refused for the owner to run. `mcp.confirmActions` is the smaller list of
 allowed actions that also need `confirm: true`; an action in `actions` but not
 here is refused even when the MCP call confirms it. The channel keys are
-explained on [the MCP page](mcp.md#claude-code-channel).
+explained on [the MCP page](mcp.md#claude-code-channel). `mcp.channel.repos`
+keeps the channel to objects of the named repositories; objects with no
+repository still send, and a name no configured repository has is refused when
+the channel starts.
 
 ### `ask`
 

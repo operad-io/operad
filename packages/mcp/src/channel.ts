@@ -75,6 +75,14 @@ export class ChannelTypeError extends Error {
   }
 }
 
+/** A `--repos` entry that is not a configured repository. */
+export class ChannelRepoError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ChannelRepoError";
+  }
+}
+
 /** What a channel needs: the views, both subscriptions and one writer. */
 export interface ChannelOptions {
   readonly views: Views;
@@ -89,6 +97,8 @@ export interface ChannelOptions {
   readonly hold?: boolean | undefined;
   /** The object types to report; the default is every type with views. */
   readonly types?: readonly string[] | undefined;
+  /** The repositories to report; absent means every repository. */
+  readonly repos?: readonly string[] | undefined;
   /** What to send a block for; the default is waits, ends and loops. */
   readonly notify?: readonly ChannelNotifyKind[] | undefined;
   /** How many arrivals at one state make a loop; the default is 3. */
@@ -221,6 +231,7 @@ class ClaudeChannel implements ChannelHandle {
   private readonly views: Views;
   private readonly registry: PluginRegistry;
   private readonly types: ReadonlySet<string>;
+  private readonly repos: ReadonlySet<string> | undefined;
   private readonly sendNotification: (
     notification: ChannelNotification,
   ) => void | Promise<void>;
@@ -277,6 +288,8 @@ class ClaudeChannel implements ChannelHandle {
               .filter((type) => this.registry.viewsFor(type) !== undefined),
           )
         : new Set(options.types);
+    this.repos =
+      options.repos === undefined ? undefined : new Set(options.repos);
     for (const kind of options.notify ?? []) {
       if (!CHANNEL_NOTIFY_KINDS.includes(kind)) {
         throw new ChannelNotifyError(
@@ -295,6 +308,18 @@ class ClaudeChannel implements ChannelHandle {
   }
 
   async start(): Promise<void> {
+    if (this.repos !== undefined) {
+      const known = new Set(
+        (await this.registry.registeredRepositories()).map((repo) => repo.name),
+      );
+      for (const repo of this.repos) {
+        if (!known.has(repo)) {
+          throw new ChannelRepoError(
+            `mcp --repos: "${repo}" is not a configured repository`,
+          );
+        }
+      }
+    }
     await this.loadSent();
     for (const type of this.types) {
       try {
@@ -580,6 +605,13 @@ class ClaudeChannel implements ChannelHandle {
       return;
     }
     const row = current.row;
+    if (
+      current.scope !== undefined &&
+      this.repos !== undefined &&
+      !this.repos.has(current.scope)
+    ) {
+      return;
+    }
     const key = rowKey(object.type, row.id);
     const next = seenRow(row);
     const previous = this.last.get(key);

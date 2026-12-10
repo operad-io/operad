@@ -17,6 +17,7 @@ export {
   CHANNEL_INSTRUCTIONS,
   CHANNEL_METHOD,
   ChannelNotifyError,
+  ChannelRepoError,
   ChannelTypeError,
   type ChannelReason,
   startClaudeChannel,

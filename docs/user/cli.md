@@ -75,7 +75,7 @@ output saved to a file first, then `< file`.
 | `operad http token rotate` | none | Replaces the bearer token at once. Prints `http token rotated`. |
 | `operad pair` | `--url <url>`, `--show-token` | Shows the address and token for the app as a QR code; see [Pairing](app.md#pairing-the-app). |
 | `operad tui` | `--url <url>`, `--token <token>`, `--no-start`, `--theme <name>` | Opens the terminal client and starts `serve` when none answers; see [the terminal client](tui.md). |
-| `operad mcp` | `--claude-channel`, `--types <t,…>` | Runs the MCP server on stdio for a lead agent; see [the MCP page](mcp.md). |
+| `operad mcp` | `--claude-channel`, `--types <t,…>`, `--repos <r,…>` | Runs the MCP server on stdio for a lead agent; see [the MCP page](mcp.md). |
 | `operad trigger <source> <key>` | `--type <type>`, `--object <id>`, `--summary <text>`, `--data <file>` | Sends one event through the rules. Prints `started <run>`, `waiting <pending id>`, `recorded in <run>`, `observed <flow> on <object>`, `not started: <reason>` or `recorded <id>`. |
 | `operad trigger rules` | none | Prints the rules in force, with the file each came from. Prints `no trigger rules`. |
 | `operad routines list` | `--json` | Lists the routines (flows that start on a schedule) in `triggers.json`: each id, flow, cron schedule, object, mode, next run and the result and run id of its last run. A routine that runs a command shows `command "<line>"` in place of the flow; a command that failed (non-zero exit or timeout) shows as `last failed <run id>: the command exited 3`, and its output tail is in `operad history`. Prints `no routines` when empty. `--json` prints the entries as JSON for a client. |
@@ -146,6 +146,7 @@ A client of `serve` does the same over HTTP with `GET /v1/plugins` and `POST /v1
 | `--data <file>` | `trigger` | The event's data, read from a file. |
 | `--claude-channel` | `mcp` | Turns the one-way Claude Code channel on. |
 | `--types <t,…>` | `mcp` | Limits the channel to these object types, separated by commas. |
+| `--repos <r,…>` | `mcp` | Limits the channel to these repositories, separated by commas, overriding `mcp.channel.repos`. Objects with no repository still send. |
 | `--url <url>` | `pair`, `tui` | The address to name. For `pair` it must be `http` or `https`, without credentials, query or fragment. |
 | `--show-token` | `pair` | Prints `url`, `token` and `link` as plain lines, with no QR code, even when the output is not a terminal. |
 | `--token <token>` | `tui` | The bearer token of the running `serve`. |

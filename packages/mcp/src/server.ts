@@ -113,6 +113,8 @@ export interface McpServerOptions {
   readonly claudeChannel?: boolean | undefined;
   /** The object types the channel reports; the default is every type with views. */
   readonly types?: readonly string[] | undefined;
+  /** The repositories the channel reports; overrides `mcp.channel.repos`. */
+  readonly repos?: readonly string[] | undefined;
   /** Plugins whose missing package is reported as "not installed; run `operad plugin enable`". */
   readonly installOnEnable?: readonly string[] | undefined;
   /**
@@ -505,6 +507,11 @@ export async function runMcpServer(
           `mcp-channel-${new Bun.CryptoHasher("sha1").update(opened.storeRoot).digest("hex").slice(0, 12)}.json`,
         ),
         ...(options.types === undefined ? {} : { types: options.types }),
+        ...(options.repos !== undefined
+          ? { repos: options.repos }
+          : opened.mcp.channel.repos === undefined
+            ? {}
+            : { repos: opened.mcp.channel.repos }),
         send: async (notification) => {
           await write(
             `${JSON.stringify({

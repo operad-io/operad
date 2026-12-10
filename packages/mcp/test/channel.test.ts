@@ -17,6 +17,7 @@ import {
 } from "@operad-io/engine";
 import {
   ChannelNotifyError,
+  ChannelRepoError,
   ChannelTypeError,
   startClaudeChannel,
   type ChannelHandle,
@@ -577,6 +578,128 @@ describe("the channel's sources", () => {
           registry: s.registry,
           log: s.log,
           types: ["ghost"],
+          send: () => {},
+        }),
+      ).rejects.toThrow('"ghost"');
+    } finally {
+      s.views.close();
+      await s.log.close();
+    }
+  });
+
+  test("a repo list sends a waiting object of a listed repo and leaves out another's", async () => {
+    const s = await setup();
+    put(s, "task", "t-comonad", { title: "Other", phase: "ready", repo: "comonad" });
+    put(s, "task", "t-operad", { title: "Ours", phase: "ready", repo: "operad" });
+    const comonadWait = new Reads();
+    const realGet = s.views.get.bind(s.views);
+    Object.defineProperty(s.views, "get", {
+      value: async (id: string) => {
+        const current = await realGet(id);
+        if (id === "task:t-comonad" && current.row.waiting) comonadWait.push();
+        return current;
+      },
+    });
+    const sent = new Sent();
+    const channel = await startClaudeChannel({
+      views: s.views,
+      registry: s.registry,
+      log: s.log,
+      repos: ["operad"],
+      send: sent.push,
+    });
+    try {
+      const other = await s.log.startRun("demo-flow", "task:t-comonad");
+      await s.log.append(other.runId, 0, [waitFact("wait:other")]);
+      // The other repo's wait was read and stayed silent before this one started.
+      await comonadWait.next();
+      const ours = await s.log.startRun("demo-flow", "task:t-operad");
+      await s.log.append(ours.runId, 0, [waitFact("wait:ours")]);
+      const waiting = await sent.next();
+      expect(waiting.meta).toMatchObject({
+        id: "t-operad",
+        waiting: "true",
+        reason: "waiting",
+      });
+      expect(sent.all.map((one) => one.meta.id)).toEqual(["t-operad"]);
+    } finally {
+      await channel.close();
+      s.views.close();
+      await s.log.close();
+    }
+  });
+
+  test("an object with no repo is sent while a repo list is set", async () => {
+    const s = await setup();
+    put(s, "note", "n-1", { title: "No repo", state: "open" });
+    const sent = new Sent();
+    const channel = await startClaudeChannel({
+      notify: ["changes"],
+      views: s.views,
+      registry: s.registry,
+      log: s.log,
+      repos: ["operad"],
+      send: sent.push,
+    });
+    try {
+      put(s, "note", "n-1", { title: "No repo", state: "closed" });
+      const changed = await sent.next();
+      expect(changed.meta).toMatchObject({
+        id: "n-1",
+        type: "note",
+        state: "closed",
+        reason: "changes",
+      });
+    } finally {
+      await channel.close();
+      s.views.close();
+      await s.log.close();
+    }
+  });
+
+  test("without a repo list blocks are sent for objects of every repo", async () => {
+    const s = await setup();
+    put(s, "task", "t-operad", { title: "Ours", phase: "ready", repo: "operad" });
+    put(s, "task", "t-comonad", { title: "Other", phase: "ready", repo: "comonad" });
+    const sent = new Sent();
+    const channel = await startClaudeChannel({
+      notify: ["changes"],
+      views: s.views,
+      registry: s.registry,
+      log: s.log,
+      send: sent.push,
+    });
+    try {
+      put(s, "task", "t-operad", { title: "Ours", phase: "running", repo: "operad" });
+      put(s, "task", "t-comonad", { title: "Other", phase: "running", repo: "comonad" });
+      const first = await sent.next();
+      const second = await sent.next();
+      expect([first.meta.id, second.meta.id].sort()).toEqual(["t-comonad", "t-operad"]);
+    } finally {
+      await channel.close();
+      s.views.close();
+      await s.log.close();
+    }
+  });
+
+  test("an unknown repo is refused with its name", async () => {
+    const s = await setup();
+    try {
+      await expect(
+        startClaudeChannel({
+          views: s.views,
+          registry: s.registry,
+          log: s.log,
+          repos: ["operad", "ghost"],
+          send: () => {},
+        }),
+      ).rejects.toThrow(ChannelRepoError);
+      await expect(
+        startClaudeChannel({
+          views: s.views,
+          registry: s.registry,
+          log: s.log,
+          repos: ["ghost"],
           send: () => {},
         }),
       ).rejects.toThrow('"ghost"');

@@ -86,6 +86,8 @@ export interface McpChannelConfig {
   readonly notify: readonly ChannelNotifyKind[];
   /** How many times in a row an object reaches one state before a loop block. */
   readonly loopAfter: number;
+  /** The repositories whose objects send a block; absent means every repository. */
+  readonly repos?: readonly string[] | undefined;
 }
 
 /** The channel defaults: waits, ends and loops of three. */
@@ -361,7 +363,26 @@ function readChannel(value: unknown, file: string): McpChannelConfig {
       `${file}: mcp.channel.loopAfter: must be an integer of 2 or more`,
     );
   }
-  return { notify, loopAfter };
+  let repos: readonly string[] | undefined;
+  if (value.repos !== undefined) {
+    if (
+      !Array.isArray(value.repos) ||
+      !value.repos.every(
+        (entry): entry is string =>
+          typeof entry === "string" && entry.trim().length > 0,
+      )
+    ) {
+      throw new ConfigError(
+        `${file}: mcp.channel.repos: must be an array of repository names`,
+      );
+    }
+    repos = [...value.repos];
+  }
+  return {
+    notify,
+    loopAfter,
+    ...(repos === undefined ? {} : { repos }),
+  };
 }
 
 function readStore(value: unknown, file: string, home: string): StoreConfig {
@@ -467,6 +488,9 @@ export function configJson(config: OperadConfig): Record<string, unknown> {
       channel: {
         notify: [...config.mcp.channel.notify],
         loopAfter: config.mcp.channel.loopAfter,
+        ...(config.mcp.channel.repos === undefined
+          ? {}
+          : { repos: [...config.mcp.channel.repos] }),
       },
       actions: [...config.mcp.actions],
       confirmActions: [...config.mcp.confirmActions],

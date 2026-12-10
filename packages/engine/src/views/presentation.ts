@@ -166,6 +166,8 @@ export interface ViewObject {
   /** The link that opens this object in the app. */
   readonly link: string;
   readonly row: ViewRow;
+  /** The namespace the object's id lives in, such as its repository. */
+  readonly scope?: string | undefined;
   readonly sections: readonly ViewSectionInfo[];
   readonly actions: readonly ViewAction[];
   /** The skills this object offers as `/name` commands, such as a chat's. */
@@ -1403,6 +1405,7 @@ export class Views {
     let unavailable: string | undefined;
     let dependents: readonly string[] = [];
     let skills: readonly ViewSkill[] | undefined;
+    let scope: string | undefined;
     let context:
       | {
           readonly used: number;
@@ -1412,11 +1415,12 @@ export class Views {
       | undefined;
 
     if (owner !== undefined && object !== undefined) {
-      const { scope, ...guarded } = this.guardedRow(
+      const { scope: rowScope, ...guarded } = this.guardedRow(
         owner.plugin,
         resolved.type,
         object,
       );
+      scope = rowScope;
       row = {
         ...guarded,
         ...flags,
@@ -1480,6 +1484,7 @@ export class Views {
       type: resolved.type,
       link: objectLink(resolved.type, resolved.id),
       row,
+      ...(scope === undefined ? {} : { scope }),
       sections,
       actions,
       ...(skills === undefined ? {} : { skills }),

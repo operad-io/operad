@@ -314,3 +314,14 @@ All fail in `packages/mcp/test/web-proxy.test.ts`.
 | T-0952-M9 | packages/mcp/src/tools.ts | a refused command's input was left out of the line the person reads | `a refused command carries its input, so the person can run it` |
 | T-0952-M10 | packages/mcp/src/tools.ts | an action's name also granted a closed subcommand of a command with that name | `allowing an action's name does not grant a closed use of a command with the same name` |
 | T-0952-M11 | packages/mcp/src/tools.ts | a kernel verb as an unknown verb answered without the plugin's verbs | `that is a kernel's name is refused with the same list` |
+
+## T-0964 — a repo filter for the Claude Code channel
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0964-M1 | packages/mcp/src/channel.ts | the channel sent a block for an object of a repo the list left out | `the channel's sources > a repo list sends a waiting object of a listed repo and leaves out another's` (`packages/mcp/test/channel.test.ts`) |
+| T-0964-M2 | packages/mcp/src/channel.ts | an object with no repo was dropped when a repo list was set | `the channel's sources > an object with no repo is sent while a repo list is set` (`packages/mcp/test/channel.test.ts`) |
+| T-0964-M3 | packages/mcp/src/channel.ts | no repo list was read as an empty list, so every object with a repo was dropped | `the channel's sources > without a repo list blocks are sent for objects of every repo` (`packages/mcp/test/channel.test.ts`) |
+| T-0964-M4 | packages/mcp/src/server.ts | `--repos` did not override `mcp.channel.repos` | `operad mcp --claude-channel > --repos overrides the config's repo list` (`packages/mcp/test/heavy/server.test.ts`) |
+| T-0964-M5 | packages/mcp/src/channel.ts | an unknown repo name was accepted at start | `the channel's sources > an unknown repo is refused with its name` (`packages/mcp/test/channel.test.ts`), `operad mcp --claude-channel > --repos names an unknown repo, and a missing value, as a usage error` (`packages/mcp/test/heavy/server.test.ts`) |
+| T-0964-M6 | packages/mcp/src/server.ts | the config's repo list was not given to the channel without a flag | `operad mcp --claude-channel > the config's repo list filters without a flag` (`packages/mcp/test/heavy/server.test.ts`) |
