@@ -13,11 +13,18 @@
       "count": 3,
       "stallSecs": 900,
       "wallTimeSecs": 7200
+    },
+    "radian": {
+      "use": "radian/agent",
+      "count": 1,
+      "stallSecs": 900,
+      "wallTimeSecs": 7200
     }
   },
   "pools": {
     "default": [
-      "pi"
+      "pi",
+      "radian"
     ]
   },
   "reviewer": {
