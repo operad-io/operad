@@ -34,7 +34,7 @@ With `operad mcp --claude-channel` the server also sends `notifications/claude/c
 
 1. At start it reads the current rows of the object types it covers and sends nothing for them.
 2. It then watches the objects and the flows, because a wait that opens or a step that starts changes no object. A change another process makes is found by polling.
-3. After the client sends `notifications/initialized`, it sends one line for each wait that opens, each object that reaches a final state, and each object that reaches the same state `loopAfter` times with no wait or end between. Which of these are sent is set by `mcp.channel.notify` ([Claude Code channel](#claude-code-channel)).
+3. After the client sends `notifications/initialized`, it sends one line for each wait that opens, each object that reaches a final state, and each object that reaches the same state `loopAfter` times with no wait or end between. Which of these are sent is set by `mcp.channel.notify`, and `mcp.channel.repos` can keep the channel to some repositories ([Claude Code channel](#claude-code-channel)).
 4. The client then reads the details with `show`, `section`, `pending` or `history`.
 
 ## Setting it up
@@ -85,10 +85,13 @@ use `show`, `section`, `pending` and `history` for the details.
 
 `--types <t,…>` limits the channel to some object types, separated by commas.
 The default is every type with views; a name that is not one is a usage error.
-For example:
+`--repos <r,…>` limits it to some repositories, also separated by commas;
+the default is `mcp.channel.repos` from `config.json`, and a name that is not a
+configured repository is a usage error. Objects with no repository, such as a
+chat, still send. For example:
 
 ```json
-"args": ["mcp", "--claude-channel", "--types", "task"]
+"args": ["mcp", "--claude-channel", "--types", "task", "--repos", "operad"]
 ```
 
 Claude Code enables the extension with its development-channel flag, naming the
@@ -179,10 +182,17 @@ when a block is delivered, so a change seen again after a reconnect or restart
 stays quiet. An object first seen after the starting read has the previous
 state `new`. An object that can no longer be found is forgotten.
 
+`mcp.channel.repos` keeps the channel to objects of the named repositories.
+Plans and tasks carry their repository; an object of any other type, or one
+with no repository, still sends. The list is checked when the channel starts,
+so a name that is not a configured repository is refused with a message naming
+it instead of silently dropping every block. With no list every repository
+sends, as before.
+
 The setting is in the home `config.json`, and is read when the server starts:
 
 ```json
-{ "mcp": { "channel": { "notify": ["waiting", "ended", "loop"], "loopAfter": 3 } } }
+{ "mcp": { "channel": { "notify": ["waiting", "ended", "loop"], "loopAfter": 3, "repos": ["operad"] } } }
 ```
 
 Leaving the key out gives the values above. Adding `"changes"` to `notify`
@@ -225,7 +235,10 @@ the other read tools give the details.
 
 `--types <t,…>` limits the channel to the named object types, separated by
 commas; the default is every type with views. A name that is not a type with
-views is a usage error that names it. The flag does not change the read tools.
+views is a usage error that names it. `--repos <r,…>` limits it the same way to
+the named repositories, overriding `mcp.channel.repos` for this process; a name
+that is not a configured repository is a usage error that names it. Neither
+flag changes the read tools.
 
 Claude Code enables the extension with its development-channel flag, naming the
 server from `.mcp.json`:
@@ -247,9 +260,10 @@ settings are in `config.json` and are read when `operad mcp` starts:
 | `mcp` | object | see the keys below | `channel`, `actions`, `confirmActions` | When `operad mcp` starts. |
 | `mcp.actions` | array of strings | `[]` (`operad init` writes `["chat:close"]` into a new file) | `plugin:action` names, and `plugin:verb` names for `command` | When `operad mcp` starts: the actions the lead may run, and the verbs whose changing calls it may make. Any other is refused with a message naming it and saying the owner runs it. |
 | `mcp.confirmActions` | array of strings | `[]` (`operad init` writes `["chat:close"]` into a new file) | `plugin:action` names | When `operad mcp` starts: the allowed actions that also carry `confirm: true`. An action that is only in `actions` and asks to confirm is refused; one only in this list is refused too. |
-| `mcp.channel` | object | see the two keys below | `notify`, `loopAfter` | When `operad mcp --claude-channel` starts. |
+| `mcp.channel` | object | see the three keys below | `notify`, `loopAfter`, `repos` | When `operad mcp --claude-channel` starts. |
 | `mcp.channel.notify` | array of strings | `["waiting", "ended", "loop"]` | `waiting`, `ended`, `loop`, `changes` | When the channel starts: what sends a block. `waiting` is a wait opening; `ended` a final state; `loop` the same state reached `loopAfter` times with no wait or end between; `changes` every state change. An unknown value is a config error naming it. |
 | `mcp.channel.loopAfter` | integer | `3` | A whole number from 2 | When the channel starts: how many times in a row an object reaches the same state before a `loop` block. A value below 2 is a config error naming it. |
+| `mcp.channel.repos` | array of strings | every repository | repository names | When the channel starts: sends a block only for an object of one of these repositories. An object with no repository still sends. A name that is not a configured repository is refused with a message naming it. |
 
 `mcp.actions` and `mcp.confirmActions` never change an action already running.
 The MCP server never offers the owner's actions as its own; `show` lists them

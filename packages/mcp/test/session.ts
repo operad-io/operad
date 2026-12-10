@@ -59,6 +59,7 @@ export interface SessionOptions {
   readonly cwd?: string | undefined;
   readonly claudeChannel?: boolean | undefined;
   readonly types?: readonly string[] | undefined;
+  readonly repos?: readonly string[] | undefined;
 }
 
 /** A server opened in this process, driven one request at a time. */
@@ -83,6 +84,7 @@ export class Session {
       },
       ...(options.claudeChannel === true ? { claudeChannel: true } : {}),
       ...(options.types === undefined ? {} : { types: options.types }),
+      ...(options.repos === undefined ? {} : { repos: options.repos }),
     });
     // A refused option (an unknown --types entry) rejects; close reports it.
     this.finished.catch(() => undefined);
@@ -156,8 +158,9 @@ export function openSession(
 ): Session {
   let claudeChannel = false;
   let types: string[] | undefined;
+  let repos: string[] | undefined;
   for (let index = 0; index < extra.length; index += 1) {
-    const arg = extra[index];
+    const arg = extra[index] ?? "";
     if (arg === "--claude-channel") {
       claudeChannel = true;
       continue;
@@ -170,6 +173,17 @@ export function openSession(
         .filter((name) => name.length > 0);
       index += 1;
     }
+    if (arg === "--repos" || arg.startsWith("--repos=")) {
+      const value =
+        arg === "--repos" ? (extra[index + 1] ?? "") : arg.slice("--repos=".length);
+      const names = value
+        .split(",")
+        .map((name) => name.trim())
+        .filter((name) => name.length > 0);
+      repos = [...new Set([...(repos ?? []), ...names])];
+      if (arg === "--repos") index += 1;
+      continue;
+    }
   }
-  return new Session({ home, cwd, claudeChannel, types });
+  return new Session({ home, cwd, claudeChannel, types, repos });
 }

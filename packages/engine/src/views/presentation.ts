@@ -1377,6 +1377,18 @@ export class Views {
     return findAttachment(this.home, rel);
   }
 
+  /**
+   * The namespace an object's row lives in, such as its repository. A channel
+   * reads it without putting it in the object a client sees from `get`.
+   */
+  async scopeOf(type: string, id: string): Promise<string | undefined> {
+    const owner = this.registry.viewsFor(type);
+    if (owner === undefined) return undefined;
+    const object = await this.store.get(type, id);
+    if (object === undefined) return undefined;
+    return this.guardedRow(owner.plugin, type, object).scope;
+  }
+
   /** One object: its row, its section directory and the actions available now. */
   async get(id: string): Promise<ViewObject> {
     const resolved = await this.resolve(id);

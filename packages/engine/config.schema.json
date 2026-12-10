@@ -145,6 +145,14 @@
               "minimum": 2,
               "default": 3,
               "description": "How many times an object reaches the same state before a loop block is sent."
+            },
+            "repos": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "The repositories whose objects send a block. An object with no repository still sends. Absent means every repository. A name that is not a configured repository is refused when the channel starts."
             }
           },
           "additionalProperties": false
