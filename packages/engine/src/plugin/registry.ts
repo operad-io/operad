@@ -2393,16 +2393,22 @@ export class PluginRegistry {
 
   /**
    * The repositories the loaded plugins registered (their project settings),
-   * read now. A plugin that cannot list its own is logged and passed over.
+   * read now. A plugin that cannot list its own is logged and passed over;
+   * `onError` hears the same line, so a caller that needs the whole list can
+   * tell an empty list from one it could not read.
    */
-  async registeredRepositories(): Promise<readonly SettingsRepository[]> {
+  async registeredRepositories(options: {
+    readonly onError?: ((plugin: string, message: string) => void) | undefined;
+  } = {}): Promise<readonly SettingsRepository[]> {
     const found: SettingsRepository[] = [];
     for (const plugin of this.plugins) {
       if (plugin.projectSettings === undefined) continue;
       try {
         found.push(...(await plugin.projectSettings.repositories({ store: this.store })));
       } catch (error) {
-        this.log(`plugin "${plugin.name}": listing repositories failed: ${messageOf(error)}`);
+        const message = `plugin "${plugin.name}": listing repositories failed: ${messageOf(error)}`;
+        this.log(message);
+        options.onError?.(plugin.name, message);
       }
     }
     return found;

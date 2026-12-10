@@ -508,10 +508,10 @@ export async function runMcpServer(
         ),
         ...(options.types === undefined ? {} : { types: options.types }),
         ...(options.repos !== undefined
-          ? { repos: options.repos }
+          ? { repos: options.repos, reposSource: "flag" }
           : opened.mcp.channel.repos === undefined
             ? {}
-            : { repos: opened.mcp.channel.repos }),
+            : { repos: opened.mcp.channel.repos, reposSource: "config" }),
         send: async (notification) => {
           await write(
             `${JSON.stringify({

@@ -327,3 +327,12 @@ All fail in `packages/mcp/test/web-proxy.test.ts`.
 | T-0964-M6 | packages/mcp/src/server.ts | the config's repo list was not given to the channel without a flag | `operad mcp --claude-channel > the config's repo list filters without a flag` (`packages/mcp/test/heavy/server.test.ts`) |
 | T-0964-M7 | packages/cli/src/main.ts | `--repos=` was not read as the flag's value | `operad mcp --claude-channel > --repos= and repeated flags are read together`, `operad mcp --claude-channel > --repos names an unknown repo, and a missing value, as a usage error` (`packages/mcp/test/heavy/server.test.ts`) |
 | T-0964-M8 | packages/cli/src/main.ts | a repeated `--repos` flag replaced the earlier names instead of adding to them | `operad mcp --claude-channel > --repos= and repeated flags are read together` (`packages/mcp/test/heavy/server.test.ts`) |
+
+## T-0965 — follow-ups of the channel's repo filter
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0965-M1 | packages/mcp/src/channel.ts | a row's scope was treated as a repository even when it named another namespace | `the channel's sources > an object whose scope is not a registered repository is sent while a repo list is set` (`packages/mcp/test/channel.test.ts`) |
+| T-0965-M2 | packages/mcp/src/channel.ts | the repo list was checked even when no loaded plugin registers repositories | `the channel's sources > a repo list starts when no loaded plugin registers repositories` (`packages/mcp/test/channel.test.ts`) |
+| T-0965-M3 | packages/mcp/src/channel.ts | the repo list was checked even when a plugin could not list its repositories | `the channel's sources > a repo list starts when a plugin cannot list its repositories` (`packages/mcp/test/channel.test.ts`) |
+| T-0965-M4 | packages/mcp/src/channel.ts | a config repo refusal named the `--repos` flag instead of the config key | `the channel's sources > an unknown repo is refused with its name` (`packages/mcp/test/channel.test.ts`), `operad mcp --claude-channel > an unknown repo in the config names the config key` (`packages/mcp/test/heavy/server.test.ts`) |

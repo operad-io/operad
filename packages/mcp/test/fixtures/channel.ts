@@ -17,10 +17,15 @@ export default definePlugin({
   ],
   // The repositories this fixture registers, so a channel can check its list.
   projectSettings: {
-    repositories: () => [
-      { name: "operad", path: "/repos/operad" },
-      { name: "comonad", path: "/repos/comonad" },
-    ],
+    repositories: () => {
+      if (process.env.OPERAD_TEST_REPOS_FAIL === "1") {
+        throw new Error("the repository list is down");
+      }
+      return [
+        { name: "operad", path: "/repos/operad" },
+        { name: "comonad", path: "/repos/comonad" },
+      ];
+    },
     files: [],
   },
   // Every proposed task is pending; only one the plugin opened itself is announced.
@@ -63,6 +68,7 @@ export default definePlugin({
           id: object.id,
           title: String(object.data.title ?? ""),
           state: String(object.data.state ?? "new"),
+          ...(typeof object.data.scope === "string" ? { scope: object.data.scope } : {}),
           final: object.data.state === "finished",
         };
       },

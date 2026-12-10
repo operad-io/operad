@@ -75,7 +75,7 @@ export class ChannelTypeError extends Error {
   }
 }
 
-/** A `--repos` entry that is not a configured repository. */
+/** A channel `repos` entry that is not a configured repository. */
 export class ChannelRepoError extends Error {
   constructor(message: string) {
     super(message);
@@ -99,6 +99,8 @@ export interface ChannelOptions {
   readonly types?: readonly string[] | undefined;
   /** The repositories to report; absent means every repository. */
   readonly repos?: readonly string[] | undefined;
+  /** Where `repos` came from, so a refusal names the flag or the config key. */
+  readonly reposSource?: "flag" | "config" | undefined;
   /** What to send a block for; the default is waits, ends and loops. */
   readonly notify?: readonly ChannelNotifyKind[] | undefined;
   /** How many arrivals at one state make a loop; the default is 3. */
@@ -232,6 +234,9 @@ class ClaudeChannel implements ChannelHandle {
   private readonly registry: PluginRegistry;
   private readonly types: ReadonlySet<string>;
   private readonly repos: ReadonlySet<string> | undefined;
+  private readonly reposSource: "flag" | "config";
+  /** The names the loaded plugins register; only these scopes are repositories. */
+  private registeredRepos: ReadonlySet<string> = new Set();
   private readonly sendNotification: (
     notification: ChannelNotification,
   ) => void | Promise<void>;
@@ -290,6 +295,7 @@ class ClaudeChannel implements ChannelHandle {
         : new Set(options.types);
     this.repos =
       options.repos === undefined ? undefined : new Set(options.repos);
+    this.reposSource = options.reposSource ?? "flag";
     for (const kind of options.notify ?? []) {
       if (!CHANNEL_NOTIFY_KINDS.includes(kind)) {
         throw new ChannelNotifyError(
@@ -309,14 +315,33 @@ class ClaudeChannel implements ChannelHandle {
 
   async start(): Promise<void> {
     if (this.repos !== undefined) {
-      const known = new Set(
-        (await this.registry.registeredRepositories()).map((repo) => repo.name),
-      );
-      for (const repo of this.repos) {
-        if (!known.has(repo)) {
-          throw new ChannelRepoError(
-            `mcp --repos: "${repo}" is not a configured repository`,
-          );
+      const failed: string[] = [];
+      const repositories = await this.registry.registeredRepositories({
+        onError: (_plugin, message) => {
+          failed.push(message);
+        },
+      });
+      this.registeredRepos = new Set(repositories.map((repo) => repo.name));
+      const providers = this.registry
+        .settingsDeclarations()
+        .filter((entry) => entry.project !== undefined).length;
+      if (providers === 0) {
+        this.onLog(
+          "channel: no loaded plugin registers repositories, so the repository list was not checked",
+        );
+      } else if (failed.length > 0) {
+        this.onLog(
+          `channel: the repository list was not checked because ${failed.join("; ")}`,
+        );
+      } else {
+        const source =
+          this.reposSource === "config" ? "mcp.channel.repos" : "mcp --repos";
+        for (const repo of this.repos) {
+          if (!this.registeredRepos.has(repo)) {
+            throw new ChannelRepoError(
+              `${source}: "${repo}" is not a configured repository`,
+            );
+          }
         }
       }
     }
@@ -606,8 +631,16 @@ class ClaudeChannel implements ChannelHandle {
     }
     const row = current.row;
     if (this.repos !== undefined) {
-      const repo = await this.views.scopeOf(object.type, object.id);
-      if (repo !== undefined && !this.repos.has(repo)) return;
+      const scope = await this.views.scopeOf(object.type, object.id);
+      // A row's scope is a namespace, not necessarily a repository. Only a
+      // scope that names a registered repository is filtered by this list.
+      if (
+        scope !== undefined &&
+        this.registeredRepos.has(scope) &&
+        !this.repos.has(scope)
+      ) {
+        return;
+      }
     }
     const key = rowKey(object.type, row.id);
     const next = seenRow(row);

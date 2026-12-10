@@ -2130,3 +2130,9 @@ The T-0909-M5 row above is part of this file at the check base; rows are append-
 |---|---|---|---|
 | T-0964-M9 | packages/engine/src/config/config.ts | a channel's repo list was read as an empty list | `operad config > reads mcp.channel and keeps it when written` (`packages/engine/test/config.test.ts`) |
 | T-0964-M10 | packages/engine/src/views/presentation.ts | `scopeOf` returned no namespace, so a channel could not see an object's repository | `a view can read an object row's scope > scopeOf reads it without adding it to the object a get returns` (`packages/engine/test/views/get-scope.test.ts`) |
+
+## T-0965 — follow-ups of the channel's repo filter
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0965-M1 | packages/engine/src/config/config.ts | a repo name was checked with `trim()` but stored with its surrounding spaces | `operad config > trims the names in mcp.channel.repos` (`packages/engine/test/config.test.ts`) |
