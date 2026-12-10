@@ -111,6 +111,13 @@ stay in force and `operad pending` shows one item for the repository (see
 [When `dev.json` is not valid](#when-devjson-is-not-valid)). A wrong value is
 refused with the field path in front, such as `workers.claude.fallback: ...`.
 
+A worker that names neither `wallTimeSecs` nor `stallSecs` uses its harness's
+own limit. Every shipped harness has the same defaults: `3600` seconds of wall
+time and `600` seconds of stall time, so the same `dev.json` gives a `pi`,
+`claude`, `codex` or `radian` worker the same limits. `operad settings` and
+`operad doctor` show the wall time and stall time in effect for each worker, and
+say when a value is the default.
+
 A file that writes neither `worker` nor `workers` uses one worker whose `use` is
 the first harness enabled in the home's `config.json`, in the order `claude`,
 `pi`, `codex`, whose agent is on the machine (its command on `PATH` or
@@ -134,15 +141,15 @@ enabled harness both are `pi/agent`.
 | `dev.worker` | object | `{ "use": <default harness>, "args": [] }` when neither `worker` nor `workers` is written | the keys below; not allowed together with `workers` | When the file is read | Refused: `worker: cannot be set together with workers; use one or the other` |
 | `dev.worker.use` | string | the default harness above (`pi/agent` when none is enabled) | a step name `<plugin>/<step>` | When the worker step starts | Refused: `worker.use: must be a non-empty string` |
 | `dev.worker.args` | array of strings | `[]` | arguments for that step | When the worker step starts | Refused: `worker.args: must be an array of strings` |
-| `dev.worker.wallTimeSecs` | number | unset | above `0` | When the worker step starts | Refused: `worker.wallTimeSecs: must be a positive number of seconds` |
-| `dev.worker.stallSecs` | number | unset | above `0` | When the worker step starts | Refused: `worker.stallSecs: must be a positive number of seconds` |
+| `dev.worker.wallTimeSecs` | number | unset: the harness's own limit, `3600` seconds by default | above `0` | When the worker step starts | Refused: `worker.wallTimeSecs: must be a positive number of seconds` |
+| `dev.worker.stallSecs` | number | unset: the harness's own limit, `600` seconds by default | above `0` | When the worker step starts | Refused: `worker.stallSecs: must be a positive number of seconds` |
 | `dev.workers` | object | absent: the one `worker` above | worker name to a worker object; at least one | When the file is read | Refused: `workers: must be an object`, `workers: must define at least one worker`, or the worker's own field error |
 | `dev.workers.<name>` | object | none | the keys below; `use` is required | When the worker step starts | Refused: `workers.<name>: must be an object` or `workers.<name>: is not a worker field` |
 | `dev.workers.<name>.use` | string | required | `<plugin>/<step>`, such as `claude/agent` | When the worker step starts | Refused: `workers.<name>.use: must be a step name such as claude/agent` |
 | `dev.workers.<name>.args` | array of strings | `[]` | arguments for that step | When the worker step starts | Refused: `workers.<name>.args: must be an array of strings` |
 | `dev.workers.<name>.count` | integer | `1` | `1` or more | On the next scheduler pass; running tasks keep their place | Refused: `workers.<name>.count: must be an integer of 1 or more` |
-| `dev.workers.<name>.wallTimeSecs` | number | unset: the harness's own limit | above `0` | When the worker step starts | Refused: `workers.<name>.wallTimeSecs: must be a positive number of seconds` |
-| `dev.workers.<name>.stallSecs` | number | unset: the harness's own limit | above `0` | When the worker step starts | Refused: `workers.<name>.stallSecs: must be a positive number of seconds` |
+| `dev.workers.<name>.wallTimeSecs` | number | unset: the harness's own limit, `3600` seconds by default | above `0` | When the worker step starts | Refused: `workers.<name>.wallTimeSecs: must be a positive number of seconds` |
+| `dev.workers.<name>.stallSecs` | number | unset: the harness's own limit, `600` seconds by default | above `0` | When the worker step starts | Refused: `workers.<name>.stallSecs: must be a positive number of seconds` |
 | `dev.workers.<name>.fallback` | string | unset | another worker of `workers`; not itself and not a worker with its own fallback | When a worker's model is unavailable | Refused: `workers.<name>.fallback: "<name>" cannot fall back to itself`, `... is not a worker in workers`, or `... already has a fallback` |
 | `dev.pools` | object | one pool named `default` holding every worker in the order written | pool name to a non-empty list of worker names | When the file is read; `dev` needs the pool named `default` | Refused: `pools: must be an object`, `pools: must define at least one pool`, `pools.<name>: must be a non-empty list of worker names`, or `pools: needs a pool named "default", the one the dev flow uses` |
 | `dev.pools.<name>` | array of strings, or an object | one `default` pool when `pools` is absent | worker names; each must exist in `workers`; or `{ "workers": [...], "concurrency": n }` | On the next scheduler pass | Refused: `pools.<name>[<i>]: "<worker>" is not a worker in workers`, `pools.<name>.workers[<i>]: ...`, `pools.<name>.concurrency: must be an integer of at least 1` or `pools.<name>.<key>: is not a pool setting` |
@@ -226,7 +233,7 @@ when run alone, is handled as before.
 | Key | Type | Default | Allowed values | When it takes effect | Wrong value |
 |---|---|---|---|---|---|
 | `dev.work` | object | `{ "wrapUpAt": 0.85 }` | the key below | When a work step starts | Refused: `work: must be an object` or `work.<key>: is not a work setting` |
-| `dev.work.wrapUpAt` | number | `0.85` | above `0` and below `1` | When the work step reaches that share of its time limit | Refused: `work.wrapUpAt: must be a number above 0 and below 1` |
+| `dev.work.wrapUpAt` | number | `0.85` | above `0` and below `1` | When the work step reaches that share of its time limit | Refused: `work.wrapUpAt: must be a number above 0 and below 1`. A run that ends after this message, and one ended by the wall or stall time or by the step stopping it, is a timeout with the limit and waits as `work timed out`, never as `work did nothing` |
 | `dev.reviewer` | object | the reviewer defaults below | the keys below | When a review step starts | Refused: `reviewer: must be an object` or `reviewer.<key>: is not a reviewer setting` |
 | `dev.reviewer.use` | string | the default harness above (`pi/agent` when none is enabled) | a step name `<plugin>/<step>` | When a review starts | Refused: `reviewer.use: must be a non-empty string` |
 | `dev.reviewer.args` | array of strings | `[]` | arguments for that step | When a review starts | Refused: `reviewer.args: must be an array of strings` |
@@ -928,8 +935,8 @@ A worker has these fields; any other field is refused.
 | `use` | string | required | The harness step to run, as `<plugin>/<step>`, such as `claude/agent`. |
 | `args` | array of strings | `[]` | The arguments given to that step, such as `["--model", "sonnet"]`. |
 | `count` | integer, 1 or more | `1` | How many runs of this worker may go at once for this flow. |
-| `wallTimeSecs` | number, above 0 | unset | The wall-time limit passed to the harness step. |
-| `stallSecs` | number, above 0 | unset | The stall limit passed to the harness step. |
+| `wallTimeSecs` | number, above 0 | unset: the harness's own limit, `3600` seconds by default | The wall-time limit passed to the harness step. |
+| `stallSecs` | number, above 0 | unset: the harness's own limit, `600` seconds by default | The stall limit passed to the harness step. |
 | `fallback` | string | unset | Another worker of `workers` to run once when this worker's model is unavailable. |
 
 Two workers may use the same harness with different arguments (`pi-flash` and

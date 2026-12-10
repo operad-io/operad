@@ -75,6 +75,30 @@ describe("operad doctor", () => {
     );
   });
 
+  test("each worker's wall and stall time is an ok line, naming the default", async () => {
+    const report = await runDoctor(
+      healthy({
+        workers: async () => [
+          {
+            repository: "operad",
+            worker: "pi",
+            use: "pi/agent",
+            wallTimeSecs: 3600,
+            wallTimeSource: "default",
+            defaultWallTimeSecs: 3600,
+            stallSecs: 900,
+            stallTimeSource: "worker",
+            defaultStallSecs: 600,
+          },
+        ],
+      }),
+    );
+    expect(report.ok).toBe(true);
+    expect(formatDoctor(report)).toContain(
+      "ok       worker operad/pi (pi/agent): wall time 3600s (the default), stall time 900s (set on the worker)\n",
+    );
+  });
+
   test("a plugin that is only not set up is printed, and is no problem", async () => {
     const report = await runDoctor(
       healthy({ plugins: async () => [{ name: "telegram", loaded: true, notSetUp: "no token is stored" }] }),

@@ -2009,3 +2009,10 @@ this branch does not change that check.
 | T-0952-M6 | packages/dev/src/commands.ts | `repo` read the subcommand the parser resolves, so `--name list remove` was open to agents | `the command tool > keeps a repository the owner did not let it remove` |
 
 The blank lines and the T-0909-M6 row above are part of this file at the check base; rows are append-only, so they stay. T-0952-M6 names the mutation that test catches.
+
+## T-0966 — a run its time limit ended is a timeout
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0966-M4 | packages/dev/src/steps.ts | `warned` was dropped from `timedOutRun`, so a run that wrapped up after the warning was not a timeout | `a work step that runs out of time > a wrap-up that changes nothing is a timeout with the limit, never changed nothing` (`packages/dev/test/heavy/wrap-up.test.ts`) |
+| T-0966-M5 | packages/dev/src/announce.ts | `workTimedOut` was checked after `nothing`, so a timed-out attempt could still say `work did nothing` | `the reason a timed-out task waits > a timed-out attempt is a timeout even when its edge says nothing` (`packages/dev/test/heavy/wrap-up.test.ts`) |

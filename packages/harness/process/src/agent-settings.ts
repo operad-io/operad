@@ -3,11 +3,16 @@
  * the same setting entries and the same four constants.
  */
 
+import {
+  DEFAULT_AGENT_STALL_SECS,
+  DEFAULT_AGENT_WALL_TIME_SECS,
+} from "@operad-io/engine";
+
 /** How long an agent may run before the step stops it. */
-export const DEFAULT_WALL_TIME_SECS = 3600;
+export const DEFAULT_WALL_TIME_SECS = DEFAULT_AGENT_WALL_TIME_SECS;
 
 /** How long an agent may go without a new output line. */
-export const DEFAULT_STALL_SECS = 600;
+export const DEFAULT_STALL_SECS = DEFAULT_AGENT_STALL_SECS;
 
 /** One run of the step may take this long; it is above every allowed wall time. */
 export const STEP_TIMEOUT_SECS = 8 * 3600;
