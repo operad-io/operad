@@ -466,6 +466,21 @@ describe("operad config", () => {
     });
   });
 
+  test("trims the names in mcp.channel.repos", async () => {
+    const root = await tempRoot();
+    const home = join(root, "home");
+    await Bun.write(
+      join(home, "config.json"),
+      JSON.stringify({
+        mcp: { channel: { repos: [" operad ", "comonad\t"] } },
+      }),
+    );
+    const config = await readConfig(home);
+    expect(config.mcp.channel.repos).toEqual(["operad", "comonad"]);
+    await writeConfig(home, config);
+    expect((await readConfig(home)).mcp.channel.repos).toEqual(["operad", "comonad"]);
+  });
+
   test("rejects a malformed mcp section and keeps it when written", async () => {
     const root = await tempRoot();
     const home = join(root, "home");

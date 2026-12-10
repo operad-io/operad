@@ -1860,6 +1860,36 @@ describe("operad mcp --claude-channel", () => {
     }
   });
 
+  test("a config repo list starts when no loaded plugin registers repositories", async () => {
+    const { home } = await makeMcpHome({
+      mcp: { channel: { notify: ["changes"], repos: ["operad"] } },
+    });
+    const child = startProcess(home, home, ["--claude-channel"]);
+    try {
+      const response = await child.request(1, "initialize", {
+        protocolVersion: PROTOCOL_VERSION,
+      });
+      expect(response.result).toBeDefined();
+    } finally {
+      const closed = await child.close();
+      expect(closed.code).toBe(0);
+      expect(closed.err).not.toContain("not a configured repository");
+    }
+  });
+
+  test("an unknown repo in the config names the config key", async () => {
+    const { home } = await makeMcpHome({
+      plugins: [channelPluginPath],
+      mcp: { channel: { notify: ["changes"], repos: ["ghost"] } },
+    });
+    const child = startProcess(home, home, ["--claude-channel"]);
+    const closed = await child.close();
+    expect(closed.code).toBe(2);
+    expect(closed.err).toContain('mcp.channel.repos: "ghost" is not a configured repository');
+    expect(closed.err).not.toContain("mcp --repos:");
+    expect(closed.out).toBe("");
+  });
+
   test("--repos overrides the config's repo list", async () => {
     const { home } = await makeMcpHome({
       plugins: [channelPluginPath],

@@ -365,18 +365,21 @@ function readChannel(value: unknown, file: string): McpChannelConfig {
   }
   let repos: readonly string[] | undefined;
   if (value.repos !== undefined) {
-    if (
-      !Array.isArray(value.repos) ||
-      !value.repos.every(
-        (entry): entry is string =>
-          typeof entry === "string" && entry.trim().length > 0,
-      )
-    ) {
+    if (!Array.isArray(value.repos)) {
       throw new ConfigError(
         `${file}: mcp.channel.repos: must be an array of repository names`,
       );
     }
-    repos = [...value.repos];
+    const names: string[] = [];
+    for (const entry of value.repos) {
+      if (typeof entry !== "string" || entry.trim().length === 0) {
+        throw new ConfigError(
+          `${file}: mcp.channel.repos: must be an array of repository names`,
+        );
+      }
+      names.push(entry.trim());
+    }
+    repos = names;
   }
   return {
     notify,

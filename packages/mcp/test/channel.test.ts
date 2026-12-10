@@ -30,6 +30,9 @@ afterAll(cleanupTempRoots);
 const channelPluginPath = fileURLToPath(
   new URL("./fixtures/channel.ts", import.meta.url),
 );
+const noReposPluginPath = fileURLToPath(
+  new URL("../../engine/test/fixtures/plugins/tree.ts", import.meta.url),
+);
 
 /** Notifications the channel sent, with a wait for the next one. */
 class Sent {
@@ -79,14 +82,14 @@ interface Setup {
   readonly logs: string[];
 }
 
-async function setup(): Promise<Setup> {
+async function setup(plugin = channelPluginPath): Promise<Setup> {
   const root = await tempRoot();
   const home = join(root, "home");
   mkdirSync(home, { recursive: true });
   writeFileSync(
     join(home, "config.json"),
     JSON.stringify({
-      plugins: [channelPluginPath],
+      plugins: [plugin],
       store: { backend: "sqlite", path: join(root, "store", "log.sqlite") },
     }),
   );
@@ -657,6 +660,54 @@ describe("the channel's sources", () => {
     }
   });
 
+  test("an object whose scope is not a registered repository is sent while a repo list is set", async () => {
+    const s = await setup();
+    put(s, "note", "n-1", { title: "Elsewhere", state: "open", scope: "elsewhere" });
+    const sent = new Sent();
+    const channel = await startClaudeChannel({
+      notify: ["changes"],
+      views: s.views,
+      registry: s.registry,
+      log: s.log,
+      repos: ["operad"],
+      send: sent.push,
+    });
+    try {
+      put(s, "note", "n-1", { title: "Elsewhere", state: "closed", scope: "elsewhere" });
+      const changed = await sent.next();
+      expect(changed.meta).toMatchObject({
+        id: "n-1",
+        type: "note",
+        state: "closed",
+        reason: "changes",
+      });
+    } finally {
+      await channel.close();
+      s.views.close();
+      await s.log.close();
+    }
+  });
+
+  test("a repo list starts when no loaded plugin registers repositories", async () => {
+    const s = await setup(noReposPluginPath);
+    const sent = new Sent();
+    const channel = await startClaudeChannel({
+      views: s.views,
+      registry: s.registry,
+      log: s.log,
+      repos: ["operad"],
+      send: sent.push,
+      onLog: (message) => s.logs.push(message),
+    });
+    try {
+      expect(s.logs.some((line) => line.includes("repository list was not checked"))).toBe(true);
+    } finally {
+      await channel.close();
+      s.views.close();
+      await s.log.close();
+    }
+  });
+
   test("without a repo list blocks are sent for objects of every repo", async () => {
     const s = await setup();
     put(s, "task", "t-operad", { title: "Ours", phase: "ready", repo: "operad" });
@@ -703,9 +754,61 @@ describe("the channel's sources", () => {
           send: () => {},
         }),
       ).rejects.toThrow('"ghost"');
+      await expect(
+        startClaudeChannel({
+          views: s.views,
+          registry: s.registry,
+          log: s.log,
+          repos: ["ghost"],
+          reposSource: "config",
+          send: () => {},
+        }),
+      ).rejects.toThrow('mcp.channel.repos: "ghost"');
     } finally {
       s.views.close();
       await s.log.close();
+    }
+  });
+
+  test("a repo list starts when a plugin cannot list its repositories", async () => {
+    const previous = process.env.OPERAD_TEST_REPOS_FAIL;
+    process.env.OPERAD_TEST_REPOS_FAIL = "1";
+    let s: Setup | undefined;
+    let channel: ChannelHandle | undefined;
+    try {
+      s = await setup();
+      put(s, "task", "t-comonad", { title: "Other", phase: "ready", repo: "comonad" });
+      put(s, "task", "t-operad", { title: "Ours", phase: "ready", repo: "operad" });
+      put(s, "note", "n-1", { title: "Note", state: "open" });
+      const sent = new Sent();
+      channel = await startClaudeChannel({
+        notify: ["changes"],
+        views: s.views,
+        registry: s.registry,
+        log: s.log,
+        repos: ["operad"],
+        send: sent.push,
+        onLog: (message) => s?.logs.push(message),
+      });
+      expect(s.logs.some((line) => line.includes("repository list was not checked"))).toBe(true);
+      put(s, "task", "t-comonad", { title: "Other", phase: "running", repo: "comonad" });
+      put(s, "note", "n-1", { title: "Note", state: "closed" });
+      // The no-repo note is the barrier: a comonad block would come before it.
+      const barrier = await sent.next();
+      expect(barrier.meta.id).toBe("n-1");
+      put(s, "task", "t-operad", { title: "Ours", phase: "running", repo: "operad" });
+      put(s, "note", "n-1", { title: "Note", state: "open" });
+      const seen = [await sent.next(), await sent.next()];
+      expect(seen.map((one) => one.meta.id).sort()).toEqual(["n-1", "t-operad"]);
+      expect(sent.all.some((one) => one.meta.id === "t-comonad")).toBe(false);
+    } finally {
+      if (previous === undefined) delete process.env.OPERAD_TEST_REPOS_FAIL;
+      else process.env.OPERAD_TEST_REPOS_FAIL = previous;
+      if (channel !== undefined) await channel.close();
+      if (s !== undefined) {
+        s.views.close();
+        await s.log.close();
+      }
     }
   });
 
