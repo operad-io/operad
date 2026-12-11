@@ -100,8 +100,14 @@ export function questionMayRun(
 }
 
 /** The refusal for an open question the owner keeps. */
-export function questionRefusal(item: Pick<PendingItem, "waitId" | "flow">): string {
-  return `question "${item.waitId ?? ""}" in flow "${item.flow}" is not allowed through MCP; the owner answers it, or lists "${item.flow}" or "*" in mcp.answers`;
+export function questionRefusal(
+  item: Pick<PendingItem, "waitId" | "flow" | "object">,
+): string {
+  const grants =
+    item.object === undefined
+      ? `"${item.flow}" or "*"`
+      : `"${item.flow}", its object key "${item.object}", or "*"`;
+  return `question "${item.waitId ?? ""}" in flow "${item.flow}" is not allowed through MCP; the owner answers it, or lists ${grants} in mcp.answers`;
 }
 
 /**
@@ -169,11 +175,12 @@ function namesCommand(entry: string, commands: ReadonlySet<string>): boolean {
   return verb !== undefined && verb.length > 0 && commands.has(`${split.plugin} ${verb}`);
 }
 
-/** The enabled plugins the home configured but did not load. */
+/** The enabled plugins the home configured but did not load, including those it skipped. */
 function didNotLoad(home: ActionConfigHome): ReadonlySet<string> {
   const loaded = new Set(home.registry.names());
   const skipped = new Set(home.registry.skipped().map((item) => item.plugin));
   const failed = new Set(home.registry.refusals().map((item) => item.plugin));
+  for (const plugin of skipped) failed.add(plugin);
   for (const entry of home.config.plugins) {
     if (!entry.enabled) continue;
     const name = entry.name ?? entry.module;

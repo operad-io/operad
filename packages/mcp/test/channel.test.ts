@@ -1239,6 +1239,48 @@ describe("the channel's sources", () => {
       }
     });
 
+    test("a reason change under an auto-answered wait does not start a new loop stretch", async () => {
+      const s = await setup();
+      put(s, "task", "t-1", { title: "One", phase: "waiting" });
+      const sent = new Sent();
+      let reason = "review failed";
+      const pending = async (): Promise<readonly PendingItem[]> => [
+        {
+          runId: "r-1",
+          flow: "demo-flow",
+          step: "gate",
+          prompt: reason,
+          choices: [],
+          actions: [],
+          object: "task:t-1",
+          auto: true,
+        },
+      ];
+      const step = stepper(s);
+      const channel = await open(s, sent, {
+        pending,
+        loopAfter: 2,
+        notify: ["loop"],
+      });
+      try {
+        const info = await s.log.startRun("demo-flow", "task:t-1");
+        await s.log.append(info.runId, 0, [waitFact("wait:1")]);
+        await step("task", ["review"]);
+
+        // The quiet reason change must not reset the stretch the review began.
+        reason = "ready to merge";
+        await s.log.append(info.runId, 1, [waitFact("wait:2")]);
+
+        await step("task", ["running", "review"]);
+        expect((await sent.next()).meta).toMatchObject({
+          state: "review",
+          reason: "loop",
+        });
+      } finally {
+        await shut(s, channel);
+      }
+    });
+
     test("a change under the same wait and step does not read the pending items again", async () => {
       const s = await setup();
       put(s, "task", "t-1", { title: "One", phase: "waiting" });

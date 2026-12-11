@@ -797,7 +797,9 @@ class ClaudeChannel implements ChannelHandle {
       key,
       next,
       stateChanged,
-      waitStart || ended || reasonChanged,
+      // Only a wait that sends a block starts a new stretch: a reason change
+      // under an auto-answered or silent wait resets no loop counting.
+      waitStart || ended || (reasonChanged && waitingOn),
     );
     // What happened, in order of weight; a kind that is not listed sends only
     // when `changes` is, which sends every state change and wait.

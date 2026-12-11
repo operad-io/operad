@@ -7,7 +7,9 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { cleanupTempRoots, makeHome } from "@operad-io/engine/testing";
+import { DEFAULT_MCP } from "@operad-io/engine";
 import { PROTOCOL_VERSION } from "../src/index.ts";
+import { actionConfigWarnings } from "../src/policy.ts";
 import { openSession } from "./session.ts";
 
 afterAll(cleanupTempRoots);
@@ -106,6 +108,31 @@ describe("the MCP allow lists and the loaded plugins", () => {
         'mcp.actions: "refused:hold" belongs to plugin "refused", which did not load',
       );
     }
+  });
+
+  test("a plugin the load skipped is named too, instead of its entry being called unknown", () => {
+    const warnings = actionConfigWarnings({
+      config: {
+        plugins: [
+          { name: "terminal", module: "@operad-io/terminal", enabled: true, settings: {} },
+        ],
+        mcp: { ...DEFAULT_MCP, actions: ["terminal:open"] },
+      },
+      registry: {
+        names: () => [],
+        actions: () => [],
+        commandNames: () => [],
+        refusals: () => [],
+        skipped: () => [{ plugin: "terminal", message: "terminal is skipped" }],
+      },
+    });
+    expect(warnings).toEqual([
+      {
+        key: "mcp.actions",
+        entry: "terminal:open",
+        message: 'mcp.actions: "terminal:open" belongs to plugin "terminal", which did not load',
+      },
+    ]);
   });
 
   test("a command grant in mcp.actions is defined, and no action is promised for it", async () => {
