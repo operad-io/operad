@@ -2036,3 +2036,12 @@ The blank lines and the T-0909-M6 row above are part of this file at the check b
 | T-0969-M3 | packages/dev/src/schedule.ts | a full pool always said the repository's slot, even when its workers were the limit | `a ready task says what holds it back > the workers are named as the limit when the concurrency would allow more` (`packages/dev/test/heavy/slot-note.test.ts`) |
 | T-0969-M4 | packages/dev/src/standing.ts | `operad pending` did not repeat a ready task's wait for a worker | `a ready task says what holds it back > the workers are named as the limit when the concurrency would allow more` (`packages/dev/test/heavy/slot-note.test.ts`) |
 | T-0969-M5 | packages/dev/src/actions.ts | `dev:concurrency` on a repository did not say where a repository's concurrency is set | `operad with the dev plugin > plan add takes --concurrency and dev:concurrency takes --count` (`packages/dev/test/heavy/cli.test.ts`) |
+
+## T-0971 — the review diff leaves out files not worth reading
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0971-M1 | packages/dev/src/gate.ts | `isMinified` returned false, so a 3 MB minified bundle counted toward the review limit and the review failed | `dev/review > a large minified bundle is left out and the code is reviewed` |
+| T-0971-M2 | packages/dev/src/gate.ts | the left-out line dropped the file size, so the reviewer was not told how large a skipped file is | `dev/review > a large minified bundle is left out and the code is reviewed` |
+| T-0971-M3 | packages/dev/src/gate.ts | the over-limit message named neither the largest files nor the `.gitattributes` marks | `dev/review > renames and deletions > kept edits over the limit still fail with the size and the hint` |
+| T-0971-M4 | packages/dev/src/gate.ts | the minified name rule matched a `min` part in any language, so `min_heap.py`, `min-max.ts` and `min.go` were left out of the review | `dev/review > a large minified bundle is left out and the code is reviewed` |
