@@ -589,11 +589,15 @@ The page's sections are `routine` (the prompt, schedule and last result) and
 `runs` (the past runs of the last 30 days, newest first). While a run is in
 progress it is the first section, `run-<id>`, and it is `live` until its result
 is recorded. `runs` uses the section paging: one page per past run, the label its
-local start time and outcome, the cursor for each page after the first, and the
-run's process and result in the page. The page holds every transcript page of
+local start time and outcome, and `run now` when a person started it; the cursor
+after the first names its run, so recording a newer run does not move it. The
+run's process and result are in the page. The page holds every transcript page of
 that run. The run's internal id is in the page's
 body, not its label; a failed run that never started has no real id and shows
-none. The page keeps at most the newest 30 runs reachable. An old `run-<id>`
+none. The page keeps at most the newest 30 runs reachable. An older numeric
+cursor still starts at that position, and when the joined data is over the size
+cap the oldest entries are left out and `leftOut` counts them, so the newest
+replies stay. An old `run-<id>`
 link opens that run's page in `runs`, or the first page of `runs` when the run
 left the history. The actions are `bot:edit` (optional `schedule`, `prompt`,
 `agent`, `model`, `effort`), `bot:pause`, `bot:resume`, `bot:run-now` and `bot:remove` on

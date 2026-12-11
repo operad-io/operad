@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { personStarted } from "@operad-io/access-match";
-import { CHAT_TYPE, ATTEMPT_END_FACT, STOP_FACT, createChat, ENTRY_FACT, MESSAGE_FACT, allMessages, promptFor, chatRef, RUN_FACT } from "@operad-io/chat";
+import { CHAT_TYPE, ATTEMPT_END_FACT, PRIVATE_STATUS, STOP_FACT, createChat, ENTRY_FACT, MESSAGE_FACT, allMessages, promptFor, chatRef, RUN_FACT } from "@operad-io/chat";
 import { createViews, type ClientApi, type RunControl, type TriggerEvent } from "@operad-io/engine";
 import {
   BotScheduleSource,
@@ -1814,16 +1814,19 @@ describe("a routine's own page", () => {
       // The live run is the first section, not a page of Runs.
       expect(first.pages).toEqual([
         { label: "2026-12-09 06:00 · done" },
-        { label: "2026-12-01 06:00 · failed", cursor: "1" },
+        { label: "2026-12-01 06:00 · failed", cursor: "run-R-0001" },
       ]);
-      expect(first.next).toBe("1");
+      expect(first.next).toBe("run-R-0001");
       expect(first.markdown).toContain("R-0002");
       expect(first.markdown).toContain("fine");
 
-      const second = await views.section("bot-routine:RT-0001", "runs", "1", { full: true });
+      const second = await views.section("bot-routine:RT-0001", "runs", "run-R-0001", { full: true });
       expect(second.markdown).toContain("R-0001");
       expect(second.markdown).toContain("Could not start.");
       expect(second.next).toBeUndefined();
+      // A cursor from before named cursors keeps its old positional meaning.
+      const positional = await views.section("bot-routine:RT-0001", "runs", "1", { full: true });
+      expect(positional.markdown).toBe(second.markdown);
 
       // An old `run-<id>` link reads the same run from Runs.
       const old = await views.section("bot-routine:RT-0001", "runs", "run-R-0001", { full: true });
@@ -1838,6 +1841,43 @@ describe("a routine's own page", () => {
       // A link to a run that left the history opens Runs at its first page.
       const gone = await views.section("bot-routine:RT-0001", "run-R-9999", undefined, { full: true });
       expect(gone.markdown).toBe(first.markdown);
+    } finally {
+      views.close();
+    }
+  });
+
+  test("a Runs cursor names its run, so a new run does not move it, and a run now is labelled", async () => {
+    const r = await rig();
+    const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });
+    try {
+      await add(r, { name: "Morning", schedule: "0 6 * * *", prompt: "Digest." });
+      const object = await findRoutine(r.store, "default", "Morning");
+      if (object === undefined) throw new Error("no routine");
+      const at = Date.parse("2026-12-01T06:00:00Z");
+      const runs = [
+        { id: "R-0001", at, status: "done", result: "timed" },
+        { id: "R-0002", at, status: "done", result: "manual", manual: true },
+        { id: "R-0003", at: at + 60_000, status: "done", result: "later" },
+      ];
+      await r.store.put(ROUTINE_TYPE, object.id, { ...object.data, runs }, "test");
+
+      const first = await views.section("bot-routine:RT-0001", "runs", undefined, { full: true });
+      expect(first.pages).toEqual([
+        { label: "2026-12-01 06:01 · done" },
+        { label: "2026-12-01 06:00 · done", cursor: "run-R-0001" },
+        { label: "2026-12-01 06:00 · done · run now", cursor: "run-R-0002" },
+      ]);
+      expect(first.next).toBe("run-R-0001");
+      const manual = await views.section("bot-routine:RT-0001", "runs", "run-R-0002", { full: true });
+      expect(manual.markdown).toContain("manual");
+
+      // A run recorded after the cursor was made does not move it.
+      const before = await views.section("bot-routine:RT-0001", "runs", "run-R-0003", { full: true });
+      const newer = { id: "R-0004", at: at + 120_000, status: "done", result: "newest" };
+      await r.store.put(ROUTINE_TYPE, object.id, { ...object.data, runs: [...runs, newer] }, "test");
+      const again = await views.section("bot-routine:RT-0001", "runs", "run-R-0003", { full: true });
+      expect(again.markdown).toBe(before.markdown);
+      expect(again.next).toBe("run-R-0001");
     } finally {
       views.close();
     }
@@ -1874,7 +1914,7 @@ describe("a routine's own page", () => {
       expect(first.markdown).toContain("Could not start.");
 
       // The oldest run the page keeps is the 30th newest, not the first recorded.
-      const last = await views.section("bot-routine:RT-0001", "runs", "29", { full: true });
+      const last = await views.section("bot-routine:RT-0001", "runs", "run-R-0006", { full: true });
       expect(last.markdown).toContain("R-0006");
       expect(last.markdown).not.toContain("R-0005");
       // A link past the newest 30 runs is not a cursor; it opens Runs at its first page.
@@ -1894,19 +1934,21 @@ describe("a routine's own page", () => {
       const object = await findRoutine(r.store, "default", "Morning");
       if (object === undefined) throw new Error("no routine");
       const runId = "R-LONG";
-      await r.store.put(CHAT_TYPE, runId, { run: true, title: "Long run" }, "test");
+      await r.store.put(CHAT_TYPE, runId, { run: true, title: "Long run", harness: "claude", private: true }, "test");
       for (let index = 0; index < 60; index += 1) {
+        const answer = index === 0 || index === 55;
         await r.store.append({
           type: MESSAGE_FACT,
           object: chatRef(runId),
           cause: "test",
           data: {
-            id: `m-${index}`,
-            role: "user",
-            from: { via: "cli", id: "me" },
-            text: `message ${index}`,
+            id: answer ? `a-${index}` : `m-${index}`,
+            role: answer ? "assistant" : "user",
+            from: answer ? { via: "claude", id: "claude" } : { via: "cli", id: "me" },
+            text: answer ? `answer ${index}` : `message ${index}`,
             attachments: [],
-            source: { kind: "cli", ref: null },
+            source: answer ? { kind: "claude", ref: null } : { kind: "cli", ref: null },
+            ...(answer ? { runId: `run-${index}` } : {}),
           },
         });
       }
@@ -1918,12 +1960,109 @@ describe("a routine's own page", () => {
       );
 
       const runs = await views.section("bot-routine:RT-0001", "runs", undefined, { full: true });
-      expect(runs.markdown).toContain("message 0");
+      expect(runs.markdown).toContain("answer 0");
       expect(runs.markdown).toContain("message 59");
-      // The Run page owns the paging, so the transcript's page cursor is not its next page.
+      // A joined run shows its agent and private status header once, not once per transcript page.
+      expect(runs.markdown.split("Agent:").length - 1).toBe(1);
+      expect(runs.markdown.split(PRIVATE_STATUS).length - 1).toBe(1);
+      // Its structured replies come from every transcript page.
+      const replies = runs.data?.replies;
+      expect(Array.isArray(replies)).toBe(true);
+      expect(replies).toHaveLength(2);
+      // The Run page owns the paging, so the transcript's page cursor is not its next page, and a joined run has no mark.
       expect(runs.next).toBeUndefined();
+      expect(runs.mark).toBeUndefined();
       const old = await views.section("bot-routine:RT-0001", `run-${runId}`, undefined, { full: true });
       expect(old.markdown).toContain("message 59");
+    } finally {
+      views.close();
+    }
+  });
+
+  test("a Runs page trims joined data to the section cap and keeps the newest replies", async () => {
+    const r = await rig();
+    const cap = 20_000;
+    const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined, sectionCapBytes: cap });
+    try {
+      await add(r, { name: "Morning", schedule: "0 6 * * *", prompt: "Digest." });
+      const object = await findRoutine(r.store, "default", "Morning");
+      if (object === undefined) throw new Error("no routine");
+      const runId = "R-BIG-DATA";
+      await r.store.put(CHAT_TYPE, runId, { run: true, title: "Big data" }, "test");
+      const output = "o".repeat(8_000);
+      for (let page = 0; page < 3; page += 1) {
+        const taken: string[] = [];
+        for (let at = 0; at < 49; at += 1) {
+          const index = page * 49 + at;
+          const id = `m-${index}`;
+          taken.push(id);
+          await r.store.append({
+            type: MESSAGE_FACT,
+            object: chatRef(runId),
+            cause: "test",
+            data: {
+              id,
+              role: "user",
+              from: { via: "cli", id: "me" },
+              text: `message ${index}`,
+              attachments: [],
+              source: { kind: "cli", ref: null },
+            },
+          });
+        }
+        const answer = page * 49 + 49;
+        await r.store.append({
+          type: ENTRY_FACT,
+          object: chatRef(runId),
+          cause: "test",
+          data: {
+            runId: `run-${page}`,
+            kind: "tool",
+            callId: `call-${page}`,
+            toolName: "Bash",
+            input: "echo data",
+            result: "done",
+            output,
+            startedAt: answer,
+          },
+        });
+        await r.store.append({
+          type: MESSAGE_FACT,
+          object: chatRef(runId),
+          cause: "test",
+          data: {
+            id: `a-${page}`,
+            role: "assistant",
+            from: { via: "claude", id: "claude" },
+            text: `answer ${page}`,
+            attachments: [],
+            source: { kind: "claude", ref: null },
+            runId: `run-${page}`,
+            replyTo: taken,
+          },
+        });
+      }
+      await r.store.put(
+        ROUTINE_TYPE,
+        object.id,
+        { ...object.data, runs: [{ id: runId, at: Date.parse("2026-12-01T06:00:00Z"), status: "done" }] },
+        "test",
+      );
+
+      const runs = await views.section("bot-routine:RT-0001", "runs");
+      expect(runs.markdown).toContain("message 146");
+      expect(Buffer.byteLength(JSON.stringify(runs.data), "utf8")).toBeLessThanOrEqual(cap);
+      const shown = JSON.stringify(runs.data);
+      expect(shown).toContain("answer 2");
+      expect(shown).not.toContain("answer 0");
+      const leftOut = runs.data?.leftOut;
+      if (typeof leftOut !== "object" || leftOut === null || Array.isArray(leftOut)) throw new Error("data has no leftOut counts");
+      expect(Number(leftOut.replies)).toBeGreaterThan(0);
+
+      const full = await views.section("bot-routine:RT-0001", "runs", undefined, { full: true });
+      expect(JSON.stringify(full.data)).toContain("answer 0");
+      expect(JSON.stringify(full.data)).toContain("answer 2");
+      expect(full.data?.leftOut).toBeUndefined();
     } finally {
       views.close();
     }
