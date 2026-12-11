@@ -290,7 +290,8 @@ memory tidies opened.
 `paused`, `builtin`, `timeZone`, and for a routine a person made `prompt`,
 `agent`, `model`, `effort`), the `routine` section and the `runs` section,
 which lists the past runs newest first, one page per run: the label is the run's
-local start time and outcome, the cursor reaches the later pages, and the run's
+local start time and outcome, plus `run now` when a person started it; the cursor
+names its run and reaches the later pages, and the run's
 internal id is in the page's body, and a failed run that never started shows no
 made-up id. The page holds every transcript page of its run, and at most the
 newest 30 runs are reachable. An old `run-<id>` link opens that run's page in

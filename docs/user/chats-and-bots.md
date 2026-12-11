@@ -563,7 +563,8 @@ one of its runs is active the row is also running. A routine's page shows the
 prompt, the schedule, the agent, model and effort. The run in progress is the
 first section, live; Routine and Runs are the other fixed sections, and Runs
 lists the past runs newest first, one page per run with its local start time and
-outcome as the label and its process and result in the page. A timed firing that
+outcome and `run now` when a person started it as the label, its process and
+result in the page, and a cursor that names its run. A timed firing that
 comes while the previous run is still replying waits; when it ends, only the
 latest missed time is caught up. The bot page lists its routines too.
 
