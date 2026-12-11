@@ -389,11 +389,11 @@
       }
     },
     "work": {
-      "description": "How a work step that is running out of time is told to wrap up. A harness that takes messages mid-run is also sent one at half its wall time, when that is before the wrap-up, saying how much time is left and to commit what works; a harness without mid-run messages gets nothing.",
+      "description": "How a work step that is running out of time is told to wrap up. A harness that takes messages mid-run is also sent one at half its wall time, when that is before the wrap-up, saying how much time is left until the wrap-up and to commit what works; a harness without mid-run messages gets nothing.",
       "type": "object",
       "properties": {
         "wrapUpAt": {
-          "description": "The share of the work step's time limit at which the worker is asked to stop starting new things, commit what it has and write a progress note. The limit is the wall time of the run the harness reports when it starts (the worker's wallTimeSecs, or the harness's own default), counted from when the pool gave the worker its place. A harness that takes messages mid-run is also sent one at half that wall time, when that is before the wrap-up, saying how much is left and to commit what works. When the step runs out of time anyway, what is in the worktree is committed as a work-in-progress commit and the next attempt starts from it and the note.",
+          "description": "The share of the work step's time limit at which the worker is asked to stop starting new things, commit what it has and write a progress note. The limit is the wall time of the run the harness reports when it starts (the worker's wallTimeSecs, or the harness's own default), counted from when the pool gave the worker its place. A harness that takes messages mid-run is also sent one at half that wall time, when that is before the wrap-up, saying how much time is left until the wrap-up and to commit what works. When the step runs out of time anyway, what is in the worktree is committed as a work-in-progress commit and the next attempt starts from it and the note.",
           "type": "number",
           "exclusiveMinimum": 0,
           "exclusiveMaximum": 1,

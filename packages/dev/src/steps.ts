@@ -2114,7 +2114,7 @@ export async function runWork(ctx: StepContext, stepParams?: unknown): Promise<P
     runTimers = [
       // A wrap-up at or before half already says to commit; no second message.
       ...(halfMs < wrapMs
-        ? [clock.setTimeout(() => outbox.send(halfTimeMessage(runMs)), halfMs)]
+        ? [clock.setTimeout(() => outbox.send(halfTimeMessage(wrapMs - halfMs)), halfMs)]
         : []),
       clock.setTimeout(() => {
         warned = true;

@@ -57,10 +57,10 @@ export function createOutbox(onBegin: (limitMs: number) => void): Outbox {
   };
 }
 
-/** What the worker is told when half its time has passed. */
-export function halfTimeMessage(limitMs: number): string {
+/** What the worker is told when half its time has passed and how long it has left before the wrap-up. */
+export function halfTimeMessage(leftMs: number): string {
   return [
-    `Half of this run's time has passed; ${formatElapsed(Math.ceil(limitMs / 2))} is left.`,
+    `Half of this run's time has passed; ${formatElapsed(leftMs)} is left until the wrap-up.`,
     "Commit what works now, and commit at each working point so no finished work is left uncommitted.",
   ].join("\n");
 }

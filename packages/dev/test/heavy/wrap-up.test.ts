@@ -217,7 +217,7 @@ describe("a work step that runs out of time", () => {
     clock.advanceTo(HALF_MS);
     expect(seen.messages).toHaveLength(1);
     expect(seen.messages[0]).toContain("Half of this run's time has passed");
-    expect(seen.messages[0]).toContain("is left");
+    expect(seen.messages[0]).toContain("is left until the wrap-up");
     expect(seen.messages[0]).toContain("Commit what works now");
     clock.advanceTo(WRAP_MS - 1);
     expect(seen.messages).toHaveLength(1);
@@ -228,6 +228,21 @@ describe("a work step that runs out of time", () => {
     expect(seen.messages[1]).toContain("Stop starting new things");
     expect(result.result).toBe("failed");
     expect(result.data?.reason).toBe("timeout");
+  });
+
+  test("the half-time message says how long is left until the wrap-up, not half the wall time", async () => {
+    const clock = manualClock();
+    stepTestHooks.workClock = clock;
+    const state = await fixture(["wrap-up"], {}, 3_600_000);
+    const running = state.work();
+    const seen = await waitFor(state.seen, 0);
+    await seen.started;
+    clock.advanceTo(1_800_000);
+    expect(seen.messages).toHaveLength(1);
+    // Half the 1h wall is 30m, but the wrap-up is at 0.85 of the wall: 21m left.
+    expect(seen.messages[0]).toContain("21m is left until the wrap-up");
+    clock.advanceTo(Math.floor(3_600_000 * 0.85));
+    await running;
   });
 
   test("a step that commits and writes its note before the limit is still a timeout and keeps the note", async () => {
@@ -420,7 +435,7 @@ describe("the limit a harness reports", () => {
     expect(result.data?.reason).toBe("timeout");
     expect(result.data?.message).toContain("(7200s)");
     expect(seen.messages).toHaveLength(2);
-    expect(seen.messages[0]).toContain("1h is left");
+    expect(seen.messages[0]).toContain("42m is left until the wrap-up");
     expect(seen.messages[1]).toContain("Stop starting new things");
   });
 
@@ -452,16 +467,22 @@ describe("work.wrapUpAt", () => {
     expect(schema.properties.work.properties.wrapUpAt.description.length).toBeGreaterThan(20);
   });
 
-  test("the share moves the wrap-up message", async () => {
-    const clock = manualClock();
-    stepTestHooks.workClock = clock;
-    const state = await fixture(["wrap-up"], { work: { wrapUpAt: 0.5 } });
-    const running = state.work();
-    const seen = await waitFor(state.seen, 0);
-    await seen.started;
-    expect(clock.timers.map((timer) => timer.ms).sort((a, b) => a - b)).toEqual([LIMIT_MS / 2, HARD_MS, HARD_MS]);
-    clock.advanceTo(LIMIT_MS / 2);
-    await running;
+  test("a wrap-up at or below half sends only its own message", async () => {
+    for (const share of [0.5, 0.4]) {
+      const clock = manualClock();
+      stepTestHooks.workClock = clock;
+      const wrap = Math.floor(LIMIT_MS * share);
+      const state = await fixture(["wrap-up"], { work: { wrapUpAt: share } });
+      const running = state.work();
+      const seen = await waitFor(state.seen, 0);
+      await seen.started;
+      expect(clock.timers.map((timer) => timer.ms).sort((a, b) => a - b)).toEqual([wrap, HARD_MS, HARD_MS]);
+      clock.advanceTo(wrap);
+      await running;
+      expect(seen.messages).toHaveLength(1);
+      expect(seen.messages[0]).toContain("Stop starting new things");
+      expect(seen.messages[0]).not.toContain("Half of this run's time has passed");
+    }
   });
 });
 
