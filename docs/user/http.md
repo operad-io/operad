@@ -588,7 +588,8 @@ progress it is the first section, `run-<id>`, and it is `live` until its result
 is recorded. `runs` uses the section paging: one page per past run, the label its
 local start time and outcome, the cursor for each page after the first, and the
 run's process and result in the page. The run's internal id is in the page's
-body, not its label. The page keeps at most the newest 30 runs reachable. A
+body, not its label; a failed run that never started has no real id and shows
+none. The page keeps at most the newest 30 runs reachable. A
 client that holds an old `run-<id>` link reads `runs` with `run-<id>` as its
 cursor, which opens that run when it is still listed. The actions are `bot:edit` (optional `schedule`, `prompt`,
 `agent`, `model`, `effort`), `bot:pause`, `bot:resume`, `bot:run-now` and `bot:remove` on

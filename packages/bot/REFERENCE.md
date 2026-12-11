@@ -291,7 +291,8 @@ memory tidies opened.
 `agent`, `model`, `effort`), the `routine` section and the `runs` section,
 which lists the past runs newest first, one page per run: the label is the run's
 local start time and outcome, the cursor reaches the later pages, and the run's
-internal id is in the page's body. The run record's transcript renders the page,
+internal id is in the page's body, and a failed run that never started shows no
+made-up id. The run record's transcript renders the page,
 and at most the newest 30 runs are reachable. An old `run-<id>` link falls back
 to `runs` with that id as its cursor. A run in progress is the first section and
 is `live`. Actions on a routine: `edit`,
