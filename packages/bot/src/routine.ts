@@ -235,6 +235,28 @@ async function runContent(
   };
 }
 
+/** Every transcript page of a run, joined, so a Runs page loses none of a long run. */
+async function completeRunContent(
+  ctx: Parameters<ObjectViews["load"]>[0],
+  run: RoutineRun,
+  full: boolean,
+): Promise<SectionContent> {
+  const parts: string[] = [];
+  const seen = new Set<string>();
+  let cursor: string | undefined;
+  do {
+    const content = await runContent(ctx, run, {
+      ...(full ? { full: true } : {}),
+      ...(cursor === undefined ? {} : { cursor }),
+    });
+    if (content.markdown.length > 0) parts.push(content.markdown);
+    cursor = content.next;
+    if (cursor !== undefined && seen.has(cursor)) break;
+    if (cursor !== undefined) seen.add(cursor);
+  } while (cursor !== undefined);
+  return { markdown: parts.join("\n\n") };
+}
+
 async function runsSection(
   ctx: Parameters<ObjectViews["load"]>[0],
   object: StoredObject,
@@ -254,9 +276,9 @@ async function runsSection(
   const index = indexOf(cursor);
   const run = Number.isInteger(index) ? runs[index] : undefined;
   if (run === undefined) return { markdown: "_That page of the runs does not exist._" };
-  const content = withRunHeading(run, await runContent(ctx, run, { ...options, cursor: undefined }));
+  const content = withRunHeading(run, await completeRunContent(ctx, run, options.full === true));
   return {
-    ...content,
+    markdown: content.markdown,
     ...(runs.length > 1
       ? {
           pages: runs.map((item, at) => ({
@@ -303,6 +325,13 @@ async function routineLoad(
 export const routineViews: ObjectViews = {
   row: routineRow,
   sections: routineSections,
+  // An old `run-<id>` link opens that run's page in Runs; one whose run left the history opens Runs.
+  sectionAlias: (object, sectionId) => {
+    if (!sectionId.startsWith("run-")) return undefined;
+    const runId = sectionId.slice("run-".length);
+    const present = scheduledPromptOf(object.data)?.runs?.some((run) => run.id === runId) === true;
+    return { section: RUNS_SECTION, ...(present ? { cursor: `run-${runId}` } : {}) };
+  },
   load: routineLoad,
 };
 

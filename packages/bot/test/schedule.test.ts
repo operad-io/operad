@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { personStarted } from "@operad-io/access-match";
-import { CHAT_TYPE, ATTEMPT_END_FACT, STOP_FACT, createChat, ENTRY_FACT, allMessages, promptFor, chatRef, RUN_FACT } from "@operad-io/chat";
+import { CHAT_TYPE, ATTEMPT_END_FACT, STOP_FACT, createChat, ENTRY_FACT, MESSAGE_FACT, allMessages, promptFor, chatRef, RUN_FACT } from "@operad-io/chat";
 import { createViews, type ClientApi, type RunControl, type TriggerEvent } from "@operad-io/engine";
 import {
   BotScheduleSource,
@@ -211,6 +211,8 @@ describe("scheduled prompts", () => {
       const old = await views.section("bot-routine:RT-0001", "runs", `run-${id}`, { full: true });
       expect(old.markdown).toContain(id);
       expect(old.markdown).toContain("ok");
+      const oldSection = await views.section("bot-routine:RT-0001", `run-${id}`, undefined, { full: true });
+      expect(oldSection.markdown).toBe(run.markdown);
       const botPage = await views.section("bot:default", "bot", undefined, { full: true });
       expect(botPage.markdown).toContain("Routines:");
       expect(botPage.markdown).toContain("Morning");
@@ -1826,9 +1828,14 @@ describe("a routine's own page", () => {
       // An old `run-<id>` link reads the same run from Runs.
       const old = await views.section("bot-routine:RT-0001", "runs", "run-R-0001", { full: true });
       expect(old.markdown).toBe(second.markdown);
+      const oldSection = await views.section("bot-routine:RT-0001", "run-R-0001", undefined, { full: true });
+      expect(oldSection.markdown).toBe(second.markdown);
 
       const missing = await views.section("bot-routine:RT-0001", "runs", "run-R-9999", { full: true });
       expect(missing.markdown).toContain("does not exist");
+      // A link to a run that left the history opens Runs at its first page.
+      const gone = await views.section("bot-routine:RT-0001", "run-R-9999", undefined, { full: true });
+      expect(gone.markdown).toBe(first.markdown);
     } finally {
       views.close();
     }
@@ -1868,6 +1875,49 @@ describe("a routine's own page", () => {
       const last = await views.section("bot-routine:RT-0001", "runs", "29", { full: true });
       expect(last.markdown).toContain("R-0006");
       expect(last.markdown).not.toContain("R-0005");
+    } finally {
+      views.close();
+    }
+  });
+
+  test("a Runs page reads every transcript page of a long run", async () => {
+    const r = await rig();
+    const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });
+    try {
+      await add(r, { name: "Morning", schedule: "0 6 * * *", prompt: "Digest." });
+      const object = await findRoutine(r.store, "default", "Morning");
+      if (object === undefined) throw new Error("no routine");
+      const runId = "R-LONG";
+      await r.store.put(CHAT_TYPE, runId, { run: true, title: "Long run" }, "test");
+      for (let index = 0; index < 60; index += 1) {
+        await r.store.append({
+          type: MESSAGE_FACT,
+          object: chatRef(runId),
+          cause: "test",
+          data: {
+            id: `m-${index}`,
+            role: "user",
+            from: { via: "cli", id: "me" },
+            text: `message ${index}`,
+            attachments: [],
+            source: { kind: "cli", ref: null },
+          },
+        });
+      }
+      await r.store.put(
+        ROUTINE_TYPE,
+        object.id,
+        { ...object.data, runs: [{ id: runId, at: Date.parse("2026-12-01T06:00:00Z"), status: "done" }] },
+        "test",
+      );
+
+      const runs = await views.section("bot-routine:RT-0001", "runs", undefined, { full: true });
+      expect(runs.markdown).toContain("message 0");
+      expect(runs.markdown).toContain("message 59");
+      // The Run page owns the paging, so the transcript's page cursor is not its next page.
+      expect(runs.next).toBeUndefined();
+      const old = await views.section("bot-routine:RT-0001", `run-${runId}`, undefined, { full: true });
+      expect(old.markdown).toContain("message 59");
     } finally {
       views.close();
     }

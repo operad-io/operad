@@ -291,6 +291,18 @@ export interface ObjectViews {
   /** The section directory only; it reads no section content. */
   readonly sections: (object: StoredObject) => readonly ViewSection[];
   /**
+   * Where a section id the type no longer lists is read now, such as an old
+   * link to one run's page. The kernel finds the named section in the directory
+   * and starts at the alias's cursor; an `after` made for the old id is dropped.
+   * Absent: an unknown section is refused.
+   */
+  readonly sectionAlias?:
+    | ((
+        object: StoredObject,
+        sectionId: string,
+      ) => { readonly section: string; readonly cursor?: string | undefined } | undefined)
+    | undefined;
+  /**
    * Whether a list shows each row's `scope` next to its id, because more than
    * one namespace exists. Read once per list.
    */

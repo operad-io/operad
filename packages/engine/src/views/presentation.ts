@@ -1581,20 +1581,35 @@ export class Views {
       );
     }
     const directory = this.sectionDirectory(owner.plugin, object);
-    const section = directory.find(
+    let section = directory.find(
       (entry) => entry.id.toLowerCase() === sectionId.toLowerCase(),
     );
+    let readCursor = cursor;
+    let readAfter = options.after;
     if (section === undefined) {
-      throw new ViewError(
-        "section",
-        `object "${id}" has no section "${sectionId}"`,
-      );
+      const alias = owner.views.sectionAlias?.(object, sectionId);
+      const target =
+        alias === undefined
+          ? undefined
+          : directory.find(
+              (entry) => entry.id.toLowerCase() === alias.section.toLowerCase(),
+            );
+      if (alias === undefined || target === undefined) {
+        throw new ViewError(
+          "section",
+          `object "${id}" has no section "${sectionId}"`,
+        );
+      }
+      section = target;
+      readCursor = alias.cursor;
+      // A mark belongs to the section that made it, not to the alias's target.
+      readAfter = undefined;
     }
     const canonical = section.id;
     const after =
-      options.after === undefined
+      readAfter === undefined
         ? undefined
-        : decodeSectionMark(options.after, resolved.type, resolved.id, canonical);
+        : decodeSectionMark(readAfter, resolved.type, resolved.id, canonical);
 
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1615,7 +1630,7 @@ export class Views {
       const ctx = this.viewContext(owner.plugin, controller.signal);
       const work = Promise.resolve().then(() =>
         owner.views.load(ctx, object, canonical, {
-          ...(cursor === undefined ? {} : { cursor }),
+          ...(readCursor === undefined ? {} : { cursor: readCursor }),
           ...(after === undefined ? {} : { after }),
           ...(options.full === true ? { full: true } : {}),
         }),
