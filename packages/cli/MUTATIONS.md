@@ -922,3 +922,9 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0973-M3 | packages/cli/src/main.ts | `show` checked the section id as typed, so `--section BRIEF` was refused before the read | `operad with the dev plugin > show takes the short id of a plan or task and a section in any case` (`packages/dev/test/heavy/cli.test.ts`) |
+
+## T-0974 — a plugin's commands are findable
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0974-M1 | packages/cli/src/main.ts | the plugin and command help check returned before printing anything | `a plugin's help > a bare plugin and --help list every subcommand on its own line` |
