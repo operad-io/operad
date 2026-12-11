@@ -88,3 +88,4 @@ export * from "./object-facts.ts";
 export * from "./harness.ts";
 export * from "./usage.ts";
 export * from "./filters.ts";
+export * from "./commands.ts";
