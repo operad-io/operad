@@ -655,12 +655,21 @@ recorded.
 
 ## Review diff size
 
-Before building the review prompt, the step leaves out files marked
-`linguist-vendored`, `linguist-generated`, `-diff` or `binary` in
-`.gitattributes`, and every file whose own diff is over `maxFileDiffBytes`. Each
-left-out file is listed with its added/removed line counts and the reason. If
+Before building the review prompt, the step leaves out files git treats as
+binary, files marked `linguist-vendored`, `linguist-generated`, `-diff` or
+`binary` in `.gitattributes`, minified bundles, and every file whose own diff is
+over `maxFileDiffBytes`. A file is minified when its name has a `min` or
+`minified` part (`mermaid.min.js`, `app-min.css`), when it is a
+`*.bundle.js`/`*.bundle.css`, or when a JavaScript or CSS diff of at least
+100 KB averages at least 1 KB per added and removed line. Each left-out file is
+listed with its size in bytes, its added/removed line counts and the reason.
+Files left out for being binary, vendored, generated, not diffable or minified
+do not count toward `maxDiffBytes`; a file left out only because its own diff is
+over `maxFileDiffBytes` still counts, so a huge real-code file cannot hide. If
 the remaining diff is over `maxDiffBytes`, no reviewer starts and the step fails
-with the size and the largest files, so a person sees why.
+with the size, the largest files and the `.gitattributes` marks that leave files
+out (`linguist-vendored`, `linguist-generated`, `-diff`, `binary`), so a person
+sees why and how to mark a file that needs no review.
 
 The diff is built with rename detection, and `maxDiffBytes` and
 `maxFileDiffBytes` count what the prompt carries, not the raw change:

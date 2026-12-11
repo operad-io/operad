@@ -1434,6 +1434,42 @@ describe("dev/review", () => {
     expect((await review(state)).result).toBe("pass");
   });
 
+  test("a large minified bundle is left out and the code is reviewed", async () => {
+    const state = await fixture({
+      maxFileDiffBytes: 200_000,
+      maxDiffBytes: 1_000_000,
+    });
+    writeFileSync(join(state.worktree, "big.min.js"), "x".repeat(3_000_000));
+    writeFileSync(join(state.worktree, "app.js"), "y".repeat(300_000));
+    const lines: string[] = [];
+    for (let index = 1; index <= 200; index += 1) {
+      lines.push(`const value${index} = ${index};`);
+    }
+    writeFileSync(join(state.worktree, "many.js"), `${lines.join("\n")}\n`);
+    gitOrThrow(state.worktree, ["add", "big.min.js", "app.js", "many.js"]);
+    gitOrThrow(state.worktree, [
+      "-c",
+      "user.name=test",
+      "-c",
+      "user.email=test@example.com",
+      "commit",
+      "-qm",
+      "add minified bundles and code",
+    ]);
+
+    await verify(state);
+    const result = await review(state);
+    expect(result.result).toBe("pass");
+    const prompt = state.reviewer.calls[0]?.prompt ?? "";
+    expect(prompt).toContain("value200 = 200");
+    expect(prompt).toContain("- big.min.js (3000000 bytes");
+    expect(prompt).toContain("- app.js (300000 bytes");
+    expect(prompt).toContain("— minified");
+    expect(prompt).not.toContain("xxxxxxxxxx");
+    expect(prompt).not.toContain("yyyyyyyyyy");
+    expect(prompt.length).toBeLessThan(100_000);
+  });
+
   test("a vendored 3 MB script is listed once and the code is reviewed", async () => {
     const state = await fixture({
       maxFileDiffBytes: 200_000,
@@ -1471,6 +1507,48 @@ describe("dev/review", () => {
     expect(listed).toHaveLength(1);
     expect(listed[0]).toContain("vendored");
     expect(prompt.length).toBeLessThan(100_000);
+  });
+
+  test("binary, generated and -diff files are listed with their sizes", async () => {
+    const state = await fixture();
+    writeFileSync(
+      join(state.worktree, ".gitattributes"),
+      "generated.js linguist-generated\nplain.txt -diff\n",
+    );
+    writeFileSync(join(state.worktree, "binary.bin"), Buffer.from([0x61, 0, 0x62]));
+    writeFileSync(join(state.worktree, "generated.js"), "generated code\n");
+    writeFileSync(join(state.worktree, "plain.txt"), "plain\n");
+    const lines: string[] = [];
+    for (let index = 1; index <= 20; index += 1) {
+      lines.push(`const value${index} = ${index};`);
+    }
+    writeFileSync(join(state.worktree, "many.js"), `${lines.join("\n")}\n`);
+    gitOrThrow(state.worktree, [
+      "add",
+      ".gitattributes",
+      "binary.bin",
+      "generated.js",
+      "many.js",
+      "plain.txt",
+    ]);
+    gitOrThrow(state.worktree, [
+      "-c",
+      "user.name=test",
+      "-c",
+      "user.email=test@example.com",
+      "commit",
+      "-qm",
+      "add files the diff leaves out",
+    ]);
+
+    await verify(state);
+    const result = await review(state);
+    expect(result.result).toBe("pass");
+    const prompt = state.reviewer.calls[0]?.prompt ?? "";
+    expect(prompt).toContain("value20 = 20");
+    expect(prompt).toContain("- binary.bin (3 bytes, +0/-0) — binary");
+    expect(prompt).toContain("- generated.js (15 bytes, +1/-0) — generated");
+    expect(prompt).toContain("- plain.txt (6 bytes, +1/-0) — not diffable");
   });
 
   describe("renames and deletions", () => {
@@ -1573,7 +1651,7 @@ describe("dev/review", () => {
       expect(prompt.length).toBeLessThan(20_000);
     });
 
-    test("kept edits over the limit still fail with today's message", async () => {
+    test("kept edits over the limit still fail with the size and the hint", async () => {
       const state = await fixture({
         baseFiles: { "gone.txt": numbered(5000), "code.txt": "before\n" },
         maxFileDiffBytes: 200_000,
@@ -1589,8 +1667,13 @@ describe("dev/review", () => {
       expect(result.data?.reason).toBe("diff_size");
       const bytes = Number(result.data?.bytes);
       expect(bytes).toBeGreaterThan(20_000);
-      expect(String(result.data?.message)).toBe(
+      const message = String(result.data?.message);
+      expect(message).toContain(
         `the diff is ${bytes} bytes, over the 20000-byte review limit`,
+      );
+      expect(message).toContain("the largest files are code.txt (");
+      expect(message).toContain(
+        "mark files that need no review with `linguist-generated`, `linguist-vendored`, `-diff` or `binary` in .gitattributes",
       );
       expect(state.reviewer.calls).toHaveLength(0);
     });
@@ -1668,6 +1751,12 @@ describe("dev/review", () => {
     expect(result.data?.reason).toBe("diff_size");
     expect(Number(result.data?.bytes)).toBeGreaterThan(1_000_000);
     expect(state.reviewer.calls).toHaveLength(0);
+    const message = String(result.data?.message);
+    expect(message).toContain("big.txt");
+    expect(message).toContain("`linguist-generated`");
+    expect(message).toContain("`linguist-vendored`");
+    expect(message).toContain("`-diff`");
+    expect(message).toContain("`binary`");
     const fact = state.store
       .facts()
       .find((entry) => entry.type === "dev/review_too_large");

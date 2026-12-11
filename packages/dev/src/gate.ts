@@ -426,7 +426,10 @@ interface FileDiff {
   readonly removed: number;
   /** The patch as text, used for its size and its content when included. */
   readonly patch: string;
+  /** The bytes of the patch, which is what the size limit counts. */
   readonly bytes: number;
+  /** The bytes of the file at the reviewed commit, or at the base when deleted. */
+  readonly size: number;
   /** Why the file is left out of the prompt, or undefined when it is in it. */
   readonly leftOut: string | undefined;
   readonly binary: boolean;
@@ -605,12 +608,44 @@ function diffsOf(
       removed,
       patch,
       bytes: Buffer.byteLength(patch, "utf8"),
+      size: 0,
       leftOut: undefined,
       binary,
       deleted: change?.status === "deleted",
     });
   }
-  return files;
+  return withFileSizes(repositoryPath, base, sha, files, changes);
+}
+
+/**
+ * The file bytes for each changed file, from its blob at the reviewed commit,
+ * or at the base for a deletion. One git call holds every path, NUL-separated,
+ * so a path with a newline is still one path.
+ */
+function withFileSizes(
+  repositoryPath: string,
+  base: string,
+  sha: string,
+  files: readonly FileDiff[],
+  changes: ReadonlyMap<string, Change>,
+): readonly FileDiff[] {
+  if (files.length === 0) return files;
+  const specs = files.map((file) =>
+    changes.get(file.path)?.status === "deleted"
+      ? `${base}:${file.path}`
+      : `${sha}:${file.path}`,
+  );
+  const result = git(
+    repositoryPath,
+    ["cat-file", "--batch-check=%(objectsize)", "-Z"],
+    { raw: true, input: `${specs.join("\0")}\0` },
+  );
+  if (!result.ok) return files;
+  const parts = result.out.split("\0");
+  return files.map((file, index) => {
+    const size = Number(parts[index]);
+    return Number.isInteger(size) && size >= 0 ? { ...file, size } : file;
+  });
 }
 
 interface PreparedDiff {
@@ -621,8 +656,30 @@ interface PreparedDiff {
   readonly leftOut: readonly FileDiff[];
   /** The bytes of every diff the review could carry, not only the included ones. */
   readonly bytes: number;
+  /** The files whose diff counts toward the size limit. */
+  readonly counted: readonly FileDiff[];
   /** The bytes of the diff text that goes into the prompt. */
   readonly includedBytes: number;
+}
+
+/**
+ * True when a JavaScript or CSS diff looks like a minified bundle: at least
+ * 100 KB with each added and removed line averaging at least 1 KB. The large
+ * thresholds keep a normal source file out of this rule; a name with a `min`
+ * or `minified` part, or a `bundle.js`/`bundle.css`, is minified whatever its
+ * content.
+ */
+function isMinified(diff: FileDiff): boolean {
+  const name = diff.path.slice(diff.path.lastIndexOf("/") + 1);
+  if (
+    /(?:^|[._-])(?:min|minified)(?:[._-]|$)/i.test(name) ||
+    /(?:^|[._-])bundle\.(?:js|mjs|cjs|css)$/i.test(name)
+  ) {
+    return true;
+  }
+  if (!/\.(?:js|mjs|cjs|jsx|css)$/i.test(name)) return false;
+  const lines = diff.added + diff.removed;
+  return lines > 0 && diff.bytes >= 100_000 && diff.bytes / lines >= 1_000;
 }
 
 function reasonFor(
@@ -634,12 +691,18 @@ function reasonFor(
   if (attributes.generated) return "generated";
   if (attributes.binary || diff.binary) return "binary";
   if (!attributes.diffable) return "not diffable";
+  if (isMinified(diff)) return "minified";
   if (diff.bytes > maxFileDiffBytes) return "too large";
   return undefined;
 }
 
-/** True when a file is left out because of an attribute, not its size. */
-function excludedByAttribute(
+/**
+ * True when a file is left out without counting toward the whole-diff limit:
+ * git or `.gitattributes` says not to review it, or it is a minified bundle.
+ * A file left out only because its own diff is too large still counts, so a
+ * huge real-code file cannot hide from the size check.
+ */
+function excludedFromSize(
   attributes: Attributes,
   diff: FileDiff,
 ): boolean {
@@ -648,14 +711,16 @@ function excludedByAttribute(
     attributes.generated ||
     attributes.binary ||
     diff.binary ||
-    !attributes.diffable
+    !attributes.diffable ||
+    isMinified(diff)
   );
 }
 
 /**
- * Prepares the diff for a review prompt. Vendored and non-diffable files never
- * enter the prompt, and neither does a file whose own diff is over the limit;
- * every one of them is listed so the reviewer knows it exists.
+ * Prepares the diff for a review prompt. Vendored, generated, binary and
+ * non-diffable files and minified bundles never enter the prompt, and neither
+ * does a file whose own diff is over the limit; every one of them is listed so
+ * the reviewer knows it exists.
  */
 export function normalizePath(path: string): string {
   return path.startsWith("./") ? path.slice(2) : path;
@@ -681,17 +746,10 @@ function prepareDiff(
     );
     return { ...diff, leftOut: reason };
   });
-  // The size check counts every file that is not vendored or not diffable:
-  // leaving a huge real-code file out of the prompt must not hide it.
-  const bytes = files
-    .filter(
-      (file) =>
-        !excludedByAttribute(
-          attributes.get(file.path) ?? NO_ATTRIBUTES,
-          file,
-        ),
-    )
-    .reduce((sum, file) => sum + file.bytes, 0);
+  const counted = files.filter(
+    (file) => !excludedFromSize(attributes.get(file.path) ?? NO_ATTRIBUTES, file),
+  );
+  const bytes = counted.reduce((sum, file) => sum + file.bytes, 0);
   const included = files.filter((file) => file.leftOut === undefined);
   const leftOut = files.filter((file) => file.leftOut !== undefined);
   return {
@@ -699,13 +757,14 @@ function prepareDiff(
     included,
     leftOut,
     bytes,
+    counted,
     includedBytes: included.reduce((sum, file) => sum + file.bytes, 0),
   };
 }
 
-/** The line that tells the reviewer a file was left out and why. */
+/** The line that tells the reviewer a file was left out, its size, and why. */
 export function leftOutLine(file: FileDiff): string {
-  return `- ${file.path} (+${file.added}/-${file.removed}) — ${file.leftOut ?? "left out"}`;
+  return `- ${file.path} (${file.size} bytes, +${file.added}/-${file.removed}) — ${file.leftOut ?? "left out"}`;
 }
 
 function levelRank(level: FixLevel): number {
@@ -2285,7 +2344,7 @@ export async function runReview(
         );
 
   if (prepared.bytes > context.settings.reviewer.maxDiffBytes) {
-    const largest = [...prepared.files]
+    const largest = [...prepared.counted]
       .sort((left, right) => right.bytes - left.bytes)
       .slice(0, 5)
       .map((file) => ({
@@ -2294,7 +2353,14 @@ export async function runReview(
         added: file.added,
         removed: file.removed,
       }));
-    const message = `the diff is ${prepared.bytes} bytes, over the ${context.settings.reviewer.maxDiffBytes}-byte review limit`;
+    const largestText = largest
+      .map((file) => `${file.path} (${file.bytes} bytes)`)
+      .join(", ");
+    const message = [
+      `the diff is ${prepared.bytes} bytes, over the ${context.settings.reviewer.maxDiffBytes}-byte review limit`,
+      `the largest files are ${largestText}`,
+      "mark files that need no review with `linguist-generated`, `linguist-vendored`, `-diff` or `binary` in .gitattributes",
+    ].join("; ");
     await ctx.facts.append({
       type: "dev/review_too_large",
       ...(ctx.object === undefined
