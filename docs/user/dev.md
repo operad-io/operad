@@ -287,10 +287,13 @@ A client can read and change these flows without touching the file:
 repository with where it comes from (`dev.json`, `typescript` or `built-in`), its
 stages (a `dev.json` flow or the built-in `default`, whose stages carry the
 repository's `worker`, `reviewer` and `gate` settings; its `code` stage names
-the `default` pool and every worker in it) or its steps (a TypeScript flow), or
+the `default` pool) or its steps (a TypeScript flow), or
 dev's reason when it refuses a TypeScript file. When `dev.json` cannot
 be read at all, the list keeps a `dev.json` entry whose `refused` is the reason,
-beside the TypeScript flows and the built-in one. `operad settings set
+beside the TypeScript flows and the built-in one. The built-in `default` entry
+also carries `workers`, every worker of its pool with its `name`, `use`, `args`,
+`count` and its own `wallTimeSecs` and `stallSecs` when it has them; the stages
+of the built-in entry are themselves a valid `dev.json` flow. `operad settings set
 dev.flows.<name> '<flow JSON>' --repo <name>` saves one `dev.json` flow (`null`
 removes it; `dev.flows` sets them all). Dev checks the whole file first: its
 schema, the rules below and a name a TypeScript flow in `.operad/flows` also has.
