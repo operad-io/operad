@@ -2049,3 +2049,9 @@ The blank lines and the T-0909-M6 row above are part of this file at the check b
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0968-M4 | packages/dev/src/steps.ts | a rework that ran its asked worker and then that worker's fallback was recorded as if the asked worker did not free in time | `dev/work with workers > a rework that runs its asked worker and then its fallback did not wait out the worker` (`packages/dev/test/heavy/work.test.ts`) |
+
+## T-0968 — rework 3: a fallback after the taking worker keeps the wait record
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0968-M5 | packages/dev/src/steps.ts | `workerWaitExpired` was cleared whenever any fallback ran, hiding that the asked worker did not free before the taking worker fell back | `dev/work with workers > a rework whose wait expired and whose taking worker fell back still records it` (`packages/dev/test/heavy/work.test.ts`) |

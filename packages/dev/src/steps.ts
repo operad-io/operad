@@ -2298,6 +2298,14 @@ export async function runWork(ctx: StepContext, stepParams?: unknown): Promise<P
       .catch(() => undefined);
   });
 
+  // The worker that first took this work back: the fallback worker's own
+  // source when a fallback ran, else the worker that ran.
+  const tookOverFrom =
+    typeof outcomeData.fallbackFrom === "string"
+      ? outcomeData.fallbackFrom
+      : typeof outcomeData.worker === "string"
+        ? outcomeData.worker
+        : undefined;
   let nextAttempt: TaskAttempt = {
     ...attempt,
     run: ctx.runId,
@@ -2319,11 +2327,7 @@ export async function runWork(ctx: StepContext, stepParams?: unknown): Promise<P
       typeof outcomeData.fallbackFrom === "string" ? outcomeData.fallbackFrom : null,
     workerChanged: workerChangedFrom ?? null,
     workerWaitExpired:
-      !resumed &&
-      asked !== undefined &&
-      typeof outcomeData.fallbackFrom !== "string" &&
-      typeof outcomeData.worker === "string" &&
-      outcomeData.worker !== asked
+      !resumed && asked !== undefined && tookOverFrom !== undefined && tookOverFrom !== asked
         ? asked
         : null,
   };

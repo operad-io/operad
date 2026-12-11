@@ -1868,6 +1868,62 @@ describe("dev/work with workers", () => {
     expect(attempt?.workerWaitExpired ?? null).toBeNull();
   });
 
+  test("a rework whose wait expired and whose taking worker fell back still records it", async () => {
+    const clock = manualClock();
+    stepTestHooks.workClock = clock;
+    stepTestHooks.workerStartClock = clock;
+    const state = await fixture("nothing", {
+      workers: {
+        claude: fake("nothing"),
+        pi: fake("nothing"),
+        x: fake("nothing"),
+      },
+      clock,
+    });
+    await runWork(state, "run-1");
+    expect((await taskDataOf(state)).attempt?.worker).toBe("claude");
+    rewrite(state, {
+      workers: {
+        claude: fake("nothing", { reworkWaitSecs: 5 }),
+        pi: fake("usage_limit", { fallback: "x" }),
+        x: fake("nothing"),
+      },
+    });
+    await visit(state, "rework-run");
+    const places = new FilePlaces(join(state.root, "pool"));
+    const held = await places.claim([
+      {
+        own: "count:repository/claude",
+        ownLimit: 1,
+        home: "harness:fake-harness",
+        homeLimit: undefined,
+        holder: "T-0205",
+      },
+    ]);
+    if (held.kind !== "taken") throw new Error("the place was not free");
+    let sawWait: (line: string) => void = () => undefined;
+    const waiting = new Promise<string>((resolve) => {
+      sawWait = resolve;
+    });
+    stepTestHooks.afterWorkerWait = (text) => {
+      if (text?.startsWith("waiting for worker claude")) sawWait(text);
+    };
+    const work = runWork(state, "run-2");
+    expect(await waiting).toBe("waiting for worker claude for 5 seconds: held by T-0205");
+    clock.advance(5_000);
+    const result = await work;
+    expect(result.data).toMatchObject({
+      worker: "x",
+      fallbackFrom: "pi",
+      work: "work: x (fallback from pi); claude did not free in time",
+    });
+    const attempt = (await taskDataOf(state)).attempt;
+    expect(attempt?.worker).toBe("x");
+    expect(attempt?.fallbackFrom).toBe("pi");
+    expect(attempt?.workerWaitExpired).toBe("claude");
+    await held.release();
+  });
+
   test("a resume's session and answer in the step's params reach the worker", async () => {
     const state = await fixture("nothing");
     expect((await runWork(state, "run-1")).result).toBe("nothing");
