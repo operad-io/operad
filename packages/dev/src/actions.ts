@@ -411,6 +411,29 @@ const reverifyTaskAction: ActionTypeDefinition = {
   },
 };
 
+/** Why `dev:concurrency` cannot run on a repository, and where its value is set. */
+export function repositoryConcurrencyLine(id: string): string {
+  return `${id} is a repo; dev:concurrency applies to plans. A repository's concurrency is set in .operad/dev.json as "concurrency"`;
+}
+
+/**
+ * The repository is not a plan, so this action only says where a repository's
+ * concurrency is set; it is never offered in the repository's actions.
+ */
+const repoConcurrencyAction: ActionTypeDefinition = {
+  name: "concurrency",
+  on: "repo",
+  when() {
+    return false;
+  },
+  why(object) {
+    return repositoryConcurrencyLine(object.id);
+  },
+  async run(ctx) {
+    throw new DevRefusal(repositoryConcurrencyLine(ctx.object.id));
+  },
+};
+
 /**
  * Registers a repository from a client that talks to a serve on another
  * machine. The path is on the serve's machine; the refusal is `addRepository`'s,
@@ -661,5 +684,7 @@ export const actions: readonly ActionTypeDefinition[] = [
       await setConcurrency(ctx.store, ctx.object.id, validatePlanConcurrency(count));
     },
   },
+  // Last, so an unqualified `concurrency` still finds the plan's action first.
+  repoConcurrencyAction,
 ];
 

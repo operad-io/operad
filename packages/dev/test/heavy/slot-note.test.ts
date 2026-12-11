@@ -18,7 +18,11 @@ afterEach(() => {
 });
 guardLockHandles();
 
-async function setup(concurrency: number, withPool = true) {
+async function setup(
+  concurrency: number,
+  withPool = true,
+  extra: Readonly<Record<string, unknown>> = {},
+) {
   const root = await tempRoot();
   const repositoryPath = await makeGitRepository(root);
   const store = storeAt(root);
@@ -29,7 +33,7 @@ async function setup(concurrency: number, withPool = true) {
   const repository = await addRepository(store, { path: repositoryPath });
   writeFileSync(
     join(repositoryPath, ".operad", "dev.json"),
-    `${JSON.stringify({ name: repository.name, concurrency })}\n`,
+    `${JSON.stringify({ name: repository.name, concurrency, ...extra })}\n`,
   );
   schedulerTestHooks.write = () => undefined;
   return { store, registry, repository };
@@ -99,6 +103,22 @@ describe("a ready task says what holds it back", () => {
       `$0.00 · waiting for the repository's slot (${idOfKey(holder)})`,
     );
     expect(await note(fixture, holder)).not.toContain("slot");
+  });
+
+  test("the workers are named as the limit when the concurrency would allow more", async () => {
+    const fixture = await setup(2, true, {
+      workers: { pi: { use: "pi/agent", count: 1 } },
+      pools: { default: ["pi"] },
+    });
+    const [first, second] = await plan(fixture, "p", 3, ["a", "b"]);
+    if (first === undefined || second === undefined) throw new Error("tasks");
+    await fixture.registry.tick();
+    expect(await note(fixture, second)).toBe(
+      `$0.00 · waiting for the default pool's slot (worker count 1; ${idOfKey(first)})`,
+    );
+    const pending = await fixture.registry.standing();
+    const workers = pending.find((item) => item.id === `workers:${fixture.repository.name}`);
+    expect(workers?.prompt).toContain(`waiting for the default pool's slot (worker count 1; ${idOfKey(first)})`);
   });
 
   test("a ready task of a paused plan says the plan is paused", async () => {
