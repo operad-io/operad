@@ -78,7 +78,6 @@ Types (`StepContext`, `ActionTypeDefinition`, `ObjectRow`, ...) are exported too
 | `DEFAULT_AGENT_WALL_TIME_SECS` | `3600`: the wall time every shipped harness allows one run when nothing sets it | [Harness plugins](harness.md#the-step) |
 | `DEFAULT_AGENT_STALL_SECS` | `600`: the silence every shipped harness allows one run when nothing sets it | [Harness plugins](harness.md#the-step) |
 
-
 ## Views, rows and sections
 
 | Export | What it is | Page |

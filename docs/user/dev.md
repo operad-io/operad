@@ -125,7 +125,9 @@ how long a rework waits for that worker before another worker of the pool may
 take the work. `operad settings` and `operad doctor` show every worker with its
 count and the wall time and stall time in effect, and say when a value is the
 default. The count is the limit that matters: `concurrency` caps the tasks
-together but never raises a worker's count.
+together. A file that writes the single `worker` form takes that worker's count
+from `concurrency` (ADR 0021); with `workers`, `concurrency` never raises a
+worker's count.
 
 A file that writes neither `worker` nor `workers` uses one worker whose `use` is
 the first harness enabled in the home's `config.json`, in the order `claude`,

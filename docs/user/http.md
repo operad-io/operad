@@ -344,12 +344,14 @@ read-only setting whose value lists every flow of the repository, TypeScript
 ones included: `[{ "name", "source": "dev.json" | "typescript" | "built-in",
 "stages"?, "steps"?, "refused"? }]`. A `dev.json` flow and the built-in
 `default` carry their `stages`; the built-in default's stages carry the
-repository's `worker`, `reviewer` and `gate` settings. A TypeScript flow carries
-the `steps` (`id`, `kind`, `use`) `dev` reads when it loads the file, or
-`refused` with `dev`'s reason when the file breaks a rule. A TypeScript flow is
-still saved as a file. When `dev.json` cannot be read at all, the list keeps a
-`dev.json` entry whose `refused` is the reason, beside the TypeScript flows and
-the built-in one.
+repository's `worker`, `reviewer` and `gate` settings, and its `code` stage names
+the `default` pool and every worker in it (`name`, `use`, `args`, `count`, and
+the worker's own `wallTimeSecs` and `stallSecs` when it has them). A TypeScript
+flow carries the `steps` (`id`, `kind`, `use`) `dev` reads when it loads the
+file, or `refused` with `dev`'s reason when the file breaks a rule. A TypeScript
+flow is still saved as a file. When `dev.json` cannot be read at all, the list
+keeps a `dev.json` entry whose `refused` is the reason, beside the TypeScript
+flows and the built-in one.
 
 ## Plugins
 
