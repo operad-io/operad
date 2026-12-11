@@ -197,14 +197,20 @@ describe("scheduled prompts", () => {
       const row = (await views.list("bot-routine")).rows.find((item) => item.title === "Morning");
       expect(row).toMatchObject({ id: "RT-0001", parent: "bot:default", note: "default", state: "open" });
       expect(row?.data).toMatchObject({ bot: "default", lastResult: "done", lastSummary: "ok", builtin: false });
-      // Its page lists the run as history, and the run's section shows the process and result.
+      // Its past runs are in one Runs section, newest first.
       const detail = await views.get("bot-routine:RT-0001");
-      expect(detail.sections.map((section) => section.id)).toEqual(["routine", `run-${id}`, "history"]);
+      expect(detail.sections.map((section) => section.id)).toEqual(["routine", "runs", "history"]);
       const page = await views.section("bot-routine:RT-0001", "routine", undefined, { full: true });
       expect(page.markdown).toContain("Collect the news.");
+      expect(page.markdown).toContain("They are in Runs, newest first.");
       expect(page.markdown).not.toContain("chat");
-      const run = await views.section("bot-routine:RT-0001", `run-${id}`, undefined, { full: true });
+      const run = await views.section("bot-routine:RT-0001", "runs", undefined, { full: true });
+      expect(run.markdown).toContain(id);
       expect(run.markdown).toContain("ok");
+      // An old `run-<id>` link falls back to that run's page in Runs.
+      const old = await views.section("bot-routine:RT-0001", "runs", `run-${id}`, { full: true });
+      expect(old.markdown).toContain(id);
+      expect(old.markdown).toContain("ok");
       const botPage = await views.section("bot:default", "bot", undefined, { full: true });
       expect(botPage.markdown).toContain("Routines:");
       expect(botPage.markdown).toContain("Morning");
@@ -716,9 +722,12 @@ describe("scheduled prompts", () => {
         data: { running: true, agent: "claude", model: "claude-a", effort: "claude-high" },
       });
       const detail = await views.get("bot-routine:RT-0001");
-      expect(detail.sections.map((section) => section.id)).toEqual([`run-${runId}`, "routine", "history"]);
+      expect(detail.sections.map((section) => section.id)).toEqual([`run-${runId}`, "routine", "runs", "history"]);
       expect(detail.sections[0]?.live).toBe(true);
-      expect(detail.sections[0]?.title).toContain(runId);
+      expect(detail.sections[0]?.title).toContain("running");
+      expect(detail.sections[0]?.title).not.toContain(runId);
+      const live = await views.section("bot-routine:RT-0001", `run-${runId}`, undefined, { full: true });
+      expect(live.markdown).toContain(runId);
       const page = await views.section("bot-routine:RT-0001", "routine", undefined, { full: true });
       expect(page.markdown).toContain("Agent: claude");
       expect(page.markdown).toContain("Model: claude-a");
@@ -731,9 +740,11 @@ describe("scheduled prompts", () => {
       expect(after?.mark).toBeUndefined();
       expect((await views.get("bot-routine:RT-0001")).sections.map((section) => section.id)).toEqual([
         "routine",
-        `run-${runId}`,
+        "runs",
         "history",
       ]);
+      const runs = await views.section("bot-routine:RT-0001", "runs", undefined, { full: true });
+      expect(runs.markdown).toContain(runId);
     } finally {
       views.close();
     }
@@ -1771,6 +1782,91 @@ describe("a routine's own page", () => {
       expect(entries).toHaveLength(1);
       expect(entries[0]).toMatchObject({ name: "Old", prompt: "Old prompt.", last: { runId: "C-0003", result: "fine" } });
       expect((await r.store.get("bot", "default"))?.data).not.toHaveProperty("scheduled");
+    } finally {
+      views.close();
+    }
+  });
+
+  test("a routine's page has one live run, Routine and Runs, and pages past runs newest first", async () => {
+    const r = await rig();
+    const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });
+    try {
+      await add(r, { name: "Morning", schedule: "0 6 * * *", prompt: "Digest." });
+      const object = await findRoutine(r.store, "default", "Morning");
+      if (object === undefined) throw new Error("no routine");
+      const runs = [
+        { id: "R-0001", at: Date.parse("2026-12-01T06:00:00Z"), status: "failed", result: "Could not start." },
+        { id: "R-0002", at: Date.parse("2026-12-09T06:00:00Z"), status: "done", result: "fine" },
+        { id: "R-0003", at: Date.parse("2026-12-10T06:00:00Z"), status: "running" },
+      ];
+      await r.store.put(ROUTINE_TYPE, object.id, { ...object.data, runs }, "test");
+
+      const detail = await views.get("bot-routine:RT-0001");
+      expect(detail.sections.map((section) => section.id)).toEqual(["run-R-0003", "routine", "runs", "history"]);
+      expect(detail.sections[1]?.title).toBe("Routine");
+      expect(detail.sections[2]?.title).toBe("Runs");
+      expect(detail.sections[0]?.title).toBe("2026-12-10 06:00 · running");
+      expect(detail.sections[0]?.title).not.toContain("R-0003");
+
+      const first = await views.section("bot-routine:RT-0001", "runs", undefined, { full: true });
+      // The live run is the first section, not a page of Runs.
+      expect(first.pages).toEqual([
+        { label: "2026-12-09 06:00 · done" },
+        { label: "2026-12-01 06:00 · failed", cursor: "1" },
+      ]);
+      expect(first.next).toBe("1");
+      expect(first.markdown).toContain("R-0002");
+      expect(first.markdown).toContain("fine");
+
+      const second = await views.section("bot-routine:RT-0001", "runs", "1", { full: true });
+      expect(second.markdown).toContain("R-0001");
+      expect(second.markdown).toContain("Could not start.");
+      expect(second.next).toBeUndefined();
+
+      // An old `run-<id>` link reads the same run from Runs.
+      const old = await views.section("bot-routine:RT-0001", "runs", "run-R-0001", { full: true });
+      expect(old.markdown).toBe(second.markdown);
+
+      const missing = await views.section("bot-routine:RT-0001", "runs", "run-R-9999", { full: true });
+      expect(missing.markdown).toContain("does not exist");
+    } finally {
+      views.close();
+    }
+  });
+
+  test("Runs keeps at most 30 runs and leaves an internal id out of every label", async () => {
+    const r = await rig();
+    const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });
+    try {
+      await add(r, { name: "Morning", schedule: "0 6 * * *", prompt: "Digest." });
+      const object = await findRoutine(r.store, "default", "Morning");
+      if (object === undefined) throw new Error("no routine");
+      const base = Date.parse("2026-12-01T06:00:00Z");
+      const runs = Array.from({ length: 35 }, (_, index) => ({
+        id: index === 34 ? "failed-1796122802565" : `R-${String(index + 1).padStart(4, "0")}`,
+        at: base + index * 60_000,
+        status: index === 34 ? "failed" : "done",
+        result: index === 34 ? "Could not start." : "fine",
+      }));
+      await r.store.put(ROUTINE_TYPE, object.id, { ...object.data, runs }, "test");
+
+      expect((await views.get("bot-routine:RT-0001")).sections.map((section) => section.id)).toEqual([
+        "routine",
+        "runs",
+        "history",
+      ]);
+      const first = await views.section("bot-routine:RT-0001", "runs", undefined, { full: true });
+      expect(first.pages).toHaveLength(30);
+      expect(first.pages?.[0]?.label).toBe("2026-12-01 06:34 · failed");
+      expect(first.pages?.[0]?.label).not.toContain("failed-");
+      expect(first.pages?.[29]?.label).not.toContain("R-");
+      expect(first.markdown).toContain("failed-1796122802565");
+      expect(first.markdown).toContain("Could not start.");
+
+      // The oldest run the page keeps is the 30th newest, not the first recorded.
+      const last = await views.section("bot-routine:RT-0001", "runs", "29", { full: true });
+      expect(last.markdown).toContain("R-0006");
+      expect(last.markdown).not.toContain("R-0005");
     } finally {
       views.close();
     }

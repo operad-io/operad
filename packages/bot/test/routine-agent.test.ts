@@ -98,9 +98,12 @@ describe("a run that could not start (ADR 0030 D10)", () => {
       expect(page.markdown).toContain("Last result: failed — Could not start");
       const section = `run-${entry.runs?.at(-1)?.id}`;
       const detail = await f.views.get("bot-routine:RT-0001");
-      expect(detail.sections.find((item) => item.id === section)?.title).toContain("failed");
-      const run = await f.views.section("bot-routine:RT-0001", section, undefined, { full: true });
+      expect(detail.sections.find((item) => item.id === "runs")?.title).toBe("Runs");
+      const run = await f.views.section("bot-routine:RT-0001", "runs", section, { full: true });
       expect(run.markdown).toContain("cannot use the model");
+      const pages = await f.views.section("bot-routine:RT-0001", "runs", undefined, { full: true });
+      expect(pages.pages?.some((page) => page.label.includes("failed"))).toBe(true);
+      expect(pages.pages?.some((page) => page.label.includes("failed-"))).toBe(false);
     } finally {
       f.views.close();
     }

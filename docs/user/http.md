@@ -582,10 +582,15 @@ first run or while one is running; `lastSummary` is the reply's short summary.
 For the built-in Dreaming, `builtin` is `true` and `prompt`, `agent`, `model` and
 `effort` are left out.
 
-The page's sections are `routine` (the prompt, schedule and last result) and one
-`run-<id>` per run of the last 30 days, newest first, each with that run's
-process and result. While a run is in progress it is the first section, and it
-is `live` until its result is recorded. The actions are `bot:edit` (optional `schedule`, `prompt`,
+The page's sections are `routine` (the prompt, schedule and last result) and
+`runs` (the past runs of the last 30 days, newest first). While a run is in
+progress it is the first section, `run-<id>`, and it is `live` until its result
+is recorded. `runs` uses the section paging: one page per past run, the label its
+local start time and outcome, the cursor for each page after the first, and the
+run's process and result in the page. The run's internal id is in the page's
+body, not its label. The page keeps at most the newest 30 runs reachable. A
+client that holds an old `run-<id>` link reads `runs` with `run-<id>` as its
+cursor, which opens that run when it is still listed. The actions are `bot:edit` (optional `schedule`, `prompt`,
 `agent`, `model`, `effort`), `bot:pause`, `bot:resume`, `bot:run-now` and `bot:remove` on
 the routine, and `bot:schedule-add` on the bot, which takes `name`, `schedule`,
 `prompt` and the optional fields (`agent`, `model`, `effort`, `paused`); the older `bot:schedule-edit`,

@@ -129,25 +129,41 @@ function routineRow(object: StoredObject): ObjectRow {
   };
 }
 
-/** How many runs a routine's page lists as sections. */
+/** The section that lists the routine's past runs. */
+const RUNS_SECTION = "runs";
+
+/** How many runs a routine's page keeps reachable. */
 const RUN_SECTIONS = 30;
 
-function runTitle(run: RoutineRun): string {
+/** The short label of a run: when it started locally and how it ended. */
+export function runLabel(run: RoutineRun): string {
   const how = run.status === "quiet" ? "nothing to report" : run.status;
-  return `${localStamp(run.at)} · ${how} · ${run.id}${run.manual === true ? " · run now" : ""}`;
+  return `${localStamp(run.at)} · ${how}`;
+}
+
+/** The runs the page keeps, newest first. */
+function pageRuns(object: StoredObject): readonly RoutineRun[] {
+  const entry = scheduledPromptOf(object.data);
+  return [...(entry?.runs ?? [])].sort((left, right) => right.at - left.at).slice(0, RUN_SECTIONS);
+}
+
+/** A run's page starts with its label and its internal id, which a label leaves out. */
+function withRunHeading(run: RoutineRun, content: SectionContent): SectionContent {
+  const heading = `**${runLabel(run)}** · ${markdownCode(run.id)}`;
+  return {
+    ...content,
+    markdown: content.markdown.trim() === "" ? heading : `${heading}\n\n${content.markdown}`,
+  };
 }
 
 function routineSections(object: StoredObject): readonly ViewSection[] {
-  const entry = scheduledPromptOf(object.data);
-  const runs = [...(entry?.runs ?? [])].reverse().slice(0, RUN_SECTIONS);
-  const inProgress = runs.filter((run) => run.status === "running");
-  const finished = runs.filter((run) => run.status !== "running");
+  const live = pageRuns(object).find((run) => run.status === "running");
   return [
     // The run in progress is the first thing a person sees, and it stays live
     // until its result is in the history.
-    ...inProgress.map((run) => ({ id: `run-${run.id}`, title: runTitle(run), live: true })),
+    ...(live === undefined ? [] : [{ id: `run-${live.id}`, title: runLabel(live), live: true }]),
     { id: "routine", title: "Routine" },
-    ...finished.map((run) => ({ id: `run-${run.id}`, title: runTitle(run) })),
+    { id: RUNS_SECTION, title: "Runs" },
   ];
 }
 
@@ -198,8 +214,57 @@ function pageMarkdown(object: StoredObject, settings?: BotSettings): string {
   const result = lastResultOf(entry);
   if (result !== null) lines.push(`Last result: ${result}${entry.last?.result === undefined ? "" : ` — ${markdownText(entry.last.result)}`}`);
   const runs = entry.runs ?? [];
-  lines.push(runs.length === 0 ? "No runs yet." : `Runs in the last 30 days: ${runs.length}. Each one is a section of this page.`);
+  lines.push(runs.length === 0 ? "No runs yet." : `Runs in the last 30 days: ${runs.length}. They are in Runs, newest first.`);
   return lines.join("\n\n");
+}
+
+async function runContent(
+  ctx: Parameters<ObjectViews["load"]>[0],
+  run: RoutineRun,
+  options: Parameters<ObjectViews["load"]>[3],
+): Promise<SectionContent> {
+  // The run's process and reply are in its record; the transcript renders them.
+  const record = await ctx.store.get(CHAT_TYPE, run.id);
+  if (record !== undefined && chatData(record.data).run === true) {
+    return chatViews.load(ctx, record, TRANSCRIPT, options);
+  }
+  return {
+    markdown: run.result === undefined ? "_No result was recorded._" : markdownText(run.result),
+  };
+}
+
+async function runsSection(
+  ctx: Parameters<ObjectViews["load"]>[0],
+  object: StoredObject,
+  cursor: string | undefined,
+  options: Parameters<ObjectViews["load"]>[3],
+): Promise<SectionContent> {
+  const runs = pageRuns(object).filter((run) => run.status !== "running");
+  if (runs.length === 0) return { markdown: "_No runs yet._" };
+  // An old `run-<id>` link falls back to this section, with the run's id as its cursor.
+  const numeric = cursor === undefined ? 0 : Number(cursor);
+  const wanted = cursor !== undefined && !Number.isInteger(numeric) && cursor.startsWith("run-") ? cursor.slice("run-".length) : cursor;
+  const index =
+    cursor === undefined
+      ? 0
+      : Number.isInteger(numeric)
+        ? numeric
+        : runs.findIndex((item) => item.id === wanted);
+  const run = Number.isInteger(index) ? runs[index] : undefined;
+  if (run === undefined) return { markdown: "_That page of the runs does not exist._" };
+  const content = withRunHeading(run, await runContent(ctx, run, { ...options, cursor: undefined }));
+  return {
+    ...content,
+    ...(runs.length > 1
+      ? {
+          pages: runs.map((item, at) => ({
+            label: runLabel(item),
+            ...(at === 0 ? {} : { cursor: String(at) }),
+          })),
+        }
+      : {}),
+    ...(index + 1 < runs.length ? { next: String(index + 1) } : {}),
+  };
 }
 
 async function routineLoad(
@@ -218,17 +283,18 @@ async function routineLoad(
     }
     return { markdown: pageMarkdown(object, settings) };
   }
+  if (sectionId === RUNS_SECTION) return runsSection(ctx, object, options.cursor, options);
   if (!sectionId.startsWith("run-")) return { markdown: "" };
   const runId = sectionId.slice("run-".length);
   const entry = scheduledPromptOf(object.data);
   const run = entry?.runs?.find((item) => item.id === runId);
-  if (run === undefined) return { markdown: "This run is no longer in the history." };
-  // The run's process and reply are in its record; the transcript renders them.
-  const record = await ctx.store.get(CHAT_TYPE, runId);
-  if (record !== undefined && chatData(record.data).run === true) {
-    return chatViews.load(ctx, record, TRANSCRIPT, options);
+  if (run === undefined) {
+    // An old link whose run left the history opens the Runs section instead.
+    return runsSection(ctx, object, undefined, options);
   }
-  return { markdown: `${runTitle(run)}${run.result === undefined ? "" : `\n\n${markdownText(run.result)}`}` };
+  const content = await runContent(ctx, run, options);
+  // A read with `after` continues a live transcript; its heading was in the first read.
+  return options.after === undefined ? withRunHeading(run, content) : content;
 }
 
 /** How a routine shows in a list and on its page. */

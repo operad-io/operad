@@ -288,9 +288,13 @@ memory tidies opened.
 `bot:<bot>`, `running` and `mark: "running"` while one of its runs is active,
 `data` with `schedule`, `nextRun`, `lastResult`, `lastSummary`, `running`,
 `paused`, `builtin`, `timeZone`, and for a routine a person made `prompt`,
-`agent`, `model`, `effort`), the `routine` section and one `run-<id>` section per run,
-which renders the run record's transcript; a run in progress is the first
-section and is `live`. Actions on a routine: `edit`,
+`agent`, `model`, `effort`), the `routine` section and the `runs` section,
+which lists the past runs newest first, one page per run: the label is the run's
+local start time and outcome, the cursor reaches the later pages, and the run's
+internal id is in the page's body. The run record's transcript renders the page,
+and at most the newest 30 runs are reachable. An old `run-<id>` link falls back
+to `runs` with that id as its cursor. A run in progress is the first section and
+is `live`. Actions on a routine: `edit`,
 `pause`, `resume`, `run-now`, `remove` (none on the built-in one). Actions on a
 bot, kept under their old names because the command line, MCP and the clients
 call them: `schedule-add`, `schedule-edit`, `schedule-pause`, `schedule-resume`,
