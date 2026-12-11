@@ -27,7 +27,7 @@ What the shell matcher cannot see is asked about, not allowed; a task worker and
 
 ### D4: An ask is a pending item
 
-An ask is a pending item whose object is the conversation or the task; any client (phone, Telegram, command line) can answer it. There are three answers: `allow_once`, `allow_always` (bound to argv and working directory) and `reject_once`.
+An ask is a pending item whose object is the conversation or the task; any client (phone, Telegram, command line) can answer it. There are three answers: `allow_once`, `allow_always` (bound to argv and working directory) and `reject_once`. These are a permission ask's answers; an open question a worker asked is a form (ADR 0008 D7) and takes its own text and choices instead.
 
 ### D5: Secrets do not enter a step
 

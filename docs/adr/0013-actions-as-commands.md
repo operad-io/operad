@@ -55,9 +55,11 @@ Any other call is refused before the command runs. The result says that nothing 
 | `memory` | `search`, `read`, `propose` | `score` |
 | `cron` | `routines list` | every other use of `routines` |
 
-### D8: Only the person answers a question
+### D8: A question is the person's, except an open worker question the owner grants
 
-A question that waits for a person is the person's: a permission question (ADR 0025 D4), a question an agent asked, a form, a flow wait. No question is addressed to an agent, so the tools an agent is given (`operad mcp` and a chat's tools) record no answer to one, whether it belongs to the agent's own run or another.
+A question that waits for a person is the person's: a permission question (ADR 0025 D4), a question an agent asked, a form, a flow wait. No question is addressed to an agent, so the tools an agent is given (`operad mcp` and a chat's tools) record no answer to one, whether it belongs to the agent's own run or another, except as below.
+
+An open question a worker asked is a form (ADR 0008 D7), so it carries its own text and `questions`, not a permission's choices, and it takes the person's text or choices. A lead may answer it with the `answer` tool when `mcp.answers` names `*`, the item's flow, its object key `<type>:<id>` or its object type. That grant is the owner's; without it the tools refuse as before. It opens no permission ask: such a question has no `questions` and keeps `allow_once`, `allow_always` and `reject_once`, which only a person's clients answer. A question whose choices are the object's actions keeps the rule below.
 
 One kind of question stands for actions: its choices are all actions of its object, and it is no form. The `answer` tool with such a choice runs that action as `act` does, under `mcp.actions` and `mcp.confirmActions`, so what an agent may do there is what the owner allowed and nothing more. An action the owner allows that answers questions itself (`chat:access`, ADR 0025 D8) gives the agent that too. A person's clients (command line, HTTP, channels) answer as before.
 
