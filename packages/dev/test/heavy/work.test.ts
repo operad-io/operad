@@ -1841,6 +1841,33 @@ describe("dev/work with workers", () => {
     expect((await taskDataOf(state)).attempt?.fallbackFrom).toBeNull();
   });
 
+  test("a rework that runs its asked worker and then its fallback did not wait out the worker", async () => {
+    const state = await fixture("nothing", {
+      workers: {
+        claude: fake("nothing"),
+        pi: fake("nothing"),
+      },
+    });
+    await runWork(state, "run-1");
+    expect((await taskDataOf(state)).attempt?.worker).toBe("claude");
+    rewrite(state, {
+      workers: {
+        claude: fake("usage_limit", { fallback: "pi" }),
+        pi: fake("nothing"),
+      },
+    });
+    await visit(state, "rework-run");
+    const second = await runWork(state, "run-2");
+    expect(second.data).toMatchObject({
+      worker: "pi",
+      fallbackFrom: "claude",
+      work: "work: pi (fallback from claude)",
+    });
+    const attempt = (await taskDataOf(state)).attempt;
+    expect(attempt?.fallbackFrom).toBe("claude");
+    expect(attempt?.workerWaitExpired ?? null).toBeNull();
+  });
+
   test("a resume's session and answer in the step's params reach the worker", async () => {
     const state = await fixture("nothing");
     expect((await runWork(state, "run-1")).result).toBe("nothing");

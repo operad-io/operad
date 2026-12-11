@@ -2321,6 +2321,7 @@ export async function runWork(ctx: StepContext, stepParams?: unknown): Promise<P
     workerWaitExpired:
       !resumed &&
       asked !== undefined &&
+      typeof outcomeData.fallbackFrom !== "string" &&
       typeof outcomeData.worker === "string" &&
       outcomeData.worker !== asked
         ? asked
