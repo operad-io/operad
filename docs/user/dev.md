@@ -102,6 +102,11 @@ code as `operad dev plan add` and `operad dev task add`, so they validate and
 refuse with the command's own words; the command line keeps creating them with
 those commands.
 
+Before a task starts, `operad dev task edit <id>` replaces its brief, and
+`operad dev task update <id>` changes its title, dependencies, area or flow, so
+you need not cancel it and create it again. Both refuse a task that has already
+started.
+
 ## Every `.operad/dev.json` key
 
 A repository's `dev.json` is JSON; the schema is `packages/dev/dev.schema.json`.

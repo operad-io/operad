@@ -425,6 +425,28 @@ function agentRefusal(argv: readonly string[], input?: string): string {
 /** The verbs that ask which verbs there are. */
 const HELP_WORDS: readonly string[] = ["help", "--help", "-h"];
 
+/** Splits a usage at its top-level ` | ` separators, never inside parentheses. */
+function splitSubcommands(args: string): readonly string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  let index = 0;
+  while (index < args.length) {
+    if (depth === 0 && args.startsWith(" | ", index)) {
+      parts.push(args.slice(start, index));
+      index += 3;
+      start = index;
+      continue;
+    }
+    const char = args[index];
+    if (char === "(") depth += 1;
+    else if (char === ")" && depth > 0) depth -= 1;
+    index += 1;
+  }
+  parts.push(args.slice(start));
+  return parts;
+}
+
 /**
  * The verbs of one plugin, or one of them, each on a line with its usage; for a
  * plugin that declares none, the plugins that do. It ends with the plugin's docs
@@ -438,7 +460,12 @@ function commandHelp(registry: PluginRegistry, plugin: string, verb?: string): s
     const plugins = [...new Set(all.map((item) => item.plugin))];
     return `no verbs for plugin "${plugin}"; the plugins that declare verbs are: ${plugins.join(", ") || "none"}\n${page}`;
   }
-  const lines = found.map((item) => `- ${item.plugin} ${item.name} ${item.args}`.trimEnd());
+  const lines = found.flatMap((item) => {
+    const base = `- ${item.plugin} ${item.name}`;
+    return splitSubcommands(item.args).map(
+      (part) => `${base}${part.length === 0 ? "" : ` ${part}`}`,
+    );
+  });
   return [`${verb === undefined ? `the verbs of plugin "${plugin}"` : "usage"}:`, ...lines, page].join("\n");
 }
 

@@ -583,6 +583,100 @@ function commandUsage(args: readonly string[]): string | undefined {
   }
 }
 
+/** A command's usage, as one line per subcommand it lists and one line otherwise. */
+interface CommandUsageEntry {
+  readonly plugin: string;
+  readonly name: string;
+  readonly args: string;
+}
+
+/** The separator a command's usage uses between its subcommands. */
+const SUBCOMMAND_SEPARATOR = " | ";
+
+/** Splits a usage at its top-level ` | ` separators, never inside parentheses. */
+function splitSubcommands(args: string): readonly string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  let index = 0;
+  while (index < args.length) {
+    if (depth === 0 && args.startsWith(SUBCOMMAND_SEPARATOR, index)) {
+      parts.push(args.slice(start, index));
+      index += SUBCOMMAND_SEPARATOR.length;
+      start = index;
+      continue;
+    }
+    const char = args[index];
+    if (char === "(") depth += 1;
+    else if (char === ")" && depth > 0) depth -= 1;
+    index += 1;
+  }
+  parts.push(args.slice(start));
+  return parts;
+}
+
+function commandUsageLines(base: string, args: string): readonly string[] {
+  return splitSubcommands(args).map(
+    (part) => `  ${base}${part.length === 0 ? "" : ` ${part}`}`,
+  );
+}
+
+function commandHelpText(base: string, args: string): string {
+  const parts = splitSubcommands(args);
+  if (parts.length === 1) {
+    return `usage: operad ${base}${args.length === 0 ? "" : ` ${args}`}\n`;
+  }
+  return [`usage: operad ${base} <command> [options]`, "", ...commandUsageLines(base, args)].join("\n") + "\n";
+}
+
+/**
+ * Help for a plugin, or one of its commands, when the words ask for it: a bare
+ * plugin or command name, or `--help` after one. A command with no subcommands
+ * stays an ordinary missing-argument mistake unless `--help` asks for it.
+ */
+function pluginCommandHelp(
+  registry: PluginRegistry,
+  argv: readonly string[],
+): string | undefined {
+  const help = splitFlag(argv, "--help");
+  const words = help.args;
+  const first = words[0];
+  if (first === undefined) return undefined;
+  const usages: readonly CommandUsageEntry[] = registry.commandUsages();
+  const own = usages.filter((usage) => usage.plugin === first);
+  if (own.length > 0) {
+    if (words.length === 1) {
+      const lines = [`usage: operad ${first} <command> [options]`, ""];
+      for (const usage of own) {
+        lines.push(...commandUsageLines(`${first} ${usage.name}`, usage.args));
+      }
+      return `${lines.join("\n")}\n`;
+    }
+    const verb = words[1];
+    if (verb === undefined || words.length > 2) return undefined;
+    const found = own.find((usage) => usage.name === verb);
+    if (found === undefined) return undefined;
+    if (!help.present && splitSubcommands(found.args).length === 1) {
+      return undefined;
+    }
+    return commandHelpText(`${first} ${verb}`, found.args);
+  }
+
+  // The short form, such as `operad task --help`.
+  if (words.length !== 1) return undefined;
+  const resolved = registry.resolveCommand(words);
+  if (resolved === undefined) return undefined;
+  const found = usages.find(
+    (usage) =>
+      usage.plugin === resolved.plugin && usage.name === resolved.command,
+  );
+  if (found === undefined) return undefined;
+  if (!help.present && splitSubcommands(found.args).length === 1) {
+    return undefined;
+  }
+  return commandHelpText(first, found.args);
+}
+
 /** What every usage mistake ends with, so the whole table stays out of the error. */
 const HELP_POINTER = "run `operad --help` for all commands";
 
@@ -4581,6 +4675,11 @@ export async function main(
         throw new StateError(
           `plugin "${attempted}" is disabled; turn it on with \`operad plugin enable ${attempted}\``,
         );
+      }
+      const help = pluginCommandHelp(context.registry, actionRepo.args);
+      if (help !== undefined) {
+        io.write(help);
+        return 0;
       }
       const loginTimer = options.loginTimer ?? realLoginTimer;
       if (await commandAction(context, io, actionRepo.args, tty, loginTimer)) return 0;

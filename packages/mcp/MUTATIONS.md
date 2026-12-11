@@ -355,3 +355,9 @@ All fail in `packages/mcp/test/web-proxy.test.ts`.
 | T-0970-M4 | packages/mcp/src/channel.ts | a new wait reason did not start a new loop stretch | `the channel's sources > what the default sends > a new wait reason starts a new loop stretch` (`packages/mcp/test/channel.test.ts`) |
 | T-0970-M5 | packages/mcp/src/channel.ts | every change of a waiting object read the pending list again | `the channel's sources > what the default sends > a change under the same wait and step does not read the pending items again` (`packages/mcp/test/channel.test.ts`) |
 | T-0970-M6 | packages/mcp/src/channel.ts | a new wait under the same step did not read its item, because only the wait flag, row state and step were compared | `the channel's sources > what the default sends > a wait whose reason changes sends another waiting block with the new reason` (`packages/mcp/test/channel.test.ts`) |
+
+## T-0974 — a verb's help lists its subcommands
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0974-M2 | packages/mcp/src/tools.ts | a verb's usage was kept on one line instead of one line per subcommand | `the command tool and a verb it does not know > a verb's help lists each subcommand on its own line` |

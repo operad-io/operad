@@ -2071,6 +2071,12 @@ The blank lines and the T-0909-M6 row above are part of this file at the check b
 | T-0973-M1 | packages/dev/src/service.ts | `resolveIdIn` refused a slug-less id instead of finding the object with its number | `operad with the dev plugin > show takes the short id of a plan or task and a section in any case` (`packages/dev/test/heavy/cli.test.ts`) |
 | T-0973-M4 | packages/dev/src/actions.ts | `dev:merge` returned no result, so the caller did not learn that integration started or how to follow it | `dev actions > merge answers the task's wait and is offered only while it waits` (`packages/dev/test/heavy/actions.test.ts`) |
 
+## T-0974 — a started task refuses edit and update
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0974-M3 | packages/dev/src/service.ts | `requireEditable` accepted a started task, so edit and update changed it | `operad mcp > task update changes a not-yet-started task, and edit and update refuse one that started` (`packages/mcp/test/heavy/server.test.ts`) |
+
 ## T-0975 — an unattended worker changes code and commits early
 
 | id | file | mutation | failing test |
