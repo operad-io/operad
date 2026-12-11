@@ -232,9 +232,11 @@ these parameters:
 `reason` says why the block was sent: `waiting`, `ended`, `loop`, or `changes`.
 A waiting block is sent when a wait opens or when its prompt changes, such as a
 second review failure or a later wait for merge; the same prompt repeated stays
-quiet. `step` is the last step of the object's active run and is absent when
-the object has none, so a block reads `state="review" step="verify"` when
-verify failed inside the review state.
+quiet. The Telegram plugin and the desktop app instead identify a waiting item
+by its run and wait id, so they announce a new wait but not a changed prompt
+under the same wait. `step` is the last step of the object's active run and is
+absent when the object has none, so a block reads
+`state="review" step="verify"` when verify failed inside the review state.
 
 `content` is one line, `<id> <old state> -> <new state>`, with `: <note>`
 appended when the row has a note. Every `meta` value is a string. The channel is
