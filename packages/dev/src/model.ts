@@ -572,6 +572,8 @@ export type TaskData = {
   readonly dependencyHeldFor?: readonly string[] | undefined;
   /** The note a ready task shows when a slot limit or a missing plugin holds it back; the scheduler sets it. */
   readonly slotHeld?: string | undefined;
+  /** What the slot note is about, when the scheduler knows: the workers themselves, a pool or the repository. */
+  readonly slotHeldBy?: "workers" | "pool" | "repository" | undefined;
   readonly phase: TaskPhase;
   /**
    * The wait the task is in while it waits for a person. A review wait writes

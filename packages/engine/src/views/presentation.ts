@@ -1581,9 +1581,12 @@ export class Views {
       );
     }
     const directory = this.sectionDirectory(owner.plugin, object);
-    let section = directory.find(
-      (entry) => entry.id.toLowerCase() === sectionId.toLowerCase(),
-    );
+    // An exact id wins, so two sections whose ids differ only in case stay
+    // readable by their own names; otherwise case does not matter.
+    const findSection = (wanted: string) =>
+      directory.find((entry) => entry.id === wanted) ??
+      directory.find((entry) => entry.id.toLowerCase() === wanted.toLowerCase());
+    let section = findSection(sectionId);
     let readCursor = cursor;
     let readAfter = options.after;
     if (section === undefined) {
@@ -1591,9 +1594,7 @@ export class Views {
       const target =
         alias === undefined
           ? undefined
-          : directory.find(
-              (entry) => entry.id.toLowerCase() === alias.section.toLowerCase(),
-            );
+          : findSection(alias.section);
       if (alias === undefined || target === undefined) {
         throw new ViewError(
           "section",

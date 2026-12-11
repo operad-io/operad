@@ -332,6 +332,31 @@ describe("operad presentation commands", () => {
     assertUserWords(output.text());
   });
 
+  test("show takes the exact section id when two differ only in case", async () => {
+    const duplicate = fileURLToPath(
+      new URL("./fixtures/duplicate-sections.ts", import.meta.url),
+    );
+    const made = await makeHome({ plugins: [duplicate] });
+    const store = new SqlitePluginStore({ root: join(made.root, "store") });
+    store.put("item", "one", { title: "First" }, "seed");
+    const lower = capture();
+    expect(
+      await main(["show", "item:one", "--section", "main", "--raw"], {
+        home: made.home,
+        io: lower.io,
+      }),
+    ).toBe(0);
+    expect(lower.text()).toContain("read main");
+    const upper = capture();
+    expect(
+      await main(["show", "item:one", "--section", "MAIN", "--raw"], {
+        home: made.home,
+        io: upper.io,
+      }),
+    ).toBe(0);
+    expect(upper.text()).toContain("read MAIN");
+  });
+
   test("show on an unknown id fails clearly", async () => {
     const { home } = await makePresentationHome();
     const output = capture();

@@ -34,6 +34,10 @@ async function waitingHome(
   objects: readonly string[],
   command?: string,
   questions?: readonly unknown[],
+  options: {
+    readonly choices?: readonly string[] | undefined;
+    readonly choiceInfo?: Readonly<Record<string, unknown>> | undefined;
+  } = {},
 ): Promise<string> {
   const root = await tempRoot();
   const home = join(root, "home");
@@ -58,11 +62,14 @@ async function waitingHome(
             waitId: "wait:1",
             step: "ask",
             prompt: "Approve?",
-            choices: ["yes"],
+            choices: [...(options.choices ?? ["yes"])],
             ...(command === undefined ? {} : { command }),
             ...(questions === undefined
               ? {}
               : { questions: questions as unknown as JsonValue }),
+            ...(options.choiceInfo === undefined
+              ? {}
+              : { choiceInfo: options.choiceInfo as unknown as JsonValue }),
             waitKind: "step",
             effectId: null,
           },
@@ -136,6 +143,47 @@ describe("operad pending shows how to answer an open question", () => {
       "answer: operad answer",
     );
     expect(out.text()).toContain('--choice "<one of: Built-in, Giallo>"');
+  });
+
+  test("a choice that needs a note names --note", async () => {
+    const home = await waitingHome(["item:one"], undefined, undefined, {
+      choices: ["merge", "reject", "rework"],
+      choiceInfo: { rework: { label: "Rework", note: "required" } },
+    });
+    const out = capture();
+    expect(await main(["pending"], { home, io: out.io })).toBe(0);
+    expect(out.text()).toContain('--choice "<one of: merge, reject, rework>"');
+    expect(out.text()).toContain('--note "<your note>"');
+  });
+
+  test("a form of several questions suggests an answer for each, without free text where it is not allowed", async () => {
+    const home = await waitingHome(["item:one"], undefined, [
+      { id: "tier", text: "Which tier?", choices: [{ label: "A" }, { label: "B" }] },
+      { id: "why", text: "Why?" },
+    ]);
+    const out = capture();
+    expect(await main(["pending"], { home, io: out.io })).toBe(0);
+    expect(out.text()).toContain("--answers '[");
+    expect(out.text()).toContain('"id":"tier","choices":["<one of: A, B>"]');
+    expect(out.text()).toContain('"id":"why","text":"<your answer>"');
+    expect(out.text()).not.toContain('"id":"tier","choices":["<one of: A, B>"],"text"');
+  });
+
+  test("a question that takes several choices uses --answers, not one --choice", async () => {
+    const home = await waitingHome(["item:one"], undefined, [
+      {
+        id: "channels",
+        text: "Which channels?",
+        choices: [{ label: "Mail" }, { label: "Chat" }],
+        multiple: true,
+      },
+    ]);
+    const out = capture();
+    expect(await main(["pending"], { home, io: out.io })).toBe(0);
+    expect(out.text()).toContain(
+      '--answers \'[{"id":"channels","choices":[<one of: Mail, Chat>]}]\'',
+    );
+    expect(out.text()).not.toContain("--choice");
   });
 
   test("operad answer records a text answer for the same kernel path", async () => {

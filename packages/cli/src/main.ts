@@ -72,6 +72,7 @@ import {
   lockHeld,
   definitionName,
   messageOf,
+  splitCommandUsage,
   Notifier,
   CodeWatch,
   DEFAULT_CHECK_TIMEOUT_MS,
@@ -596,39 +597,14 @@ interface CommandUsageEntry {
   readonly args: string;
 }
 
-/** The separator a command's usage uses between its subcommands. */
-const SUBCOMMAND_SEPARATOR = " | ";
-
-/** Splits a usage at its top-level ` | ` separators, never inside parentheses. */
-function splitSubcommands(args: string): readonly string[] {
-  const parts: string[] = [];
-  let depth = 0;
-  let start = 0;
-  let index = 0;
-  while (index < args.length) {
-    if (depth === 0 && args.startsWith(SUBCOMMAND_SEPARATOR, index)) {
-      parts.push(args.slice(start, index));
-      index += SUBCOMMAND_SEPARATOR.length;
-      start = index;
-      continue;
-    }
-    const char = args[index];
-    if (char === "(") depth += 1;
-    else if (char === ")" && depth > 0) depth -= 1;
-    index += 1;
-  }
-  parts.push(args.slice(start));
-  return parts;
-}
-
 function commandUsageLines(base: string, args: string): readonly string[] {
-  return splitSubcommands(args).map(
+  return splitCommandUsage(args).map(
     (part) => `  ${base}${part.length === 0 ? "" : ` ${part}`}`,
   );
 }
 
 function commandHelpText(base: string, args: string): string {
-  const parts = splitSubcommands(args);
+  const parts = splitCommandUsage(args);
   if (parts.length === 1) {
     return `usage: operad ${base}${args.length === 0 ? "" : ` ${args}`}\n`;
   }
@@ -662,7 +638,7 @@ function pluginCommandHelp(
     if (verb === undefined || words.length > 2) return undefined;
     const found = own.find((usage) => usage.name === verb);
     if (found === undefined) return undefined;
-    if (!help.present && splitSubcommands(found.args).length === 1) {
+    if (!help.present && splitCommandUsage(found.args).length === 1) {
       return undefined;
     }
     return commandHelpText(`${first} ${verb}`, found.args);
@@ -677,7 +653,7 @@ function pluginCommandHelp(
       usage.plugin === resolved.plugin && usage.name === resolved.command,
   );
   if (found === undefined) return undefined;
-  if (!help.present && splitSubcommands(found.args).length === 1) {
+  if (!help.present && splitCommandUsage(found.args).length === 1) {
     return undefined;
   }
   return commandHelpText(first, found.args);
@@ -1379,28 +1355,73 @@ function answerHint(item: {
   readonly runId: string;
   readonly waitId?: string | undefined;
   readonly choices: readonly string[];
-  readonly questions?: readonly { readonly id: string; readonly choices?: readonly { readonly label: string }[] | undefined; readonly freeText?: boolean | undefined }[] | undefined;
+  readonly choiceInfo?:
+    | Readonly<Record<string, { readonly note?: "optional" | "required" | undefined }>>
+    | undefined;
+  readonly questions?:
+    | readonly {
+        readonly id: string;
+        readonly choices?: readonly { readonly label: string }[] | undefined;
+        readonly multiple?: boolean | undefined;
+        readonly freeText?: boolean | undefined;
+      }[]
+    | undefined;
 }): string | undefined {
   if (item.waitId === undefined) return undefined;
   const at = `operad answer ${item.runId} ${item.waitId}`;
+  const noteRequired =
+    item.choiceInfo !== undefined &&
+    Object.values(item.choiceInfo).some((info) => info.note === "required");
+  const note = noteRequired ? ' --note "<your note>"' : "";
   const questions = item.questions;
   if (questions !== undefined && questions.length > 1) {
-    return `${at} --answers '[{"id":"<question id>","text":"<answer>"}]'`;
+    const sample = questions.map((question) => {
+      const labels = question.choices?.map((choice) => choice.label) ?? [];
+      const fields = [`"id":${JSON.stringify(question.id)}`];
+      if (labels.length > 0) {
+        fields.push(
+          labels.length === 1
+            ? `"choices":[${JSON.stringify(labels[0])}]`
+            : `"choices":["<one of: ${labels.join(", ")}>"]`,
+        );
+      }
+      if (labels.length === 0 || question.freeText === true) {
+        fields.push('"text":"<your answer>"');
+      }
+      return `{${fields.join(",")}}`;
+    });
+    return `${at} --answers '[${sample.join(",")}]'${note}`;
   }
   const question = questions?.[0];
   if (question !== undefined) {
     const labels = question.choices?.map((choice) => choice.label) ?? [];
-    if (labels.length === 0) return `${at} --text "<your answer>"`;
+    if (question.multiple === true && labels.length > 0) {
+      const picked =
+        labels.length === 1
+          ? JSON.stringify(labels[0])
+          : `<one of: ${labels.join(", ")}>`;
+      return `${at} --answers '[{"id":${JSON.stringify(question.id)},"choices":[${picked}]}]'${note}`;
+    }
     const choice =
-      labels.length === 1
-        ? `--choice ${JSON.stringify(labels[0])}`
-        : `--choice "<one of: ${labels.join(", ")}>"`;
-    return question.freeText === true
-      ? `${at} ${choice} or --text "<your answer>"`
-      : `${at} ${choice}`;
+      labels.length === 0
+        ? undefined
+        : labels.length === 1
+          ? `--choice ${JSON.stringify(labels[0])}`
+          : `--choice "<one of: ${labels.join(", ")}>"`;
+    const text =
+      labels.length === 0 || question.freeText === true
+        ? '--text "<your answer>"'
+        : undefined;
+    if (choice !== undefined && text !== undefined) return `${at} ${choice} or ${text}${note}`;
+    if (choice !== undefined) return `${at} ${choice}${note}`;
+    if (text !== undefined) return `${at} ${text}${note}`;
   }
-  if (item.choices.length === 1) return `${at} --choice ${JSON.stringify(item.choices[0])}`;
-  if (item.choices.length > 1) return `${at} --choice "<one of: ${item.choices.join(", ")}>"`;
+  if (item.choices.length === 1) {
+    return `${at} --choice ${JSON.stringify(item.choices[0])}${note}`;
+  }
+  if (item.choices.length > 1) {
+    return `${at} --choice "<one of: ${item.choices.join(", ")}>"${note}`;
+  }
   return undefined;
 }
 
@@ -1704,6 +1725,8 @@ function firstSection(object: ViewObject): string | undefined {
 /** The section an id names, whatever its case; the id as typed when none matches. */
 function sectionIdOf(object: ViewObject, requested: string | undefined): string | undefined {
   if (requested === undefined) return firstSection(object);
+  const exact = object.sections.find((section) => section.id === requested);
+  if (exact !== undefined) return exact.id;
   const wanted = requested.toLowerCase();
   return object.sections.find((section) => section.id.toLowerCase() === wanted)?.id ?? requested;
 }

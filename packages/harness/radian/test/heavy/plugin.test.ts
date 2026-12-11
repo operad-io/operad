@@ -617,6 +617,31 @@ describe("radian/agent over ACP", () => {
     expect(asked[0]?.["graceSecs"]).toBe(0);
   });
 
+  test("a late text answer reaches the resumed session in its prompt", async () => {
+    const env = await setup("done");
+    const result = await runAgent(env, {
+      prompt: "hello",
+      cwd: env.root,
+      resumeSession: "session-1",
+      askAnswer: {
+        prompt: "How should the view look?",
+        questions: [
+          {
+            id: "detail",
+            text: "How should the view look?",
+            choices: [{ label: "Built-in" }, { label: "Giallo" }],
+            freeText: true,
+          },
+        ],
+        answers: [{ id: "detail", text: "Giallo colors" }],
+      },
+    });
+    expect(result.result).toBe("done");
+    const prompt = recordOf(env).prompt ?? "";
+    expect(prompt).toContain("You asked these questions.");
+    expect(prompt).toContain("- How should the view look?: Giallo colors");
+  });
+
   test("cancel sends session/cancel and reports interrupted", async () => {
     const env = await setup("cancel");
     const controller = new AbortController();

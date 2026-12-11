@@ -428,8 +428,8 @@ interface FileDiff {
   readonly patch: string;
   /** The bytes of the patch, which is what the size limit counts. */
   readonly bytes: number;
-  /** The bytes of the file at the reviewed commit, or at the base when deleted. */
-  readonly size: number;
+  /** The bytes of the file at the reviewed commit, or at the base when deleted; absent when git could not tell. */
+  readonly size?: number | undefined;
   /** Why the file is left out of the prompt, or undefined when it is in it. */
   readonly leftOut: string | undefined;
   readonly binary: boolean;
@@ -608,7 +608,6 @@ function diffsOf(
       removed,
       patch,
       bytes: Buffer.byteLength(patch, "utf8"),
-      size: 0,
       leftOut: undefined,
       binary,
       deleted: change?.status === "deleted",
@@ -671,11 +670,11 @@ interface PreparedDiff {
  */
 function isMinified(diff: FileDiff): boolean {
   const name = diff.path.slice(diff.path.lastIndexOf("/") + 1);
-  const web = /\.(?:js|mjs|cjs|jsx|css)$/i.test(name);
+  const web = /\.(?:js|mjs|cjs|jsx|css|map)$/i.test(name);
   if (!web) return false;
   if (
     /(?:^|[._-])(?:min|minified)\.(?:js|mjs|cjs|jsx|css)(?:\.map)?$/i.test(name) ||
-    /(?:^|[._-])bundle\.(?:js|mjs|cjs|css)$/i.test(name)
+    /(?:^|[._-])bundle\.(?:js|mjs|cjs|css)(?:\.map)?$/i.test(name)
   ) {
     return true;
   }
@@ -765,7 +764,8 @@ function prepareDiff(
 
 /** The line that tells the reviewer a file was left out, its size, and why. */
 export function leftOutLine(file: FileDiff): string {
-  return `- ${file.path} (${file.size} bytes, +${file.added}/-${file.removed}) — ${file.leftOut ?? "left out"}`;
+  const size = file.size === undefined ? "" : `${file.size} bytes, `;
+  return `- ${file.path} (${size}+${file.added}/-${file.removed}) — ${file.leftOut ?? "left out"}`;
 }
 
 function levelRank(level: FixLevel): number {

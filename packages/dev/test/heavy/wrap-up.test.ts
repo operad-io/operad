@@ -38,7 +38,7 @@ const HALF_MS = Math.floor(LIMIT_MS / 2);
 const WRAP_MS = Math.floor(LIMIT_MS * 0.85);
 const HARD_MS = LIMIT_MS - 30_000;
 
-type Mode = "wrap-up" | "wrap-up-nothing" | "ignore" | "deaf" | "plain" | "wall" | "stall" | "commits-note" | "never-starts" | "late";
+type Mode = "wrap-up" | "wrap-up-nothing" | "wrap-up-cancel" | "wrap-up-unavailable" | "ignore" | "deaf" | "plain" | "wall" | "stall" | "commits-note" | "never-starts" | "late";
 
 interface Seen {
   prompts: string[];
@@ -145,6 +145,27 @@ function fakeHarness(modes: Mode[], seen: Seen[], runMs?: number) {
             await message;
             writeFileSync(join(input.cwd, PROGRESS_FILE), "done: nothing yet\nleft: all of it\n");
             return { result: "done", data: {} };
+          }
+          if (mode === "wrap-up-cancel" || mode === "wrap-up-unavailable") {
+            input.inbox?.begin(runMs ?? LIMIT_MS);
+            const message = new Promise<void>((resolve) => {
+              input.inbox?.listen((text) => {
+                record.messages.push(text);
+                if (text.includes("Stop starting new things")) resolve();
+              });
+            });
+            record.start();
+            await message;
+            if (mode === "wrap-up-cancel") {
+              return { result: "interrupted", data: { reason: "cancelled" } };
+            }
+            return {
+              result: "failed",
+              data: {
+                modelError: { kind: "unavailable" },
+                message: "the model went away",
+              },
+            };
           }
           if (mode === "ignore") {
             input.inbox?.listen((text) => record.messages.push(text));
@@ -372,6 +393,36 @@ describe("a work step that runs out of time", () => {
     await state.worktree();
     await state.work();
     expect(state.seen[1]?.prompts[0]).toContain(WIP_MESSAGE);
+  });
+
+  test("a person's cancel after the warning is a stopped run, not a timeout", async () => {
+    const clock = manualClock();
+    stepTestHooks.workClock = clock;
+    const state = await fixture(["wrap-up-cancel"]);
+    const running = state.work();
+    const seen = await waitFor(state.seen, 0);
+    await seen.started;
+    clock.advanceTo(WRAP_MS);
+    const result = await running;
+    expect(result.result).toBe("failed");
+    expect(result.data?.reason).toBe("stopped");
+    expect(result.data?.message).not.toContain("ran out of time");
+    expect((await state.attempt()).attempt?.workTimedOut).toBe(false);
+  });
+
+  test("a model that becomes unavailable after the warning runs again, not as a timeout", async () => {
+    const clock = manualClock();
+    stepTestHooks.workClock = clock;
+    const state = await fixture(["wrap-up-unavailable"]);
+    const running = state.work();
+    const seen = await waitFor(state.seen, 0);
+    await seen.started;
+    clock.advanceTo(WRAP_MS);
+    const result = await running;
+    expect(result.result).toBe("unavailable");
+    expect(result.data?.reason).toBe("model_unavailable");
+    expect(result.data?.message).toContain("runs again");
+    expect((await state.attempt()).attempt?.workTimedOut).toBe(false);
   });
 
   test("a note the worker committed anyway is taken out of the branch and still read", async () => {

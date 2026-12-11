@@ -62,7 +62,7 @@ async function personInputs(log: LogBackend): Promise<number> {
 }
 
 /** A home with one run whose step has asked a permission question and waits. */
-async function asking(): Promise<{
+async function asking(extra: Record<string, unknown> = {}): Promise<{
   readonly home: string;
   readonly log: LogBackend;
   readonly runId: string;
@@ -71,7 +71,7 @@ async function asking(): Promise<{
   readonly item: PendingItem;
   readonly list: () => Promise<readonly PendingItem[]>;
 }> {
-  const { home, root } = await makeHome({ plugins: [pluginPath] });
+  const { home, root } = await makeHome({ plugins: [pluginPath], extra });
   const config = (await Bun.file(join(home, "config.json")).json()) as { store: { path: string } };
   const storeRoot = dirname(config.store.path);
   const log = openLog({ path: config.store.path });
@@ -124,6 +124,25 @@ describe("a question meant for the person", () => {
       }
     });
   }
+
+  test("stays refused when mcp.answers grants every open question", async () => {
+    const run = await asking({ mcp: { answers: ["*"] } });
+    const tools = await openMcpTools({ home: run.home });
+    try {
+      for (const choice of PERMISSION) {
+        const refused = await callAnswer(tools, run.item, choice);
+        expect(refused.isError).toBe(true);
+        expect(refused.text).toContain("the owner answers it");
+      }
+      expect((await facts(run.log, run.runId)).map((fact) => fact.kind)).not.toContain("ask_answered");
+      expect((await run.list()).map((item) => item.waitId)).toEqual([run.item.waitId]);
+    } finally {
+      await tools.close();
+      await recordAnswer({ log: run.log, runId: run.runId, choice: "reject_once", actor: { via: "cli", id: "me" } });
+      await run.done;
+      await run.log.close();
+    }
+  });
 
   test("is not answered by the tools after it moved to a flow wait", async () => {
     const run = await asking();
@@ -211,6 +230,7 @@ describe("an open question a worker asked", () => {
       });
       expect(refused.isError).toBe(true);
       expect(refused.content[0]?.text).toContain("mcp.answers");
+      expect(refused.content[0]?.text).toContain('its object key "task:one"');
       expect(await personInputs(run.log)).toBe(0);
     } finally {
       await run.tools.close();

@@ -35,6 +35,23 @@ const plugin = definePlugin({
   },
 });
 
+const duplicate = definePlugin({
+  name: "duplicate-sections",
+  kind: "domain",
+  version: "0.0.1",
+  objects: [{ name: "thing" }],
+  views: {
+    thing: {
+      row: (object) => ({ id: object.id, title: object.id, state: "open" }),
+      sections: () => [
+        { id: "main", title: "Main" },
+        { id: "MAIN", title: "Upper" },
+      ],
+      load: (_ctx, _object, section) => ({ markdown: `read ${section}` }),
+    },
+  },
+});
+
 describe("the name of a section", () => {
   test("is matched without regard to case, and the plugin sees its own id", async () => {
     const root = await tempRoot();
@@ -52,6 +69,23 @@ describe("the name of a section", () => {
       await expect(views.section("thing:one", "NOPE")).rejects.toThrow(
         'has no section "NOPE"',
       );
+    } finally {
+      views.close();
+      await log.close();
+    }
+  });
+
+  test("an exact id wins when two sections differ only in case", async () => {
+    const root = await tempRoot();
+    const store = new MemoryPluginStore({ root: join(root, "plugins") });
+    store.put("thing", "one", {}, "seed");
+    const registry = new PluginRegistry([duplicate], { store, storeRoot: store.root });
+    const log = openLog({ path: join(root, "store", "log.sqlite") });
+    const views = createViews({ registry, store, log });
+    try {
+      expect((await views.section("thing:one", "main")).markdown).toBe("read main");
+      expect((await views.section("thing:one", "MAIN")).markdown).toBe("read MAIN");
+      expect((await views.section("thing:one", "Main")).markdown).toBe("read main");
     } finally {
       views.close();
       await log.close();

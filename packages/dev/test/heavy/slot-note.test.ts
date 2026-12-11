@@ -8,7 +8,7 @@ import { createChatPlugin } from "@operad-io/chat";
 import plugin from "../../src/index.ts";
 import { addPlan, addRepository, addTask, confirmPlan, getPlan, getTask, setAuto } from "../../src/service.ts";
 import { taskViews } from "../../src/views.ts";
-import { idOfKey, planData } from "../../src/model.ts";
+import { idOfKey, planData, storeKey } from "../../src/model.ts";
 import { schedulerTestHooks } from "../../src/schedule.ts";
 import { cleanupTempRoots, guardLockHandles, makeGitRepository, storeAt, tempRoot, setTaskPhase } from "../support.ts";
 
@@ -119,6 +119,72 @@ describe("a ready task says what holds it back", () => {
     const pending = await fixture.registry.standing();
     const workers = pending.find((item) => item.id === `workers:${fixture.repository.name}`);
     expect(workers?.prompt).toContain(`waiting for the default pool's slot (worker count 1; ${idOfKey(first)})`);
+  });
+
+  test("an unset concurrency does not make the workers a second limit to report", async () => {
+    const fixture = await setup(2, true, {
+      workers: { pi: { use: "pi/agent", count: 1 } },
+      pools: { default: ["pi"] },
+    });
+    writeFileSync(
+      join(fixture.repository.path, ".operad", "dev.json"),
+      JSON.stringify({
+        name: fixture.repository.name,
+        workers: { pi: { use: "pi/agent", count: 1 } },
+        pools: { default: ["pi"] },
+      }),
+    );
+    const [first, second] = await plan(fixture, "p", 3, ["a", "b"]);
+    if (first === undefined || second === undefined) throw new Error("tasks");
+    await fixture.registry.tick();
+    expect(await note(fixture, second)).toBe(
+      `$0.00 · waiting for the repository's slot (${idOfKey(first)})`,
+    );
+    const pending = await fixture.registry.standing();
+    expect(pending.find((item) => item.id === `workers:${fixture.repository.name}`)).toBeUndefined();
+  });
+
+  test("a pool concurrency below its worker count names the pool, not the repository", async () => {
+    const fixture = await setup(2, true, {
+      workers: { pi: { use: "pi/agent", count: 3 } },
+      pools: { default: { workers: ["pi"], concurrency: 1 } },
+    });
+    writeFileSync(
+      join(fixture.repository.path, ".operad", "dev.json"),
+      JSON.stringify({
+        name: fixture.repository.name,
+        workers: { pi: { use: "pi/agent", count: 3 } },
+        pools: { default: { workers: ["pi"], concurrency: 1 } },
+      }),
+    );
+    const [first, second] = await plan(fixture, "p", 3, ["a", "b"]);
+    if (first === undefined || second === undefined) throw new Error("tasks");
+    await fixture.registry.tick();
+    expect(await note(fixture, second)).toBe(
+      `$0.00 · waiting for the default pool's slot (${idOfKey(first)})`,
+    );
+  });
+
+  test("pending finds worker-limited tasks by their record, not by the note's words", async () => {
+    const fixture = await setup(1);
+    await fixture.store.put(
+      "task",
+      storeKey(fixture.repository.name, "T-0042-fake"),
+      {
+        repository: fixture.repository.name,
+        plan: storeKey(fixture.repository.name, "P-0001-fake"),
+        title: "Fake",
+        brief: "",
+        after: [],
+        phase: "ready",
+        attempts: 0,
+        run: null,
+        slotHeld: "waiting for the default pool's slot (worker count 9; T-0001)",
+      },
+      "test",
+    );
+    const pending = await fixture.registry.standing();
+    expect(pending.find((item) => item.id === `workers:${fixture.repository.name}`)).toBeUndefined();
   });
 
   test("a ready task of a paused plan says the plan is paused", async () => {

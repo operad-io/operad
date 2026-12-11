@@ -1670,18 +1670,28 @@ export async function setSlotHold(
   id: string,
   note: string | undefined,
   known?: TaskData | undefined,
+  by?: "workers" | "pool" | "repository" | undefined,
 ): Promise<boolean> {
   const initial = known ?? taskData((await getTask(store, id)).data);
-  if (initial.slotHeld === note) return false;
+  if (initial.slotHeld === note && initial.slotHeldBy === (note === undefined ? undefined : by)) {
+    return false;
+  }
   return withRepoLock(store, initial.repository, async () => {
     const current = await getTask(store, id);
     const latest = taskData(current.data);
-    if (latest.phase !== "ready" || latest.slotHeld === note) return false;
-    const { slotHeld: _slot, ...rest } = latest;
+    if (latest.phase !== "ready") return false;
+    if (latest.slotHeld === note && latest.slotHeldBy === (note === undefined ? undefined : by)) {
+      return false;
+    }
+    const { slotHeld: _slot, slotHeldBy: _by, ...rest } = latest;
     await writeTask(
       store,
       id,
-      { ...rest, ...(note === undefined ? {} : { slotHeld: note }) },
+      {
+        ...rest,
+        ...(note === undefined ? {} : { slotHeld: note }),
+        ...(note === undefined || by === undefined ? {} : { slotHeldBy: by }),
+      },
       "dev:task-slot-hold",
     );
     return true;

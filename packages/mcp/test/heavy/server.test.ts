@@ -1577,8 +1577,8 @@ describe("operad mcp", () => {
       });
       expect(resultOf(merge).isError).toBeUndefined();
       expect(structuredOf(merge).name).toBe("dev:merge");
-      expect(textOf(merge)).toContain("integration started");
-      expect(textOf(merge)).toContain("operad running");
+      expect(textOf(merge)).toContain("integration runs in the background");
+      expect(textOf(merge)).not.toContain("operad running");
 
       const log = openConfigLog(await readConfig(home));
       try {

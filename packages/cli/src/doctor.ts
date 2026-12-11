@@ -11,7 +11,7 @@ import {
   noListenAddressMessage,
 } from "@operad-io/engine";
 import type { WorkerTimeLimit } from "./worker-times.ts";
-import { workerTimeSourceText } from "./worker-times.ts";
+import { workerCountSourceText, workerTimeSourceText } from "./worker-times.ts";
 
 /** One plugin the home enables. */
 export interface DoctorPlugin {
@@ -223,7 +223,11 @@ export async function runDoctor(env: DoctorEnv): Promise<DoctorReport> {
       } else if (agents.every((agent) => agent.notSetUp !== undefined)) {
         checks.push(bad("agents", "no agent is set up", "operad plugin enable pi"));
       }
-      if (env.workers !== undefined) {
+    } catch (error) {
+      checks.push(bad("plugins", `plugins could not be read: ${reasonOf(error)}`, "operad doctor"));
+    }
+    if (env.workers !== undefined) {
+      try {
         for (const worker of await env.workers()) {
           const harness = worker.use.includes("/")
             ? worker.use.slice(0, worker.use.indexOf("/"))
@@ -231,13 +235,13 @@ export async function runDoctor(env: DoctorEnv): Promise<DoctorReport> {
           checks.push(
             good(
               `worker:${worker.repository}:${worker.worker}`,
-              `worker ${worker.repository}/${worker.worker} (${worker.use}): wall time ${worker.wallTimeSecs}s (${workerTimeSourceText(worker.wallTimeSource, harness)}), stall time ${worker.stallSecs}s (${workerTimeSourceText(worker.stallTimeSource, harness)})`,
+              `worker ${worker.repository}/${worker.worker} (${worker.use}): count ${worker.count} (${workerCountSourceText(worker.countSource)}), wall time ${worker.wallTimeSecs}s (${workerTimeSourceText(worker.wallTimeSource, harness)}), stall time ${worker.stallSecs}s (${workerTimeSourceText(worker.stallTimeSource, harness)})`,
             ),
           );
         }
+      } catch (error) {
+        checks.push(bad("workers", `workers could not be read: ${reasonOf(error)}`, "operad doctor"));
       }
-    } catch (error) {
-      checks.push(bad("plugins", `plugins could not be read: ${reasonOf(error)}`, "operad doctor"));
     }
   }
 

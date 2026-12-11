@@ -143,11 +143,12 @@ describe("dev settings through operad settings", () => {
     }
     const flowList = byName.get("dev.flowList")?.value as {
       name: string;
-      stages: { stage: string; pool?: string; workers?: { name: string; count: number }[] }[];
+      stages: { stage: string; pool?: string }[];
+      workers?: { name: string; count: number }[];
     }[];
-    const code = flowList.find((flow) => flow.name === "default")?.stages[0];
-    expect(code).toMatchObject({ stage: "code", pool: "default" });
-    expect(code?.workers?.map((worker) => [worker.name, worker.count])).toEqual([
+    const built = flowList.find((flow) => flow.name === "default");
+    expect(built?.stages[0]).toMatchObject({ stage: "code", pool: "default" });
+    expect(built?.workers?.map((worker) => [worker.name, worker.count])).toEqual([
       ["pi", 3],
       ["radian", 1],
     ]);

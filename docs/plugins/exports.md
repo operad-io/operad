@@ -29,6 +29,7 @@ Types (`StepContext`, `ActionTypeDefinition`, `ObjectRow`, ...) are exported too
 | `DEFAULT_MAX_VISITS` | `10`: how many times a run may enter one step | [Flows](flows.md#the-flow) |
 | `CRASH_LOOP_LIMIT` | `3`: recoveries without a result before a person is asked `retry` or `cancel` | [Steps](steps.md#when-a-step-ends-without-a-result) |
 | `splitActionName` | Splits `<plugin>:<action>` or `<plugin>/<action>` | [Actions](actions.md) |
+| `splitCommandUsage` | `splitCommandUsage(args)`: splits a command's usage at its top-level separators, never inside parentheses | [definePlugin](define-plugin.md#commands) |
 | `PluginRegistry` | The registry a host builds from plugin definitions. A plugin's test may build one (`new PluginRegistry([definition], { store })`) to call `runAction`, `viewsFor` or `runCommand` | [Testing](testing.md#testing-the-pieces) |
 | `loadPlugin` | `loadPlugin(module, home)`: imports a plugin module and returns its default export; a path gets a fresh module instance | [Settings](settings.md#the-entry-in-configjson) |
 | `objectKey` | `objectKey(ref)`: `<type>:<id>`, or `flow` for a run without an object; `objectKey(type, id)` builds the same key from its parts | [Events](events.md#the-event) |
@@ -77,7 +78,6 @@ Types (`StepContext`, `ActionTypeDefinition`, `ObjectRow`, ...) are exported too
 | `modelIds` | `modelIds(models)`: the model ids a harness declaration lists, in order, whether an entry is a bare id or a description | [Harness plugins](harness.md#models-and-efforts) |
 | `DEFAULT_AGENT_WALL_TIME_SECS` | `3600`: the wall time every shipped harness allows one run when nothing sets it | [Harness plugins](harness.md#the-step) |
 | `DEFAULT_AGENT_STALL_SECS` | `600`: the silence every shipped harness allows one run when nothing sets it | [Harness plugins](harness.md#the-step) |
-
 
 ## Views, rows and sections
 
