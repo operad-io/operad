@@ -687,6 +687,7 @@ The file holds the repository's work settings:
 | `worktreeRoot` | `.operad-worktrees` | where task worktrees live, relative to the repository and inside it |
 | `concurrency` | none | a cap on running tasks across all pools, on top of each pool's own cap (its workers' counts, or its `concurrency`); with the old `worker` form it is the one worker's `count` (default `1`); each plan also has its own limit |
 | `workers`, `pools` | none | the repository's workers and pools; fields are in the manual ("`dev.json`: workers and pools"). Not allowed together with `worker` |
+| `workers.<name>.reworkWaitSecs` | `300` seconds | how long a rework waits for that worker before another worker of the pool may take the work |
 | `worker.use` | the first enabled harness in the home (`pi/agent` when none is) | the harness step that works a task; the old single-worker form, one worker named after its harness |
 | `worker.args` | `[]` | extra arguments for that harness step |
 | `worker.wallTimeSecs`, `worker.stallSecs` | `3600` and `600` seconds | the worker's time limits; a harness setting can change its own defaults |
@@ -756,12 +757,15 @@ repository's, so two checks cannot wait for each other. The repository's places
 are lock files in the same directory, so a dead check gives both back.
 
 A rework asks for the worker that ran the attempt before. When that worker is
-busy with another task, the work step waits for it without a time limit; the
-task's row shows the `blocked` mark and `waiting for worker pi: held by T-0205`
-(in `running` and in `show`), and the step log says it when the wait starts and
-`worker pi is free; the work starts` when it ends. Any other attempt that has
-to wait says the same, naming the workers of the pool (`waiting for worker
-claude or pi: held by T-0205`). A worker that has its place and whose program is
+busy with another task, the work step waits for it for its `reworkWaitSecs`
+(`300` seconds by default); the task's row shows the `retry_wait` mark and
+`waiting for worker pi for 300 seconds: held by T-0205` (in `running` and in
+`show`), and the step log says it when the wait starts. If the worker frees in
+time the step log says `worker pi is free; the work starts`. When the wait is
+over, any free worker of the pool may take the work, and the work line says
+`work: claude; pi did not free in time`. Any other attempt that has to wait says
+the same, naming the workers of the pool (`waiting for worker claude or pi: held
+by T-0205`). A worker that has its place and whose program is
 not running two minutes later is said too, in the row and the log (`worker
 claude has had its place for 2 minutes and has not started`), because that
 worker's place is held against every other task that needs it; the line goes

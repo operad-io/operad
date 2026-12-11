@@ -6,6 +6,9 @@ import { isRecord } from "@operad-io/engine";
  * `POOL_FIELDS` are the list the parser and the docs test both read.
  */
 
+/** How long a rework waits for its original worker before another may take it. */
+export const DEFAULT_REWORK_WAIT_SECS = 300;
+
 /** A worker as a flow writes it, with every default filled. */
 export interface WorkerDefinition {
   readonly name: string;
@@ -16,6 +19,8 @@ export interface WorkerDefinition {
   readonly count: number;
   readonly wallTimeSecs?: number | undefined;
   readonly stallSecs?: number | undefined;
+  /** How long a rework waits for this worker before another worker may take it. */
+  readonly reworkWaitSecs?: number | undefined;
   /** Another worker of the same set to run when this one's model fails. */
   readonly fallback?: string | undefined;
 }
@@ -38,6 +43,7 @@ export const WORKER_FIELDS: readonly FieldInfo[] = [
   { name: "count", type: "integer", default: 1, required: false },
   { name: "wallTimeSecs", type: "number", default: undefined, required: false },
   { name: "stallSecs", type: "number", default: undefined, required: false },
+  { name: "reworkWaitSecs", type: "number", default: DEFAULT_REWORK_WAIT_SECS, required: false },
   { name: "fallback", type: "string", default: undefined, required: false },
 ];
 
@@ -130,6 +136,10 @@ export function readWorker(name: string, value: unknown, at: string): WorkerDefi
     value.stallSecs === undefined
       ? undefined
       : positiveNumber(value.stallSecs, `${at}.stallSecs`);
+  const reworkWaitSecs =
+    value.reworkWaitSecs === undefined
+      ? DEFAULT_REWORK_WAIT_SECS
+      : positiveNumber(value.reworkWaitSecs, `${at}.reworkWaitSecs`);
   let fallback: string | undefined;
   if (value.fallback !== undefined) {
     if (typeof value.fallback !== "string" || value.fallback.length === 0) {
@@ -144,6 +154,7 @@ export function readWorker(name: string, value: unknown, at: string): WorkerDefi
     count,
     ...(wallTimeSecs === undefined ? {} : { wallTimeSecs }),
     ...(stallSecs === undefined ? {} : { stallSecs }),
+    reworkWaitSecs,
     ...(fallback === undefined ? {} : { fallback }),
   };
 }

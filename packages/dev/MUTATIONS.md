@@ -2017,3 +2017,10 @@ The blank lines and the T-0909-M6 row above are part of this file at the check b
 | T-0966-M4 | packages/dev/src/steps.ts | `warned` was dropped from `timedOutRun`, so a run that wrapped up after the warning was not a timeout | `a work step that runs out of time > a wrap-up that changes nothing is a timeout with the limit, never changed nothing` (`packages/dev/test/heavy/wrap-up.test.ts`) |
 | T-0966-M5 | packages/dev/src/announce.ts | `workTimedOut` was checked after `nothing`, so a timed-out attempt could still say `work did nothing` | `the reason a timed-out task waits > a timed-out attempt is a timeout even when its edge says nothing` (`packages/dev/test/heavy/wrap-up.test.ts`) |
 | T-0966-M9 | packages/dev/src/steps.ts | `outcomeData.reason === "stall"` was dropped from `timedOutRun`, so a stall waited as `work failed` | `a work step that runs out of time > a run the harness's own stall limit ended is a timeout with that limit too` (`packages/dev/test/heavy/wrap-up.test.ts`) |
+
+## T-0968 — a rework's bounded wait for its original worker
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0968-M2 | packages/dev/src/steps.ts | the waiting reason dropped how long the rework waits for its original worker | `dev/work with workers > a rework whose worker is busy shows the wait and the holding task until it is released` (`packages/dev/test/heavy/work.test.ts`) |
+| T-0968-M3 | packages/dev/src/steps.ts | the attempt did not record that the work changed hands because the original worker stayed busy past its wait | `dev/work with workers > a rework goes to another free worker after its rework wait (T-0968)` (`packages/dev/test/heavy/work.test.ts`) |

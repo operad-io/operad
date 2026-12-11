@@ -114,9 +114,11 @@ refused with the field path in front, such as `workers.claude.fallback: ...`.
 A worker that names neither `wallTimeSecs` nor `stallSecs` uses its harness's
 own limit. Every shipped harness has the same defaults: `3600` seconds of wall
 time and `600` seconds of stall time, so the same `dev.json` gives a `pi`,
-`claude`, `codex` or `radian` worker the same limits. `operad settings` and
-`operad doctor` show the wall time and stall time in effect for each worker, and
-say when a value is the default.
+`claude`, `codex` or `radian` worker the same limits. A worker's
+`reworkWaitSecs` is `300` seconds unless the file sets another value: that is
+how long a rework waits for that worker before another worker of the pool may
+take the work. `operad settings` and `operad doctor` show the wall time and
+stall time in effect for each worker, and say when a value is the default.
 
 A file that writes neither `worker` nor `workers` uses one worker whose `use` is
 the first harness enabled in the home's `config.json`, in the order `claude`,
@@ -150,6 +152,7 @@ enabled harness both are `pi/agent`.
 | `dev.workers.<name>.count` | integer | `1` | `1` or more | On the next scheduler pass; running tasks keep their place | Refused: `workers.<name>.count: must be an integer of 1 or more` |
 | `dev.workers.<name>.wallTimeSecs` | number | unset: the harness's own limit, `3600` seconds by default | above `0` | When the worker step starts | Refused: `workers.<name>.wallTimeSecs: must be a positive number of seconds` |
 | `dev.workers.<name>.stallSecs` | number | unset: the harness's own limit, `600` seconds by default | above `0` | When the worker step starts | Refused: `workers.<name>.stallSecs: must be a positive number of seconds` |
+| `dev.workers.<name>.reworkWaitSecs` | number | `300` | above `0` seconds | When a rework waits for this worker before another worker of the pool may take it | Refused: `workers.<name>.reworkWaitSecs: must be a positive number of seconds` |
 | `dev.workers.<name>.fallback` | string | unset | another worker of `workers`; not itself and not a worker with its own fallback | When a worker's model is unavailable | Refused: `workers.<name>.fallback: "<name>" cannot fall back to itself`, `... is not a worker in workers`, or `... already has a fallback` |
 | `dev.pools` | object | one pool named `default` holding every worker in the order written | pool name to a non-empty list of worker names | When the file is read; `dev` needs the pool named `default` | Refused: `pools: must be an object`, `pools: must define at least one pool`, `pools.<name>: must be a non-empty list of worker names`, or `pools: needs a pool named "default", the one the dev flow uses` |
 | `dev.pools.<name>` | array of strings, or an object | one `default` pool when `pools` is absent | worker names; each must exist in `workers`; or `{ "workers": [...], "concurrency": n }` | On the next scheduler pass | Refused: `pools.<name>[<i>]: "<worker>" is not a worker in workers`, `pools.<name>.workers[<i>]: ...`, `pools.<name>.concurrency: must be an integer of at least 1` or `pools.<name>.<key>: is not a pool setting` |
@@ -937,6 +940,7 @@ A worker has these fields; any other field is refused.
 | `count` | integer, 1 or more | `1` | How many runs of this worker may go at once for this flow. |
 | `wallTimeSecs` | number, above 0 | unset: the harness's own limit, `3600` seconds by default | The wall-time limit passed to the harness step. |
 | `stallSecs` | number, above 0 | unset: the harness's own limit, `600` seconds by default | The stall limit passed to the harness step. |
+| `reworkWaitSecs` | number, above 0 | `300` | How long a rework waits for this worker before another worker of the pool may take the work. |
 | `fallback` | string | unset | Another worker of `workers` to run once when this worker's model is unavailable. |
 
 Two workers may use the same harness with different arguments (`pi-flash` and
@@ -948,7 +952,8 @@ Each refusal names the path of the bad value, for example
 - `workers` or `pools` is not an object, `workers` is empty, `pools` is empty.
 - A worker is not an object, has a field not in the table, a `use` that is not
   `<plugin>/<step>`, `args` that is not a list of strings, a `count` that is not
-  an integer of 1 or more, or a `wallTimeSecs` or `stallSecs` that is not above 0.
+  an integer of 1 or more, or a `wallTimeSecs`, `stallSecs` or `reworkWaitSecs`
+  that is not above 0.
 - A pool is not a non-empty list, or names a worker that `workers` does not have
   (`pools.default[1]`).
 - A `fallback` names an unknown worker, the worker itself, a worker that has a
@@ -966,10 +971,13 @@ such as the one that did the first attempt), plus anything the harness step take
 1. It picks the first worker in order whose own count under `prefix` has room
    and whose harness has room under `settings.harnesses`. With `worker` set only
    that worker may run; a name not in `workers` ends the step `failed` with
-   `data.reason` `unknown_worker`.
+   `data.reason` `unknown_worker`. With `reworkWaitSecs` set too, the wait for
+   that worker is bounded: after those seconds the whole pool may take the work.
 2. When none has room it waits, without an error, until a run ends. It sends
    the event `pool.waiting` once for each reason: `data.full` is `flow` when the
-   flow's counts are full and `home` when a harness's home cap is full. A
+   flow's counts are full and `home` when a harness's home cap is full. While the
+   bounded wait for `worker` runs, `data.waitFor` names it and `data.waitForSecs`
+   says how long the wait is; after that the event names the pool's workers. A
    stopped step leaves the line and ends `interrupted`.
 3. It runs the worker's `use` with the params, the worker's `args`,
    `wallTimeSecs` and `stallSecs`, and returns the result unchanged, adding to
@@ -1066,10 +1074,14 @@ ran (after a fallback, the fallback worker, with `fallbackFrom` naming the one
 that failed), and the work result says `work: claude` or
 `work: pi (fallback from claude)`. After a rework or a reject, the next work
 attempt asks for the worker of the attempt before, so it resumes that worker's
-session when the harness can. If that worker is busy the work waits for it;
-another worker does not take it. If the worker is no longer in the stage's
-pool the pool picks any worker with room and the result says
-`work: pi; claude is no longer in the pool`.
+session when the harness can. When that worker is busy, the work waits for it
+for its `reworkWaitSecs` (`300` seconds by default), and the row and step log
+say how long: `waiting for worker pi for 300 seconds: held by T-0205`. If it
+frees in time the work continues its session. When the wait is over, any free
+worker in the stage's pool may take it, and the result says that worker did not
+free in time: `work: claude; pi did not free in time`. If the worker is no
+longer in the stage's pool the pool picks any worker with room at once and the
+result says `work: pi; claude is no longer in the pool`.
 
 ### One integration at a time
 

@@ -22,6 +22,7 @@ import {
 } from "node:path";
 import {
   DEFAULT_POOL,
+  DEFAULT_REWORK_WAIT_SECS,
   harnessOf,
   parseWorkers,
   WorkerDefinitionError,
@@ -164,6 +165,7 @@ function legacyWorkers(worker: WorkerSettings, concurrency: number): ParsedWorke
         use: worker.use,
         args: worker.args,
         count: concurrency,
+        reworkWaitSecs: DEFAULT_REWORK_WAIT_SECS,
         ...(worker.wallTimeSecs === undefined ? {} : { wallTimeSecs: worker.wallTimeSecs }),
         ...(worker.stallSecs === undefined ? {} : { stallSecs: worker.stallSecs }),
       },

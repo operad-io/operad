@@ -55,3 +55,9 @@ the row fields.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0539-M1 | packages/pool/src/index.ts | `pool/agent` did not declare the result `waiting`, so the engine refused the worker's question | `a worker's question > a waiting harness result passes through with its question and gives the place back` (packages/pool/test/agent.test.ts); `dev/work with workers > a worker's question is pending on the task, and the answer resumes the same worker and finishes the work` (packages/dev/test/heavy/work.test.ts) |
+
+## T-0968 — a rework waits a bounded time for its original worker
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0968-M1 | packages/pool/src/index.ts | after the bounded wait the step kept waiting for the asked worker instead of considering the whole pool | `picking > a rework goes to another free worker after the wait, and the pool is named` (`packages/pool/test/agent.test.ts`) |

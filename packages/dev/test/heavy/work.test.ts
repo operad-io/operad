@@ -1,7 +1,7 @@
-import { createPoolPlugin } from "@operad-io/pool";
+import { createPoolPlugin, type PoolClock } from "@operad-io/pool";
 import { FilePlaces } from "@operad-io/pool";
 import { match, withDefaultAccess, type AccessProfile } from "@operad-io/access-match";
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { createChatPlugin } from "@operad-io/chat";
 import {
   appendFileSync,
@@ -24,7 +24,7 @@ import {
   type Fact,
   type PluginStepResult,
 } from "@operad-io/engine";
-import { answerRun } from "@operad-io/engine/testing";
+import { answerRun, manualClock } from "@operad-io/engine/testing";
 import {
   addPlan,
   addRepository,
@@ -37,6 +37,7 @@ import {
   taskViews,
 } from "../../src/index.ts";
 import { readDevSettings } from "../../src/settings.ts";
+import { stepTestHooks } from "../../src/steps.ts";
 import { ANSWER_FACT } from "../../src/content-facts.ts";
 import { expectContentFacts } from "../content-facts-check.ts";
 import {
@@ -57,6 +58,11 @@ import {
 import { tempRootSync } from "@operad-io/engine/testing";
 
 afterAll(cleanupTempRoots);
+afterEach(() => {
+  stepTestHooks.workClock = undefined;
+  stepTestHooks.workerStartClock = undefined;
+  stepTestHooks.afterWorkerWait = undefined;
+});
 guardLockHandles();
 
 const FAKE_COST_MICROS = 2_500_000;
@@ -363,6 +369,8 @@ interface FixtureOptions {
   readonly plugins?: readonly unknown[];
   /** Files on main before the task's worktree is made. */
   readonly base?: Readonly<Record<string, string>>;
+  /** The clock a bounded wait and the work step's timers read. */
+  readonly clock?: PoolClock;
 }
 
 async function fixture(
@@ -431,7 +439,7 @@ async function fixture(
   });
   const plugins = [
     createChatPlugin(), createDevPlugin(),
-    createPoolPlugin(),
+    createPoolPlugin(options.clock === undefined ? {} : { clock: options.clock }),
     fakeHarness(record),
     ...(options.plugins ?? []),
   ];
@@ -1497,14 +1505,103 @@ describe("dev/work with workers", () => {
     if (object === undefined) throw new Error("task disappeared");
     const row = taskViews.row(object);
     expect(row.mark).toBe("retry_wait");
-    expect(row.note).toContain("waiting for worker second: held by T-0205");
+    expect(row.note).toContain("waiting for worker second for 300 seconds: held by T-0205");
     const logPath = join(state.store.root, "logs", "dev", "runs", "run-2", "work.log");
-    expect(readFileSync(logPath, "utf8")).toContain("waiting for worker second: held by T-0205");
+    expect(readFileSync(logPath, "utf8")).toContain(
+      "waiting for worker second for 300 seconds: held by T-0205",
+    );
     await held.release();
     expect((await work).data).toMatchObject({ worker: "second" });
     expect(readFileSync(logPath, "utf8")).toContain("worker second is free; the work starts");
     const after = await taskDataOf(state);
     expect(after.attempt?.workerWait ?? null).toBeNull();
+  });
+
+  test("a rework goes back to its worker when it frees within the rework wait (T-0968)", async () => {
+    const clock = manualClock();
+    stepTestHooks.workClock = clock;
+    stepTestHooks.workerStartClock = clock;
+    const state = await fixture("nothing", {
+      workers: { second: fake("nothing") },
+      clock,
+    });
+    await runWork(state, "run-1");
+    rewrite(state, { workers: { first: fake("nothing"), second: fake("nothing") } });
+    await visit(state, "rework-run");
+    const places = new FilePlaces(join(state.root, "pool"));
+    const held = await places.claim([
+      {
+        own: "count:repository/second",
+        ownLimit: 1,
+        home: "harness:fake-harness",
+        homeLimit: undefined,
+        holder: "T-0205",
+      },
+    ]);
+    if (held.kind !== "taken") throw new Error("the place was not free");
+    let sawWait: (line: string) => void = () => undefined;
+    const waiting = new Promise<string>((resolve) => {
+      sawWait = resolve;
+    });
+    stepTestHooks.afterWorkerWait = (text) => {
+      if (text?.startsWith("waiting for worker second")) sawWait(text);
+    };
+    const work = runWork(state, "run-2");
+    expect(await waiting).toBe("waiting for worker second for 300 seconds: held by T-0205");
+    await held.release();
+    expect((await work).data).toMatchObject({ worker: "second", work: "work: second" });
+    const after = await taskDataOf(state);
+    expect(after.attempt?.workerWaitExpired ?? null).toBeNull();
+    expect(clock.pending).toBe(0);
+  });
+
+  test("a rework goes to another free worker after its rework wait (T-0968)", async () => {
+    const clock = manualClock();
+    stepTestHooks.workClock = clock;
+    stepTestHooks.workerStartClock = clock;
+    const state = await fixture("nothing", {
+      workers: { second: fake("nothing") },
+      clock,
+    });
+    await runWork(state, "run-1");
+    rewrite(state, { workers: { first: fake("nothing"), second: fake("nothing") } });
+    await visit(state, "rework-run");
+    const places = new FilePlaces(join(state.root, "pool"));
+    const held = await places.claim([
+      {
+        own: "count:repository/second",
+        ownLimit: 1,
+        home: "harness:fake-harness",
+        homeLimit: undefined,
+        holder: "T-0205",
+      },
+    ]);
+    if (held.kind !== "taken") throw new Error("the place was not free");
+    let sawWait: (line: string) => void = () => undefined;
+    const waiting = new Promise<string>((resolve) => {
+      sawWait = resolve;
+    });
+    stepTestHooks.afterWorkerWait = (text) => {
+      if (text?.startsWith("waiting for worker second")) sawWait(text);
+    };
+    const work = runWork(state, "run-2");
+    expect(await waiting).toBe("waiting for worker second for 300 seconds: held by T-0205");
+    clock.advance(299_999);
+    expect((await taskDataOf(state)).attempt?.workerWait).toContain("for 300 seconds");
+    clock.advance(1);
+    const result = await work;
+    expect(result.data).toMatchObject({
+      worker: "first",
+      work: "work: first; second did not free in time",
+    });
+    const after = await taskDataOf(state);
+    expect(after.attempt?.workerWaitExpired).toBe("second");
+    expect(after.attempt?.workerChanged ?? null).toBeNull();
+    expect(
+      (JSON.parse(readFileSync(state.record, "utf8")) as { readonly resumeSession: string | null })
+        .resumeSession,
+    ).toBeNull();
+    await held.release();
   });
 
   test("a worker shared by two pools has one count, whichever pool asks (T-0379)", async () => {

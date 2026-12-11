@@ -24,8 +24,8 @@ describe("parseWorkers", () => {
   test("fills defaults and makes one default pool of every worker in written order", () => {
     const parsed = parseWorkers({ pi, claude }, undefined);
     expect(parsed.workers).toEqual([
-      { name: "pi", use: "pi/agent", args: [], count: 1 },
-      { name: "claude", use: "claude/agent", args: [], count: 1 },
+      { name: "pi", use: "pi/agent", args: [], count: 1, reworkWaitSecs: 300 },
+      { name: "claude", use: "claude/agent", args: [], count: 1, reworkWaitSecs: 300 },
     ]);
     expect(parsed.pools).toEqual({ [DEFAULT_POOL]: ["pi", "claude"] });
   });
@@ -33,7 +33,7 @@ describe("parseWorkers", () => {
   test("keeps every field and the pools as written", () => {
     const parsed = parseWorkers(
       {
-        claude: { ...claude, args: ["--model", "sonnet"], count: 2, wallTimeSecs: 60, stallSecs: 5, fallback: "pi" },
+        claude: { ...claude, args: ["--model", "sonnet"], count: 2, wallTimeSecs: 60, stallSecs: 5, reworkWaitSecs: 90, fallback: "pi" },
         pi,
       },
       { design: ["pi"], default: ["claude", "pi"] },
@@ -45,6 +45,7 @@ describe("parseWorkers", () => {
       count: 2,
       wallTimeSecs: 60,
       stallSecs: 5,
+      reworkWaitSecs: 90,
       fallback: "pi",
     });
     expect(parsed.pools).toEqual({ design: ["pi"], default: ["claude", "pi"] });
@@ -73,6 +74,8 @@ describe("parseWorkers", () => {
     ["count string", { claude: { ...claude, count: "2" } }, undefined, "workers.claude.count", "integer of 1 or more"],
     ["wallTimeSecs 0", { claude: { ...claude, wallTimeSecs: 0 } }, undefined, "workers.claude.wallTimeSecs", "positive number"],
     ["stallSecs negative", { claude: { ...claude, stallSecs: -1 } }, undefined, "workers.claude.stallSecs", "positive number"],
+    ["reworkWaitSecs 0", { claude: { ...claude, reworkWaitSecs: 0 } }, undefined, "workers.claude.reworkWaitSecs", "positive number"],
+    ["reworkWaitSecs string", { claude: { ...claude, reworkWaitSecs: "5" } }, undefined, "workers.claude.reworkWaitSecs", "positive number"],
     ["fallback not a string", { claude: { ...claude, fallback: 3 } }, undefined, "workers.claude.fallback", "worker name"],
     ["fallback unknown", { claude: { ...claude, fallback: "nope" } }, undefined, "workers.claude.fallback", '"nope" is not a worker'],
     ["fallback itself", { claude: { ...claude, fallback: "claude" } }, undefined, "workers.claude.fallback", "itself"],
