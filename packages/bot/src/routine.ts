@@ -242,14 +242,14 @@ async function runsSection(
   const runs = pageRuns(object).filter((run) => run.status !== "running");
   if (runs.length === 0) return { markdown: "_No runs yet._" };
   // An old `run-<id>` link falls back to this section, with the run's id as its cursor.
-  const numeric = cursor === undefined ? 0 : Number(cursor);
-  const wanted = cursor !== undefined && !Number.isInteger(numeric) && cursor.startsWith("run-") ? cursor.slice("run-".length) : cursor;
-  const index =
-    cursor === undefined
-      ? 0
-      : Number.isInteger(numeric)
-        ? numeric
-        : runs.findIndex((item) => item.id === wanted);
+  const indexOf = (at: string | undefined): number => {
+    if (at === undefined) return 0;
+    const number = Number(at);
+    if (Number.isInteger(number)) return number;
+    const runId = at.startsWith("run-") ? at.slice("run-".length) : at;
+    return runs.findIndex((item) => item.id === runId);
+  };
+  const index = indexOf(cursor);
   const run = Number.isInteger(index) ? runs[index] : undefined;
   if (run === undefined) return { markdown: "_That page of the runs does not exist._" };
   const content = withRunHeading(run, await runContent(ctx, run, { ...options, cursor: undefined }));
