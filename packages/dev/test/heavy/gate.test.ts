@@ -1441,12 +1441,32 @@ describe("dev/review", () => {
     });
     writeFileSync(join(state.worktree, "big.min.js"), "x".repeat(3_000_000));
     writeFileSync(join(state.worktree, "app.js"), "y".repeat(300_000));
+    writeFileSync(
+      join(state.worktree, "min_heap.py"),
+      "def take_min(heap):\n    return heap[0]\n",
+    );
+    writeFileSync(
+      join(state.worktree, "min-max.ts"),
+      "export const minMax = (values: number[]): [number, number] => [Math.min(...values), Math.max(...values)];\n",
+    );
+    writeFileSync(
+      join(state.worktree, "min.go"),
+      "package main\n\nfunc min(a, b int) int { return a }\n",
+    );
     const lines: string[] = [];
     for (let index = 1; index <= 200; index += 1) {
       lines.push(`const value${index} = ${index};`);
     }
     writeFileSync(join(state.worktree, "many.js"), `${lines.join("\n")}\n`);
-    gitOrThrow(state.worktree, ["add", "big.min.js", "app.js", "many.js"]);
+    gitOrThrow(state.worktree, [
+      "add",
+      "big.min.js",
+      "app.js",
+      "min_heap.py",
+      "min-max.ts",
+      "min.go",
+      "many.js",
+    ]);
     gitOrThrow(state.worktree, [
       "-c",
       "user.name=test",
@@ -1465,6 +1485,12 @@ describe("dev/review", () => {
     expect(prompt).toContain("- big.min.js (3000000 bytes");
     expect(prompt).toContain("- app.js (300000 bytes");
     expect(prompt).toContain("— minified");
+    expect(prompt).toContain("+def take_min(heap):");
+    expect(prompt).toContain("+export const minMax =");
+    expect(prompt).toContain("+func min(a, b int) int");
+    expect(prompt).not.toContain("- min_heap.py ");
+    expect(prompt).not.toContain("- min-max.ts ");
+    expect(prompt).not.toContain("- min.go ");
     expect(prompt).not.toContain("xxxxxxxxxx");
     expect(prompt).not.toContain("yyyyyyyyyy");
     expect(prompt.length).toBeLessThan(100_000);

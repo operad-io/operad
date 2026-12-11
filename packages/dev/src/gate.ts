@@ -665,19 +665,20 @@ interface PreparedDiff {
 /**
  * True when a JavaScript or CSS diff looks like a minified bundle: at least
  * 100 KB with each added and removed line averaging at least 1 KB. The large
- * thresholds keep a normal source file out of this rule; a name with a `min`
- * or `minified` part, or a `bundle.js`/`bundle.css`, is minified whatever its
- * content.
+ * thresholds keep a normal source file out of this rule. Only a script or
+ * stylesheet name can mark a file minified by its name, so `min-max.ts`,
+ * `min_heap.py` and `min.go` stay ordinary code.
  */
 function isMinified(diff: FileDiff): boolean {
   const name = diff.path.slice(diff.path.lastIndexOf("/") + 1);
+  const web = /\.(?:js|mjs|cjs|jsx|css)$/i.test(name);
+  if (!web) return false;
   if (
-    /(?:^|[._-])(?:min|minified)(?:[._-]|$)/i.test(name) ||
+    /(?:^|[._-])(?:min|minified)\.(?:js|mjs|cjs|jsx|css)(?:\.map)?$/i.test(name) ||
     /(?:^|[._-])bundle\.(?:js|mjs|cjs|css)$/i.test(name)
   ) {
     return true;
   }
-  if (!/\.(?:js|mjs|cjs|jsx|css)$/i.test(name)) return false;
   const lines = diff.added + diff.removed;
   return lines > 0 && diff.bytes >= 100_000 && diff.bytes / lines >= 1_000;
 }

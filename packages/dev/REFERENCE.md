@@ -658,10 +658,12 @@ recorded.
 Before building the review prompt, the step leaves out files git treats as
 binary, files marked `linguist-vendored`, `linguist-generated`, `-diff` or
 `binary` in `.gitattributes`, minified bundles, and every file whose own diff is
-over `maxFileDiffBytes`. A file is minified when its name has a `min` or
-`minified` part (`mermaid.min.js`, `app-min.css`), when it is a
+over `maxFileDiffBytes`. A file is minified when a JavaScript or CSS name has a
+`min` or `minified` part (`mermaid.min.js`, `app-min.css`), when it is a
 `*.bundle.js`/`*.bundle.css`, or when a JavaScript or CSS diff of at least
-100 KB averages at least 1 KB per added and removed line. Each left-out file is
+100 KB averages at least 1 KB per added and removed line. A `min` part in another
+language (`min_heap.py`, `min-max.ts`, `min.go`) is ordinary source and stays in
+the diff. Each left-out file is
 listed with its size in bytes, its added/removed line counts and the reason.
 Files left out for being binary, vendored, generated, not diffable or minified
 do not count toward `maxDiffBytes`; a file left out only because its own diff is
