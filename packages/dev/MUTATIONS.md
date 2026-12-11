@@ -2045,3 +2045,9 @@ The blank lines and the T-0909-M6 row above are part of this file at the check b
 | T-0971-M2 | packages/dev/src/gate.ts | the left-out line dropped the file size, so the reviewer was not told how large a skipped file is | `dev/review > a large minified bundle is left out and the code is reviewed` |
 | T-0971-M3 | packages/dev/src/gate.ts | the over-limit message named neither the largest files nor the `.gitattributes` marks | `dev/review > renames and deletions > kept edits over the limit still fail with the size and the hint` |
 | T-0971-M4 | packages/dev/src/gate.ts | the minified name rule matched a `min` part in any language, so `min_heap.py`, `min-max.ts` and `min.go` were left out of the review | `dev/review > a large minified bundle is left out and the code is reviewed` |
+
+## T-0974 — a started task refuses edit and update
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0974-M3 | packages/dev/src/service.ts | `requireEditable` accepted a started task, so edit and update changed it | `operad mcp > task update changes a not-yet-started task, and edit and update refuse one that started` (`packages/mcp/test/heavy/server.test.ts`) |

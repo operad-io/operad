@@ -917,3 +917,9 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0972-M4 | packages/cli/src/doctor.ts | doctor dropped the action-list warnings | `operad doctor > a real home warns about an allow-list entry no loaded plugin defines` (`packages/cli/test/doctor.test.ts`) |
+
+## T-0974 — a plugin's commands are findable
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0974-M1 | packages/cli/src/main.ts | the plugin and command help check returned before printing anything | `a plugin's help > a bare plugin and --help list every subcommand on its own line` |

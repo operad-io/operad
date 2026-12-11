@@ -1305,6 +1305,43 @@ describe("operad mcp", () => {
     }
   });
 
+  test("task update changes a not-yet-started task, and edit and update refuse one that started", async () => {
+    const { home, repository } = await makeDevHome();
+    const child = openSession(home, repository);
+    try {
+      await child.request(1, "initialize", { protocolVersion: PROTOCOL_VERSION });
+      const call = (id: number, verb: string, args: string[], input?: string) =>
+        child.request(id, "tools/call", {
+          name: "command",
+          arguments: { plugin: "dev", verb, args, ...(input === undefined ? {} : { input }) },
+        });
+      await call(2, "repo", ["add", "."]);
+      await call(3, "plan", ["add", "--slug", "alpha", "--title", "Alpha"], "Do it.\n");
+      await call(4, "task", ["add", "--plan", "P-0001-alpha", "--slug", "first", "--title", "First"], "Old brief\n");
+      await call(5, "task", ["add", "--plan", "P-0001-alpha", "--slug", "second", "--title", "Second", "--after", "T-0001-first"], "Second brief\n");
+      expect(taskData(home, "T-0002-second").after).toEqual([taskKey("T-0001-first")]);
+      const updated = await call(6, "task", ["update", "T-0002-second", "--title", "Second changed", "--after", ""]);
+      expect(resultOf(updated).isError).toBeUndefined();
+      expect(taskData(home, "T-0002-second").title).toBe("Second changed");
+      expect(taskData(home, "T-0002-second").after).toEqual([]);
+
+      patchTask(home, "T-0001-first", { phase: "running" });
+      for (const [id, args] of [
+        [7, ["edit", "T-0001-first"]],
+        [8, ["update", "T-0001-first", "--title", "Other"]],
+      ] as const) {
+        const refused = await call(id, "task", [...args], args[0] === "edit" ? "New brief\n" : undefined);
+        expect(resultOf(refused).isError).toBe(true);
+        expect(textOf(refused)).toContain("only proposed or ready tasks can change");
+      }
+      expect(taskData(home, "T-0001-first").title).toBe("First");
+      expect(String(taskData(home, "T-0001-first").brief)).toContain("Old brief");
+    } finally {
+      const closed = await child.close();
+      expect(closed.code).toBe(0);
+    }
+  });
+
   test("show of a task lists the tasks after it", async () => {
     const { home, repository } = await makeDevHome();
     const child = openSession(home, repository);

@@ -150,3 +150,79 @@ describe("a command line mistake", () => {
     }
   });
 });
+
+describe("a plugin's help", () => {
+  const devPath = fileURLToPath(new URL("../../dev/src/index.ts", import.meta.url));
+  const chatPath = fileURLToPath(new URL("../../chat/src/index.ts", import.meta.url));
+
+  async function devHome(): Promise<string> {
+    return (await makeHome({ plugins: [chatPath, devPath] })).home;
+  }
+
+  test("a bare plugin and --help list every subcommand on its own line", async () => {
+    const home = await devHome();
+    for (const argv of [["dev"], ["dev", "--help"]]) {
+      const output = capture();
+      expect(await main(argv, { home, io: output.io })).toBe(0);
+      const printed = lines(output.text()).map((line) => line.trim());
+      for (const wanted of [
+        "dev repo add <path>",
+        "dev plan add --slug",
+        "dev task add --plan",
+        "dev task edit <id>",
+        "dev task update <id>",
+        "dev reruns",
+        "dev start <task>",
+      ]) {
+        expect(printed.some((line) => line.startsWith(wanted))).toBe(true);
+      }
+      expect(output.errors()).toBe("");
+    }
+  });
+
+  test("a bare command and its --help list that command's subcommands", async () => {
+    const home = await devHome();
+    for (const argv of [["dev", "task"], ["dev", "task", "--help"]]) {
+      const output = capture();
+      expect(await main(argv, { home, io: output.io })).toBe(0);
+      const printed = lines(output.text()).map((line) => line.trim());
+      for (const wanted of ["dev task add", "dev task edit", "dev task update"]) {
+        expect(printed.some((line) => line.startsWith(wanted))).toBe(true);
+      }
+      expect(printed.some((line) => line.includes("|"))).toBe(false);
+      expect(output.errors()).toBe("");
+    }
+  });
+
+  test("a command with no subcommands still needs its argument, and --help shows its usage", async () => {
+    const home = await devHome();
+    const missing = capture();
+    expect(await main(["dev", "start"], { home, io: missing.io })).toBe(1);
+    expect(missing.errors()).toContain("start needs a task id");
+
+    const help = capture();
+    expect(await main(["dev", "start", "--help"], { home, io: help.io })).toBe(0);
+    expect(help.text()).toContain("usage: operad dev start <task> [--repo <name>]");
+  });
+
+  test("the short form answers too", async () => {
+    const home = await devHome();
+    const output = capture();
+    expect(await main(["task", "--help"], { home, io: output.io })).toBe(0);
+    expect(output.text()).toContain("task edit <id>");
+    expect(output.errors()).toBe("");
+  });
+
+  test("a pipe inside parentheses stays on its subcommand's line", async () => {
+    const cronPath = fileURLToPath(new URL("../../source-cron/src/index.ts", import.meta.url));
+    const { home } = await makeHome({ plugins: [cronPath] });
+    const output = capture();
+    expect(await main(["cron", "routines"], { home, io: output.io })).toBe(0);
+    const printed = lines(output.text()).map((line) => line.trim());
+    expect(printed).toContain(
+      "cron routines add (--flow <flow> [--params <json>] | --command <line> [--cwd <dir>]) --schedule <expression> [--object <id>] [--mode <mode>]",
+    );
+    expect(printed.some((line) => line.startsWith("cron routines --command"))).toBe(false);
+    expect(output.errors()).toBe("");
+  });
+});

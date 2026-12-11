@@ -345,3 +345,9 @@ All fail in `packages/mcp/test/web-proxy.test.ts`.
 | T-0972-M1 | packages/mcp/src/policy.ts | `namesAction` treated every entry as defined, so an entry no plugin defines raised no warning | `the MCP allow lists and the loaded plugins > start warns about an entry no plugin defines and promises only the actions that exist` (`packages/mcp/test/action-config.test.ts`) |
 | T-0972-M2 | packages/mcp/src/server.ts | `instructionsFor` treated an action that is not loaded as runnable, so the instructions promised `demo:ghost` | `the MCP allow lists and the loaded plugins > start warns about an entry no plugin defines and promises only the actions that exist` (`packages/mcp/test/action-config.test.ts`) |
 | T-0972-M3 | packages/mcp/src/policy.ts | the did-not-load branch was removed, so a failed plugin's entry was called unknown | `the MCP allow lists and the loaded plugins > a plugin that did not load is named instead of its actions being called unknown` (`packages/mcp/test/action-config.test.ts`) |
+
+## T-0974 — a verb's help lists its subcommands
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0974-M2 | packages/mcp/src/tools.ts | a verb's usage was kept on one line instead of one line per subcommand | `the command tool and a verb it does not know > a verb's help lists each subcommand on its own line` |

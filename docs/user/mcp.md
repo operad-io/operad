@@ -568,6 +568,10 @@ action of its name, such as `dev:repo`, grants every closed use of it (`repo add
 and `repo remove`). When an action of the same name asks to confirm,
 `mcp.confirmActions` must name the same grant too.
 
+A lead may run `dev:task edit` to replace a proposed or ready task's brief and
+`dev:task update` to change its title, dependencies, area or flow. Both refuse a
+task that has already started, as the command line does.
+
 A plugin of your own opens its calls with the command's `agentMayRun` field;
 without it, agents run none of them and a lead needs the grant. The command line
 asks no grant. None of this covers an agent's own shell: a shell command,
