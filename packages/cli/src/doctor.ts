@@ -49,12 +49,21 @@ export interface DoctorSetupItem {
   readonly prompt: string;
 }
 
+/** An allow-list entry no loaded plugin defines. */
+export interface DoctorActionWarning {
+  readonly key: string;
+  readonly entry: string;
+  readonly message: string;
+}
+
 export interface DoctorEnv {
   /** Whether the home directory exists. */
   homeExists(): boolean;
   /** Whether `config.json` exists; throws with the reason when it is invalid. */
   config(): Promise<{ readonly present: boolean }>;
   plugins(): Promise<readonly DoctorPlugin[]>;
+  /** The `mcp.actions` and `mcp.confirmActions` entries no loaded plugin defines. */
+  actionWarnings?(): Promise<readonly DoctorActionWarning[]>;
   agents(): Promise<readonly DoctorAgent[]>;
   /** `silent`: addresses this machine has where a serve that answers elsewhere does not. */
   serve(): Promise<{ readonly answering: boolean; readonly silent?: readonly string[] }>;
@@ -181,6 +190,11 @@ export async function runDoctor(env: DoctorEnv): Promise<DoctorReport> {
                 `operad plugin disable ${plugin.name}`,
               ),
         );
+      }
+      if (env.actionWarnings !== undefined) {
+        for (const warning of await env.actionWarnings()) {
+          checks.push(good(`${warning.key}:${warning.entry}`, warning.message));
+        }
       }
       const agents = await env.agents();
       for (const agent of agents) {

@@ -337,3 +337,11 @@ All fail in `packages/mcp/test/web-proxy.test.ts`.
 | T-0965-M3 | packages/mcp/src/channel.ts | the repo list was checked even when a plugin could not list its repositories | `the channel's sources > a repo list starts when a plugin cannot list its repositories` (`packages/mcp/test/channel.test.ts`) |
 | T-0965-M4 | packages/mcp/src/channel.ts | a config repo refusal named the `--repos` flag instead of the config key | `the channel's sources > an unknown repo is refused with its name` (`packages/mcp/test/channel.test.ts`), `operad mcp --claude-channel > an unknown repo in the config names the config key` (`packages/mcp/test/heavy/server.test.ts`) |
 | T-0965-M5 | packages/mcp/src/channel.ts | a plugin that could not list its repositories had its scopes skipped by the filter, so objects of other repositories sent | `the channel's sources > a repo list starts when a plugin cannot list its repositories` (`packages/mcp/test/channel.test.ts`) |
+
+## T-0972 — the MCP allow lists and the loaded plugins
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0972-M1 | packages/mcp/src/policy.ts | `namesAction` treated every entry as defined, so an entry no plugin defines raised no warning | `the MCP allow lists and the loaded plugins > start warns about an entry no plugin defines and promises only the actions that exist` (`packages/mcp/test/action-config.test.ts`) |
+| T-0972-M2 | packages/mcp/src/server.ts | `instructionsFor` treated an action that is not loaded as runnable, so the instructions promised `demo:ghost` | `the MCP allow lists and the loaded plugins > start warns about an entry no plugin defines and promises only the actions that exist` (`packages/mcp/test/action-config.test.ts`) |
+| T-0972-M3 | packages/mcp/src/policy.ts | the did-not-load branch was removed, so a failed plugin's entry was called unknown | `the MCP allow lists and the loaded plugins > a plugin that did not load is named instead of its actions being called unknown` (`packages/mcp/test/action-config.test.ts`) |

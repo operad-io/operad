@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { acquireLock, serveLockPath } from "@operad-io/engine";
 import { formatDoctor, runDoctor, type DoctorEnv } from "../src/doctor.ts";
 import { main, sshProbeOptions, startSshProbe, type CliIo } from "../src/main.ts";
@@ -301,6 +302,35 @@ describe("operad doctor", () => {
     expect(formatDoctor(report)).toContain(
       "problem  plugin dev did not load: cannot import -> operad plugin disable dev",
     );
+  });
+
+  test("a real home warns about an allow-list entry no loaded plugin defines", async () => {
+    const home = await tempRoot("doctor-actions-");
+    const plugin = fileURLToPath(
+      new URL("../../engine/test/fixtures/plugins/presentation.ts", import.meta.url),
+    );
+    writeFileSync(
+      join(home, "config.json"),
+      JSON.stringify({
+        plugins: { demo: { module: plugin } },
+        mcp: { actions: ["demo:approve", "demo:ghost"], confirmActions: ["demo:ghost"] },
+      }),
+    );
+    const out = capture();
+    await main(["doctor", "--json"], { io: out.io, home });
+    const json = JSON.parse(out.text()) as {
+      checks: { id: string; ok: boolean; message: string }[];
+    };
+    expect(json.checks).toContainEqual({
+      id: "mcp.actions:demo:ghost",
+      ok: true,
+      message: 'mcp.actions: "demo:ghost" is not defined by a loaded plugin',
+    });
+    expect(json.checks).toContainEqual({
+      id: "mcp.confirmActions:demo:ghost",
+      ok: true,
+      message: 'mcp.confirmActions: "demo:ghost" is not defined by a loaded plugin',
+    });
   });
 
   test("a test host that does not answer is a problem; one that does is a line", async () => {

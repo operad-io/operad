@@ -140,7 +140,12 @@ import {
   serveRequestAction,
   stopAllKeptWorkers,
 } from "@operad-io/engine/platform";
-import { ChannelRepoError, ChannelTypeError, runMcpServer } from "@operad-io/mcp";
+import {
+  actionConfigWarnings,
+  ChannelRepoError,
+  ChannelTypeError,
+  runMcpServer,
+} from "@operad-io/mcp";
 import {
   guardBackgroundBusy,
   recordServeFailure,
@@ -1109,6 +1114,10 @@ function systemDoctorEnv(home: string, io: CliIo): DoctorEnv & { close(): Promis
             problem: refusal?.message ?? logged ?? "it was not loaded",
           };
         });
+    },
+    actionWarnings: async () => {
+      const { config, registry, problems } = await context();
+      return actionConfigWarnings({ config, registry, problems });
     },
     agents: async () => {
       const { registry } = await context();

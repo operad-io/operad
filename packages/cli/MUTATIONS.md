@@ -911,3 +911,9 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0969-M1 | packages/cli/src/worker-times.ts | the effective worker rows did not name the worker's `count` | `dev settings through operad settings > lists the home's and the repository's settings with descriptions` (`packages/dev/test/heavy/settings-api.test.ts`) |
+
+## T-0972 — warnings for action entries no loaded plugin defines
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0972-M4 | packages/cli/src/doctor.ts | doctor dropped the action-list warnings | `operad doctor > a real home warns about an allow-list entry no loaded plugin defines` (`packages/cli/test/doctor.test.ts`) |

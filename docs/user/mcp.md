@@ -257,14 +257,18 @@ claude --dangerously-load-development-channels server:operad
 The server may run only the actions `mcp.actions` names, and the same list
 grants [`command`](#command) calls; every other action is
 the owner's, and `show` lists it under `ownerActions` instead. An action that
-carries `confirm: true` also needs `mcp.confirmActions` to name it. The
+carries `confirm: true` also needs `mcp.confirmActions` to name it. An entry in
+either list that no loaded plugin defines is a warning at `operad mcp` start
+that names the key and the entry; when the plugin itself did not load, the
+warning names that plugin instead. The `initialize` instructions list only the
+actions that exist and may run, never a configured entry that names none. The
 settings are in `config.json` and are read when `operad mcp` starts:
 
 | Key | Type | Default | Allowed values | When it takes effect |
 |---|---|---|---|---|
 | `mcp` | object | see the keys below | `channel`, `actions`, `confirmActions` | When `operad mcp` starts. |
-| `mcp.actions` | array of strings | `[]` (`operad init` writes `["chat:close"]` into a new file) | `plugin:action` names, and `plugin:verb` names for `command` | When `operad mcp` starts: the actions the lead may run, and the verbs whose changing calls it may make. Any other is refused with a message naming it and saying the owner runs it. |
-| `mcp.confirmActions` | array of strings | `[]` (`operad init` writes `["chat:close"]` into a new file) | `plugin:action` names | When `operad mcp` starts: the allowed actions that also carry `confirm: true`. An action that is only in `actions` and asks to confirm is refused; one only in this list is refused too. |
+| `mcp.actions` | array of strings | `[]` (`operad init` writes `["chat:close"]` into a new file) | `plugin:action` names, and `plugin:verb` names for `command` | When `operad mcp` starts: the actions the lead may run, and the verbs whose changing calls it may make. Any other is refused with a message naming it and saying the owner runs it. An entry no loaded plugin defines is a warning at start. |
+| `mcp.confirmActions` | array of strings | `[]` (`operad init` writes `["chat:close"]` into a new file) | `plugin:action` names | When `operad mcp` starts: the allowed actions that also carry `confirm: true`. An action that is only in `actions` and asks to confirm is refused; one only in this list is refused too. An entry no loaded plugin defines is a warning at start. |
 | `mcp.channel` | object | see the three keys below | `notify`, `loopAfter`, `repos` | When `operad mcp --claude-channel` starts. |
 | `mcp.channel.notify` | array of strings | `["waiting", "ended", "loop"]` | `waiting`, `ended`, `loop`, `changes` | When the channel starts: what sends a block. `waiting` is a wait opening; `ended` a final state; `loop` the same state reached `loopAfter` times with no wait or end between; `changes` every state change. An unknown value is a config error naming it. |
 | `mcp.channel.loopAfter` | integer | `3` | A whole number from 2 | When the channel starts: how many times in a row an object reaches the same state before a `loop` block. A value below 2 is a config error naming it. |
