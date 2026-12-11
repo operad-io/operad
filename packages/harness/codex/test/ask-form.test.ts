@@ -191,6 +191,39 @@ test("an answer reaches codex under its own id, not the form's trimmed one", asy
   expect(env.responses()).toEqual([{ answers: { " loader ": { answers: ["Built-in"] } } }]);
 }, 30_000);
 
+test("a question with options and no isOther still takes the person's own words", async () => {
+  const env = await setup([
+    {
+      id: "loader",
+      header: "Loader",
+      question: "How should it load?",
+      options: [{ label: "Built-in" }],
+    },
+  ]);
+  const { run } = await env.ask();
+  const pending = await listPending(env.log, env.registry);
+  expect(pending[0]?.questions).toEqual([
+    {
+      id: "loader",
+      header: "Loader",
+      text: "How should it load?",
+      choices: [{ label: "Built-in" }],
+      freeText: true,
+    },
+  ]);
+  await recordAnswer({
+    log: env.log,
+    runId: env.runId,
+    choice: undefined,
+    answers: [{ id: "loader", text: "Use giallo for the tokens" }],
+    actor: ACTOR,
+  });
+  expect(await run).toBe("ended");
+  expect(env.responses()).toEqual([
+    { answers: { loader: { answers: ["Use giallo for the tokens"] } } },
+  ]);
+}, 30_000);
+
 test("a caller that cannot wait is offered no form", async () => {
   const env = await setup();
   let asked = 0;

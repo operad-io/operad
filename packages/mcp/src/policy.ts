@@ -80,7 +80,8 @@ export function isWorkerOpenQuestion(
   if (item.object === undefined) return false;
   const type = item.object.slice(0, item.object.indexOf(":"));
   if (type === "chat" || type === "bot") return false;
-  return !questions.some((question) => question.id === "plan" || question.body !== undefined);
+  // A plan review is the form whose question carries the plan as its body.
+  return !questions.some((question) => question.body !== undefined);
 }
 
 /**

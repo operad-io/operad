@@ -414,3 +414,5 @@ Fails in `packages/harness/codex/test/plugin.test.ts`.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0976-M9 | packages/harness/process/src/ask-call.ts | `askFormRequest` dropped the form's `graceSecs`, so a radian text question did not wait at once | `radian/agent over ACP > a radian text question is a free-text form put to the person as a wait` (`packages/harness/radian/test/heavy/plugin.test.ts`) |
+| T-0976-M10 | packages/harness/process/src/ask-tool.ts | a question with choices was not given free text, so an options-only `operad_ask` was a dead end | `pi: the agent's own question > an options-only question takes the person's own words on the next attempt` (`packages/harness/pi/test/heavy/ask-form.test.ts`) |
+

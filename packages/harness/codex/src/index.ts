@@ -560,8 +560,9 @@ export function createCodexHarnessPlugin(options: CodexHarnessOptions = {}) {
                   text: question.question,
                   ...(question.header === undefined ? {} : { header: question.header }),
                   ...(question.options === undefined ? {} : { choices: question.options }),
-                  // Without options there is nothing to pick: the person types.
-                  ...(question.isOther === true || question.options === undefined ? { freeText: true } : {}),
+                  // An open question always takes the person's own words,
+                  // whether or not codex offered an `Other` choice.
+                  freeText: true,
                 })),
               );
               if (questions.length === 0) return answers;

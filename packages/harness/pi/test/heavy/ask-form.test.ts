@@ -42,6 +42,7 @@ const CHANNELS = {
   header: "Channels",
   choices: [{ label: "Telegram" }, { label: "Mail" }],
   multiple: true,
+  freeText: true,
 };
 const QUESTIONS = [NOTES, CHANNELS];
 const FORM = [
@@ -53,6 +54,20 @@ const ANSWERS = [
   { id: "q2", choices: ["Telegram", "Mail"] },
 ];
 const ASKING = { text: "", toolCall: { name: "operad_ask", arguments: { questions: QUESTIONS } } };
+const OPTIONS_ONLY = {
+  text: "",
+  toolCall: {
+    name: "operad_ask",
+    arguments: {
+      questions: [
+        {
+          text: "Which loader should the diff use?",
+          choices: [{ label: "Built-in" }, { label: "Giallo" }],
+        },
+      ],
+    },
+  },
+};
 
 const restores: Array<() => void> = [];
 afterEach(() => {
@@ -297,6 +312,67 @@ describe("pi: the agent's own question", () => {
       expect(await runner(new FakeTimer().timer).run()).toBe("ended");
       expect(JSON.stringify(env.calls().at(-1))).toContain("in my vault");
       expect(await listPending(env.log, env.registry)).toEqual([]);
+    } finally {
+      await env.log.close();
+    }
+  }, 30_000);
+
+  test("an options-only question takes the person's own words on the next attempt", async () => {
+    const env = await setup();
+    try {
+      env.script([OPTIONS_ONLY]);
+      const flow: FlowDefinition = {
+        ...WORKER_FLOW,
+        steps: WORKER_FLOW.steps.map((step) =>
+          step.id === "work"
+            ? {
+                ...step,
+                params: {
+                  use: "pi/agent",
+                  params: { prompt: "set up my notes", cwd: env.root, args: ["--model", "fake/fake-model"] },
+                },
+              }
+            : step,
+        ),
+      };
+      const info = await env.log.startRun(flow.name, "task:one");
+      const timer = new FakeTimer();
+      const runner = (askTimer: AskTimer): Runner =>
+        new Runner({
+          log: env.log,
+          flow,
+          runId: info.runId,
+          registry: env.registry,
+          askTimer,
+        });
+      const first = runner(timer.timer).run();
+      await asked(env.log, info.runId);
+      await timer.armed();
+      timer.fire();
+      expect(await first).toBe("waiting");
+
+      const pending = await listPending(env.log, env.registry);
+      expect(pending).toHaveLength(1);
+      expect(pending[0]?.questions).toEqual([
+        {
+          id: "q1",
+          text: "Which loader should the diff use?",
+          choices: [{ label: "Built-in" }, { label: "Giallo" }],
+          freeText: true,
+        },
+      ]);
+
+      env.script([{ text: "finished" }]);
+      await answerRun({
+        log: env.log,
+        flow,
+        runId: info.runId,
+        choice: undefined,
+        answers: [{ id: "q1", text: "Giallo, and keep the five token sets." }],
+        actor: ACTOR,
+      });
+      expect(await runner(new FakeTimer().timer).run()).toBe("ended");
+      expect(JSON.stringify(env.calls().at(-1))).toContain("Giallo, and keep the five token sets.");
     } finally {
       await env.log.close();
     }

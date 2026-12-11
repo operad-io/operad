@@ -403,10 +403,10 @@ function formOf(question: Record<string, unknown>): AskQuestion[] {
       })
     : [];
   const kind = question["kind"];
-  // ACP's request_permission carries one option and no text. A question that
-  // takes text, or its own `Other` answer, is therefore put to the person as a
-  // wait: the answer reaches the resumed session as text (ADR 0026 D6).
-  const freeText = kind === "text" || question["allow_other"] === true || choices.length === 0;
+  // ACP's request_permission carries one option and no text. Every radian open
+  // question therefore takes the person's own words too, and is put to the
+  // person as a wait: the answer reaches the resumed session as text (ADR 0026
+  // D6).
   return askQuestions([
     {
       id: typeof question["id"] === "string" ? question["id"] : "question",
@@ -414,7 +414,7 @@ function formOf(question: Record<string, unknown>): AskQuestion[] {
       header: typeof question["header"] === "string" ? question["header"] : undefined,
       choices,
       ...(kind === "multi" ? { multiple: true } : {}),
-      ...(freeText ? { freeText: true } : {}),
+      freeText: true,
     },
   ]);
 }

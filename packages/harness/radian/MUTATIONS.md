@@ -192,4 +192,4 @@ the row fields.
 
 | id | file | mutation | failing test |
 |---|---|---|---|
-| T-0976-M8 | packages/harness/radian/src/index.ts | a question that allows `Other` was not marked free text, so its answer stayed a choice | `radian/agent over ACP > a radian text question is a free-text form put to the person as a wait` (`packages/harness/radian/test/heavy/plugin.test.ts`) |
+| T-0976-M8 | packages/harness/radian/src/index.ts | a radian open question was not marked free text, so its answer stayed a choice | `radian/agent over ACP > a radian text question is a free-text form put to the person as a wait` (`packages/harness/radian/test/heavy/plugin.test.ts`) |

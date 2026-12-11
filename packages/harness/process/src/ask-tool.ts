@@ -37,7 +37,7 @@ export function holdsSecretValue(value: unknown, secrets: readonly string[]): bo
 
 export const ASK_TOOL_DESCRIPTION =
   "Ask the person one or more questions and wait for the answers. Use it whenever you need a decision or a fact from them, instead of writing the question in your reply. " +
-  "They get a form: put what belongs together in one call, give choices where you can, and set freeText when they may answer in their own words. " +
+  "They get a form: put what belongs together in one call and give choices where you can; they may always answer in their own words too. " +
   "The result holds their answers; they may skip a question.";
 
 /** The tool's input, as JSON Schema. */
@@ -69,7 +69,7 @@ export const ASK_TOOL_SCHEMA = {
           multiple: { type: "boolean", description: "True when more than one choice may be picked." },
           freeText: {
             type: "boolean",
-            description: "True when the person may type an answer of their own. A question without choices always takes one.",
+            description: "Accepted for compatibility; an open question always takes the person's own words beside its choices.",
           },
         },
         required: ["text"],
@@ -107,10 +107,9 @@ export function askToolForm(input: unknown): AskQuestion[] {
       freeText: raw.freeText === true,
     });
   }
-  // A question left with nothing to pick can only be answered in words.
-  return askQuestions(questions).map((question) =>
-    question.choices === undefined ? { ...question, freeText: true } : question,
-  );
+  // An open question always takes the person's own words, beside whatever
+  // choices the model offered. An option-only question is never a dead end.
+  return askQuestions(questions).map((question) => ({ ...question, freeText: true }));
 }
 
 /** What the model reads back: one line per question, then the person's note. */

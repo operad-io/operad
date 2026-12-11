@@ -584,6 +584,7 @@ describe("radian/agent over ACP", () => {
         id: "tier",
         text: "Which tier?",
         choices: [{ label: "A" }, { label: "B" }],
+        freeText: true,
       },
     ]);
     expect(recordOf(env).decisions).toEqual(["tier:b"]);

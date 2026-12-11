@@ -479,8 +479,8 @@ one question, or with `answers` when it has more, only when
 `<type>:<id>` or its object type. Without that grant the tool refuses it, and
 the owner answers it. Only a lead gets this: the tools an agent that works on an
 object is given never answer a form, its own question included. A permission
-ask has no `questions`, and a plan review is about a plan, not an open question
-the worker chose to ask; `mcp.answers` never opens either, and a permission
+ask has no `questions`, and a plan review is the form whose question carries the
+plan as its `body`, not an open question the worker chose to ask; `mcp.answers` never opens either, and a permission
 ask's `allow_once`, `allow_always` and `reject_once` choices stay with the
 person's clients. A chat agent's question is not a worker's and stays with the
 person too.
