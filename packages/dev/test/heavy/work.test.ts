@@ -1118,6 +1118,21 @@ describe("dev/work", () => {
     expect(cwd).toContain(join(".operad-worktrees", state.taskId));
   });
 
+  test("every worker prompt says to change code and commit early, whatever the repository brief", async () => {
+    const state = await fixture("nothing", {
+      workerBrief: "Repository brief: read everything first.",
+    });
+    await runWork(state);
+    const { prompt } = readRecord(state);
+    expect(prompt).toContain(
+      "Start changing code and commit early, then continue your research.",
+    );
+    expect(prompt).toContain("Commit at each working point");
+    expect(prompt.indexOf("Start changing code")).toBeGreaterThan(
+      prompt.indexOf("Repository brief: read everything first."),
+    );
+  });
+
   test("a work stage's brief ends the prompt; a stage without one adds nothing", async () => {
     const withBrief = await fixture("nothing", { workerBrief: "Repository brief." });
     await runWork(withBrief, "work-run", () => undefined, { flowBrief: "Keep the diff small." });

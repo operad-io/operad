@@ -4,6 +4,8 @@
  * them. The git side lives in `steps.ts` next to the other worktree helpers.
  */
 
+import { formatElapsed } from "@operad-io/engine";
+
 /** The file in the worktree root the worker writes its progress note to. */
 export const PROGRESS_FILE = ".operad-progress.md";
 
@@ -53,6 +55,14 @@ export function createOutbox(onBegin: (limitMs: number) => void): Outbox {
       else handler(text);
     },
   };
+}
+
+/** What the worker is told when half its time has passed. */
+export function halfTimeMessage(limitMs: number): string {
+  return [
+    `Half of this run's time has passed; ${formatElapsed(Math.ceil(limitMs / 2))} is left.`,
+    "Commit what works now, and commit at each working point so no finished work is left uncommitted.",
+  ].join("\n");
 }
 
 /** What the worker is told when the step is close to its time limit. */

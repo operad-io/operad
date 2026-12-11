@@ -34,6 +34,7 @@ afterEach(() => {
 });
 
 const LIMIT_MS = STEP_TIMEOUT_SECS * 1000;
+const HALF_MS = Math.floor(LIMIT_MS / 2);
 const WRAP_MS = Math.floor(LIMIT_MS * 0.85);
 const HARD_MS = LIMIT_MS - 30_000;
 
@@ -123,7 +124,7 @@ function fakeHarness(modes: Mode[], seen: Seen[], runMs?: number) {
             const message = new Promise<string>((resolve) => {
               input.inbox?.listen((text) => {
                 record.messages.push(text);
-                resolve(text);
+                if (text.includes("Stop starting new things")) resolve(text);
               });
             });
             record.start();
@@ -137,7 +138,7 @@ function fakeHarness(modes: Mode[], seen: Seen[], runMs?: number) {
             const message = new Promise<string>((resolve) => {
               input.inbox?.listen((text) => {
                 record.messages.push(text);
-                resolve(text);
+                if (text.includes("Stop starting new things")) resolve(text);
               });
             });
             record.start();
@@ -204,20 +205,27 @@ async function fixture(modes: Mode[], extra: Record<string, unknown> = {}, runMs
 }
 
 describe("a work step that runs out of time", () => {
-  test("the wrap-up message arrives at the share of the limit, not before", async () => {
+  test("the half-time and wrap-up messages arrive at their shares of the limit, not before", async () => {
     const clock = manualClock();
     stepTestHooks.workClock = clock;
     const state = await fixture(["wrap-up"]);
     const running = state.work();
     const seen = await waitFor(state.seen, 0);
     await seen.started;
-    clock.advanceTo(WRAP_MS - 1);
+    clock.advanceTo(HALF_MS - 1);
     expect(seen.messages).toEqual([]);
+    clock.advanceTo(HALF_MS);
+    expect(seen.messages).toHaveLength(1);
+    expect(seen.messages[0]).toContain("Half of this run's time has passed");
+    expect(seen.messages[0]).toContain("is left");
+    expect(seen.messages[0]).toContain("Commit what works now");
+    clock.advanceTo(WRAP_MS - 1);
+    expect(seen.messages).toHaveLength(1);
     clock.advanceTo(WRAP_MS);
     const result = await running;
-    expect(seen.messages).toHaveLength(1);
-    expect(seen.messages[0]).toContain(PROGRESS_FILE);
-    expect(seen.messages[0]).toContain("Stop starting new things");
+    expect(seen.messages).toHaveLength(2);
+    expect(seen.messages[1]).toContain(PROGRESS_FILE);
+    expect(seen.messages[1]).toContain("Stop starting new things");
     expect(result.result).toBe("failed");
     expect(result.data?.reason).toBe("timeout");
   });
@@ -267,8 +275,10 @@ describe("a work step that runs out of time", () => {
     const running = state.work();
     const seen = await waitFor(state.seen, 0);
     await seen.started;
-    clock.advanceTo(WRAP_MS);
+    clock.advanceTo(HALF_MS);
     expect(seen.messages).toHaveLength(1);
+    clock.advanceTo(WRAP_MS);
+    expect(seen.messages).toHaveLength(2);
     clock.advanceTo(HARD_MS);
     const result = await running;
     expect(result.result).toBe("failed");
@@ -312,6 +322,8 @@ describe("a work step that runs out of time", () => {
     const first = state.work();
     const one = await waitFor(state.seen, 0);
     await one.started;
+    clock.advanceTo(HALF_MS);
+    expect(one.messages).toEqual([]);
     clock.advanceTo(WRAP_MS);
     expect(one.messages).toEqual([]);
     clock.advanceTo(HARD_MS);
@@ -385,8 +397,8 @@ describe("the limit a harness reports", () => {
     const running = state.work();
     const seen = await waitFor(state.seen, 0);
     await seen.started;
-    // The harness began with the step's own limit: the backstop plus the wrap-up and stop.
-    expect(clock.timers.map((timer) => timer.ms).sort((a, b) => a - b)).toEqual([WRAP_MS, HARD_MS, HARD_MS]);
+    // The harness began with the step's own limit: the backstop plus the half-time message, the wrap-up and stop.
+    expect(clock.timers.map((timer) => timer.ms).sort((a, b) => a - b)).toEqual([HALF_MS, WRAP_MS, HARD_MS, HARD_MS]);
     clock.advanceTo(WRAP_MS);
     await running;
   });
@@ -399,6 +411,7 @@ describe("the limit a harness reports", () => {
     const seen = await waitFor(state.seen, 0);
     await seen.started;
     const live = clock.timers.filter((timer) => timer.live).map((timer) => timer.ms);
+    expect(live).toContain(Math.floor(7_200_000 / 2));
     expect(live).toContain(Math.floor(7_200_000 * 0.85));
     expect(live).toContain(7_200_000 - 30_000);
     clock.advanceTo(Math.floor(7_200_000 * 0.85));
@@ -406,7 +419,9 @@ describe("the limit a harness reports", () => {
     expect(result.result).toBe("failed");
     expect(result.data?.reason).toBe("timeout");
     expect(result.data?.message).toContain("(7200s)");
-    expect(seen.messages).toHaveLength(1);
+    expect(seen.messages).toHaveLength(2);
+    expect(seen.messages[0]).toContain("1h is left");
+    expect(seen.messages[1]).toContain("Stop starting new things");
   });
 
   test("a harness that never reports a run leaves only the backstop", async () => {

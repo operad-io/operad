@@ -2070,3 +2070,10 @@ The blank lines and the T-0909-M6 row above are part of this file at the check b
 |---|---|---|---|
 | T-0973-M1 | packages/dev/src/service.ts | `resolveIdIn` refused a slug-less id instead of finding the object with its number | `operad with the dev plugin > show takes the short id of a plan or task and a section in any case` (`packages/dev/test/heavy/cli.test.ts`) |
 | T-0973-M4 | packages/dev/src/actions.ts | `dev:merge` returned no result, so the caller did not learn that integration started or how to follow it | `dev actions > merge answers the task's wait and is offered only while it waits` (`packages/dev/test/heavy/actions.test.ts`) |
+
+## T-0975 — an unattended worker changes code and commits early
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0975-M1 | packages/dev/src/steps.ts | the worker prompt left out operad's instruction to change code and commit early, so a repository brief that says to read first stood alone | `dev/work > every worker prompt says to change code and commit early, whatever the repository brief` (`packages/dev/test/heavy/work.test.ts`) |
+| T-0975-M2 | packages/dev/src/steps.ts | no timer sent the half-time message, so a worker learned nothing until the wrap-up | `a work step that runs out of time > the half-time and wrap-up messages arrive at their shares of the limit, not before` (`packages/dev/test/heavy/wrap-up.test.ts`) |
