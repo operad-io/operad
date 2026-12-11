@@ -5,23 +5,38 @@
  * read the same rows, so the two views cannot disagree.
  */
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   DEFAULT_AGENT_STALL_SECS,
   DEFAULT_AGENT_WALL_TIME_SECS,
+  isRecord,
   type ObjectStore,
   type PluginRegistry,
   type SettingInfo,
 } from "@operad-io/engine";
-import { listRepositories, readDevSettings, type DevSettings } from "@operad-io/dev";
+import {
+  DEFAULT_DEV_SETTINGS,
+  DEV_SETTINGS_FILE,
+  listRepositories,
+  readDevSettings,
+  type DevSettings,
+} from "@operad-io/dev";
 
 /** Where an effective time limit comes from. */
 export type WorkerTimeSource = "worker" | "harness" | "default";
 
-/** The time limits of one worker, and where each came from. */
+/** Where a worker's count comes from. */
+export type WorkerCountSource = "worker" | "concurrency" | "default";
+
+/** The count and time limits of one worker, and where each came from. */
 export interface WorkerTimeLimit {
   readonly repository: string;
   readonly worker: string;
   readonly use: string;
+  readonly count: number;
+  readonly countSource: WorkerCountSource;
+  readonly defaultCount: number;
   readonly wallTimeSecs: number;
   readonly wallTimeSource: WorkerTimeSource;
   readonly defaultWallTimeSecs: number;
@@ -38,6 +53,29 @@ export interface WorkerTimeContext {
 
 function numberField(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+/** The raw `dev.json`, so a count the file writes can be told from a default. */
+function writtenSettings(repositoryPath: string): Record<string, unknown> | undefined {
+  try {
+    const value: unknown = JSON.parse(
+      readFileSync(join(repositoryPath, DEV_SETTINGS_FILE), "utf8"),
+    );
+    return isRecord(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** What this repository writes for one worker, when it names its workers. */
+function writtenWorker(
+  written: Record<string, unknown> | undefined,
+  worker: string,
+): Record<string, unknown> | undefined {
+  const workers = written?.workers;
+  if (!isRecord(workers)) return undefined;
+  const entry = workers[worker];
+  return isRecord(entry) ? entry : undefined;
 }
 
 /** The default a loaded harness declares for one of its time settings. */
@@ -81,6 +119,8 @@ export async function listWorkerTimeLimits(
       // effective worker to show until it is fixed.
       continue;
     }
+    const written = writtenSettings(repository.path);
+    const workersWritten = isRecord(written?.workers);
     for (const worker of settings.workers.workers) {
       const harness = worker.use.includes("/")
         ? worker.use.slice(0, worker.use.indexOf("/"))
@@ -99,10 +139,22 @@ export async function listWorkerTimeLimits(
       );
       const wallTimeSecs = worker.wallTimeSecs ?? harnessWall.value;
       const stallSecs = worker.stallSecs ?? harnessStall.value;
+      const writtenCount = writtenWorker(written, worker.name)?.count;
+      const countSource: WorkerCountSource = workersWritten
+        ? writtenCount === undefined
+          ? "default"
+          : "worker"
+        : settings.concurrencySet &&
+            settings.concurrency !== DEFAULT_DEV_SETTINGS.concurrency
+          ? "concurrency"
+          : "default";
       rows.push({
         repository: repository.name,
         worker: worker.name,
         use: worker.use,
+        count: worker.count,
+        countSource,
+        defaultCount: 1,
         wallTimeSecs,
         wallTimeSource:
           worker.wallTimeSecs !== undefined
@@ -135,12 +187,29 @@ export function workerTimeSourceText(source: WorkerTimeSource, harness: string):
   return "the default";
 }
 
+export function workerCountSourceText(source: WorkerCountSource): string {
+  if (source === "worker") return "set on the worker";
+  if (source === "concurrency") return "set by the repository's concurrency";
+  return "the default";
+}
+
 /** The read-only settings rows `operad settings` shows for these workers. */
 export function workerTimeSettings(rows: readonly WorkerTimeLimit[]): readonly SettingInfo[] {
   const found: SettingInfo[] = [];
   for (const row of rows) {
     const harness = row.use.includes("/") ? row.use.slice(0, row.use.indexOf("/")) : row.use;
     found.push(
+      {
+        name: `dev.workerTimes.${row.worker}.count`,
+        scope: row.repository,
+        value: row.count,
+        default: row.defaultCount,
+        title: `Worker count: ${row.worker}`,
+        description: `The count in effect for worker ${row.worker} (${row.use}): ${workerCountSourceText(row.countSource)}.`,
+        type: "number",
+        editable: false,
+        confirm: false,
+      },
       {
         name: `dev.workerTimes.${row.worker}.wallTimeSecs`,
         scope: row.repository,
