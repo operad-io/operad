@@ -149,7 +149,9 @@ function pageRuns(object: StoredObject): readonly RoutineRun[] {
 
 /** A run's page starts with its label and its internal id, which a label leaves out. */
 function withRunHeading(run: RoutineRun, content: SectionContent): SectionContent {
-  const heading = `**${runLabel(run)}** · ${markdownCode(run.id)}`;
+  // A run that could not start has no record and only a made-up id; it is not shown.
+  const id = run.id.startsWith("failed-") ? "" : ` · ${markdownCode(run.id)}`;
+  const heading = `**${runLabel(run)}**${id}`;
   return {
     ...content,
     markdown: content.markdown.trim() === "" ? heading : `${heading}\n\n${content.markdown}`,

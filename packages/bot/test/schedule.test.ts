@@ -1860,7 +1860,8 @@ describe("a routine's own page", () => {
       expect(first.pages?.[0]?.label).toBe("2026-12-01 06:34 · failed");
       expect(first.pages?.[0]?.label).not.toContain("failed-");
       expect(first.pages?.[29]?.label).not.toContain("R-");
-      expect(first.markdown).toContain("failed-1796122802565");
+      // A failed run that never started has no real id, so its made-up one is not shown.
+      expect(first.markdown).not.toContain("failed-1796122802565");
       expect(first.markdown).toContain("Could not start.");
 
       // The oldest run the page keeps is the 30th newest, not the first recorded.
