@@ -1651,11 +1651,11 @@ describe("dev/work with workers", () => {
     stepTestHooks.workClock = clock;
     stepTestHooks.workerStartClock = clock;
     const state = await fixture("nothing", {
-      workers: { second: fake("nothing") },
+      workers: { second: fake("nothing", { reworkWaitSecs: 5 }) },
       clock,
     });
     await runWork(state, "run-1");
-    rewrite(state, { workers: { first: fake("nothing"), second: fake("nothing") } });
+    rewrite(state, { workers: { first: fake("nothing"), second: fake("nothing", { reworkWaitSecs: 5 }) } });
     await visit(state, "rework-run");
     const places = new FilePlaces(join(state.root, "pool"));
     const held = await places.claim([
@@ -1676,9 +1676,9 @@ describe("dev/work with workers", () => {
       if (text?.startsWith("waiting for worker second")) sawWait(text);
     };
     const work = runWork(state, "run-2");
-    expect(await waiting).toBe("waiting for worker second for 300 seconds: held by T-0205");
-    clock.advance(299_999);
-    expect((await taskDataOf(state)).attempt?.workerWait).toContain("for 300 seconds");
+    expect(await waiting).toBe("waiting for worker second for 5 seconds: held by T-0205");
+    clock.advance(4_999);
+    expect((await taskDataOf(state)).attempt?.workerWait).toContain("for 5 seconds");
     clock.advance(1);
     const result = await work;
     expect(result.data).toMatchObject({
