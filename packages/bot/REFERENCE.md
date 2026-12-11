@@ -292,10 +292,10 @@ memory tidies opened.
 which lists the past runs newest first, one page per run: the label is the run's
 local start time and outcome, the cursor reaches the later pages, and the run's
 internal id is in the page's body, and a failed run that never started shows no
-made-up id. The run record's transcript renders the page,
-and at most the newest 30 runs are reachable. An old `run-<id>` link falls back
-to `runs` with that id as its cursor. A run in progress is the first section and
-is `live`. Actions on a routine: `edit`,
+made-up id. The page holds every transcript page of its run, and at most the
+newest 30 runs are reachable. An old `run-<id>` link opens that run's page in
+`runs`; a run that left the history opens the first page. A run in progress is
+the first section and is `live`. Actions on a routine: `edit`,
 `pause`, `resume`, `run-now`, `remove` (none on the built-in one). Actions on a
 bot, kept under their old names because the command line, MCP and the clients
 call them: `schedule-add`, `schedule-edit`, `schedule-pause`, `schedule-resume`,
