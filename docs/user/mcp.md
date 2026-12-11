@@ -34,7 +34,7 @@ With `operad mcp --claude-channel` the server also sends `notifications/claude/c
 
 1. At start it reads the current rows of the object types it covers and sends nothing for them.
 2. It then watches the objects and the flows, because a wait that opens or a step that starts changes no object. A change another process makes is found by polling.
-3. After the client sends `notifications/initialized`, it sends one line for each wait that opens, each object that reaches a final state, and each object that reaches the same state `loopAfter` times with no wait or end between. Which of these are sent is set by `mcp.channel.notify`, and `mcp.channel.repos` can keep the channel to some repositories ([Claude Code channel](#claude-code-channel)).
+3. After the client sends `notifications/initialized`, it sends one line for each wait that opens or whose reason changes, each object that reaches a final state, and each object that reaches the same state `loopAfter` times with no wait or end between. Which of these are sent is set by `mcp.channel.notify`, and `mcp.channel.repos` can keep the channel to some repositories ([Claude Code channel](#claude-code-channel)).
 4. The client then reads the details with `show`, `section`, `pending` or `history`.
 
 ## Setting it up
@@ -68,9 +68,10 @@ The server uses `$OPERAD_HOME`, or `~/.operad` when it is unset. Set
 `operad mcp --claude-channel` turns the server into a one-way channel: it
 declares the experimental `claude/channel` capability and sends
 `notifications/claude/channel` when an object's state, waiting flag or running
-flag changes. It never declares `claude/channel/permission` and never relays a
-permission prompt. Without the flag the server sends no notification and
-declares no experimental capability.
+flag changes, or when the reason one of its waits gives changes. It never
+declares `claude/channel/permission` and never relays a permission prompt.
+Without the flag the server sends no notification and declares no experimental
+capability.
 
 The server watches both the objects and the flows, so a wait that opens or a
 step that starts is reported even when no object is written (a change another
@@ -229,9 +230,11 @@ these parameters:
 ```
 
 `reason` says why the block was sent: `waiting`, `ended`, `loop`, or `changes`.
-`step` is the last step of the object's active run and is absent when the
-object has none, so a block reads `state="review" step="verify"` when verify
-failed inside the review state.
+A waiting block is sent when a wait opens or when its prompt changes, such as a
+second review failure or a later wait for merge; the same prompt repeated stays
+quiet. `step` is the last step of the object's active run and is absent when
+the object has none, so a block reads `state="review" step="verify"` when
+verify failed inside the review state.
 
 `content` is one line, `<id> <old state> -> <new state>`, with `: <note>`
 appended when the row has a note. Every `meta` value is a string. The channel is
@@ -266,7 +269,7 @@ settings are in `config.json` and are read when `operad mcp` starts:
 | `mcp.actions` | array of strings | `[]` (`operad init` writes `["chat:close"]` into a new file) | `plugin:action` names, and `plugin:verb` names for `command` | When `operad mcp` starts: the actions the lead may run, and the verbs whose changing calls it may make. Any other is refused with a message naming it and saying the owner runs it. |
 | `mcp.confirmActions` | array of strings | `[]` (`operad init` writes `["chat:close"]` into a new file) | `plugin:action` names | When `operad mcp` starts: the allowed actions that also carry `confirm: true`. An action that is only in `actions` and asks to confirm is refused; one only in this list is refused too. |
 | `mcp.channel` | object | see the three keys below | `notify`, `loopAfter`, `repos` | When `operad mcp --claude-channel` starts. |
-| `mcp.channel.notify` | array of strings | `["waiting", "ended", "loop"]` | `waiting`, `ended`, `loop`, `changes` | When the channel starts: what sends a block. `waiting` is a wait opening; `ended` a final state; `loop` the same state reached `loopAfter` times with no wait or end between; `changes` every state change. An unknown value is a config error naming it. |
+| `mcp.channel.notify` | array of strings | `["waiting", "ended", "loop"]` | `waiting`, `ended`, `loop`, `changes` | When the channel starts: what sends a block. `waiting` is a wait opening or its reason changing; `ended` a final state; `loop` the same state reached `loopAfter` times with no wait or end between; `changes` every state change. An unknown value is a config error naming it. |
 | `mcp.channel.loopAfter` | integer | `3` | A whole number from 2 | When the channel starts: how many times in a row an object reaches the same state before a `loop` block. A value below 2 is a config error naming it. |
 | `mcp.channel.repos` | array of strings | every repository | repository names | When the channel starts: sends a block only for an object of one of these repositories. An object with no repository, or whose scope is not a registered repository, still sends. A name that no registered repository has is refused with a message naming it, unless no loaded plugin registers repositories or one cannot list them. With no registered plugin the list is not checked; when a plugin cannot list its repositories, its rows' scopes still count as repositories and the list keeps filtering them, but its names are not checked and the channel says so. |
 
