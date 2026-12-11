@@ -46,7 +46,9 @@ A plan id is `P-<4 digits>-<slug>`; a task id is `T-<4 digits>-<slug>`.
 Numbers count up per repository and are never reused, so two repositories may
 both have `T-0001-work`; a command accepts the bare id inside the repository it
 names. An object made before the change keeps its `PL…` or `TK…` id: commands,
-views and `--after` accept both forms, and an id is matched exactly.
+views and `--after` accept both forms, and a full id is matched exactly. The
+short form (`P-0001`, `T-0001`, `PL0001`, `TK0001`) names the one object with
+that number, and a section id is matched without regard to case.
 
 ## Commands
 

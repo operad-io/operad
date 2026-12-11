@@ -911,3 +911,9 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0969-M1 | packages/cli/src/worker-times.ts | the effective worker rows did not name the worker's `count` | `dev settings through operad settings > lists the home's and the repository's settings with descriptions` (`packages/dev/test/heavy/settings-api.test.ts`) |
+
+## T-0973 — a section named in any case on the command line
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0973-M3 | packages/cli/src/main.ts | `show` checked the section id as typed, so `--section BRIEF` was refused before the read | `operad with the dev plugin > show takes the short id of a plan or task and a section in any case` (`packages/dev/test/heavy/cli.test.ts`) |

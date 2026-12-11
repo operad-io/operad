@@ -23,7 +23,7 @@ plan -> tasks (draft) -> confirm -> ready -> code -> test -> review -> you merge
 5. **Review.** The reviewer reads the change and writes a report. Findings that reach `reviewer.fixLevel` (default `major`) fail the review. An attempt whose work left the line `changed the main checkout: <files>` gets a major finding from dev itself, on each named file, whether or not the reviewer reports one.
 6. **Rework.** A failed test or a failed review sends the task back to the worker, up to `maxAutoRework` times (default `2`). After that the task waits for you.
 7. **Waiting for you.** A task that passed test and review waits in `operad pending` as `ready to merge`, with the actions `dev:merge`, `dev:reject`, `dev:rework`, `dev:reverify` and `dev:cancel`. A task also waits when something needs a person: review findings, a failed gate, the rework limit, a worker that added no commit. A worker's own question, such as a permission ask from its harness, is a pending item too; `allow_once` or `reject_once` answers it, and the same worker continues.
-8. **Merge and clean up.** `dev:merge` puts the verified commit on main (`integration.style`), runs `integration.keyCommands`, and pushes to the remote (a repository with no remote moves its local main branch instead). Then cleanup removes the task's worktrees and branches. Tasks of one repository integrate one at a time. If the remote refuses the push, nothing is written and the task waits with a note.
+8. **Merge and clean up.** `dev:merge` puts the verified commit on main (`integration.style`), runs `integration.keyCommands`, and pushes to the remote (a repository with no remote moves its local main branch instead). Then cleanup removes the task's worktrees and branches. Tasks of one repository integrate one at a time. If the remote refuses the push, nothing is written and the task waits with a note. The action returns before integration ends, and its result says to follow it with `operad running` or wait for the channel notice when it ends.
 
 Every step is recorded: `operad history <task>` shows what ran, what a test or review found, and what you chose. A run whose process died starts again from its last recorded step. A plan can go further without you: `operad dev:auto <plan> --level merge` merges reviewed work after the test passes, `--level run` starts the plan's tasks without you and still stops each one for you at the merge, and `--level off` waits for you at every start and merge. `autoDefault` sets the level for new plans (default `run`); a plan already made keeps its level.
 
@@ -446,7 +446,9 @@ new repository then appears with `GET /v1/objects?type=repo`.
 
 A `dev` command takes its repository from the directory, from `--repo <name>`
 or from a qualified id such as `operad/T-0045-shell-hang-guards`; a bare id
-outside a repository works when only one repository has it. The rules are in
+outside a repository works when only one repository has it. A plan or task may
+be named by its short id (`P-0001`, `T-0031`, `TK0031`) wherever a full id is
+accepted. The rules are in
 [packages/dev/REFERENCE.md](../../packages/dev/REFERENCE.md#where-a-command-runs-and-ids).
 
 ## When the reviewer is unavailable

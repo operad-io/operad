@@ -1,0 +1,50 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import {
+  createViews,
+  definePlugin,
+  MemoryPluginStore,
+  openLog,
+  PluginRegistry,
+} from "../../src/index.ts";
+import { cleanupTempRoots, tempRoot } from "../plugin/support.ts";
+
+afterAll(cleanupTempRoots);
+
+const plugin = definePlugin({
+  name: "sections",
+  kind: "domain",
+  version: "0.0.1",
+  objects: [{ name: "thing" }],
+  views: {
+    thing: {
+      row: (object) => ({ id: object.id, title: object.id, state: "open" }),
+      sections: () => [{ id: "main", title: "Main" }],
+      load: (_ctx, _object, section) => ({ markdown: section }),
+    },
+  },
+});
+
+describe("the name of a section", () => {
+  test("is matched without regard to case, and the plugin sees its own id", async () => {
+    const root = await tempRoot();
+    const store = new MemoryPluginStore({ root: join(root, "plugins") });
+    store.put("thing", "one", {}, "seed");
+    const registry = new PluginRegistry([plugin], { store, storeRoot: store.root });
+    const log = openLog({ path: join(root, "store", "log.sqlite") });
+    const views = createViews({ registry, store, log });
+    try {
+      expect((await views.section("thing:one", "MAIN")).markdown).toBe("main");
+      expect((await views.section("thing:one", "Main")).markdown).toBe("main");
+      expect((await views.section("thing:one", "HISTORY")).markdown).toContain(
+        "No history yet",
+      );
+      await expect(views.section("thing:one", "NOPE")).rejects.toThrow(
+        'has no section "NOPE"',
+      );
+    } finally {
+      views.close();
+      await log.close();
+    }
+  });
+});

@@ -351,10 +351,38 @@ export async function resolveRepository(
 }
 
 /**
+ * The id an object of this repository answers to: the id as it was written
+ * when that object exists, else the one object whose number a short id names.
+ */
+async function resolveIdIn(
+  store: ObjectStore,
+  kind: "plan" | "task",
+  repository: RepositoryData,
+  id: string,
+): Promise<string | undefined> {
+  if ((await store.get(kind, storeKey(repository.name, id))) !== undefined) {
+    return id;
+  }
+  const parsed = parseId(id, kind);
+  if (parsed === undefined || parsed.slug !== "") return undefined;
+  const matches = (await listAll(store, kind, { repository: repository.name }))
+    .map((object) => idOfKey(object.id))
+    .filter((candidate) => parseId(candidate, kind)?.number === parsed.number);
+  if (matches.length > 1) {
+    throw new DevError(
+      "id",
+      `"${id}" is ambiguous: use ${matches.sort().join(", ")}`,
+    );
+  }
+  return matches[0];
+}
+
+/**
  * The repository a plan or task id belongs to, and the id without its
  * repository. A qualified id (`<repo>/<id>`) names its repository; a bare id
  * means the repository of the current directory, or, outside every
- * repository, the one repository that has an object with that id.
+ * repository, the one repository that has an object with that id. A short id
+ * (`T-0031`, `TK0031`) names the object with that number.
  */
 export async function resolveObjectRepository(
   store: ObjectStore,
@@ -363,6 +391,8 @@ export async function resolveObjectRepository(
   options: ResolveRepositoryOptions = {},
 ): Promise<{ readonly repository: RepositoryData; readonly id: string }> {
   const slash = id.indexOf("/");
+  let repository: RepositoryData;
+  let bare = id;
   if (slash >= 0) {
     const named = id.slice(0, slash);
     if (options.name !== undefined && options.name !== named) {
@@ -371,34 +401,36 @@ export async function resolveObjectRepository(
         `"${id}" is in repository "${named}", but --repo names "${options.name}"`,
       );
     }
-    return {
-      repository: await resolveRepository(store, { name: named }),
-      id: id.slice(slash + 1),
-    };
+    repository = await resolveRepository(store, { name: named });
+    bare = id.slice(slash + 1);
+  } else if (options.name !== undefined) {
+    repository = await resolveRepository(store, options);
+  } else {
+    const cwd = resolve(options.cwd ?? process.cwd());
+    const registered = await listRepositories(store);
+    const here = repositoryAt(registered, cwd);
+    if (here !== undefined) {
+      repository = here;
+    } else {
+      const having: { readonly repository: RepositoryData; readonly id: string }[] = [];
+      for (const candidate of registered) {
+        const found = await resolveIdIn(store, kind, candidate, bare);
+        if (found !== undefined) having.push({ repository: candidate, id: found });
+      }
+      const only = having[0];
+      if (only === undefined) throw noRepositoryHere(registered, cwd);
+      if (having.length > 1) {
+        throw new DevError(
+          "id",
+          `"${id}" is ambiguous, in more than one repository: use ${having
+            .map((match) => storeKey(match.repository.name, match.id))
+            .join(", ")}`,
+        );
+      }
+      return only;
+    }
   }
-  if (options.name !== undefined) {
-    return { repository: await resolveRepository(store, options), id };
-  }
-  const cwd = resolve(options.cwd ?? process.cwd());
-  const registered = await listRepositories(store);
-  const here = repositoryAt(registered, cwd);
-  if (here !== undefined) return { repository: here, id };
-  const having: RepositoryData[] = [];
-  for (const repository of registered) {
-    const object = await store.get(kind, storeKey(repository.name, id));
-    if (object !== undefined) having.push(repository);
-  }
-  const only = having[0];
-  if (only === undefined) throw noRepositoryHere(registered, cwd);
-  if (having.length > 1) {
-    throw new DevError(
-      "id",
-      `"${id}" is ambiguous, in more than one repository: use ${having
-        .map((repository) => storeKey(repository.name, id))
-        .join(", ")}`,
-    );
-  }
-  return { repository: only, id };
+  return { repository, id: (await resolveIdIn(store, kind, repository, bare)) ?? bare };
 }
 
 /**
@@ -421,23 +453,28 @@ export async function resolveDevKey(
     type === PLAN_TYPE ? "plan" : type === TASK_TYPE ? "task" : undefined;
   if (kind === undefined) return undefined;
   const slash = id.indexOf("/");
-  if (parseId(slash >= 0 ? id.slice(slash + 1) : id, kind) === undefined) {
-    return undefined;
-  }
+  const bare = slash >= 0 ? id.slice(slash + 1) : id;
+  const parsed = parseId(bare, kind);
+  if (parsed === undefined) return undefined;
   try {
     if (slash >= 0) {
-      // The kernel already looked the qualified key up; only an unknown
-      // repository is worth reporting here.
-      await resolveRepository(store, { name: id.slice(0, slash) });
-      return undefined;
+      // The kernel already looked the qualified full id up; only an unknown
+      // repository is worth reporting here. A short id has to name its object.
+      const { repository, id: resolved } = await resolveObjectRepository(
+        store,
+        kind,
+        id,
+        scope === undefined ? {} : { name: scope },
+      );
+      return parsed.slug === "" ? storeKey(repository.name, resolved) : undefined;
     }
-    const { repository } = await resolveObjectRepository(
+    const { repository, id: resolved } = await resolveObjectRepository(
       store,
       kind,
       id,
       scope === undefined ? { cwd } : { name: scope },
     );
-    return storeKey(repository.name, id);
+    return storeKey(repository.name, resolved);
   } catch (error) {
     if (error instanceof DevError) {
       throw new ViewError(

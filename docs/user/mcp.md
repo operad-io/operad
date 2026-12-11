@@ -286,7 +286,7 @@ a plugin later does not add its actions; list them by hand.
 | `types` | none | `{ "types": [...] }`, the same list as `GET /v1/types`. |
 | `list` | none; one of `type`, `root`, `parent` is needed | `{ "rows": [...], "next": "<c>" }`, the same page as `GET /v1/objects`. |
 | `show` | `id` | The object with its row, sections, skills, allowed actions and `ownerActions`. A chat's `skills` are the ones it can type as `/name`, each `{ name, description? }`, beside the actions a client already reads. |
-| `section` | `id`, `section` | `{ "markdown", "next", "mark", "tail", "delta" }`, the same read as the HTTP section call; optional `cursor`, `after`, `full`. |
+| `section` | `id`, `section` | `{ "markdown", "next", "mark", "tail", "delta" }`, the same read as the HTTP section call; optional `cursor`, `after`, `full`. A plan or task's short id works, and the section id is matched without regard to case. |
 | `pending` | none | `{ "items": [...] }`, with only the actions the lead may run. |
 | `answer` | `runId`, `waitId`, `choice` | The action record, for a question that stands for an allowed action; optional `note`, `confirmed`. |
 | `running` | none | `{ "items": [...], "load": { "load1", "cores" } }`. |
@@ -390,8 +390,8 @@ Input:
   "required": ["id", "section"],
   "additionalProperties": false,
   "properties": {
-    "id": { "type": "string", "minLength": 1, "description": "A bare id or type:id." },
-    "section": { "type": "string", "minLength": 1, "description": "A section id from show." },
+    "id": { "type": "string", "minLength": 1, "description": "A bare id or type:id; a plan or task's short id works." },
+    "section": { "type": "string", "minLength": 1, "description": "A section id from show, without regard to case." },
     "cursor": { "type": "string", "description": "The next cursor from an earlier read." },
     "after": { "type": "string", "description": "A mark from an earlier read: return only the finished content after it. The answer says in `delta` whether it is that part alone or a whole page." },
     "full": { "type": "boolean", "description": "Return the whole section without the size cap." }

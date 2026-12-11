@@ -2045,3 +2045,10 @@ The blank lines and the T-0909-M6 row above are part of this file at the check b
 | T-0971-M2 | packages/dev/src/gate.ts | the left-out line dropped the file size, so the reviewer was not told how large a skipped file is | `dev/review > a large minified bundle is left out and the code is reviewed` |
 | T-0971-M3 | packages/dev/src/gate.ts | the over-limit message named neither the largest files nor the `.gitattributes` marks | `dev/review > renames and deletions > kept edits over the limit still fail with the size and the hint` |
 | T-0971-M4 | packages/dev/src/gate.ts | the minified name rule matched a `min` part in any language, so `min_heap.py`, `min-max.ts` and `min.go` were left out of the review | `dev/review > a large minified bundle is left out and the code is reviewed` |
+
+## T-0973 — the short id, a section in any case and what a merge returns
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0973-M1 | packages/dev/src/service.ts | `resolveIdIn` refused a slug-less id instead of finding the object with its number | `operad with the dev plugin > show takes the short id of a plan or task and a section in any case` (`packages/dev/test/heavy/cli.test.ts`) |
+| T-0973-M4 | packages/dev/src/actions.ts | `dev:merge` returned no result, so the caller did not learn that integration started or how to follow it | `dev actions > merge answers the task's wait and is offered only while it waits` (`packages/dev/test/heavy/actions.test.ts`) |

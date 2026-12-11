@@ -249,12 +249,16 @@ describe("dev actions", () => {
     expect(names).toContain("merge");
     expect(names).toContain("reject");
 
-    await registry.runAction("dev/merge", {}, {
+    const run = await registry.runAction("dev/merge", {}, {
       object: await getTask(store, task.id),
       runId: "run-1",
       actor: ACTOR,
     });
     expect(answers).toEqual([["merge", undefined]]);
+    expect(run.value).toContain("merge started for T-0001-one");
+    expect(run.value).toContain("integration started in the background");
+    expect(run.value).toContain("operad running");
+    expect(run.value).toContain("channel notice when it ends");
   });
 
   test("merge refuses a task whose head was never verified, and says why", async () => {

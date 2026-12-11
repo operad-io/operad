@@ -130,15 +130,20 @@ describe("dev model", () => {
     });
   });
 
-  test("an id parses in both forms, and a slug may start with digits", () => {
+  test("an id parses in both forms, with or without its slug, and a slug may start with digits", () => {
     expect(parseId("P-0004-alpha", "plan")).toEqual({ number: 4, slug: "alpha" });
     expect(parseId("PL0004-alpha", "plan")).toEqual({ number: 4, slug: "alpha" });
     expect(parseId("T-0001-2fa", "task")).toEqual({ number: 1, slug: "2fa" });
     expect(parseId("TK0001-2fa", "task")).toEqual({ number: 1, slug: "2fa" });
+    expect(parseId("P-0004", "plan")).toEqual({ number: 4, slug: "" });
+    expect(parseId("PL0004", "plan")).toEqual({ number: 4, slug: "" });
+    expect(parseId("T-0001", "task")).toEqual({ number: 1, slug: "" });
+    expect(parseId("TK0001", "task")).toEqual({ number: 1, slug: "" });
     expect(parseId("T-0001-2fa", "plan")).toBeUndefined();
     expect(parseId("T0001-2fa", "task")).toBeUndefined();
     expect(parseId("P0004-alpha", "plan")).toBeUndefined();
     expect(parseId("P-004-alpha", "plan")).toBeUndefined();
+    expect(parseId("T-0001-", "task")).toBeUndefined();
   });
 
   test("a plan is finished from its tasks", () => {

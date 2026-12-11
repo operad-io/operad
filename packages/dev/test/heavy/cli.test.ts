@@ -255,6 +255,13 @@ describe("operad with the dev plugin", () => {
     expect(shown.out).toContain("TK0001-old  proposed  #0  Old task");
     expect(shown.out).not.toContain("Other old task");
 
+    const shortOld = await run(home, repository, ["show", "TK0001"]);
+    expect(shortOld.code).toBe(0);
+    expect(shortOld.out).toContain("TK0001-old  proposed  #0  Old task");
+    const shortNew = await run(home, repository, ["show", "T-0001"]);
+    expect(shortNew.code).toBe(0);
+    expect(shortNew.out).toContain("TK0001-old  proposed  #0  Old task");
+
     const confirmed = await run(home, repository, [
       "dev:confirm",
       "PL0001-old",
@@ -754,6 +761,34 @@ describe("operad with the dev plugin", () => {
     expect(shown.out).toContain(`after this one: ${second}`);
     const other = await run(home, repository, ["show", second]);
     expect(other.out).not.toContain("after this one");
+  });
+
+  test("show takes the short id of a plan or task and a section in any case", async () => {
+    const { home, repository } = await setup();
+    expect((await run(home, repository, ["repo", "add", "."])).code).toBe(0);
+    const plan = await run(home, repository, ["plan", "add", "--slug", "p", "--title", "P"], "req\n");
+    const planId = plan.out.trim();
+    const task = await run(
+      home,
+      repository,
+      ["task", "add", "--plan", planId, "--slug", "s", "--title", "S"],
+      "A brief\n",
+    );
+    const taskId = task.out.trim();
+
+    const shortPlan = await run(home, repository, ["show", "P-0001"]);
+    expect(shortPlan.code).toBe(0);
+    expect(shortPlan.out).toContain(`${planId}  `);
+    const shortTask = await run(home, repository, ["show", "T-0001"]);
+    expect(shortTask.code).toBe(0);
+    expect(shortTask.out).toContain(`${taskId}  `);
+
+    const brief = await run(home, repository, ["show", "T-0001", "--section", "BRIEF"]);
+    expect(brief.code).toBe(0);
+    expect(brief.out).toContain("A brief");
+    const history = await run(home, repository, ["show", "T-0001", "--section", "History"]);
+    expect(history.code).toBe(0);
+    expect(history.out).toContain("No history yet");
   });
 
   test("show and an action take --repo for a bare id from outside any repository", async () => {

@@ -284,7 +284,7 @@ const mergeTask: ActionTypeDefinition = {
   why: taskWhy("merge"),
   settled: taskSettled("merge"),
   async run(ctx) {
-    return claimAndAnswer(ctx, "merge", "merge", (latest) => {
+    const settled = await claimAndAnswer(ctx, "merge", "merge", (latest) => {
       const verified = latest.attempt?.verified;
       if (typeof verified !== "string" || verified.length === 0) {
         // The merge step would refuse later, in the background; say so now.
@@ -295,6 +295,9 @@ const mergeTask: ActionTypeDefinition = {
       }
       return { ...latest, brief: appendChange(latest.brief, "merge requested") };
     });
+    if (settled !== undefined) return settled;
+    const id = idOfKey(ctx.object.id);
+    return `merge started for ${id}; integration started in the background; follow it with operad running, or wait for the channel notice when it ends`;
   },
 };
 

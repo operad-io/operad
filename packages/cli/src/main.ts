@@ -1489,6 +1489,13 @@ function firstSection(object: ViewObject): string | undefined {
   return object.sections[0]?.id;
 }
 
+/** The section an id names, whatever its case; the id as typed when none matches. */
+function sectionIdOf(object: ViewObject, requested: string | undefined): string | undefined {
+  if (requested === undefined) return firstSection(object);
+  const wanted = requested.toLowerCase();
+  return object.sections.find((section) => section.id.toLowerCase() === wanted)?.id ?? requested;
+}
+
 function actionArgFlags(action: Pick<ActionInfo, "args">): string[] {
   const args: string[] = [];
   for (const [name, property] of Object.entries(action.args?.properties ?? {})) {
@@ -1574,7 +1581,7 @@ async function commandShow(
     }
     throw error;
   }
-  const requested = sectionFlag.value ?? firstSection(object);
+  const requested = sectionIdOf(object, sectionFlag.value);
 
   let cursor = cursorFlag.value;
   let preloaded: Awaited<ReturnType<typeof context.views.section>> | undefined;
