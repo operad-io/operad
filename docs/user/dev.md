@@ -57,7 +57,7 @@ Not sure what goes in `.operad/dev.json`? Ask your bot to [Setup Dev](setup-prom
 | 1 | `branch` | 1 | Only chat: a chat on the repository works in your folder, on the branch that is checked out, and opens no `work/chat-<id>` branch. |
 | 2 | `branch` | 1 | Start tasks. Each task gets a new branch in your folder; the flow runs there, one task at a time. |
 | 3 | `worktree` | 1 | Set `workIn` to `worktree`. Each task gets its own folder, one at a time. |
-| 4 | `worktree` | 2 or more | Raise `concurrency`: several tasks at once, as in the rest of this page. |
+| 4 | `worktree` | 2 or more | Raise `concurrency` and the workers' `count` together: several tasks at once, as in the rest of this page. |
 
 With `branch`:
 
@@ -115,8 +115,10 @@ A worker that names neither `wallTimeSecs` nor `stallSecs` uses its harness's
 own limit. Every shipped harness has the same defaults: `3600` seconds of wall
 time and `600` seconds of stall time, so the same `dev.json` gives a `pi`,
 `claude`, `codex` or `radian` worker the same limits. `operad settings` and
-`operad doctor` show the wall time and stall time in effect for each worker, and
-say when a value is the default.
+`operad doctor` show each pool with every worker, its count, and the wall time
+and stall time in effect, and say when a value is the default. The count is the
+limit that matters: `concurrency` caps the tasks together but never raises a
+worker's count.
 
 A file that writes neither `worker` nor `workers` uses one worker whose `use` is
 the first harness enabled in the home's `config.json`, in the order `claude`,
@@ -274,8 +276,9 @@ A client can read and change these flows without touching the file:
 `operad settings --repo <name>` lists `dev.flowList`, every flow of the
 repository with where it comes from (`dev.json`, `typescript` or `built-in`), its
 stages (a `dev.json` flow or the built-in `default`, whose stages carry the
-repository's `worker`, `reviewer` and `gate` settings) or its steps (a TypeScript
-flow), or dev's reason when it refuses a TypeScript file. When `dev.json` cannot
+repository's `worker`, `reviewer` and `gate` settings; its `code` stage names
+the `default` pool and every worker in it) or its steps (a TypeScript flow), or
+dev's reason when it refuses a TypeScript file. When `dev.json` cannot
 be read at all, the list keeps a `dev.json` entry whose `refused` is the reason,
 beside the TypeScript flows and the built-in one. `operad settings set
 dev.flows.<name> '<flow JSON>' --repo <name>` saves one `dev.json` flow (`null`
@@ -1045,7 +1048,9 @@ it caps all pools together and never raises one pool's cap. A plan's own
 `concurrency` still applies on top of this. A task past a cap waits for a free
 place, and its row says which pool is full when the repository has more than
 one (`waiting for the image pool's slot (T-0007)`); one past a worker's own
-`count` or the home cap waits in `pool/agent`.
+`count` or the home cap waits in `pool/agent`. When the workers are the limit
+while `concurrency` would allow more, the row and `operad pending` say so with
+the worker count (`waiting for the default pool's slot (worker count 1; T-0001)`).
 
 A worker listed in two pools has one `count`: its places are shared by both pools. A task keeps counting against the pool of the flow it started with, even if `dev.json` changes while it runs.
 

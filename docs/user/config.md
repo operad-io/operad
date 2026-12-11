@@ -501,7 +501,9 @@ global setting is `<plugin>.<path>`. A project file whose name equals its
 plugin's name takes the plugin name alone, so `.operad/dev.json` is
 `dev.concurrency`, `dev.autoDefault`, `dev.flows` (editable; dev checks it on save) and `dev.flowList` (read only), `dev.gate.commands`,
 `dev.gate.commandTimeoutSecs`, `dev.reviewer.use`, `dev.reviewer.args`,
-`dev.reviewer.timeoutSecs` and `dev.reviewer.fixLevel`. Another file adds its
-name: `.operad/review.json` is `dev.review.default.levels`,
+`dev.reviewer.timeoutSecs` and `dev.reviewer.fixLevel`. `dev.workerTimes`
+lists each worker's pool, count, wall time and stall time in effect, read only,
+with the default named when the file does not set the value. Another file adds
+its name: `.operad/review.json` is `dev.review.default.levels`,
 `dev.review.default.rules` and `dev.review.default.fixLevel`. Changing what
 merges (`autoDefault`, a `fixLevel`, the levels and rules) asks for `--yes`.
