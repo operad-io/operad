@@ -2142,3 +2142,9 @@ The T-0909-M5 row above is part of this file at the check base; rows are append-
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0966-M1 | packages/engine/src/plugin/harness.ts | `DEFAULT_AGENT_WALL_TIME_SECS` was 300 again instead of 3600 | `radian/agent over ACP > with no wallTimeSecs the step uses the shared one-hour wall and the longer step timeout` (`packages/harness/radian/test/heavy/plugin.test.ts`) |
+
+## T-0973 — a section id without regard to case
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0973-M2 | packages/engine/src/views/presentation.ts | the section directory was searched by exact id again, so `MAIN` did not read `main` | `the name of a section > is matched without regard to case, and the plugin sees its own id` (`packages/engine/test/views/section-name.test.ts`) |

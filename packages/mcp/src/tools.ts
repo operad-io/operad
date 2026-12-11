@@ -141,12 +141,12 @@ export const TOOLS = [
         id: {
           type: "string",
           minLength: 1,
-          description: "A bare id or type:id.",
+          description: "A bare id or type:id; a plan or task's short id works.",
         },
         section: {
           type: "string",
           minLength: 1,
-          description: "A section id from show.",
+          description: "A section id from show, without regard to case.",
         },
         cursor: {
           type: "string",

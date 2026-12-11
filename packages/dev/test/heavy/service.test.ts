@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { realGitFinderHost } from "@operad-io/engine/platform";
-import { addPlan, addRepository, addTask, cancelPlan, cancelTask, confirmPlan, confirmTask, devTestHooks, editTaskBrief, findRepository, getPlan, getTask, listRepositories, removeRepository, resolveRepository, setAuto, setPriority, updateTask } from "../../src/service.ts";
+import { addPlan, addRepository, addTask, cancelPlan, cancelTask, confirmPlan, confirmTask, devTestHooks, editTaskBrief, findRepository, getPlan, getTask, listRepositories, removeRepository, resolveObjectRepository, resolveRepository, setAuto, setPriority, updateTask } from "../../src/service.ts";
 import { idOfKey, briefBody, listAll, repositoryData, storeKey, taskData, type RepositoryData } from "../../src/model.ts";
 import { cleanupTempRoots, guardLockHandles, makeGitRepository, storeAt, tempRoot, setTaskPhase, addRework, changesBody } from "../support.ts";
 import { gitOrThrow, silentGit } from "../git-support.ts";
@@ -579,6 +579,19 @@ describe("dev per-repository ids", () => {
     });
     expect(idOfKey(first.id)).toBe("T-0001-one");
     expect(idOfKey(second.id)).toBe("T-0002-two");
+  });
+
+  test("a short id names the one object with that number", async () => {
+    const { repository, store } = await setup();
+    const plan = await addPlan(store, { repository, slug: "work", title: "Work" });
+    const task = await addTask(store, { plan: plan.id, slug: "one", title: "One" });
+
+    expect(
+      (await resolveObjectRepository(store, "plan", "P-0001", { name: repository.name })).id,
+    ).toBe(idOfKey(plan.id));
+    expect(
+      (await resolveObjectRepository(store, "task", "T-0001", { name: repository.name })).id,
+    ).toBe(idOfKey(task.id));
   });
 
   test("new ids count past old ids in either form", async () => {

@@ -675,14 +675,20 @@ export type IdKind = "plan" | "task";
 /** The slug part every id carries: 1-48 of a-z, 0-9 and -, no edge -. */
 const SLUG_SOURCE = "[a-z0-9](?:[a-z0-9-]*[a-z0-9])?";
 
-/** `P-0001-slug`, or the older `PL0001-slug`, which existing objects keep. */
+/**
+ * `P-0001-slug`, `PL0001-slug`, or either form without the slug. Existing
+ * objects keep the older form; a person may type the short id anywhere.
+ */
 export const PLAN_ID = new RegExp(
-  `^(?:PL(\\d{4})|P-(\\d{4}))-(${SLUG_SOURCE})$`,
+  `^(?:PL(\\d{4})|P-(\\d{4}))(?:-(${SLUG_SOURCE}))?$`,
 );
 
-/** `T-0001-slug`, or the older `TK0001-slug`, which existing objects keep. */
+/**
+ * `T-0001-slug`, `TK0001-slug`, or either form without the slug. Existing
+ * objects keep the older form; a person may type the short id anywhere.
+ */
 export const TASK_ID = new RegExp(
-  `^(?:TK(\\d{4})|T-(\\d{4}))-(${SLUG_SOURCE})$`,
+  `^(?:TK(\\d{4})|T-(\\d{4}))(?:-(${SLUG_SOURCE}))?$`,
 );
 
 export type IdMatch = {

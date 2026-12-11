@@ -57,7 +57,7 @@ output saved to a file first, then `< file`.
 | `operad serve stop` | `--timeout <secs>` | Stops this home's `serve` with SIGTERM; see [Stopping serve](#stopping-serve). |
 | `operad pending` | `--json` | Lists what waits for a person: the run, the step, the object's title, the prompt, the choices and the actions. Prints `nothing is waiting` when empty. |
 | `operad list <type>` | `--filter <name>`, `--repo <name>`, `--parent <id>`, `--root`, `--where <field=value>`, `--limit <n>`, `--cursor <c>`, `--json` | Lists the rows of one object type. See [Filtering a list](#filtering-a-list) and [Levels](#levels). Prints `no objects of type "<type>"` when empty, `next: operad list … --cursor …` when more follows, and `N hidden (--filter all to show)` when the filter left rows out. A type no loaded plugin shows is refused with `no loaded plugin shows <type> objects`, followed by `; turn on the plugin that does, as with operad plugin enable <type>` when operad ships or offers a plugin of that name. |
-| `operad show [<id>]` | `--section <id>`, `--page <label or number>`, `--cursor <c>`, `--full`, `--raw`, `--json`, `--repo <name>` | With an id: prints the row, its parent, its children, the section names and the available actions, then the first section (or `--section`). With no id: the ten objects that changed last and `operad show <id>`. |
+| `operad show [<id>]` | `--section <id>`, `--page <label or number>`, `--cursor <c>`, `--full`, `--raw`, `--json`, `--repo <name>` | With an id: prints the row, its parent, its children, the section names and the available actions, then the first section (or `--section`). With no id: the ten objects that changed last and `operad show <id>`. A plan or task's short id (`P-0001`, `T-0031`) works too. |
 | `operad history <id>` | `--json` | Prints the steps of a run, or every run of an object, in the [History](#the-history-section) form. A bare id that several object types own is refused as ambiguous. |
 | `operad running` | `--json` | Lists the runs in progress: object, step, step time, title, run age and queued time. Prints `nothing is running` when empty. |
 | `operad flows` | `--json` | Lists the loaded flows (including the files of [`<home>/flows`](home-flows.md), as `home:<file>`), the plugin each belongs to (`home` for those), and why one cannot start. Prints `no flows loaded` when empty. `--json` prints each flow with its steps, and the file of a flow of the home, the same entries as [`GET /v1/flows`](http.md#flows). |
@@ -135,7 +135,7 @@ A client of `serve` does the same over HTTP with `GET /v1/plugins` and `POST /v1
 | `--cursor <c>` | `list`, `show` | The `next` cursor of an earlier page. |
 | `--parent <id>` | `list` | The rows whose parent is that object. Cannot be used with `--root`. |
 | `--root` | `list` | The rows with no parent. Cannot be used with `--parent`. |
-| `--section <id>` | `show` | The section to print; `history` is always the last one. |
+| `--section <id>` | `show` | The section to print, matched without regard to case; `history` is always the last one. |
 | `--page <label or number>` | `show` | A page of a section that has pages. Cannot be used with `--cursor`. |
 | `--full` | `show` | Skips the section size cap. |
 | `--raw` | `show` | Prints the section Markdown as it is, with no colours. |

@@ -2063,3 +2063,10 @@ The blank lines and the T-0909-M6 row above are part of this file at the check b
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0968-M5 | packages/dev/src/steps.ts | `workerWaitExpired` was cleared whenever any fallback ran, hiding that the asked worker did not free before the taking worker fell back | `dev/work with workers > a rework whose wait expired and whose taking worker fell back still records it` (`packages/dev/test/heavy/work.test.ts`) |
+
+## T-0973 — the short id, a section in any case and what a merge returns
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0973-M1 | packages/dev/src/service.ts | `resolveIdIn` refused a slug-less id instead of finding the object with its number | `operad with the dev plugin > show takes the short id of a plan or task and a section in any case` (`packages/dev/test/heavy/cli.test.ts`) |
+| T-0973-M4 | packages/dev/src/actions.ts | `dev:merge` returned no result, so the caller did not learn that integration started or how to follow it | `dev actions > merge answers the task's wait and is offered only while it waits` (`packages/dev/test/heavy/actions.test.ts`) |

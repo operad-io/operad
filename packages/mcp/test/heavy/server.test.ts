@@ -971,6 +971,12 @@ describe("operad mcp", () => {
       });
       expect(textOf(brief)).toContain("Use the store.");
 
+      const shortBrief = await child.request(50, "tools/call", {
+        name: "section",
+        arguments: { id: "T-0001", section: "BRIEF" },
+      });
+      expect(textOf(shortBrief)).toContain("Use the store.");
+
       const kernel = await child.request(6, "tools/call", {
         name: "command",
         arguments: { plugin: "serve", verb: "start" },
@@ -1527,6 +1533,8 @@ describe("operad mcp", () => {
       });
       expect(resultOf(merge).isError).toBeUndefined();
       expect(structuredOf(merge).name).toBe("dev:merge");
+      expect(textOf(merge)).toContain("integration started");
+      expect(textOf(merge)).toContain("operad running");
 
       const log = openConfigLog(await readConfig(home));
       try {

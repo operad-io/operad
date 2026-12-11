@@ -1539,11 +1539,13 @@ export class Views {
     options: SectionOptions = {},
   ): Promise<ViewSectionContent> {
     const resolved = await this.resolve(id);
-    const after =
-      options.after === undefined
-        ? undefined
-        : decodeSectionMark(options.after, resolved.type, resolved.id, sectionId);
-    if (sectionId === HISTORY_SECTION) {
+    // A section is named without regard to case: `History`, `history` and
+    // `HISTORY` are the same read.
+    if (sectionId.toLowerCase() === HISTORY_SECTION) {
+      const after =
+        options.after === undefined
+          ? undefined
+          : decodeSectionMark(options.after, resolved.type, resolved.id, HISTORY_SECTION);
       const markdown = await this.historyMarkdown(
         resolved.type,
         resolved.id,
@@ -1551,7 +1553,7 @@ export class Views {
       );
       return this.finishSection(
         id,
-        sectionId,
+        HISTORY_SECTION,
         markdown,
         undefined,
         undefined,
@@ -1579,13 +1581,20 @@ export class Views {
       );
     }
     const directory = this.sectionDirectory(owner.plugin, object);
-    const section = directory.find((entry) => entry.id === sectionId);
+    const section = directory.find(
+      (entry) => entry.id.toLowerCase() === sectionId.toLowerCase(),
+    );
     if (section === undefined) {
       throw new ViewError(
         "section",
         `object "${id}" has no section "${sectionId}"`,
       );
     }
+    const canonical = section.id;
+    const after =
+      options.after === undefined
+        ? undefined
+        : decodeSectionMark(options.after, resolved.type, resolved.id, canonical);
 
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1595,7 +1604,7 @@ export class Views {
         reject(
           new ViewError(
             "timeout",
-            `section "${sectionId}" of "${id}" did not answer within ${this.loadTimeoutMs}ms`,
+            `section "${canonical}" of "${id}" did not answer within ${this.loadTimeoutMs}ms`,
           ),
         );
       }, this.loadTimeoutMs);
@@ -1605,7 +1614,7 @@ export class Views {
     try {
       const ctx = this.viewContext(owner.plugin, controller.signal);
       const work = Promise.resolve().then(() =>
-        owner.views.load(ctx, object, sectionId, {
+        owner.views.load(ctx, object, canonical, {
           ...(cursor === undefined ? {} : { cursor }),
           ...(after === undefined ? {} : { after }),
           ...(options.full === true ? { full: true } : {}),
@@ -1616,7 +1625,7 @@ export class Views {
       if (error instanceof ViewError) throw error;
       throw new ViewError(
         "section",
-        `section "${sectionId}" of "${id}" failed: ${messageOf(error)}`,
+        `section "${canonical}" of "${id}" failed: ${messageOf(error)}`,
         { cause: error },
       );
     } finally {
@@ -1627,7 +1636,7 @@ export class Views {
     if (markdown === undefined) {
       throw new ViewError(
         "section",
-        `section "${sectionId}" of "${id}": load must return { markdown, next? }`,
+        `section "${canonical}" of "${id}": load must return { markdown, next? }`,
       );
     }
     const next = isRecord(content) ? textOf(content.next) : undefined;
@@ -1648,10 +1657,10 @@ export class Views {
     const mark =
       rawMark === undefined
         ? undefined
-        : encodeSectionMark(resolved.type, resolved.id, section.id, rawMark);
+        : encodeSectionMark(resolved.type, resolved.id, canonical, rawMark);
     const finished = this.finishSection(
       id,
-      section.id,
+      canonical,
       markdown,
       next,
       mark,
