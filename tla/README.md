@@ -31,7 +31,7 @@ ADR 0021 it stands for:
 | D3 repository share | `WCount` per worker; `used`; one default pool per repository |
 | D4 both layers have room | `Room(w)`: `OwnRoom(w) /\ HomeRoom(w)`, taken in one atomic `Claim` |
 | D5 whoever is free takes the work | `Claim`: the first free worker in the pool's order (`WRank`); none free means the task stays `waiting` |
-| D7 rework goes to the worker that ran last | `Rework`, `ReworkRunning`: `want` is the worker the latest attempt recorded; the task waits for that one only |
+| D7 rework goes to the worker that ran last, for a bounded wait | `Rework`, `ReworkRunning`: `want` is the worker the latest attempt recorded and `bounded` is set; `WaitOver` clears `want` after that wait, and `Claim` may then take any free worker of the repository |
 | D8 fallback | `RunModelError`: the first worker's places are released, then the fallback worker is claimed; a timeout or a thrown step (`RunFailed`) does not trigger it; the chain is one step (checked in `ASSUME`) |
 | D9 no fallback waits | `RunModelError` with no fallback: `retry` (the retry wait, `MaxWaits` times) for the same worker, or `person`; never another worker. In the code only an unavailable model or usage limit retries (`modelUnavailable`); a process that did not start (`missing`, `spawn`) goes to a person. The model does not tell the two causes apart, so either may happen |
 | D11 reviewer not in a pool | the `review` phase holds nothing |
@@ -41,12 +41,13 @@ Invariants checked: `RepoLimit`, `HomeLimit` (neither layer's limit is
 exceeded), `OneTaskPerSlot` (a worker holds at most `count` tasks; a task holds
 at most one worker), `SlotsMatchHolders` (the book's counts equal what running
 tasks hold: a place is released whenever its task stops holding it),
-`RunsOnAsked` (a rework, a fallback or a retry runs only on the worker asked
-for), `RunsInOwnRepo`, `ReviewerHoldsNothing` and
+`RunsOnAsked` (a rework still within its wait, a fallback or a retry runs only
+on the worker asked for), `RunsInOwnRepo`, `ReviewerHoldsNothing` and
 `NoHoldAndWait` (a waiting task holds nothing, so a waiting task only waits for running tasks, which wait for nobody: that is the argument that waits form no cycle; an earlier `NoWaitCycle` invariant was vacuous and was removed).
 
-Properties checked, under weak fairness of `Start`, `Claim`, the end of a run
-and the retry timer (cancel, rework, the reviewer and a person are not fair):
+Properties checked, under weak fairness of `Start`, `Claim`, the end of a run,
+the retry timer and the rework wait timer (cancel, rework, the reviewer and a
+person are not fair):
 `WaitingGetsWorker` (a waiting task stops waiting) and `RunsEnd`. `WaitingGetsWorker` holds because tasks, attempts and waits are bounded and `Claim` is weakly fair; it says little about starvation in the code, where the wake-up of waiters is not a queue and a waiter may lose a capped harness again and again.
 
 Instance (`MC.tla`): harnesses claude, pi, codex; claude and pi capped at 1 at
@@ -58,7 +59,9 @@ fallback); three tasks (two in r1, one in r2); `MaxAttempts = 2`,
 Left out: the repository's `concurrency` and a pool's `concurrency` (D4; they
 count active tasks in the scheduler, `schedule.ts`, not places); several pools
 and a worker shared by two pools; a rework naming a worker no longer in
-`workers` (D7); the lease and heartbeat of `FilePlaces` and a crashed process;
+`workers` (D7); the length of the rework wait (the model lets `WaitOver` happen
+at any time while a rework waits); the lease and heartbeat of `FilePlaces` and a
+crashed process;
 per-model `concurrency` of a harness plugin (D11); the integration queue and
 the main clone (a later model); the task's other phases, plans and areas.
 Attempts and retry waits are bounded so the state space is finite. The choice
@@ -78,8 +81,8 @@ Differences from ADR 0021 (the model follows the code):
 
 Also modelled, found by trace validation (below): `Reverify`, a person's `reverify` of a task that waits after its work failed or ran out of time. The dev flow verifies and reviews what the work left, with no worker; the first model had no such step.
 
-Run it: `bash scripts/tla.sh pool` (TLC 2.19, release v1.7.4) takes about 2 min on ten cores
-(207,082 distinct states, 1,071,194 generated, depth 32, 52 s on ten cores, after `Retry` counts attempts and `RunModelError` may go to a person; 326,670 distinct and about 2 min before). A fourth task did not
+Run it: `bash scripts/tla.sh pool -workers 4` (TLC 2.19, release v1.7.4) takes about 6 min on ten cores
+(584,954 distinct states, 3,197,616 generated, depth 32, after the bounded rework wait; before it, 207,082 distinct and 52 s). A fourth task did not
 finish in twenty minutes with the earlier model.
 
 ## `integrate`: the integration queue and the main clone

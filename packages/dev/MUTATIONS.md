@@ -2045,3 +2045,21 @@ The blank lines and the T-0909-M6 row above are part of this file at the check b
 | T-0971-M2 | packages/dev/src/gate.ts | the left-out line dropped the file size, so the reviewer was not told how large a skipped file is | `dev/review > a large minified bundle is left out and the code is reviewed` |
 | T-0971-M3 | packages/dev/src/gate.ts | the over-limit message named neither the largest files nor the `.gitattributes` marks | `dev/review > renames and deletions > kept edits over the limit still fail with the size and the hint` |
 | T-0971-M4 | packages/dev/src/gate.ts | the minified name rule matched a `min` part in any language, so `min_heap.py`, `min-max.ts` and `min.go` were left out of the review | `dev/review > a large minified bundle is left out and the code is reviewed` |
+## T-0968 — a rework's bounded wait for its original worker
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0968-M2 | packages/dev/src/steps.ts | the waiting reason dropped how long the rework waits for its original worker | `dev/work with workers > a rework whose worker is busy shows the wait and the holding task until it is released` (`packages/dev/test/heavy/work.test.ts`) |
+| T-0968-M3 | packages/dev/src/steps.ts | the attempt did not record that the work changed hands because the original worker stayed busy past its wait | `dev/work with workers > a rework goes to another free worker after its rework wait (T-0968)` (`packages/dev/test/heavy/work.test.ts`) |
+
+## T-0968 — rework 2: a fallback after the asked worker is not a wait timeout
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0968-M4 | packages/dev/src/steps.ts | a rework that ran its asked worker and then that worker's fallback was recorded as if the asked worker did not free in time | `dev/work with workers > a rework that runs its asked worker and then its fallback did not wait out the worker` (`packages/dev/test/heavy/work.test.ts`) |
+
+## T-0968 — rework 3: a fallback after the taking worker keeps the wait record
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0968-M5 | packages/dev/src/steps.ts | `workerWaitExpired` was cleared whenever any fallback ran, hiding that the asked worker did not free before the taking worker fell back | `dev/work with workers > a rework whose wait expired and whose taking worker fell back still records it` (`packages/dev/test/heavy/work.test.ts`) |

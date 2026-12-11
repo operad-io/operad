@@ -7,7 +7,7 @@ import {
   type StepEvent,
 } from "@operad-io/engine";
 import { cleanupTempRoots, tempRoot } from "@operad-io/engine/testing";
-import { PlaceBook, createPoolPlugin, type WorkerDefinition } from "../src/index.ts";
+import { PlaceBook, createPoolPlugin, type PoolClock, type WorkerDefinition } from "../src/index.ts";
 
 export { cleanupTempRoots, tempRoot };
 
@@ -84,7 +84,11 @@ export interface Rig {
 /** Harness names the rig defines; `pool` uses `harness-a` and `harness-b`. */
 export async function rig(
   settings: Record<string, unknown> = {},
-  shared?: { readonly book: PlaceBook; readonly calls: Queue<HarnessCall> },
+  shared?: {
+    readonly book: PlaceBook;
+    readonly calls: Queue<HarnessCall>;
+    readonly clock?: PoolClock;
+  },
   /** When given, an event is delivered only after this resolves. */
   eventGate?: Promise<void>,
 ): Promise<Rig> {
@@ -94,7 +98,7 @@ export async function rig(
   const events = new Queue<StepEvent>();
   const registry = new PluginRegistry(
     [
-      createPoolPlugin({ book }),
+      createPoolPlugin({ book, ...(shared?.clock === undefined ? {} : { clock: shared.clock }) }),
       fakeHarness("harness-a", calls),
       fakeHarness("harness-b", calls),
     ],

@@ -5,7 +5,8 @@
 (*   packages/pool/src/places.ts  claim: first candidate with room in both *)
 (*                                counts, taken atomically                 *)
 (*   packages/dev/src/steps.ts    the work step: poolParams, rework asks   *)
-(*                                for the previous worker, retry wait      *)
+(*                                for the previous worker for a bounded     *)
+(*                                wait, then the pool, retry wait          *)
 (* A task holds a place only while its worker runs. Every way a run ends   *)
 (* (done, failed, model error, cancel, rework) releases it in `finally`.   *)
 (***************************************************************************)
@@ -47,18 +48,20 @@ VARIABLES
   homeUsed,  \* [Harnesses -> Nat]: the book's key of each harness
   want,      \* [Tasks -> Workers \cup {None}]: the one worker the step asks for
   last,      \* [Tasks -> Workers \cup {None}]: the worker the latest attempt recorded
+  bounded,   \* [Tasks -> BOOLEAN]: a rework may stop waiting for `want` after its wait
   isFb,      \* [Tasks -> BOOLEAN]: the current pool/agent call is on its fallback
   attempts,  \* [Tasks -> Nat]
   waits      \* [Tasks -> Nat]: retry waits used
 
-vars == <<phase, holds, used, homeUsed, want, last, isFb, attempts, waits>>
+vars == <<phase, holds, used, homeUsed, want, last, bounded, isFb, attempts, waits>>
 
 Phases == {"new", "waiting", "running", "retry", "review", "person", "merged", "cancelled"}
 Terminal == {"merged", "cancelled"}
 
 WorkersOf(r) == {w \in Workers : WRepo[w] = r}
 
-\* D7: a task that asks for a worker waits for that one only; otherwise the pool.
+\* D7: a task that still asks for one worker waits for that one; a rework
+\* whose bounded wait is over asks for no worker and takes the pool.
 Cands(t) == IF want[t] # None THEN {want[t]} ELSE WorkersOf(TRepo[t])
 
 \* D4: a worker has room when its own count and its harness total both do.
@@ -83,6 +86,7 @@ Init ==
   /\ homeUsed = [h \in Harnesses |-> 0]
   /\ want = [t \in Tasks |-> None]
   /\ last = [t \in Tasks |-> None]
+  /\ bounded = [t \in Tasks |-> FALSE]
   /\ isFb = [t \in Tasks |-> FALSE]
   /\ attempts = [t \in Tasks |-> 0]
   /\ waits = [t \in Tasks |-> 0]
@@ -93,6 +97,7 @@ Start(t) ==
   /\ phase' = [phase EXCEPT ![t] = "waiting"]
   /\ attempts' = [attempts EXCEPT ![t] = 1]
   /\ NoBook
+  /\ bounded' = [bounded EXCEPT ![t] = FALSE]
   /\ UNCHANGED <<holds, want, last, isFb, waits>>
 
 (* D5: the first worker, in listed order, with room in both counts takes the
@@ -105,7 +110,7 @@ Claim(t) ==
      /\ phase' = [phase EXCEPT ![t] = "running"]
      /\ holds' = [holds EXCEPT ![t] = w]
      /\ Take(w)
-     /\ UNCHANGED <<want, last, isFb, attempts, waits>>
+     /\ UNCHANGED <<want, last, bounded, isFb, attempts, waits>>
 
 (* The run ends; `finally` gives the places back. *)
 EndRun(t, w) ==
@@ -119,7 +124,7 @@ RunDone(t) ==
   /\ phase' = [phase EXCEPT ![t] = "review"]
   /\ last' = [last EXCEPT ![t] = w]
   /\ EndRun(t, w)
-  /\ UNCHANGED <<want, isFb, attempts, waits>>
+  /\ UNCHANGED <<want, bounded, isFb, attempts, waits>>
 
 (* The model is unavailable or at its usage limit (`modelUnavailable`), or the
    harness process cannot start (a failed result with reason `missing` or `spawn`).
@@ -136,15 +141,17 @@ RunModelError(t) ==
   /\ IF WFallback[w] # None /\ ~isFb[t]
        THEN /\ phase' = [phase EXCEPT ![t] = "waiting"]
             /\ want' = [want EXCEPT ![t] = WFallback[w]]
+            /\ bounded' = [bounded EXCEPT ![t] = FALSE]
             /\ isFb' = [isFb EXCEPT ![t] = TRUE]
             /\ UNCHANGED waits
        ELSE \/ /\ waits[t] < MaxWaits
                /\ phase' = [phase EXCEPT ![t] = "retry"]
                /\ want' = [want EXCEPT ![t] = w]
+               /\ bounded' = [bounded EXCEPT ![t] = FALSE]
                /\ waits' = [waits EXCEPT ![t] = @ + 1]
                /\ UNCHANGED isFb
             \/ /\ phase' = [phase EXCEPT ![t] = "person"]
-               /\ UNCHANGED <<want, isFb, waits>>
+               /\ UNCHANGED <<want, bounded, isFb, waits>>
   /\ UNCHANGED attempts
 
 (* A timeout, a thrown harness step or another failure: D8 says no fallback;
@@ -155,14 +162,14 @@ RunFailed(t) ==
   /\ phase' = [phase EXCEPT ![t] = "person"]
   /\ last' = [last EXCEPT ![t] = w]
   /\ EndRun(t, w)
-  /\ UNCHANGED <<want, isFb, attempts, waits>>
+  /\ UNCHANGED <<want, bounded, isFb, attempts, waits>>
 
 (* cancel while the worker runs: the run is stopped, the places released. *)
 CancelRunning(t) ==
   /\ phase[t] = "running"
   /\ phase' = [phase EXCEPT ![t] = "cancelled"]
   /\ EndRun(t, holds[t])
-  /\ UNCHANGED <<want, last, isFb, attempts, waits>>
+  /\ UNCHANGED <<want, last, bounded, isFb, attempts, waits>>
 
 (* rework while the worker runs: the run is stopped and the task goes back to
    the worker of that attempt. *)
@@ -173,6 +180,7 @@ ReworkRunning(t) ==
   /\ phase' = [phase EXCEPT ![t] = "waiting"]
   /\ last' = [last EXCEPT ![t] = w]
   /\ want' = [want EXCEPT ![t] = w]
+  /\ bounded' = [bounded EXCEPT ![t] = TRUE]
   /\ isFb' = [isFb EXCEPT ![t] = FALSE]
   /\ attempts' = [attempts EXCEPT ![t] = @ + 1]
   /\ waits' = [waits EXCEPT ![t] = 0]
@@ -183,7 +191,7 @@ CancelIdle(t) ==
   /\ phase[t] \in {"new", "waiting", "retry", "review", "person"}
   /\ phase' = [phase EXCEPT ![t] = "cancelled"]
   /\ NoBook
-  /\ UNCHANGED <<holds, want, last, isFb, attempts, waits>>
+  /\ UNCHANGED <<holds, want, last, bounded, isFb, attempts, waits>>
 
 (* The retry timer of the work step fires: pool/agent is called again. The
    work step's worktree visit after a retry wait is not a replay, so it counts a
@@ -199,14 +207,14 @@ Retry(t) ==
             /\ waits' = [waits EXCEPT ![t] = 0]
        ELSE UNCHANGED <<attempts, waits>>
   /\ NoBook
-  /\ UNCHANGED <<holds, want, last, isFb>>
+  /\ UNCHANGED <<holds, want, last, bounded, isFb>>
 
 (* The reviewer accepts: the task is merged. *)
 Merge(t) ==
   /\ phase[t] = "review"
   /\ phase' = [phase EXCEPT ![t] = "merged"]
   /\ NoBook
-  /\ UNCHANGED <<holds, want, last, isFb, attempts, waits>>
+  /\ UNCHANGED <<holds, want, last, bounded, isFb, attempts, waits>>
 
 (* A reject by the reviewer, or a rework or reject by a person: D7, back to
    the worker the latest attempt recorded. *)
@@ -215,6 +223,7 @@ Rework(t) ==
   /\ attempts[t] < MaxAttempts
   /\ phase' = [phase EXCEPT ![t] = "waiting"]
   /\ want' = [want EXCEPT ![t] = last[t]]
+  /\ bounded' = [bounded EXCEPT ![t] = TRUE]
   /\ isFb' = [isFb EXCEPT ![t] = FALSE]
   /\ attempts' = [attempts EXCEPT ![t] = @ + 1]
   /\ waits' = [waits EXCEPT ![t] = 0]
@@ -228,7 +237,18 @@ Reverify(t) ==
   /\ phase[t] = "person"
   /\ phase' = [phase EXCEPT ![t] = "review"]
   /\ NoBook
-  /\ UNCHANGED <<holds, want, last, isFb, attempts, waits>>
+  /\ UNCHANGED <<holds, want, last, bounded, isFb, attempts, waits>>
+
+\* D7: the bounded wait for the rework\'s worker is over. The task stops
+\* asking for that one and may take any free worker of its repository.
+WaitOver(t) ==
+  /\ phase[t] = "waiting"
+  /\ bounded[t]
+  /\ want[t] # None
+  /\ want' = [want EXCEPT ![t] = None]
+  /\ bounded' = [bounded EXCEPT ![t] = FALSE]
+  /\ NoBook
+  /\ UNCHANGED <<phase, holds, last, isFb, attempts, waits>>
 
 Finished == \A t \in Tasks : phase[t] \in Terminal
 
@@ -236,7 +256,7 @@ Next ==
   \/ \E t \in Tasks :
        \/ Start(t) \/ Claim(t) \/ RunDone(t) \/ RunModelError(t) \/ RunFailed(t)
        \/ CancelRunning(t) \/ ReworkRunning(t) \/ CancelIdle(t) \/ Retry(t)
-       \/ Merge(t) \/ Rework(t) \/ Reverify(t)
+       \/ Merge(t) \/ Rework(t) \/ Reverify(t) \/ WaitOver(t)
   \/ Finished /\ UNCHANGED vars
 
 \* Weak fairness: a claim that stays possible is taken, a run that is going ends,
@@ -248,6 +268,7 @@ Fairness ==
     /\ WF_vars(Claim(t))
     /\ WF_vars(RunDone(t) \/ RunModelError(t) \/ RunFailed(t))
     /\ WF_vars(Retry(t))
+    /\ WF_vars(WaitOver(t))
 
 Spec == Init /\ [][Next]_vars /\ Fairness
 
@@ -261,6 +282,7 @@ TypeOK ==
   /\ homeUsed \in [Harnesses -> Nat]
   /\ want \in [Tasks -> Workers \cup {None}]
   /\ last \in [Tasks -> Workers \cup {None}]
+  /\ bounded \in [Tasks -> BOOLEAN]
   /\ isFb \in [Tasks -> BOOLEAN]
   /\ attempts \in [Tasks -> 0..MaxAttempts]
   /\ waits \in [Tasks -> 0..MaxWaits]
@@ -284,8 +306,9 @@ SlotsMatchHolders ==
        homeUsed[h] = Cardinality({t \in Tasks : holds[t] # None /\ WHarness[holds[t]] = h})
   /\ \A t \in Tasks : (phase[t] = "running") <=> (holds[t] # None)
 
-\* D7, D8, D9: a task that asked for one worker (a rework, a fallback, a retry)
-\* only ever runs on that worker; it never switches to another.
+\* D7, D8, D9: while a task still asks for one worker (a rework within its
+\* bounded wait, a fallback, a retry), it only ever runs on that worker. After
+\* a rework\'s WaitOver it asks for none and may run any worker of the pool.
 RunsOnAsked == \A t \in Tasks : (phase[t] = "running" /\ want[t] # None) => holds[t] = want[t]
 
 \* D3: a task runs only a worker of its own repository.

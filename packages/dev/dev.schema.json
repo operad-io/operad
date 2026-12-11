@@ -254,6 +254,12 @@
             "type": "number",
             "exclusiveMinimum": 0
           },
+          "reworkWaitSecs": {
+            "description": "How long a rework waits for this worker before another worker of the pool may take the work, in seconds.",
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "default": 300
+          },
           "fallback": {
             "description": "Another worker to run once when this worker's model is unavailable.",
             "type": "string",

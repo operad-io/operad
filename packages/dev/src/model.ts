@@ -463,6 +463,8 @@ export type TaskAttempt = {
   readonly previousSession?: string | null;
   /** The earlier worker that was no longer in the pool, when the work changed hands. */
   readonly workerChanged?: string | null;
+  /** The earlier worker that stayed busy past its rework wait, when the work changed hands. */
+  readonly workerWaitExpired?: string | null;
   /** Whether the work step consumed this attempt; a later worktree visit is new work. */
   readonly worked?: boolean;
   /** Whether the work reported done; false when it failed, waited or never ran to its end. */

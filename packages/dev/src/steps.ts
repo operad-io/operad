@@ -43,6 +43,7 @@ import {
 import {
   ACQUIRED_EVENT,
   DEFAULT_POOL,
+  DEFAULT_REWORK_WAIT_SECS,
   resolvePool,
   WAITING_EVENT,
   type WorkerDefinition,
@@ -1684,6 +1685,7 @@ function poolParams(
   repository: RepositoryData,
   settings: DevSettings,
   worker: string | undefined,
+  reworkWaitSecs: number | undefined,
   resumeSession: string | undefined,
   inbox: unknown,
   holder: string,
@@ -1720,6 +1722,7 @@ function poolParams(
     workers: fallback === undefined ? workers : [...workers, fallback],
     fallbacks: resolved.fallbacks,
     ...(worker === undefined ? {} : { worker }),
+    ...(worker !== undefined && reworkWaitSecs !== undefined ? { reworkWaitSecs } : {}),
     ...(worker !== undefined && resumeSession !== undefined ? { resumeSession } : {}),
   };
 }
@@ -1762,9 +1765,11 @@ function workLine(attempt: TaskAttempt): string {
   const base = `work: ${String(attempt.worker)}`;
   const from = attempt.fallbackFrom;
   const changed = attempt.workerChanged;
+  const expired = attempt.workerWaitExpired;
   return [
     typeof from === "string" ? `${base} (fallback from ${from})` : base,
     typeof changed === "string" ? `; ${changed} is no longer in the pool` : "",
+    typeof expired === "string" ? `; ${expired} did not free in time` : "",
   ].join("");
 }
 
@@ -2051,6 +2056,20 @@ export async function runWork(ctx: StepContext, stepParams?: unknown): Promise<P
       ? before
       : undefined;
   const workerChangedFrom = !resumed && before !== undefined && !stillThere ? before : undefined;
+  const reworkWaitSecs =
+    !resumed && asked !== undefined
+      ? (() => {
+          try {
+            const resolved = resolvePool(context.settings.workers, stagePool);
+            const found = [...resolved.workers, ...resolved.fallbacks].find(
+              (item) => item.name === asked,
+            );
+            return found?.reworkWaitSecs ?? DEFAULT_REWORK_WAIT_SECS;
+          } catch {
+            return DEFAULT_REWORK_WAIT_SECS;
+          }
+        })()
+      : undefined;
   const resumeSession =
     resumedSession ??
     (typeof attempt.previousSession === "string" ? attempt.previousSession : undefined);
@@ -2092,7 +2111,7 @@ export async function runWork(ctx: StepContext, stepParams?: unknown): Promise<P
   let notLoaded: string | undefined;
   // While the step waits for a worker, the task says what it waits for and who
   // holds it, in the row and in the step log. A rework waits for the worker it
-  // asked for; any other attempt waits for the workers of the pool.
+  // asked for, for that worker's rework wait; after it, any worker of the pool.
   let waitingFor: string | undefined;
   // The worker the pool placed and its harness step, kept on the attempt while
   // the work runs so the log view finds the right log before the outcome.
@@ -2108,14 +2127,21 @@ export async function runWork(ctx: StepContext, stepParams?: unknown): Promise<P
   };
   const onPoolEvent = async (_plugin: string, event: StepEvent): Promise<void> => {
     const data: unknown = event.data;
+    const eventData = isRecord(data) ? data : {};
     if (event.type === WAITING_EVENT) {
-      const entries = Array.isArray((data as { workers?: unknown } | undefined)?.workers)
-        ? ((data as { workers: unknown[] }).workers)
-        : [];
+      const entries = Array.isArray(eventData.workers) ? eventData.workers : [];
+      // While the asked worker's bounded wait runs, only it is reported; once
+      // that wait is over, the event names the pool's workers.
+      const waitFor =
+        typeof eventData.waitFor === "string" ? eventData.waitFor : undefined;
+      const waitSecs =
+        waitFor !== undefined && typeof eventData.waitForSecs === "number"
+          ? eventData.waitForSecs
+          : undefined;
       const mine = entries.filter(
         (entry): entry is { worker?: unknown; holders?: unknown } =>
           isRecord(entry) &&
-          (asked === undefined || entry.worker === asked),
+          (waitFor === undefined || entry.worker === waitFor),
       );
       const names = mine.flatMap((entry) =>
         typeof entry.worker === "string" ? [entry.worker] : [],
@@ -2129,7 +2155,12 @@ export async function runWork(ctx: StepContext, stepParams?: unknown): Promise<P
           ),
         ),
       ];
-      const line = `waiting for worker ${asked ?? names.join(" or ")}${
+      const who = waitFor ?? names.join(" or ");
+      const wait =
+        waitSecs === undefined
+          ? ""
+          : ` for ${waitSecs} ${waitSecs === 1 ? "second" : "seconds"}`;
+      const line = `waiting for worker ${who}${wait}${
         stagePool === DEFAULT_POOL ? "" : ` in pool ${stagePool}`
       }${
         holders.length === 0 ? "" : `: held by ${holders.join(", ")}`
@@ -2139,8 +2170,9 @@ export async function runWork(ctx: StepContext, stepParams?: unknown): Promise<P
       await setWorkerWait(line);
     } else if (event.type === ACQUIRED_EVENT && waitingFor !== undefined) {
       waitingFor = undefined;
-      const worker = (data as { worker?: unknown } | undefined)?.worker;
-      const name = asked ?? (typeof worker === "string" ? worker : undefined);
+      const worker =
+        typeof eventData.worker === "string" ? eventData.worker : undefined;
+      const name = worker ?? asked;
       await ctx.logger.write(
         `${name === undefined ? "a worker" : `worker ${name}`} is free; the work starts`,
       );
@@ -2213,6 +2245,7 @@ export async function runWork(ctx: StepContext, stepParams?: unknown): Promise<P
     context.repository,
     context.settings,
     asked,
+    reworkWaitSecs,
     resumeSession,
     outbox.inbox,
     context.taskId,
@@ -2265,6 +2298,14 @@ export async function runWork(ctx: StepContext, stepParams?: unknown): Promise<P
       .catch(() => undefined);
   });
 
+  // The worker that first took this work back: the fallback worker's own
+  // source when a fallback ran, else the worker that ran.
+  const tookOverFrom =
+    typeof outcomeData.fallbackFrom === "string"
+      ? outcomeData.fallbackFrom
+      : typeof outcomeData.worker === "string"
+        ? outcomeData.worker
+        : undefined;
   let nextAttempt: TaskAttempt = {
     ...attempt,
     run: ctx.runId,
@@ -2285,6 +2326,10 @@ export async function runWork(ctx: StepContext, stepParams?: unknown): Promise<P
     fallbackFrom:
       typeof outcomeData.fallbackFrom === "string" ? outcomeData.fallbackFrom : null,
     workerChanged: workerChangedFrom ?? null,
+    workerWaitExpired:
+      !resumed && asked !== undefined && tookOverFrom !== undefined && tookOverFrom !== asked
+        ? asked
+        : null,
   };
 
   // The worker ran past its limit: the step stopped it, the harness's own

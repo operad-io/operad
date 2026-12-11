@@ -45,7 +45,7 @@ describe("dev.json workers and pools", () => {
       worker: { use: "pi/agent", args: ["--x"], stallSecs: 30 },
     });
     expect(settings.workers.workers).toEqual([
-      { name: "pi", use: "pi/agent", args: ["--x"], count: 3, stallSecs: 30 },
+      { name: "pi", use: "pi/agent", args: ["--x"], count: 3, stallSecs: 30, reworkWaitSecs: 300 },
     ]);
     expect(settings.workers.pools).toEqual({ default: ["pi"] });
     expect(runningTaskCap(settings)).toBe(3);

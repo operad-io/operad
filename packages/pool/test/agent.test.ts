@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { withWorkerReports } from "@operad-io/engine/platform";
 import { PluginRegistry, MemoryPluginStore, type PluginStepResult } from "@operad-io/engine";
+import { manualClock } from "@operad-io/engine/testing";
 import { PlaceBook, createPoolPlugin, modelUnavailable } from "../src/index.ts";
 import { Queue, cleanupTempRoots, done, rig, tempRoot, worker, type HarnessCall } from "./support.ts";
 import { join } from "node:path";
@@ -103,6 +104,57 @@ describe("picking", () => {
     call.finish(done);
     expect((await pinned).data?.worker).toBe("a");
     await holder;
+  });
+
+  test("a rework goes to the asked worker when it frees within the wait", async () => {
+    const clock = manualClock();
+    const r = await rig({}, { book: new PlaceBook(), calls: new Queue<HarnessCall>(), clock });
+    const busy = r.run(params([b], { worker: "b" }));
+    const held = await r.calls.next();
+    const run = r.run(
+      params([a, b], { worker: "b", reworkWaitSecs: 5, resumeSession: "b-session" }),
+    );
+    const waiting = await r.events.next();
+    expect(waiting.data).toMatchObject({ waitFor: "b", waitForSecs: 5 });
+    held.finish(done);
+    const call = await r.calls.next();
+    expect(call.use).toBe("harness-b/agent");
+    expect(call.params.resumeSession).toBe("b-session");
+    call.finish(done);
+    expect((await run).data?.worker).toBe("b");
+    await busy;
+    expect(clock.pending).toBe(0);
+  });
+
+  test("a rework goes to another free worker after the wait, and the pool is named", async () => {
+    const clock = manualClock();
+    const r = await rig({}, { book: new PlaceBook(), calls: new Queue<HarnessCall>(), clock });
+    const busyB = r.run(params([b], { worker: "b" }));
+    const heldB = await r.calls.next();
+    const busyA = r.run(params([a], { worker: "a" }));
+    const heldA = await r.calls.next();
+    const run = r.run(
+      params([a, b], { worker: "b", reworkWaitSecs: 5, resumeSession: "b-session" }),
+    );
+    expect((await r.events.next()).data).toMatchObject({ waitFor: "b", waitForSecs: 5 });
+    clock.advance(4_999);
+    expect(r.calls.length).toBe(0);
+    clock.advance(1);
+    const waiting = await r.events.next();
+    const waitingData = waiting.data as Record<string, unknown> | undefined;
+    expect(waitingData?.waitFor).toBeUndefined();
+    expect(waitingData?.workers).toEqual([
+      { worker: "a", full: "flow", holders: [] },
+      { worker: "b", full: "flow", holders: [] },
+    ]);
+    heldA.finish(done);
+    const call = await r.calls.next();
+    expect(call.use).toBe("harness-a/agent");
+    expect("resumeSession" in call.params).toBe(false);
+    call.finish(done);
+    expect((await run).data?.worker).toBe("a");
+    heldB.finish(done);
+    await Promise.all([busyA, busyB]);
   });
 
   test("a worker that is not in the definitions fails at once", async () => {
