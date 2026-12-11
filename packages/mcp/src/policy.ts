@@ -68,8 +68,24 @@ export function ownerRefusal(name: string): string {
 }
 
 /**
- * Whether the lead may answer an open question. A grant is `*`, the item's
- * flow, its object key `<type>:<id>`, or its object type.
+ * Whether an item is an open question a worker asked. A chat agent's question
+ * belongs to the chat, a bot login's belongs to the bot, and a plan review is a
+ * question about a plan, not a question the worker chose to ask.
+ */
+export function isWorkerOpenQuestion(
+  item: Pick<PendingItem, "object" | "questions">,
+): boolean {
+  const questions = item.questions;
+  if (questions === undefined || questions.length === 0) return false;
+  if (item.object === undefined) return false;
+  const type = item.object.slice(0, item.object.indexOf(":"));
+  if (type === "chat" || type === "bot") return false;
+  return !questions.some((question) => question.id === "plan" || question.body !== undefined);
+}
+
+/**
+ * Whether the lead may answer a worker's open question. A grant is `*`, the
+ * item's flow, its object key `<type>:<id>`, or its object type.
  */
 export function questionMayRun(
   policy: McpPolicy,

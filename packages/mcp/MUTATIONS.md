@@ -368,3 +368,5 @@ All fail in `packages/mcp/test/web-proxy.test.ts`.
 |---|---|---|---|
 | T-0976-M2 | packages/mcp/src/tools.ts | the `mcp.answers` grant check was removed, so every open question could be answered | `an open question a worker asked > is refused without mcp.answers, and no answer is recorded` (`packages/mcp/test/answer.test.ts`) |
 | T-0976-M3 | packages/mcp/src/tools.ts | the tool ignored its `text` argument, so a one-question form could not take the person's words | `an open question a worker asked > takes a text answer when mcp.answers allows the question` (`packages/mcp/test/answer.test.ts`) |
+| T-0976-M6 | packages/mcp/src/tools.ts | the caller check was removed, so a chat agent's tools could answer a worker's question | `an open question a worker asked > is refused for a chat agent's tools even when mcp.answers allows it` (`packages/mcp/test/answer.test.ts`) |
+| T-0976-M7 | packages/mcp/src/policy.ts | `isWorkerOpenQuestion` accepted every form, so a plan review became answerable | `an open question a worker asked > does not open a plan review, even when mcp.answers allows the question` (`packages/mcp/test/answer.test.ts`) |

@@ -276,7 +276,7 @@ settings are in `config.json` and are read when `operad mcp` starts:
 | `mcp` | object | see the keys below | `channel`, `actions`, `confirmActions`, `answers` | When `operad mcp` starts. |
 | `mcp.actions` | array of strings | `[]` (`operad init` writes `["chat:close"]` into a new file) | `plugin:action` names, and `plugin:verb` names for `command` | When `operad mcp` starts: the actions the lead may run, and the verbs whose changing calls it may make. Any other is refused with a message naming it and saying the owner runs it. An entry no loaded plugin defines is a warning at start. |
 | `mcp.confirmActions` | array of strings | `[]` (`operad init` writes `["chat:close"]` into a new file) | `plugin:action` names | When `operad mcp` starts: the allowed actions that also carry `confirm: true`. An action that is only in `actions` and asks to confirm is refused; one only in this list is refused too. An entry no loaded plugin defines is a warning at start. |
-| `mcp.answers` | array of strings | `[]` | `*`, a flow name, an object key `<type>:<id>`, or an object type | When `operad mcp` starts: the open questions a lead may answer. Only a question a worker asked as a form is opened; a permission ask and a question whose choices are the object's actions keep their own rules. |
+| `mcp.answers` | array of strings | `[]` | `*`, a flow name, an object key `<type>:<id>`, or an object type | When `operad mcp` starts: the open questions a lead may answer. Only an open question a worker asked is opened; a permission ask, a plan review, a chat agent's question, a bot login's question and a question whose choices are the object's actions keep their own rules. |
 | `mcp.channel` | object | see the three keys below | `notify`, `loopAfter`, `repos` | When `operad mcp --claude-channel` starts. |
 | `mcp.channel.notify` | array of strings | `["waiting", "ended", "loop"]` | `waiting`, `ended`, `loop`, `changes` | When the channel starts: what sends a block. `waiting` is a wait opening or its reason changing; `ended` a final state; `loop` the same state reached `loopAfter` times with no wait or end between; `changes` every state change. An unknown value is a config error naming it. |
 | `mcp.channel.loopAfter` | integer | `3` | A whole number from 2 | When the channel starts: how many times in a row an object reaches the same state before a `loop` block. A value below 2 is a config error naming it. |
@@ -477,9 +477,13 @@ An open question a worker asked as a form is the exception: it carries
 one question, or with `answers` when it has more, only when
 [`mcp.answers`](#lead-permissions) names `*`, the item's flow, its object key
 `<type>:<id>` or its object type. Without that grant the tool refuses it, and
-the owner answers it. A permission ask has no `questions`; `mcp.answers` never
-opens one, and its `allow_once`, `allow_always` and `reject_once` choices stay
-with the person's clients.
+the owner answers it. Only a lead gets this: the tools an agent that works on an
+object is given never answer a form, its own question included. A permission
+ask has no `questions`, and a plan review is about a plan, not an open question
+the worker chose to ask; `mcp.answers` never opens either, and a permission
+ask's `allow_once`, `allow_always` and `reject_once` choices stay with the
+person's clients. A chat agent's question is not a worker's and stays with the
+person too.
 
 When every choice is an action on the item's object (a `dev` wait), the choice
 runs through that action, as [`act`](#act) does: the action must be in

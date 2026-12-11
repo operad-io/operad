@@ -220,15 +220,16 @@ the new process read another history; it does not move the old file.
 | `mcp.channel.repos` | array of strings | every repository | repository names | When `operad mcp` starts | Refused at start when repositories can be listed: `mcp.channel.repos: "<name>" is not a configured repository`; a value that is not an array of names is refused as `mcp.channel.repos: must be an array of repository names` |
 | `mcp.actions` | array of strings | `[]` (`operad init` writes `["chat:close"]` into a new file) | `<plugin>:<action>` names | When `operad mcp` starts | Refused: `mcp.actions: must be an array of "<plugin>:<action>" names`; an entry no loaded plugin defines is a warning at start and in `operad doctor` |
 | `mcp.confirmActions` | array of strings | `[]` (`operad init` writes `["chat:close"]` into a new file) | `<plugin>:<action>` names that are also in `mcp.actions` and ask to confirm | When `operad mcp` starts | Refused: `mcp.confirmActions: must be an array of "<plugin>:<action>" names`; an entry no loaded plugin defines is a warning at start and in `operad doctor` |
-| `mcp.answers` | array of strings | `[]` | `*`, a flow name, an object key `<type>:<id>`, or an object type | When `operad mcp` starts | Refused: `mcp.answers: must be an array of question scopes` |
+| `mcp.answers` | array of strings | `[]` | `*`, a flow name, an object key `<type>:<id>`, or an object type | When `operad mcp` starts | Refused: `mcp.answers: must be an array of question scopes`; it opens only a worker's open question on a task, never a permission ask, a plan review or a chat agent's question |
 
 `mcp.actions` is the list the MCP server may run for a lead. Every other action
 is refused for the owner to run. `mcp.confirmActions` is the smaller list of
 allowed actions that also need `confirm: true`; an action in `actions` but not
 here is refused even when the MCP call confirms it. `mcp.answers` is the list of
-open questions a lead may answer as a person would; it never opens a permission
-ask, and an empty list leaves every question to the owner. The channel keys are
-explained on [the MCP page](mcp.md#claude-code-channel). `mcp.channel.repos`
+open questions a lead may answer as a person would; it opens only an open question a
+worker asked, never a permission ask, a plan review, a chat agent's question or a
+bot login's question, and an empty list leaves every question to the owner. The channel keys
+are explained on [the MCP page](mcp.md#claude-code-channel). `mcp.channel.repos`
 keeps the channel to objects of the named repositories; objects with no
 repository still send, and a name no registered repository has is refused when
 the channel starts, unless no loaded plugin registers repositories or one

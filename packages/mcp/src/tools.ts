@@ -44,6 +44,7 @@ import {
   actionMayRun,
   commandRefusal,
   mcpPolicy,
+  isWorkerOpenQuestion,
   ownerRefusal,
   PERSON_ANSWERS,
   questionMayRun,
@@ -601,8 +602,13 @@ export async function runTool(
         return toolError(`there is no open question "${waitId}" in run "${runId}"`);
       }
       // An agent answers no question of its own accord (ADR 0013 D8), except
-      // an open question a worker asked when the owner's config names it.
+      // a lead answering an open question a worker asked when the owner's
+      // config names it. A chat agent's question and a plan review are not
+      // that; the tools of an agent that works on an object never answer one.
       if (item.questions !== undefined) {
+        if (context.caller !== undefined || !isWorkerOpenQuestion(item)) {
+          return toolError(PERSON_ANSWERS);
+        }
         if (!questionMayRun(mcpPolicy(context.mcp), item)) {
           return toolError(questionRefusal(item));
         }

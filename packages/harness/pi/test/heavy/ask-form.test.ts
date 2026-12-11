@@ -17,6 +17,7 @@ import {
   recordAnswer,
   type AskTimer,
   type Fact,
+  type FlowDefinition,
   type LogBackend,
 } from "@operad-io/engine";
 import { answerRun } from "@operad-io/engine/testing";
@@ -162,6 +163,7 @@ async function setup() {
       askTimer: timer.timer,
     });
   return {
+    root,
     log,
     registry,
     runId: info.runId,
@@ -176,6 +178,40 @@ async function setup() {
         .map((line) => JSON.parse(line) as Message[]),
   };
 }
+
+const WORKER_FLOW: FlowDefinition = {
+  name: "worker-question",
+  entry: "work",
+  steps: [
+    {
+      id: "work",
+      kind: "plugin",
+      params: {
+        use: "pi/agent",
+        params: { prompt: "set up my notes", cwd: "<cwd>", args: ["--model", "fake/fake-model"] },
+      },
+      replay: "unsafe",
+      next: { done: "end", waiting: "wait_work_question", failed: "end", interrupted: "end" },
+    },
+    {
+      id: "wait_work_question",
+      kind: "wait_person",
+      params: {
+        prompt: "The worker asked about a call.",
+        choices: ["allow_once", "reject_once"],
+        lateChoices: ["allow_always"],
+      },
+      replay: "safe",
+      next: {
+        allow_once: "work",
+        allow_always: "work",
+        reject_once: "work",
+        interrupted: "end",
+      },
+    },
+    { id: "end", kind: "end", params: { status: "done" }, replay: "safe" },
+  ],
+};
 
 describe("pi: the agent's own question", () => {
   test("is a pending form on the chat, and the answers are the tool's result", async () => {
@@ -202,6 +238,64 @@ describe("pi: the agent's own question", () => {
       // Never a chat message: the prompt is the one message of the person's.
       expect(sent.filter((message) => message.role === "user")).toHaveLength(1);
       expect((await readState(env.log, env.runId)).endedStatus).toBe("done");
+      expect(await listPending(env.log, env.registry)).toEqual([]);
+    } finally {
+      await env.log.close();
+    }
+  }, 30_000);
+
+  test("after the worker's run ended, its open question keeps its text and the answer reaches the next attempt", async () => {
+    const env = await setup();
+    try {
+      env.script([ASKING]);
+      const flow: FlowDefinition = {
+        ...WORKER_FLOW,
+        steps: WORKER_FLOW.steps.map((step) =>
+          step.id === "work"
+            ? {
+                ...step,
+                params: {
+                  use: "pi/agent",
+                  params: { prompt: "set up my notes", cwd: env.root, args: ["--model", "fake/fake-model"] },
+                },
+              }
+            : step,
+        ),
+      };
+      const info = await env.log.startRun(flow.name, "task:one");
+      const timer = new FakeTimer();
+      const runner = (askTimer: AskTimer): Runner =>
+        new Runner({
+          log: env.log,
+          flow,
+          runId: info.runId,
+          registry: env.registry,
+          askTimer,
+        });
+      const first = runner(timer.timer).run();
+      await asked(env.log, info.runId);
+      await timer.armed();
+      timer.fire();
+      expect(await first).toBe("waiting");
+      expect(env.calls()).toHaveLength(1);
+
+      const pending = await listPending(env.log, env.registry);
+      expect(pending).toHaveLength(1);
+      expect(pending[0]?.prompt).toContain(NOTES.text);
+      expect(pending[0]?.questions).toEqual(FORM);
+      expect(pending[0]?.choices).toEqual([]);
+
+      env.script([{ text: "finished" }]);
+      await answerRun({
+        log: env.log,
+        flow,
+        runId: info.runId,
+        choice: undefined,
+        answers: ANSWERS,
+        actor: ACTOR,
+      });
+      expect(await runner(new FakeTimer().timer).run()).toBe("ended");
+      expect(JSON.stringify(env.calls().at(-1))).toContain("in my vault");
       expect(await listPending(env.log, env.registry)).toEqual([]);
     } finally {
       await env.log.close();

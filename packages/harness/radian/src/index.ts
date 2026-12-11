@@ -402,12 +402,19 @@ function formOf(question: Record<string, unknown>): AskQuestion[] {
         return [{ label: option["label"] }];
       })
     : [];
+  const kind = question["kind"];
+  // ACP's request_permission carries one option and no text. A question that
+  // takes text, or its own `Other` answer, is therefore put to the person as a
+  // wait: the answer reaches the resumed session as text (ADR 0026 D6).
+  const freeText = kind === "text" || question["allow_other"] === true || choices.length === 0;
   return askQuestions([
     {
       id: typeof question["id"] === "string" ? question["id"] : "question",
       text: typeof question["prompt"] === "string" ? question["prompt"] : "Question",
       header: typeof question["header"] === "string" ? question["header"] : undefined,
       choices,
+      ...(kind === "multi" ? { multiple: true } : {}),
+      ...(freeText ? { freeText: true } : {}),
     },
   ]);
 }
@@ -780,6 +787,11 @@ export function createRadianHarnessPlugin(settings: RadianHarnessSettings = {}) 
             const got = await askedForm(asker, ++askId, {
               questions: form,
               session: client?.sessionId ?? null,
+              // A text answer cannot go back on this request; the run ends at
+              // once and the person's answer reaches the resumed prompt.
+              ...(form.some((question) => question.freeText === true)
+                ? { graceSecs: 0 }
+                : {}),
             });
             if (got.decision !== "answered") {
               const option = chosenOption(request, raw, undefined);

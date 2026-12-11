@@ -17,6 +17,7 @@ import {
   recordAnswer,
   type AskTimer,
   type Fact,
+  type JsonValue,
   type LogBackend,
   type PendingItem,
 } from "@operad-io/engine";
@@ -144,7 +145,15 @@ describe("a question meant for the person", () => {
 });
 
 /** A home with one open worker question, and the tools opened on it. */
-async function openQuestion(answers: readonly string[]): Promise<{
+async function openQuestion(
+  answers: readonly string[],
+  options: {
+    readonly caller?: string | undefined;
+    readonly object?: string | undefined;
+    readonly choices?: readonly string[] | undefined;
+    readonly questions?: readonly Record<string, unknown>[] | undefined;
+  } = {},
+): Promise<{
   readonly home: string;
   readonly log: LogBackend;
   readonly runId: string;
@@ -157,7 +166,8 @@ async function openQuestion(answers: readonly string[]): Promise<{
     store: { path: string };
   };
   const log = openLog({ path: config.store.path });
-  const run = await log.startRun("dev", "task:one");
+  const object = options.object ?? "task:one";
+  const run = await log.startRun("dev", object);
   await log.append(run.runId, 0, [
     { kind: "run_started", payload: { flow: "dev" }, cause: "test" },
   ]);
@@ -168,22 +178,25 @@ async function openQuestion(answers: readonly string[]): Promise<{
         waitId: "wait:open",
         step: "wait_work_question",
         prompt: "Which loader should the diff use?",
-        choices: ["Built-in", "Giallo"],
-        questions: [
+        choices: [...(options.choices ?? ["Built-in", "Giallo"])],
+        questions: (options.questions ?? [
           {
             id: "loader",
             text: "Which loader should the diff use?",
             choices: [{ label: "Built-in" }, { label: "Giallo" }],
             freeText: true,
           },
-        ],
+        ]) as unknown as JsonValue,
         waitKind: "step",
         effectId: null,
       },
       cause: "test",
     },
   ]);
-  const tools = await openMcpTools({ home });
+  const tools = await openMcpTools({
+    home,
+    ...(options.caller === undefined ? {} : { caller: options.caller }),
+  });
   return { home, log, runId: run.runId, tools };
 }
 
@@ -198,6 +211,50 @@ describe("an open question a worker asked", () => {
       });
       expect(refused.isError).toBe(true);
       expect(refused.content[0]?.text).toContain("mcp.answers");
+      expect(await personInputs(run.log)).toBe(0);
+    } finally {
+      await run.tools.close();
+      await run.log.close();
+    }
+  });
+
+  test("is refused for a chat agent's tools even when mcp.answers allows it", async () => {
+    const run = await openQuestion(["*"], { caller: "chat:C-1" });
+    try {
+      const refused = await run.tools.call("answer", {
+        runId: run.runId,
+        waitId: "wait:open",
+        text: "Giallo.",
+      });
+      expect(refused.isError).toBe(true);
+      expect(refused.content[0]?.text).toContain("the owner answers it");
+      expect(await personInputs(run.log)).toBe(0);
+    } finally {
+      await run.tools.close();
+      await run.log.close();
+    }
+  });
+
+  test("does not open a plan review, even when mcp.answers allows the question", async () => {
+    const run = await openQuestion(["*"], {
+      choices: ["Approve", "Request changes"],
+      questions: [
+        {
+          id: "plan",
+          text: "Change the loader",
+          body: "# Change the loader\n\nDo the work.",
+          choices: [{ label: "Approve" }, { label: "Request changes" }],
+        },
+      ],
+    });
+    try {
+      const refused = await run.tools.call("answer", {
+        runId: run.runId,
+        waitId: "wait:open",
+        choice: "Approve",
+      });
+      expect(refused.isError).toBe(true);
+      expect(refused.content[0]?.text).toContain("the owner answers it");
       expect(await personInputs(run.log)).toBe(0);
     } finally {
       await run.tools.close();

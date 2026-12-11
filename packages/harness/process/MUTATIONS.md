@@ -408,3 +408,9 @@ Fails in `packages/harness/codex/test/plugin.test.ts`.
 |---|---|---|---|
 | T-0966-M6 | packages/harness/process/src/step.ts | a wall or stall failure dropped `limitSecs` | `resultFor > a wall or stall limit that ended the run is carried as the limit in seconds` (`packages/harness/process/test/step.test.ts`) |
 | T-0966-M11 | packages/harness/process/src/agent-settings.ts | `WALL_TIME_SETTING` lost its `maximum`, so radian's settings accepted more than `MAX_WALL_TIME_SECS` | `radian/agent over ACP > the radian settings refuse a wallTimeSecs above the shared maximum` (`packages/harness/radian/test/heavy/plugin.test.ts`) |
+
+## T-0976 — a form's grace reaches the host
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0976-M9 | packages/harness/process/src/ask-call.ts | `askFormRequest` dropped the form's `graceSecs`, so a radian text question did not wait at once | `radian/agent over ACP > a radian text question is a free-text form put to the person as a wait` (`packages/harness/radian/test/heavy/plugin.test.ts`) |

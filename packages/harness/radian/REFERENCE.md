@@ -44,8 +44,11 @@ answer is used up with `ctx.useGrant` before the matching call runs.
 An `ask_user` question is one `session/request_permission` with one
 `allow_once` option per choice (`optionId` `<question>:<choice>`, `name` the
 label) and a `reject_once` `Decline` (ADR 0026 D6). The step puts the question
-to `ctx.ask` as a form and sends the chosen option back. A text question is not
-available over ACP and fails the tool inside radian.
+to `ctx.ask` as a form and sends the chosen option back. ACP carries one option
+and no text, so a question that takes the person's own words, or allows an
+`Other` answer, is unsuitable for that request: the step puts it to the person
+as a wait at once, with a grace of zero, and the late answer reaches the resumed
+session as text. A question of choices alone still answers on the request.
 
 Cancel sends `session/cancel`; a radian that does not answer within ten
 seconds is ended. A run that times out on a question ends `waiting`, and the
