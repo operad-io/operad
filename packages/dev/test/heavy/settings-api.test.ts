@@ -78,7 +78,6 @@ describe("dev settings through operad settings", () => {
       title: "Worker count: pi",
     });
     expect(byName.get("dev.workerTimes.pi.count")?.description).toContain("the default");
-    expect(byName.get("dev.workerTimes.pi.pools")?.value).toEqual(["default"]);
     expect(byName.get("dev.reviewer.use")?.description).toContain("reviews a task");
     expect(byName.get("dev.reviewer.timeoutSecs")?.editable).toBe(true);
     expect(byName.get("dev.gate.commandTimeoutSecs")?.editable).toBe(true);
@@ -139,7 +138,6 @@ describe("dev settings through operad settings", () => {
     expect(byName.get("dev.workerTimes.radian.count")).toMatchObject({ value: 1, default: 1 });
     expect(byName.get("dev.workerTimes.radian.count")?.description).toContain("the default");
     for (const worker of ["pi", "radian"]) {
-      expect(byName.get(`dev.workerTimes.${worker}.pools`)?.value).toEqual(["default"]);
       expect(byName.get(`dev.workerTimes.${worker}.wallTimeSecs`)).toBeDefined();
       expect(byName.get(`dev.workerTimes.${worker}.stallSecs`)).toBeDefined();
     }

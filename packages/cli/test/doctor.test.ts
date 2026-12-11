@@ -83,7 +83,6 @@ describe("operad doctor", () => {
             repository: "operad",
             worker: "pi",
             use: "pi/agent",
-            pools: ["default"],
             count: 1,
             countSource: "default",
             defaultCount: 1,

@@ -34,8 +34,6 @@ export interface WorkerTimeLimit {
   readonly repository: string;
   readonly worker: string;
   readonly use: string;
-  /** The pools that list this worker, in the order `dev.json` writes them. */
-  readonly pools: readonly string[];
   readonly count: number;
   readonly countSource: WorkerCountSource;
   readonly defaultCount: number;
@@ -141,9 +139,6 @@ export async function listWorkerTimeLimits(
       );
       const wallTimeSecs = worker.wallTimeSecs ?? harnessWall.value;
       const stallSecs = worker.stallSecs ?? harnessStall.value;
-      const pools = Object.entries(settings.workers.pools)
-        .filter(([, names]) => names.includes(worker.name))
-        .map(([pool]) => pool);
       const writtenCount = writtenWorker(written, worker.name)?.count;
       const countSource: WorkerCountSource = workersWritten
         ? writtenCount === undefined
@@ -157,7 +152,6 @@ export async function listWorkerTimeLimits(
         repository: repository.name,
         worker: worker.name,
         use: worker.use,
-        pools,
         count: worker.count,
         countSource,
         defaultCount: 1,
@@ -199,19 +193,11 @@ export function workerCountSourceText(source: WorkerCountSource): string {
   return "the default";
 }
 
-/** `in pool default` or `in pools default and image`; empty when no pool lists it. */
-function poolText(pools: readonly string[]): string {
-  if (pools.length === 0) return "";
-  if (pools.length === 1) return ` in pool ${pools[0] ?? ""}`;
-  return ` in pools ${pools.join(", ")}`;
-}
-
 /** The read-only settings rows `operad settings` shows for these workers. */
 export function workerTimeSettings(rows: readonly WorkerTimeLimit[]): readonly SettingInfo[] {
   const found: SettingInfo[] = [];
   for (const row of rows) {
     const harness = row.use.includes("/") ? row.use.slice(0, row.use.indexOf("/")) : row.use;
-    const where = poolText(row.pools);
     found.push(
       {
         name: `dev.workerTimes.${row.worker}.count`,
@@ -219,7 +205,7 @@ export function workerTimeSettings(rows: readonly WorkerTimeLimit[]): readonly S
         value: row.count,
         default: row.defaultCount,
         title: `Worker count: ${row.worker}`,
-        description: `The count in effect for worker ${row.worker} (${row.use})${where}: ${workerCountSourceText(row.countSource)}.`,
+        description: `The count in effect for worker ${row.worker} (${row.use}): ${workerCountSourceText(row.countSource)}.`,
         type: "number",
         editable: false,
         confirm: false,
@@ -230,7 +216,7 @@ export function workerTimeSettings(rows: readonly WorkerTimeLimit[]): readonly S
         value: row.wallTimeSecs,
         default: row.defaultWallTimeSecs,
         title: `Worker wall time: ${row.worker}`,
-        description: `The wall time in effect for worker ${row.worker} (${row.use})${where}: ${workerTimeSourceText(row.wallTimeSource, harness)}.`,
+        description: `The wall time in effect for worker ${row.worker} (${row.use}): ${workerTimeSourceText(row.wallTimeSource, harness)}.`,
         type: "number",
         editable: false,
         confirm: false,
@@ -241,18 +227,8 @@ export function workerTimeSettings(rows: readonly WorkerTimeLimit[]): readonly S
         value: row.stallSecs,
         default: row.defaultStallSecs,
         title: `Worker stall time: ${row.worker}`,
-        description: `The stall time in effect for worker ${row.worker} (${row.use})${where}: ${workerTimeSourceText(row.stallTimeSource, harness)}.`,
+        description: `The stall time in effect for worker ${row.worker} (${row.use}): ${workerTimeSourceText(row.stallTimeSource, harness)}.`,
         type: "number",
-        editable: false,
-        confirm: false,
-      },
-      {
-        name: `dev.workerTimes.${row.worker}.pools`,
-        scope: row.repository,
-        value: [...row.pools],
-        title: `Worker pools: ${row.worker}`,
-        description: `The pools that list worker ${row.worker}: ${row.pools.length === 0 ? "none" : row.pools.join(", ")}.`,
-        type: "array",
         editable: false,
         confirm: false,
       },

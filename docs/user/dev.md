@@ -115,8 +115,8 @@ A worker that names neither `wallTimeSecs` nor `stallSecs` uses its harness's
 own limit. Every shipped harness has the same defaults: `3600` seconds of wall
 time and `600` seconds of stall time, so the same `dev.json` gives a `pi`,
 `claude`, `codex` or `radian` worker the same limits. `operad settings` and
-`operad doctor` show each pool with every worker, its count, and the wall time
-and stall time in effect, and say when a value is the default. The count is the
+`operad doctor` show every worker with its count and the wall time and stall
+time in effect, and say when a value is the default. The count is the
 limit that matters: `concurrency` caps the tasks together but never raises a
 worker's count.
 
