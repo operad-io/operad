@@ -1018,6 +1018,89 @@ describe("the channel's sources", () => {
       }
     });
 
+    test("a wait whose reason changes sends another waiting block with the new reason", async () => {
+      const s = await setup();
+      put(s, "task", "t-1", { title: "One", phase: "waiting" });
+      const sent = new Sent();
+      let reason = "review failed";
+      const pending = async (): Promise<readonly PendingItem[]> => [
+        {
+          runId: "r-1",
+          flow: "demo-flow",
+          step: "gate",
+          prompt: reason,
+          choices: [],
+          actions: [],
+          object: "task:t-1",
+        },
+      ];
+      const channel = await open(s, sent, { pending });
+      try {
+        const info = await s.log.startRun("demo-flow", "task:t-1");
+        await s.log.append(info.runId, 0, [waitFact("wait:1")]);
+        const first = await sent.next();
+        expect(first.meta).toMatchObject({
+          state: "waiting",
+          waiting: "true",
+          reason: "waiting",
+        });
+        expect(first.content).toContain("review failed");
+
+        // The task still waits, at the same state, for a new reason.
+        reason = "ready to merge";
+        await s.log.append(info.runId, 1, [waitFact("wait:2")]);
+        const second = await sent.next();
+        expect(second.meta).toMatchObject({
+          state: "waiting",
+          waiting: "true",
+          reason: "waiting",
+        });
+        expect(second.content).toContain("ready to merge");
+        expect(sent.all.map((one) => one.meta.reason)).toEqual([
+          "waiting",
+          "waiting",
+        ]);
+      } finally {
+        await shut(s, channel);
+      }
+    });
+
+    test("the same reason twice sends one waiting block", async () => {
+      const s = await setup();
+      put(s, "task", "t-1", { title: "One", phase: "waiting" });
+      const sent = new Sent();
+      const pending = async (): Promise<readonly PendingItem[]> => [
+        {
+          runId: "r-1",
+          flow: "demo-flow",
+          step: "gate",
+          prompt: "review failed",
+          choices: [],
+          actions: [],
+          object: "task:t-1",
+        },
+      ];
+      const channel = await open(s, sent, { pending });
+      try {
+        const info = await s.log.startRun("demo-flow", "task:t-1");
+        await s.log.append(info.runId, 0, [waitFact("wait:1")]);
+        expect((await sent.next()).content).toContain("review failed");
+
+        // A new wait with the same reason is the same thing to tell the person.
+        await s.log.append(info.runId, 1, [waitFact("wait:2")]);
+        await s.log.endRun(info.runId);
+        put(s, "task", "t-1", { title: "One", phase: "merged" });
+        const ended = await sent.next();
+        expect(ended.meta.reason).toBe("ended");
+        expect(sent.all.map((one) => one.meta.reason)).toEqual([
+          "waiting",
+          "ended",
+        ]);
+      } finally {
+        await shut(s, channel);
+      }
+    });
+
     test("a wait carries its own item's reason, not that of an item that only covers it", async () => {
       const s = await setup();
       put(s, "task", "t-1", { title: "One", phase: "ready" });

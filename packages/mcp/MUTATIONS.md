@@ -337,3 +337,9 @@ All fail in `packages/mcp/test/web-proxy.test.ts`.
 | T-0965-M3 | packages/mcp/src/channel.ts | the repo list was checked even when a plugin could not list its repositories | `the channel's sources > a repo list starts when a plugin cannot list its repositories` (`packages/mcp/test/channel.test.ts`) |
 | T-0965-M4 | packages/mcp/src/channel.ts | a config repo refusal named the `--repos` flag instead of the config key | `the channel's sources > an unknown repo is refused with its name` (`packages/mcp/test/channel.test.ts`), `operad mcp --claude-channel > an unknown repo in the config names the config key` (`packages/mcp/test/heavy/server.test.ts`) |
 | T-0965-M5 | packages/mcp/src/channel.ts | a plugin that could not list its repositories had its scopes skipped by the filter, so objects of other repositories sent | `the channel's sources > a repo list starts when a plugin cannot list its repositories` (`packages/mcp/test/channel.test.ts`) |
+
+## T-0970 — a new reason a task waits is announced again
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0970-M1 | packages/mcp/src/channel.ts | a changed wait reason did not make the block a waiting one, so only the unchanged row decided | `the channel's sources > what the default sends > a wait whose reason changes sends another waiting block with the new reason` (`packages/mcp/test/channel.test.ts`) |
