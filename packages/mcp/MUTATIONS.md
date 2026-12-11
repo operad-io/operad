@@ -343,3 +343,7 @@ All fail in `packages/mcp/test/web-proxy.test.ts`.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0970-M1 | packages/mcp/src/channel.ts | a changed wait reason did not make the block a waiting one, so only the unchanged row decided | `the channel's sources > what the default sends > a wait whose reason changes sends another waiting block with the new reason` (`packages/mcp/test/channel.test.ts`) |
+| T-0970-M2 | packages/mcp/src/channel.ts | a first prompt that appeared after the wait opened was not treated as a new reason, because no earlier reason existed | `the channel's sources > what the default sends > a first prompt that appears after the wait opened sends a waiting block` (`packages/mcp/test/channel.test.ts`) |
+| T-0970-M3 | packages/mcp/src/channel.ts | starting waits were seeded without their current reason, so the same reason after a restart looked new | `the channel's sources > what the default sends > a wait already open at the start carries its reason, so only a new reason sends` (`packages/mcp/test/channel.test.ts`) |
+| T-0970-M4 | packages/mcp/src/channel.ts | a new wait reason did not start a new loop stretch | `the channel's sources > what the default sends > a new wait reason starts a new loop stretch` (`packages/mcp/test/channel.test.ts`) |
+| T-0970-M5 | packages/mcp/src/channel.ts | every change of a waiting object read the pending list again | `the channel's sources > what the default sends > a change under the same wait and step does not read the pending items again` (`packages/mcp/test/channel.test.ts`) |

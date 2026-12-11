@@ -272,6 +272,8 @@ class ClaudeChannel implements ChannelHandle {
   private readonly log: LogBackend | undefined;
   /** The last step read of each active run, so a change reads only newer facts. */
   private readonly runSteps = new Map<string, RunStepRead>();
+  /** The step each waiting object last showed, so its item is read only when it may change. */
+  private readonly steps = new Map<string, string>();
   /** Types whose starting rows could not be read: a first sighting is a baseline. */
   private readonly unseeded = new Set<string>();
   private held: Held[] | undefined;
@@ -364,6 +366,7 @@ class ClaudeChannel implements ChannelHandle {
         );
       }
     }
+    await this.seedReasons();
     if (this.closed) return;
     this.stops.push(
       this.registry.store.subscribe((object) => {
@@ -470,6 +473,40 @@ class ClaudeChannel implements ChannelHandle {
       }
       if (page.next === undefined) return;
       cursor = page.next;
+    }
+  }
+
+  /**
+   * Gives each starting wait its current prompt, so a restart does not mistake
+   * the reason it already had for a new one. The pending list is read once.
+   */
+  private async seedReasons(): Promise<void> {
+    if (this.pendingItems === undefined) return;
+    if (![...this.last.values()].some((row) => row.waiting)) return;
+    let items: readonly PendingItem[];
+    try {
+      items = await this.pendingItems();
+    } catch (error) {
+      this.onLog(
+        `channel: the starting wait reasons could not be read: ${messageOf(error)}`,
+      );
+      return;
+    }
+    const own = new Map<string, string>();
+    const covered = new Map<string, string>();
+    for (const item of items) {
+      if (item.object !== undefined) own.set(item.object, item.prompt);
+      for (const object of item.covers ?? []) {
+        if (!covered.has(object)) covered.set(object, item.prompt);
+      }
+    }
+    for (const [key, row] of this.last) {
+      if (!row.waiting) continue;
+      const [type, id] = key.split("\u0000");
+      if (type === undefined || id === undefined) continue;
+      const object = `${type}:${id}`;
+      const reason = own.get(object) ?? covered.get(object);
+      if (reason !== undefined) this.last.set(key, { ...row, reason });
     }
   }
 
@@ -627,6 +664,7 @@ class ClaudeChannel implements ChannelHandle {
         this.last.delete(rowKey(object.type, object.id));
         this.pendingSent.delete(rowKey(object.type, object.id));
         this.visits.delete(rowKey(object.type, object.id));
+        this.steps.delete(rowKey(object.type, object.id));
         this.quiet.delete(rowKey(object.type, object.id));
         if (this.sent.delete(rowKey(object.type, object.id))) {
           await this.saveSent();
@@ -662,45 +700,75 @@ class ClaudeChannel implements ChannelHandle {
     const stateChanged = previous === undefined || previous.state !== next.state;
     const waitStart = next.waiting && previous?.waiting !== true;
     const lastSent = this.pendingSent.get(key) ?? this.sent.get(key);
+    let step: string | undefined;
+    let stepRead = false;
+    const objectStep = async (): Promise<string | undefined> => {
+      if (!stepRead) {
+        step = await this.stepOf(object);
+        stepRead = true;
+      }
+      return step;
+    };
     // A wait the plugin answers itself is not announced; if the answer does
     // not come, the next change finds the wait no longer marked and announces.
     let item: PendingItem | undefined;
+    let itemRead = false;
     let waitingOn = false;
     let reasonChanged = false;
     if (next.waiting) {
-      item = await this.waitItem(object);
+      const currentStep = await objectStep();
+      const stepChanged = currentStep !== this.steps.get(key);
+      if (currentStep === undefined) this.steps.delete(key);
+      else this.steps.set(key, currentStep);
+      // Read the pending list only when the wait or its step may have changed,
+      // not on every edit of an object that is already waiting.
+      if (
+        waitStart ||
+        stateChanged ||
+        stepChanged ||
+        this.quiet.has(key)
+      ) {
+        item = await this.waitItem(object);
+        itemRead = true;
+      }
       const reason = item?.prompt;
       const lastReason = previous?.reason ?? lastSent?.reason;
       // A new prompt is a new reason to tell the person about, even when the
       // row, its state and the waiting flag are unchanged. The same prompt
-      // repeated is the same reason and stays quiet.
+      // repeated is the same reason and stays quiet. A first prompt that
+      // appears after the wait opened is new too.
       reasonChanged =
-        !waitStart &&
-        reason !== undefined &&
-        lastReason !== undefined &&
-        reason !== lastReason;
+        !waitStart && reason !== undefined && reason !== lastReason;
       if (reason !== undefined) next = { ...next, reason };
       else if (previous?.reason !== undefined) {
         next = { ...next, reason: previous.reason };
       }
-      const wasQuiet = this.quiet.has(key);
-      if (item?.auto === true) {
-        this.quiet.set(key, object);
-      } else if (item?.announce === false) {
-        // Pending, but its plugin says the lead needs no block for it.
-        this.quiet.delete(key);
-      } else {
-        this.quiet.delete(key);
-        // A wait that opens, a quiet wait that becomes a person's, or a new
-        // reason announces; another change under the same reason stays quiet.
-        waitingOn = waitStart || wasQuiet || reasonChanged;
+      if (itemRead) {
+        const wasQuiet = this.quiet.has(key);
+        if (item?.auto === true) {
+          this.quiet.set(key, object);
+        } else if (item?.announce === false) {
+          // Pending, but its plugin says the lead needs no block for it.
+          this.quiet.delete(key);
+        } else {
+          this.quiet.delete(key);
+          // A wait that opens, a quiet wait that becomes a person's, or a new
+          // reason announces; another change under the same reason stays quiet.
+          waitingOn = waitStart || wasQuiet || reasonChanged;
+        }
       }
     } else {
+      this.steps.delete(key);
       this.quiet.delete(key);
     }
     this.last.set(key, next);
     const ended = next.final && previous?.final !== true;
-    const looped = this.countVisit(key, next, stateChanged, waitStart || ended);
+    const looped = this.countVisit(
+      key,
+      next,
+      stateChanged,
+      waitStart || ended || reasonChanged,
+    );
     // What happened, in order of weight; a kind that is not listed sends only
     // when `changes` is, which sends every state change and wait.
     const kind: ChannelReason | undefined = ended
@@ -723,7 +791,7 @@ class ClaudeChannel implements ChannelHandle {
       object.type,
       row,
       previous?.state ?? "new",
-      await this.stepOf(object),
+      await objectStep(),
       reason,
       // A block sent for another reason still carries the wait's prompt.
       next.waiting ? (item ?? (await this.waitItem(object)))?.prompt : undefined,

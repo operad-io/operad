@@ -215,6 +215,12 @@ describe("the channel's sources", () => {
     cause: "test",
   });
 
+  const stepFact = (step: string) => ({
+    kind: "step_entered",
+    payload: { kind: "call", step },
+    cause: "test",
+  });
+
   test("a running flag flip alone sends nothing, and a wait turning on sends with the step", async () => {
     const s = await setup();
     put(s, "task", "t-1", { title: "One", phase: "ready" });
@@ -1037,7 +1043,10 @@ describe("the channel's sources", () => {
       const channel = await open(s, sent, { pending });
       try {
         const info = await s.log.startRun("demo-flow", "task:t-1");
-        await s.log.append(info.runId, 0, [waitFact("wait:1")]);
+        await s.log.append(info.runId, 0, [
+          stepFact("review"),
+          waitFact("wait:1"),
+        ]);
         const first = await sent.next();
         expect(first.meta).toMatchObject({
           state: "waiting",
@@ -1048,7 +1057,10 @@ describe("the channel's sources", () => {
 
         // The task still waits, at the same state, for a new reason.
         reason = "ready to merge";
-        await s.log.append(info.runId, 1, [waitFact("wait:2")]);
+        await s.log.append(info.runId, 2, [
+          stepFact("merge"),
+          waitFact("wait:2"),
+        ]);
         const second = await sent.next();
         expect(second.meta).toMatchObject({
           state: "waiting",
@@ -1083,11 +1095,17 @@ describe("the channel's sources", () => {
       const channel = await open(s, sent, { pending });
       try {
         const info = await s.log.startRun("demo-flow", "task:t-1");
-        await s.log.append(info.runId, 0, [waitFact("wait:1")]);
+        await s.log.append(info.runId, 0, [
+          stepFact("review"),
+          waitFact("wait:1"),
+        ]);
         expect((await sent.next()).content).toContain("review failed");
 
         // A new wait with the same reason is the same thing to tell the person.
-        await s.log.append(info.runId, 1, [waitFact("wait:2")]);
+        await s.log.append(info.runId, 2, [
+          stepFact("merge"),
+          waitFact("wait:2"),
+        ]);
         await s.log.endRun(info.runId);
         put(s, "task", "t-1", { title: "One", phase: "merged" });
         const ended = await sent.next();
@@ -1096,6 +1114,222 @@ describe("the channel's sources", () => {
           "waiting",
           "ended",
         ]);
+      } finally {
+        await shut(s, channel);
+      }
+    });
+
+    test("a first prompt that appears after the wait opened sends a waiting block", async () => {
+      const s = await setup();
+      put(s, "task", "t-1", { title: "One", phase: "waiting" });
+      const sent = new Sent();
+      let items: readonly PendingItem[] = [];
+      const pending = async (): Promise<readonly PendingItem[]> => items;
+      const channel = await open(s, sent, { pending });
+      try {
+        const info = await s.log.startRun("demo-flow", "task:t-1");
+        await s.log.append(info.runId, 0, [
+          stepFact("review"),
+          waitFact("wait:1"),
+        ]);
+        const first = await sent.next();
+        expect(first.content).not.toContain("review findings");
+
+        items = [
+          {
+            runId: "r-1",
+            flow: "demo-flow",
+            step: "gate",
+            prompt: "review findings",
+            choices: [],
+            actions: [],
+            object: "task:t-1",
+          },
+        ];
+        await s.log.append(info.runId, 2, [
+          stepFact("merge"),
+          waitFact("wait:2"),
+        ]);
+        const second = await sent.next();
+        expect(second.meta.reason).toBe("waiting");
+        expect(second.content).toContain("review findings");
+        expect(sent.all.map((one) => one.meta.reason)).toEqual([
+          "waiting",
+          "waiting",
+        ]);
+      } finally {
+        await shut(s, channel);
+      }
+    });
+
+    test("a wait already open at the start carries its reason, so only a new reason sends", async () => {
+      const s = await setup();
+      put(s, "task", "t-1", { title: "One", phase: "waiting" });
+      const sent = new Sent();
+      let reason = "review failed";
+      const pending = async (): Promise<readonly PendingItem[]> => [
+        {
+          runId: "r-1",
+          flow: "demo-flow",
+          step: "gate",
+          prompt: reason,
+          choices: [],
+          actions: [],
+          object: "task:t-1",
+        },
+      ];
+      const info = await s.log.startRun("demo-flow", "task:t-1");
+      await s.log.append(info.runId, 0, [
+        stepFact("review"),
+        waitFact("wait:1"),
+      ]);
+      const channel = await open(s, sent, { pending, notify: ["changes"] });
+      try {
+        // The same reason at a new step is not announced after the restart.
+        await s.log.append(info.runId, 2, [
+          stepFact("review again"),
+          waitFact("wait:2"),
+        ]);
+        put(s, "task", "t-1", { title: "One", phase: "review" });
+        const changed = await sent.next();
+        expect(changed.meta.reason).toBe("changes");
+
+        // A new reason is.
+        reason = "ready to merge";
+        await s.log.append(info.runId, 4, [
+          stepFact("merge"),
+          waitFact("wait:3"),
+        ]);
+        const waiting = await sent.next();
+        expect(waiting.meta.reason).toBe("waiting");
+        expect(waiting.content).toContain("ready to merge");
+        expect(sent.all.map((one) => one.meta.reason)).toEqual([
+          "changes",
+          "waiting",
+        ]);
+      } finally {
+        await shut(s, channel);
+      }
+    });
+
+    test("a new wait reason starts a new loop stretch", async () => {
+      const s = await setup();
+      put(s, "task", "t-1", { title: "One", phase: "waiting" });
+      const sent = new Sent();
+      let reason = "review failed";
+      const pending = async (): Promise<readonly PendingItem[]> => [
+        {
+          runId: "r-1",
+          flow: "demo-flow",
+          step: "gate",
+          prompt: reason,
+          choices: [],
+          actions: [],
+          object: "task:t-1",
+        },
+      ];
+      const step = stepper(s);
+      const channel = await open(s, sent, {
+        pending,
+        loopAfter: 2,
+        notify: ["changes"],
+      });
+      try {
+        const info = await s.log.startRun("demo-flow", "task:t-1");
+        await s.log.append(info.runId, 0, [
+          stepFact("review"),
+          waitFact("wait:1"),
+        ]);
+        const first = await sent.next();
+        expect(first.content).toContain("review failed");
+        await step("task", ["review"]);
+        expect((await sent.next()).meta.reason).toBe("changes");
+
+        reason = "ready to merge";
+        await s.log.append(info.runId, 2, [
+          stepFact("merge"),
+          waitFact("wait:2"),
+        ]);
+        const second = await sent.next();
+        expect(second.meta.reason).toBe("waiting");
+        expect(second.content).toContain("ready to merge");
+
+        await step("task", ["running", "review", "running"]);
+        await s.log.endRun(info.runId);
+        put(s, "task", "t-1", { title: "One", phase: "merged" });
+        const seen: ChannelNotification[] = [];
+        for (;;) {
+          const next = await sent.next();
+          seen.push(next);
+          if (next.meta.reason === "ended") break;
+        }
+        // Without a new stretch at the reason change, "review" would loop first.
+        expect(
+          seen.find((one) => one.meta.reason === "loop")?.meta,
+        ).toMatchObject({ state: "running" });
+      } finally {
+        await shut(s, channel);
+      }
+    });
+
+    test("a change under the same wait and step does not read the pending items again", async () => {
+      const s = await setup();
+      put(s, "task", "t-1", { title: "One", phase: "waiting" });
+      const sent = new Sent();
+      let reads = 0;
+      const pending = async (): Promise<readonly PendingItem[]> => {
+        reads += 1;
+        return [
+          {
+            runId: "r-1",
+            flow: "demo-flow",
+            step: "gate",
+            prompt: "review failed",
+            choices: [],
+            actions: [],
+            object: "task:t-1",
+          },
+        ];
+      };
+      let gets = 0;
+      const waiters: (() => void)[] = [];
+      const realGet = s.views.get.bind(s.views);
+      Object.defineProperty(s.views, "get", {
+        value: async (id: string) => {
+          try {
+            return await realGet(id);
+          } finally {
+            gets += 1;
+            for (const wake of waiters.splice(0)) wake();
+          }
+        },
+      });
+      const afterGet = async (count: number): Promise<void> => {
+        while (gets < count) {
+          await new Promise<void>((resolve) => waiters.push(resolve));
+        }
+      };
+      const channel = await open(s, sent, { pending, notify: ["changes"] });
+      try {
+        const info = await s.log.startRun("demo-flow", "task:t-1");
+        await s.log.append(info.runId, 0, [
+          stepFact("review"),
+          waitFact("wait:1"),
+        ]);
+        await sent.next();
+        put(s, "task", "t-1", { title: "One", phase: "review" });
+        expect((await sent.next()).meta.reason).toBe("changes");
+        const before = reads;
+        const beforeGets = gets;
+
+        // A note change under the same wait and step is not a reason change.
+        put(s, "task", "t-1", { title: "Renamed", phase: "review" });
+        await afterGet(beforeGets + 1);
+        // The state change after it reads the pending items once; the note
+        // change before it must not add another read.
+        put(s, "task", "t-1", { title: "Renamed", phase: "running" });
+        expect((await sent.next()).meta.reason).toBe("changes");
+        expect(reads).toBe(before + 1);
       } finally {
         await shut(s, channel);
       }
@@ -1249,6 +1483,12 @@ describe("a wait the plugin answers itself", () => {
       waitKind: "step",
       effectId: null,
     },
+    cause: "test",
+  });
+
+  const stepFact = (step: string) => ({
+    kind: "step_entered",
+    payload: { kind: "call", step },
     cause: "test",
   });
 
