@@ -1244,18 +1244,25 @@ describe("the channel's sources", () => {
       put(s, "task", "t-1", { title: "One", phase: "waiting" });
       const sent = new Sent();
       let reason = "review failed";
-      const pending = async (): Promise<readonly PendingItem[]> => [
-        {
-          runId: "r-1",
-          flow: "demo-flow",
-          step: "gate",
-          prompt: reason,
-          choices: [],
-          actions: [],
-          object: "task:t-1",
-          auto: true,
-        },
-      ];
+      let readNewReason: () => void = () => undefined;
+      const newReasonRead = new Promise<void>((resolve) => {
+        readNewReason = resolve;
+      });
+      const pending = async (): Promise<readonly PendingItem[]> => {
+        if (reason === "ready to merge") readNewReason();
+        return [
+          {
+            runId: "r-1",
+            flow: "demo-flow",
+            step: "gate",
+            prompt: reason,
+            choices: [],
+            actions: [],
+            object: "task:t-1",
+            auto: true,
+          },
+        ];
+      };
       const step = stepper(s);
       const channel = await open(s, sent, {
         pending,
@@ -1266,10 +1273,13 @@ describe("the channel's sources", () => {
         const info = await s.log.startRun("demo-flow", "task:t-1");
         await s.log.append(info.runId, 0, [waitFact("wait:1")]);
         await step("task", ["review"]);
+        // Let the channel finish the review change before the reason changes.
+        await new Promise<void>((resolve) => setImmediate(resolve));
 
         // The quiet reason change must not reset the stretch the review began.
         reason = "ready to merge";
         await s.log.append(info.runId, 1, [waitFact("wait:2")]);
+        await newReasonRead;
 
         await step("task", ["running", "review"]);
         expect((await sent.next()).meta).toMatchObject({

@@ -935,3 +935,15 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 |---|---|---|---|
 | T-0976-M4 | packages/cli/src/main.ts | `operad answer` ignored `--text`, so a one-question form could not take the person's words | `operad pending shows how to answer an open question > operad answer records a text answer for the same kernel path` (`packages/cli/test/pending-row.test.ts`) |
 | T-0976-M5 | packages/cli/src/main.ts | `operad pending` printed no `answer:` line, so a client could not see how to answer | `operad pending shows how to answer an open question > a form of one question names the choices and the answer command` (`packages/cli/test/pending-row.test.ts`) |
+## T-0978 — doctor, answer hints and an exact section
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0978-M1 | packages/cli/src/doctor.ts | an error from the worker list was reported as a plugins problem | `operad doctor > a worker list that cannot be read is a workers problem, not a plugins one` (`packages/cli/test/doctor.test.ts`) |
+| T-0978-M2 | packages/cli/src/doctor.ts | a worker's line left out its count | `operad doctor > each worker's wall and stall time is an ok line, naming the default` (`packages/cli/test/doctor.test.ts`) |
+| T-0978-M3 | packages/cli/src/main.ts | `operad pending` left out a required `--note` for a choice that needs one | `operad pending shows how to answer an open question > a choice that needs a note names --note` (`packages/cli/test/pending-row.test.ts`) |
+| T-0978-M4 | packages/cli/src/main.ts | a form of several questions suggested free text for a question that does not take it | `operad pending shows how to answer an open question > a form of several questions suggests an answer for each, without free text where it is not allowed` (`packages/cli/test/pending-row.test.ts`) |
+| T-0978-M5 | packages/cli/src/main.ts | a question that takes several choices was hinted with one `--choice` | `operad pending shows how to answer an open question > a question that takes several choices uses --answers, not one --choice` (`packages/cli/test/pending-row.test.ts`) |
+| T-0978-M6 | packages/cli/src/worker-times.ts | a value from the harness settings was reported as the default | `a time a harness setting gives is reported as the harness's, not the default` (`packages/cli/test/worker-times.test.ts`) |
+| T-0978-M7 | packages/cli/src/main.ts | doctor's worker list was not wired to the registered repositories | `operad doctor > a real home shows every registered repository's worker with its count` (`packages/cli/test/doctor.test.ts`) |
+| T-0978-M8 | packages/cli/src/main.ts | a section id that differs only in case picked the first section instead of the exact id | `operad presentation commands > show takes the exact section id when two differ only in case` (`packages/cli/test/presentation.test.ts`) |

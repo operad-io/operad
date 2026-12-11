@@ -370,3 +370,10 @@ All fail in `packages/mcp/test/web-proxy.test.ts`.
 | T-0976-M3 | packages/mcp/src/tools.ts | the tool ignored its `text` argument, so a one-question form could not take the person's words | `an open question a worker asked > takes a text answer when mcp.answers allows the question` (`packages/mcp/test/answer.test.ts`) |
 | T-0976-M6 | packages/mcp/src/tools.ts | the caller check was removed, so a chat agent's tools could answer a worker's question | `an open question a worker asked > is refused for a chat agent's tools even when mcp.answers allows it` (`packages/mcp/test/answer.test.ts`) |
 | T-0976-M7 | packages/mcp/src/policy.ts | `isWorkerOpenQuestion` accepted every form, so a plan review became answerable | `an open question a worker asked > does not open a plan review, even when mcp.answers allows the question` (`packages/mcp/test/answer.test.ts`) |
+## T-0978 — skipped plugins, quiet waits and answer grants
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0978-M1 | packages/mcp/src/policy.ts | a skipped plugin was not counted as one that did not load, so its entry was called unknown | `the MCP allow lists and the loaded plugins > a plugin the load skipped is named too, instead of its entry being called unknown` (`packages/mcp/test/action-config.test.ts`) |
+| T-0978-M2 | packages/mcp/src/channel.ts | a reason change under an auto-answered wait started a new loop stretch, so loop counting was reset without a block | `the channel's sources > what the default sends > a reason change under an auto-answered wait does not start a new loop stretch` (`packages/mcp/test/channel.test.ts`) |
+| T-0978-M3 | packages/mcp/src/policy.ts | an answer refusal named only the flow or `*`, not the object key that is also a grant | `an open question a worker asked > is refused without mcp.answers, and no answer is recorded` (`packages/mcp/test/answer.test.ts`) |

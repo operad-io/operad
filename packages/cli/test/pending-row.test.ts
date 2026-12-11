@@ -166,7 +166,7 @@ describe("operad pending shows how to answer an open question", () => {
     expect(out.text()).toContain("--answers '[");
     expect(out.text()).toContain('"id":"tier","choices":["<one of: A, B>"]');
     expect(out.text()).toContain('"id":"why","text":"<your answer>"');
-    expect(out.text()).not.toContain('"id":"tier","text"');
+    expect(out.text()).not.toContain('"id":"tier","choices":["<one of: A, B>"],"text"');
   });
 
   test("a question that takes several choices uses --answers, not one --choice", async () => {
