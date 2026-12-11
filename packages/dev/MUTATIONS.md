@@ -2018,6 +2018,16 @@ The blank lines and the T-0909-M6 row above are part of this file at the check b
 | T-0966-M5 | packages/dev/src/announce.ts | `workTimedOut` was checked after `nothing`, so a timed-out attempt could still say `work did nothing` | `the reason a timed-out task waits > a timed-out attempt is a timeout even when its edge says nothing` (`packages/dev/test/heavy/wrap-up.test.ts`) |
 | T-0966-M9 | packages/dev/src/steps.ts | `outcomeData.reason === "stall"` was dropped from `timedOutRun`, so a stall waited as `work failed` | `a work step that runs out of time > a run the harness's own stall limit ended is a timeout with that limit too` (`packages/dev/test/heavy/wrap-up.test.ts`) |
 
+## T-0967 — a worker's uncommitted changes are saved, not failed
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0967-M1 | packages/dev/src/steps.ts | a worker that ended normally with uncommitted changes failed the work instead of committing them | `dev/work > done: uncommitted changes are committed and the work reaches the check` (`packages/dev/test/heavy/work.test.ts`) |
+| T-0967-M2 | packages/dev/src/steps.ts | a step that merges main no longer committed what was left in a dirty worktree first, so the merge failed | `dev/work after main moved > a rework on a dirty worktree commits what was left and merges main` (`packages/dev/test/heavy/work.test.ts`) |
+| T-0967-M3 | packages/dev/src/steps.ts | the progress note was neither excluded from the worktree's status nor kept out of the commit | `dev/work > a worker's progress note is not committed with the changes it left` (`packages/dev/test/heavy/work.test.ts`) |
+| T-0967-M4 | packages/dev/src/steps.ts | `mergeLatest` tried to commit leftovers before noticing a merge already in progress, so a conflicted rework failed instead of reaching the worker | `dev/work > beforeAttempt merge-main hands an open conflict to the worker instead of failing` (`packages/dev/test/heavy/work.test.ts`) |
+| T-0967-M5 | packages/dev/src/steps.ts | the progress note was left staged, so the new leftover commit swept it in | `dev/work > a worker's progress note is not committed with the changes it left` (`packages/dev/test/heavy/work.test.ts`) |
+
 ## T-0968 — a rework's bounded wait for its original worker
 
 | id | file | mutation | failing test |

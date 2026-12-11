@@ -38,6 +38,7 @@ import {
 } from "../../src/index.ts";
 import { readDevSettings } from "../../src/settings.ts";
 import { stepTestHooks } from "../../src/steps.ts";
+import { LEFT_UNCOMMITTED_MESSAGE, PROGRESS_FILE } from "../../src/progress.ts";
 import { ANSWER_FACT } from "../../src/content-facts.ts";
 import { expectContentFacts } from "../content-facts-check.ts";
 import {
@@ -272,6 +273,23 @@ function fakeHarness(record: string) {
           }
           if (mode === "dirty") {
             writeFileSync(join(input.cwd, "dirty.txt"), "not committed\n");
+          }
+          if (mode === "dirty-note") {
+            writeFileSync(join(input.cwd, "dirty.txt"), "not committed\n");
+            writeFileSync(join(input.cwd, PROGRESS_FILE), "left: dirty note\n");
+          }
+          if (mode === "resolve-conflict") {
+            writeFileSync(join(input.cwd, "README.md"), "# both\n");
+            gitOrThrow(input.cwd, ["add", "README.md"]);
+            gitOrThrow(input.cwd, [
+              "-c",
+              "user.name=worker",
+              "-c",
+              "user.email=worker@example.com",
+              "commit",
+              "-qm",
+              "resolve the conflict",
+            ]);
           }
           if (mode === "resolve-wrong-mutations") {
             const wrong = join(input.cwd, ".wrong-mutations");
@@ -951,13 +969,28 @@ describe("dev/work", () => {
     expect((await taskDataOf(state)).attempt?.sessionId).toBe("fake-session");
   });
 
-  test("failed: uncommitted changes are named", async () => {
+  test("done: uncommitted changes are committed and the work reaches the check", async () => {
     const state = await fixture("dirty");
     const result = await runWork(state);
-    expect(result.result).toBe("failed");
-    expect(result.data?.reason).toBe("changes");
-    expect(result.data?.files).toEqual(["dirty.txt"]);
-    expect(String(result.data?.message)).toContain("dirty.txt");
+    expect(result.result).toBe("done");
+    const path = join(state.remote.repository, ".operad-worktrees", state.taskId);
+    expect(gitOrThrow(path, ["status", "--porcelain"])).toBe("");
+    expect(gitOrThrow(path, ["log", "-1", "--format=%s"])).toBe(LEFT_UNCOMMITTED_MESSAGE);
+    expect(gitOrThrow(path, ["show", "HEAD:dirty.txt"])).toBe("not committed");
+    const task = await taskDataOf(state);
+    expect(task.brief).toContain("committed what the worker left uncommitted: dirty.txt");
+    expect(String(result.data?.message)).toContain("committed what the worker left uncommitted: dirty.txt");
+  });
+
+  test("a worker's progress note is not committed with the changes it left", async () => {
+    const state = await fixture("dirty-note");
+    const result = await runWork(state);
+    expect(result.result).toBe("done");
+    const path = join(state.remote.repository, ".operad-worktrees", state.taskId);
+    expect(gitOrThrow(path, ["ls-tree", "-r", "--name-only", "HEAD"])).not.toContain(PROGRESS_FILE);
+    expect(gitOrThrow(path, ["status", "--porcelain"])).toBe(`?? ${PROGRESS_FILE}`);
+    expect(gitOrThrow(path, ["show", "HEAD:dirty.txt"])).toBe("not committed");
+    expect(readFileSync(join(path, PROGRESS_FILE), "utf8")).toBe("left: dirty note\n");
   });
 
   test("failed: a failed harness still names the files it left", async () => {
@@ -1199,12 +1232,14 @@ describe("dev/work", () => {
     expect(result.result).toBe("nothing");
   });
 
-  test("a work stage with commit false leaves the worktree untouched (T-0380)", async () => {
+  test("a work stage with commit false still commits what the worker left (T-0380)", async () => {
     const state = await fixture("dirty");
     const result = await runWork(state);
-    expect(result.result).toBe("failed");
+    expect(result.result).toBe("done");
     const path = join(state.remote.repository, ".operad-worktrees", state.taskId);
-    expect(gitOrThrow(path, ["status", "--porcelain"])).toContain("dirty.txt");
+    expect(gitOrThrow(path, ["status", "--porcelain"])).toBe("");
+    expect(gitOrThrow(path, ["log", "-1", "--format=%s"])).toBe(LEFT_UNCOMMITTED_MESSAGE);
+    expect(gitOrThrow(path, ["show", "HEAD:dirty.txt"])).toBe("not committed");
   });
 
   test("a conflict left by the worktree step starts the prompt", async () => {
@@ -1234,6 +1269,39 @@ describe("dev/work", () => {
     ).toBe(true);
     expect(prompt).toContain("- README.md");
     expect(prompt).toContain("Start by resolving every conflict");
+  });
+
+  test("beforeAttempt merge-main hands an open conflict to the worker instead of failing", async () => {
+    const state = await fixture("resolve-conflict");
+    const worktree = join(
+      state.remote.repository,
+      ".operad-worktrees",
+      state.taskId,
+    );
+    await commitIn(worktree, "README.md", "# branch\n", "branch changes readme");
+    await advanceMain(
+      state.remote,
+      "README.md",
+      "# main\n",
+      "main changes readme",
+    );
+    const conflict = await state.registry.runStep("dev/worktree", {}, {
+      runId: "before-conflict-run",
+      object: { type: "task", id: state.taskKey, data: {} },
+    });
+    expect(conflict.result).toBe("conflict");
+
+    const result = await state.registry.runStep("dev/work", {}, {
+      runId: "before-conflict-work",
+      object: { type: "task", id: state.taskKey, data: {} },
+      params: { beforeAttempt: "merge-main" },
+    });
+    expect(result.result).toBe("done");
+    expect(result.data?.reason).toBeUndefined();
+    expect(readRecord(state).prompt.startsWith(
+      "The worktree has an unresolved merge conflict",
+    )).toBe(true);
+    expect(gitOrThrow(worktree, ["show", "HEAD:README.md"])).toBe("# both");
   });
 
   test("a worker's conflict commit keeps main's MUTATIONS.md rows first", async () => {
@@ -1318,6 +1386,29 @@ describe("dev/work after main moved", () => {
     const short = gitOrThrow(worktreeOf(state), ["rev-parse", "--short", "origin/main"]);
     expect(task.attempt?.merged).toEqual({ ref: "origin/main", commit: short, conflict: false });
     expect(task.brief).toContain(`] merged origin/main ${short} into the branch (clean)`);
+  });
+
+  test("a rework on a dirty worktree commits what was left and merges main", async () => {
+    const state = await fixture("nothing", {
+      base: { "README.md": "one\ntwo\nthree\nfour\nfive\n" },
+    });
+    const path = worktreeOf(state);
+    writeFileSync(join(path, "left.txt"), "left by the worker\n");
+    // A tracked edit in a line main also moves: the merge cannot run until it
+    // is committed, but after that the two edits merge cleanly.
+    writeFileSync(join(path, "README.md"), "one\nTWO\nthree\nfour\nfive\n");
+    writeFileSync(join(path, PROGRESS_FILE), "left: still here\n");
+    await advanceMain(state.remote, "README.md", "one\ntwo\nthree\nFOUR\nfive\n", "main moves");
+
+    const prepared = await visit(state, "rework-dirty");
+    expect(prepared.result).toBe("ready");
+    expect(gitOrThrow(path, ["log", "--format=%s", "-3"])).toContain(LEFT_UNCOMMITTED_MESSAGE);
+    expect(gitOrThrow(path, ["show", "HEAD:left.txt"])).toBe("left by the worker");
+    expect(gitOrThrow(path, ["show", "HEAD:README.md"])).toContain("TWO");
+    expect(gitOrThrow(path, ["show", "HEAD:README.md"])).toContain("FOUR");
+    expect(gitOrThrow(path, ["ls-tree", "-r", "--name-only", "HEAD"])).not.toContain(PROGRESS_FILE);
+    expect(readFileSync(join(path, PROGRESS_FILE), "utf8")).toBe("left: still here\n");
+    expect(gitOrThrow(path, ["status", "--porcelain"])).toBe(`?? ${PROGRESS_FILE}`);
   });
 
   test("a clean merge and no change by the worker is nothing", async () => {
