@@ -6,6 +6,8 @@ import { acquireLock, serveLockPath } from "@operad-io/engine";
 import { formatDoctor, runDoctor, type DoctorEnv } from "../src/doctor.ts";
 import { main, sshProbeOptions, startSshProbe, type CliIo } from "../src/main.ts";
 import { cleanupTempRoots, tempRoot } from "../../engine/test/plugin/support.ts";
+import { addRepository, DEV_SETTINGS_FILE } from "@operad-io/dev";
+import { makeGitRepository, storeAt } from "../../dev/test/support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -99,8 +101,26 @@ describe("operad doctor", () => {
     );
     expect(report.ok).toBe(true);
     expect(formatDoctor(report)).toContain(
-      "ok       worker operad/pi (pi/agent): wall time 3600s (the default), stall time 900s (set on the worker)\n",
+      "ok       worker operad/pi (pi/agent): count 1 (the default), wall time 3600s (the default), stall time 900s (set on the worker)\n",
     );
+  });
+
+  test("a worker list that cannot be read is a workers problem, not a plugins one", async () => {
+    const report = await runDoctor(
+      healthy({
+        workers: async () => {
+          throw new Error("the store is locked");
+        },
+      }),
+    );
+    expect(report.ok).toBe(false);
+    expect(report.checks).toContainEqual({
+      id: "workers",
+      ok: false,
+      message: "workers could not be read: the store is locked",
+      next: "operad doctor",
+    });
+    expect(report.checks.some((check) => check.id === "plugins")).toBe(false);
   });
 
   test("a plugin that is only not set up is printed, and is no problem", async () => {
@@ -221,6 +241,43 @@ describe("operad doctor", () => {
     expect(formatDoctor(report)).toContain(
       "problem  agent pi is not signed in -> /opt/bun /home/pi/cli.js auth login <provider>",
     );
+  });
+
+  test("a real home shows every registered repository's worker with its count", async () => {
+    const root = await tempRoot("doctor-workers-");
+    const home = join(root, "home");
+    mkdirSync(home, { recursive: true });
+    const dev = fileURLToPath(new URL("../../dev/src/index.ts", import.meta.url));
+    const chat = fileURLToPath(new URL("../../chat/src/index.ts", import.meta.url));
+    const pool = fileURLToPath(new URL("../../pool/src/index.ts", import.meta.url));
+    const shell = fileURLToPath(new URL("../../shell/src/index.ts", import.meta.url));
+    writeFileSync(
+      join(home, "config.json"),
+      JSON.stringify({
+        plugins: { dev, chat, pool, shell },
+        store: { backend: "sqlite", path: join(root, "store", "log.sqlite") },
+      }),
+    );
+    const repository = await makeGitRepository(root);
+    const store = storeAt(root);
+    const added = await addRepository(store, { path: repository });
+    writeFileSync(
+      join(repository, DEV_SETTINGS_FILE),
+      JSON.stringify({
+        name: added.name,
+        worker: { use: "pi/agent", args: [] },
+      }),
+    );
+    const out = capture();
+    await main(["doctor", "--json"], { io: out.io, home });
+    const json = JSON.parse(out.text()) as {
+      checks: { id: string; ok: boolean; message: string }[];
+    };
+    expect(json.checks).toContainEqual({
+      id: `worker:${added.name}:pi`,
+      ok: true,
+      message: `worker ${added.name}/pi (pi/agent): count 1 (the default), wall time 3600s (the default), stall time 600s (the default)`,
+    });
   });
 
   test("a real home with only operad's own pi and no bot names the command that runs it", async () => {
