@@ -2,7 +2,12 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { SqlitePluginStore, openConfigLog, readConfig } from "@operad-io/engine";
+import {
+  SqlitePluginStore,
+  openConfigLog,
+  readConfig,
+  type JsonValue,
+} from "@operad-io/engine";
 import { main, type CliIo } from "../src/main.ts";
 import { cleanupTempRoots, tempRoot } from "../../engine/test/plugin/support.ts";
 
@@ -28,6 +33,7 @@ function capture(): { io: CliIo; text(): string } {
 async function waitingHome(
   objects: readonly string[],
   command?: string,
+  questions?: readonly unknown[],
 ): Promise<string> {
   const root = await tempRoot();
   const home = join(root, "home");
@@ -54,6 +60,9 @@ async function waitingHome(
             prompt: "Approve?",
             choices: ["yes"],
             ...(command === undefined ? {} : { command }),
+            ...(questions === undefined
+              ? {}
+              : { questions: questions as unknown as JsonValue }),
             waitKind: "step",
             effectId: null,
           },
@@ -108,5 +117,52 @@ describe("operad pending shows a question's command", () => {
     expect(await main(["pending", "--json"], { home, io: json.io })).toBe(0);
     const items = JSON.parse(json.text()) as { command?: string }[];
     expect(items[0]?.command).toBe(command);
+  });
+});
+
+describe("operad pending shows how to answer an open question", () => {
+  const question = {
+    id: "loader",
+    text: "Which loader should the diff use?",
+    choices: [{ label: "Built-in" }, { label: "Giallo" }],
+    freeText: true,
+  };
+
+  test("a form of one question names the choices and the answer command", async () => {
+    const home = await waitingHome(["item:one"], undefined, [question]);
+    const out = capture();
+    expect(await main(["pending"], { home, io: out.io })).toBe(0);
+    expect(out.text()).toContain(
+      "answer: operad answer",
+    );
+    expect(out.text()).toContain('--choice "<one of: Built-in, Giallo>"');
+  });
+
+  test("operad answer records a text answer for the same kernel path", async () => {
+    const home = await waitingHome(["item:one"], undefined, [question]);
+    const pending = capture();
+    expect(await main(["pending", "--json"], { home, io: pending.io })).toBe(0);
+    const item = (JSON.parse(pending.text()) as { runId: string }[])[0];
+    if (item === undefined) throw new Error("no pending item");
+    const answered = capture();
+    expect(
+      await main(
+        ["answer", item.runId, "wait:1", "--text", "Giallo, and keep the five token sets."],
+        { home, io: answered.io },
+      ),
+    ).toBe(0);
+    expect(answered.text()).toContain("answered wait:1");
+    const log = openConfigLog(await readConfig(home));
+    try {
+      const inputs = [];
+      for await (const input of log.readInputs()) inputs.push(input);
+      expect(inputs[0]?.payload).toMatchObject({
+        kind: "person_answer",
+        waitId: "wait:1",
+        answers: [{ id: "loader", text: "Giallo, and keep the five token sets." }],
+      });
+    } finally {
+      await log.close();
+    }
   });
 });

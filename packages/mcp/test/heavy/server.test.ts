@@ -510,6 +510,7 @@ describe("operad mcp", () => {
             channel: { notify: [], loopAfter: 3 },
             actions: ["demo:approve", "demo:drop"],
             confirmActions: ["demo:drop"],
+            answers: [],
           },
           [
             { plugin: "demo", action: "approve", name: "demo:approve", confirm: false },
@@ -1257,7 +1258,12 @@ describe("operad mcp", () => {
   });
 
   test("instructions follow the configured allow lists", () => {
-    const none = { channel: { notify: [], loopAfter: 3 }, actions: [], confirmActions: [] };
+    const none = {
+      channel: { notify: [], loopAfter: 3 },
+      actions: [],
+      confirmActions: [],
+      answers: [],
+    };
     expect(instructionsFor(none)).toBe(INSTRUCTIONS);
     const info = (action: string, confirm: boolean) =>
       ({ plugin: "dev", action, name: `dev:${action}`, confirm }) as unknown as ActionInfo;
@@ -1276,6 +1282,7 @@ describe("operad mcp", () => {
       channel: { notify: [], loopAfter: 3 },
       actions: ["dev:rework", "dev:merge"],
       confirmActions: [],
+      answers: [],
     };
     const info = (action: string, confirm: boolean) =>
       ({ plugin: "dev", action, name: `dev:${action}`, confirm }) as unknown as ActionInfo;

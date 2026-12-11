@@ -85,7 +85,11 @@ function fakeHarness(record: string) {
             readonly cwd: string;
             readonly args?: readonly string[];
             readonly resumeSession?: string;
-            readonly askAnswer?: { readonly prompt: string; readonly choice: string };
+            readonly askAnswer?: {
+              readonly prompt: string;
+              readonly choice?: string;
+              readonly answers?: readonly { readonly id: string; readonly text?: string; readonly choices?: readonly string[] }[];
+            };
           };
           // Mirror radian: an absent args falls back to the flow's.
           const flow =
@@ -110,6 +114,41 @@ function fakeHarness(record: string) {
               access: ctx.access,
             }),
           );
+          if (mode === "ask-open") {
+            if (input.askAnswer === undefined) {
+              try {
+                await ctx.ask({
+                  prompt: "Which loader should the diff use?",
+                  questions: [
+                    {
+                      id: "loader",
+                      text: "Which loader should the diff use?",
+                      choices: [{ label: "Built-in" }, { label: "Giallo" }],
+                      freeText: true,
+                    },
+                  ],
+                  resume: { session: "fake-session" },
+                });
+              } catch (error) {
+                if (ctx.signal.aborted) {
+                  return { result: "interrupted", data: { reason: "cancelled" } };
+                }
+                throw error;
+              }
+            }
+            writeFileSync(join(input.cwd, "worker.txt"), "done\n");
+            gitOrThrow(input.cwd, ["add", "worker.txt"]);
+            gitOrThrow(input.cwd, [
+              "-c",
+              "user.name=worker",
+              "-c",
+              "user.email=worker@example.com",
+              "commit",
+              "-qm",
+              "worker work",
+            ]);
+            return { result: "done", data: { sessionId: "fake-session" } };
+          }
           if (mode === "ask") {
             if (input.askAnswer === undefined) {
               try {
@@ -2014,6 +2053,73 @@ describe("dev/work with workers", () => {
       stub.restore();
     }
   });
+
+  test("a worker's open question shows its text and options, takes a text answer and finishes the work", async () => {
+    const askWorker = (name: string) => ({
+      use: "fake-harness/agent",
+      args: ["ask-open", name],
+    });
+    const question = questionFlow("question-open");
+    const state = await fixture("nothing", {
+      workers: { alpha: askWorker("alpha"), beta: askWorker("beta") },
+      plugins: [question.plugin],
+    });
+    const dev = await startDevFlow(state, question.name);
+    const timer = new QuestionTimer();
+    try {
+      const first = dev.runner(timer).run();
+      await timer.armed();
+      timer.fire();
+      expect(await first).toBe("waiting");
+
+      const pending = await listPending(dev.log, state.registry);
+      expect(pending).toHaveLength(1);
+      expect(pending[0]).toMatchObject({
+        runId: dev.runId,
+        object: `task:${state.taskKey}`,
+        prompt: "Which loader should the diff use?",
+        choices: ["Built-in", "Giallo"],
+        questions: [
+          {
+            id: "loader",
+            text: "Which loader should the diff use?",
+            choices: [{ label: "Built-in" }, { label: "Giallo" }],
+            freeText: true,
+          },
+        ],
+      });
+      const waitId = pending[0]?.waitId;
+      if (waitId === undefined) throw new Error("the question has no wait id");
+
+      await answerRun({
+        log: dev.log,
+        flow: dev.flow,
+        runId: dev.runId,
+        choice: undefined,
+        answers: [{ id: "loader", text: "Giallo, with the five token sets kept." }],
+        actor: { via: "test", id: "me" },
+      });
+      await dev.runner().run();
+
+      const record = JSON.parse(readFileSync(state.record, "utf8")) as {
+        readonly prompt: string;
+        readonly args: readonly string[];
+        readonly resumeSession: string | null;
+        readonly askAnswer: {
+          readonly prompt: string;
+          readonly answers?: readonly { readonly id: string; readonly text?: string }[];
+        } | null;
+      };
+      expect(record.args).toEqual(["ask-open", "alpha"]);
+      expect(record.resumeSession).toBe("fake-session");
+      expect(record.askAnswer?.answers).toEqual([
+        { id: "loader", text: "Giallo, with the five token sets kept." },
+      ]);
+      expect(record.askAnswer?.prompt).toBe("Which loader should the diff use?");
+    } finally {
+      await dev.log.close();
+    }
+  }, 30_000);
 
   test("a worker's question is pending on the task, and the answer resumes the same worker and finishes the work", async () => {
     const askWorker = (name: string) => ({

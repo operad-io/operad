@@ -93,7 +93,8 @@ nothing in this manual prints a secret.
   "mcp": {
     "channel": { "notify": ["waiting", "ended", "loop"], "loopAfter": 3 },
     "actions": ["chat:close"],
-    "confirmActions": ["chat:close"]
+    "confirmActions": ["chat:close"],
+    "answers": []
   },
   "ask": { "graceSecs": 600 }
 }
@@ -110,9 +111,9 @@ once): `operad init` at once when no `claude` is found either, and otherwise
 next start. It writes the store at
 `store/log.sqlite`, `http` on at `127.0.0.1:8765`, notifications off, the
 `mcp.actions` list above with `chat:close`, the `mcp.confirmActions` list with
-`["chat:close"]` and the ask grace of 600 seconds. All of it is written into the
-file; nothing in it is a hidden default. A home with no `config.json` at all
-has no plugins and allows no lead action.
+`["chat:close"]`, an empty `mcp.answers` list and the ask grace of 600 seconds.
+All of it is written into the file; nothing in it is a hidden default. A home
+with no `config.json` at all has no plugins and allows no lead action.
 
 An existing home is never rewritten. `operad init` on a home that has a
 `config.json` keeps the file as it is; the one exception is a file with no
@@ -219,11 +220,14 @@ the new process read another history; it does not move the old file.
 | `mcp.channel.repos` | array of strings | every repository | repository names | When `operad mcp` starts | Refused at start when repositories can be listed: `mcp.channel.repos: "<name>" is not a configured repository`; a value that is not an array of names is refused as `mcp.channel.repos: must be an array of repository names` |
 | `mcp.actions` | array of strings | `[]` (`operad init` writes `["chat:close"]` into a new file) | `<plugin>:<action>` names | When `operad mcp` starts | Refused: `mcp.actions: must be an array of "<plugin>:<action>" names`; an entry no loaded plugin defines is a warning at start and in `operad doctor` |
 | `mcp.confirmActions` | array of strings | `[]` (`operad init` writes `["chat:close"]` into a new file) | `<plugin>:<action>` names that are also in `mcp.actions` and ask to confirm | When `operad mcp` starts | Refused: `mcp.confirmActions: must be an array of "<plugin>:<action>" names`; an entry no loaded plugin defines is a warning at start and in `operad doctor` |
+| `mcp.answers` | array of strings | `[]` | `*`, a flow name, an object key `<type>:<id>`, or an object type | When `operad mcp` starts | Refused: `mcp.answers: must be an array of question scopes` |
 
 `mcp.actions` is the list the MCP server may run for a lead. Every other action
 is refused for the owner to run. `mcp.confirmActions` is the smaller list of
 allowed actions that also need `confirm: true`; an action in `actions` but not
-here is refused even when the MCP call confirms it. The channel keys are
+here is refused even when the MCP call confirms it. `mcp.answers` is the list of
+open questions a lead may answer as a person would; it never opens a permission
+ask, and an empty list leaves every question to the owner. The channel keys are
 explained on [the MCP page](mcp.md#claude-code-channel). `mcp.channel.repos`
 keeps the channel to objects of the named repositories; objects with no
 repository still send, and a name no registered repository has is refused when

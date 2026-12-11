@@ -361,3 +361,10 @@ All fail in `packages/mcp/test/web-proxy.test.ts`.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0974-M2 | packages/mcp/src/tools.ts | a verb's usage was kept on one line instead of one line per subcommand | `the command tool and a verb it does not know > a verb's help lists each subcommand on its own line` |
+
+## T-0976 — a lead answers a worker's open question
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0976-M2 | packages/mcp/src/tools.ts | the `mcp.answers` grant check was removed, so every open question could be answered | `an open question a worker asked > is refused without mcp.answers, and no answer is recorded` (`packages/mcp/test/answer.test.ts`) |
+| T-0976-M3 | packages/mcp/src/tools.ts | the tool ignored its `text` argument, so a one-question form could not take the person's words | `an open question a worker asked > takes a text answer when mcp.answers allows the question` (`packages/mcp/test/answer.test.ts`) |

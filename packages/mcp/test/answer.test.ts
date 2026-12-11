@@ -143,6 +143,94 @@ describe("a question meant for the person", () => {
   });
 });
 
+/** A home with one open worker question, and the tools opened on it. */
+async function openQuestion(answers: readonly string[]): Promise<{
+  readonly home: string;
+  readonly log: LogBackend;
+  readonly runId: string;
+  readonly tools: McpTools;
+}> {
+  const { home } = await makeHome({
+    extra: { mcp: { answers: [...answers] } },
+  });
+  const config = (await Bun.file(join(home, "config.json")).json()) as {
+    store: { path: string };
+  };
+  const log = openLog({ path: config.store.path });
+  const run = await log.startRun("dev", "task:one");
+  await log.append(run.runId, 0, [
+    { kind: "run_started", payload: { flow: "dev" }, cause: "test" },
+  ]);
+  await log.append(run.runId, 1, [
+    {
+      kind: "waiting_for_person",
+      payload: {
+        waitId: "wait:open",
+        step: "wait_work_question",
+        prompt: "Which loader should the diff use?",
+        choices: ["Built-in", "Giallo"],
+        questions: [
+          {
+            id: "loader",
+            text: "Which loader should the diff use?",
+            choices: [{ label: "Built-in" }, { label: "Giallo" }],
+            freeText: true,
+          },
+        ],
+        waitKind: "step",
+        effectId: null,
+      },
+      cause: "test",
+    },
+  ]);
+  const tools = await openMcpTools({ home });
+  return { home, log, runId: run.runId, tools };
+}
+
+describe("an open question a worker asked", () => {
+  test("is refused without mcp.answers, and no answer is recorded", async () => {
+    const run = await openQuestion([]);
+    try {
+      const refused = await run.tools.call("answer", {
+        runId: run.runId,
+        waitId: "wait:open",
+        text: "Giallo.",
+      });
+      expect(refused.isError).toBe(true);
+      expect(refused.content[0]?.text).toContain("mcp.answers");
+      expect(await personInputs(run.log)).toBe(0);
+    } finally {
+      await run.tools.close();
+      await run.log.close();
+    }
+  });
+
+  test("takes a text answer when mcp.answers allows the question", async () => {
+    const run = await openQuestion(["*"]);
+    try {
+      const answered = await run.tools.call("answer", {
+        runId: run.runId,
+        waitId: "wait:open",
+        text: "Giallo, and keep the five token sets.",
+      });
+      expect(answered.isError).toBeUndefined();
+      expect(answered.content[0]?.text).toContain('answered "wait:open"');
+      const inputs = [];
+      for await (const input of run.log.readInputs()) inputs.push(input);
+      expect(inputs).toHaveLength(1);
+      expect(inputs[0]?.payload).toMatchObject({
+        kind: "person_answer",
+        waitId: "wait:open",
+        answers: [{ id: "loader", text: "Giallo, and keep the five token sets." }],
+        actor: { via: "mcp", id: "lead" },
+      });
+    } finally {
+      await run.tools.close();
+      await run.log.close();
+    }
+  });
+});
+
 /** A plugin whose `item` has an action `approve`; running it writes a flag onto the object. */
 const ITEM_PLUGIN = `export default {
   operadPlugin: 1, name: "gate", kind: "domain", version: "0.0.0",

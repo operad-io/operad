@@ -38,6 +38,7 @@ export interface ActionConfigHome {
 export interface McpPolicy {
   readonly actions: ReadonlySet<string>;
   readonly confirmActions: ReadonlySet<string>;
+  readonly answers: ReadonlySet<string>;
 }
 
 /** Reads a config's `mcp` section, or the defaults when it has none. */
@@ -46,6 +47,7 @@ export function mcpPolicy(config: McpConfig | undefined): McpPolicy {
   return {
     actions: new Set(value.actions),
     confirmActions: new Set(value.confirmActions),
+    answers: new Set(value.answers),
   };
 }
 
@@ -63,6 +65,26 @@ export function actionMayRun(
 /** The one refusal message for an action the owner keeps. */
 export function ownerRefusal(name: string): string {
   return `action "${name}" is not allowed through MCP; the owner runs it`;
+}
+
+/**
+ * Whether the lead may answer an open question. A grant is `*`, the item's
+ * flow, its object key `<type>:<id>`, or its object type.
+ */
+export function questionMayRun(
+  policy: McpPolicy,
+  item: Pick<PendingItem, "flow" | "object">,
+): boolean {
+  if (policy.answers.has("*") || policy.answers.has(item.flow)) return true;
+  if (item.object === undefined) return false;
+  if (policy.answers.has(item.object)) return true;
+  const colon = item.object.indexOf(":");
+  return colon > 0 && policy.answers.has(item.object.slice(0, colon));
+}
+
+/** The refusal for an open question the owner keeps. */
+export function questionRefusal(item: Pick<PendingItem, "waitId" | "flow">): string {
+  return `question "${item.waitId ?? ""}" in flow "${item.flow}" is not allowed through MCP; the owner answers it, or lists "${item.flow}" or "*" in mcp.answers`;
 }
 
 /**

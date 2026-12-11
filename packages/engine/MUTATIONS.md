@@ -2148,3 +2148,9 @@ The T-0909-M5 row above is part of this file at the check base; rows are append-
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0973-M2 | packages/engine/src/views/presentation.ts | the section directory was searched by exact id again, so `MAIN` did not read `main` | `the name of a section > is matched without regard to case, and the plugin sees its own id` (`packages/engine/test/views/section-name.test.ts`) |
+
+## T-0976 — a grant to answer a worker's open question
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0976-M1 | packages/engine/src/config/config.ts | `mcp.answers` was read as the default empty list, so the owner's grant was lost | `operad config > reads mcp actions and applies their defaults` (`packages/engine/test/config.test.ts`) |

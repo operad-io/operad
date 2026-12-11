@@ -58,6 +58,7 @@ import {
   installedPackageVersion,
   listPending,
   listFlows,
+  type AskQuestionAnswer,
   type AskTimer,
   listRunning,
   HOME_FLOW_PREFIX,
@@ -361,6 +362,8 @@ const HELP = [
   "  serve stop [--timeout <secs>]",
   "                       stop this home's serve (SIGTERM; default timeout 30)",
   "  pending [--json]     things waiting for a person",
+  "  answer <runId> <waitId> [--choice <choice>] [--text <text>] [--answers <json>] [--note <text>]",
+  "                       answer an open question a pending item names",
   "  list <type>          objects of one type (--filter <name>, --repo <name>, --parent <id>, --root)",
   "  show <id>            one object, its sections and its actions (--section <id> --page <label or number>)",
   "  history <id> [--json] steps of a run, or of a plugin object's runs",
@@ -410,6 +413,7 @@ const COMMAND_CANDIDATES: readonly CommandCandidate[] = [
   { name: "serve", summary: "run the serve process for this home" },
   { name: "serve stop", summary: "stop this home's serve" },
   { name: "pending", summary: "things waiting for a person" },
+  { name: "answer", summary: "answer an open question" },
   { name: "list", summary: "objects of one type" },
   { name: "show", summary: "one object, its sections and its actions" },
   { name: "history", summary: "steps of a run, or of an object's runs" },
@@ -510,6 +514,8 @@ function commandUsage(args: readonly string[]): string | undefined {
         : "usage: operad serve";
     case "pending":
       return "usage: operad pending [--json]";
+    case "answer":
+      return "usage: operad answer <runId> <waitId> [--choice <choice>] [--text <text>] [--answers <json>] [--note <text>]";
     case "list":
       return "usage: operad list <type> [options]";
     case "show":
@@ -1368,6 +1374,107 @@ async function commandDoctor(
   return report.ok ? 0 : 1;
 }
 
+/** What `operad pending` prints as the way to answer one item. */
+function answerHint(item: {
+  readonly runId: string;
+  readonly waitId?: string | undefined;
+  readonly choices: readonly string[];
+  readonly questions?: readonly { readonly id: string; readonly choices?: readonly { readonly label: string }[] | undefined; readonly freeText?: boolean | undefined }[] | undefined;
+}): string | undefined {
+  if (item.waitId === undefined) return undefined;
+  const at = `operad answer ${item.runId} ${item.waitId}`;
+  const questions = item.questions;
+  if (questions !== undefined && questions.length > 1) {
+    return `${at} --answers '[{"id":"<question id>","text":"<answer>"}]'`;
+  }
+  const question = questions?.[0];
+  if (question !== undefined) {
+    const labels = question.choices?.map((choice) => choice.label) ?? [];
+    if (labels.length === 0) return `${at} --text "<your answer>"`;
+    const choice =
+      labels.length === 1
+        ? `--choice ${JSON.stringify(labels[0])}`
+        : `--choice "<one of: ${labels.join(", ")}>"`;
+    return question.freeText === true
+      ? `${at} ${choice} or --text "<your answer>"`
+      : `${at} ${choice}`;
+  }
+  if (item.choices.length === 1) return `${at} --choice ${JSON.stringify(item.choices[0])}`;
+  if (item.choices.length > 1) return `${at} --choice "<one of: ${item.choices.join(", ")}>"`;
+  return undefined;
+}
+
+async function commandAnswer(
+  context: Context,
+  io: CliIo,
+  argv: readonly string[],
+): Promise<void> {
+  const yes = splitFlag(argv, "--yes");
+  let rest = yes.args;
+  const choiceFlag = takeValueFlag(rest, "--choice");
+  rest = choiceFlag.args;
+  const textFlag = takeValueFlag(rest, "--text");
+  rest = textFlag.args;
+  const answersFlag = takeValueFlag(rest, "--answers");
+  rest = answersFlag.args;
+  const noteFlag = takeValueFlag(rest, "--note");
+  rest = noteFlag.args;
+  const runId = rest[0];
+  const waitId = rest[1];
+  if (runId === undefined || waitId === undefined) {
+    throw new UsageError("answer needs a run id and a wait id");
+  }
+  if (rest.length > 2) throw new UsageError("answer takes one run id and one wait id");
+  const pending = await listPending(
+    context.log,
+    context.registry,
+    kernelFor(context, io, []),
+    context.views,
+  );
+  const item = pending.find(
+    (candidate) => candidate.runId === runId && candidate.waitId === waitId,
+  );
+  if (item === undefined) {
+    throw new StateError(`run ${runId} has no open question "${waitId}"`);
+  }
+  let answers: readonly AskQuestionAnswer[] | undefined;
+  if (answersFlag.value !== undefined) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(answersFlag.value);
+    } catch (error) {
+      throw new UsageError(`--answers is not valid JSON: ${messageOf(error)}`);
+    }
+    if (!Array.isArray(parsed)) throw new UsageError("--answers must be a JSON list");
+    answers = parsed as readonly AskQuestionAnswer[];
+  }
+  if (textFlag.value !== undefined) {
+    if (answers !== undefined) throw new UsageError("use --text or --answers, not both");
+    const question = item.questions?.[0];
+    if (item.questions === undefined || item.questions.length !== 1 || question === undefined) {
+      throw new UsageError("--text answers a question that has exactly one question; use --answers");
+    }
+    answers = [{ id: question.id, text: textFlag.value }];
+  }
+  if (choiceFlag.value === undefined && answers === undefined) {
+    throw new UsageError("answer needs --choice, --text or --answers");
+  }
+  await context.views.answer({
+    runId,
+    waitId,
+    choice: choiceFlag.value,
+    ...(answers === undefined ? {} : { answers }),
+    ...(noteFlag.value === undefined ? {} : { note: noteFlag.value }),
+    ...(yes.present ? { confirmed: true } : {}),
+    surface: "cli",
+    actor: actorOfCli(),
+  });
+  io.write(`answered ${waitId}\n`);
+  if (!lockHeld(serveLockPath(context.home))) {
+    io.write("recorded; it runs when `operad serve` is running\n");
+  }
+}
+
 async function commandPending(
   context: Context,
   io: CliIo,
@@ -1398,6 +1505,8 @@ async function commandPending(
     if (item.choices.length > 0) {
       io.write(`  choices: ${item.choices.join(", ")}\n`);
     }
+    const hint = answerHint(item);
+    if (hint !== undefined) io.write(`  answer: ${hint}\n`);
     if (item.actions.length > 0) {
       io.write(
         `  actions: ${item.actions
@@ -4564,6 +4673,7 @@ export async function main(
     }
 
     if (
+      command === "answer" ||
       command === "pending" ||
       command === "history" ||
       command === "running" ||
@@ -4578,6 +4688,10 @@ export async function main(
         ...(showRepo?.value === undefined ? {} : { scope: showRepo.value }),
       });
       try {
+        if (command === "answer") {
+          await commandAnswer(context, io, args.slice(1));
+          return 0;
+        }
         if (command === "pending") {
           const { args: rest, present } = splitFlag(args.slice(1), "--json");
           if (rest.length > 0) {

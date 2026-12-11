@@ -37,6 +37,7 @@ describe("operad config", () => {
     expect(defaultConfig("/h").plugins).toEqual([]);
     expect(DEFAULT_MCP.actions).toEqual([]);
     expect(DEFAULT_MCP.confirmActions).toEqual([]);
+    expect(DEFAULT_MCP.answers).toEqual([]);
     const root = await tempRoot();
     const home = join(root, "home");
     await ensureConfig(home);
@@ -421,6 +422,7 @@ describe("operad config", () => {
         mcp: {
           actions: ["dev:merge", "demo:approve"],
           confirmActions: ["dev:merge"],
+          answers: ["*"],
         },
       }),
     );
@@ -428,12 +430,14 @@ describe("operad config", () => {
       channel: { notify: ["waiting", "ended", "loop"], loopAfter: 3 },
       actions: ["dev:merge", "demo:approve"],
       confirmActions: ["dev:merge"],
+      answers: ["*"],
     });
     await Bun.write(join(home, "config.json"), JSON.stringify({ mcp: {} }));
     expect((await readConfig(home)).mcp).toEqual({
       channel: { notify: ["waiting", "ended", "loop"], loopAfter: 3 },
       actions: [],
       confirmActions: [],
+      answers: [],
     });
   });
 
@@ -488,6 +492,7 @@ describe("operad config", () => {
       [{ actions: "dev:merge" }, /mcp.actions/],
       [{ actions: ["dev:merge", 3] }, /mcp.actions/],
       [{ confirmActions: [""] }, /mcp.confirmActions/],
+      [{ answers: [""] }, /mcp.answers/],
       ["all", /mcp: must be an object/],
       [{ channel: { notify: ["waiting", "bogus"] } }, /mcp.channel.notify.*"bogus"/],
       [{ channel: { notify: "waiting" } }, /mcp.channel.notify/],
@@ -510,6 +515,7 @@ describe("operad config", () => {
       channel: { notify: ["waiting", "ended", "loop"], loopAfter: 3 },
       actions: ["dev:merge"],
       confirmActions: ["dev:merge"],
+      answers: [],
     });
   });
 

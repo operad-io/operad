@@ -104,6 +104,8 @@ export interface McpConfig {
   readonly actions: readonly string[];
   /** Allowed actions that also need this extra confirmation to run. */
   readonly confirmActions: readonly string[];
+  /** Open questions a lead may answer: `*`, a flow, an object key or an object type. */
+  readonly answers: readonly string[];
 }
 
 /** The MCP defaults: the channel defaults and no allowed action. A distribution writes the actions it allows into the config. */
@@ -111,6 +113,7 @@ export const DEFAULT_MCP: McpConfig = {
   channel: DEFAULT_MCP_CHANNEL,
   actions: [],
   confirmActions: [],
+  answers: [],
 };
 
 /** How long `ctx.ask` waits for an answer unless something narrower says. */
@@ -315,7 +318,7 @@ function readMcp(value: unknown, file: string): McpConfig {
   if (!isRecord(value)) {
     throw new ConfigError(`${file}: mcp: must be an object`);
   }
-  const readNames = (name: "actions" | "confirmActions"): readonly string[] => {
+  const readNames = (name: "actions" | "confirmActions" | "answers"): readonly string[] => {
     const raw = value[name];
     if (raw === undefined) return DEFAULT_MCP[name];
     if (
@@ -323,7 +326,9 @@ function readMcp(value: unknown, file: string): McpConfig {
       !raw.every((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)
     ) {
       throw new ConfigError(
-        `${file}: mcp.${name}: must be an array of "<plugin>:<action>" names`,
+        name === "answers"
+          ? `${file}: mcp.answers: must be an array of question scopes`
+          : `${file}: mcp.${name}: must be an array of "<plugin>:<action>" names`,
       );
     }
     return [...raw];
@@ -332,6 +337,7 @@ function readMcp(value: unknown, file: string): McpConfig {
     channel: readChannel(value.channel, file),
     actions: readNames("actions"),
     confirmActions: readNames("confirmActions"),
+    answers: readNames("answers"),
   };
 }
 
@@ -497,6 +503,7 @@ export function configJson(config: OperadConfig): Record<string, unknown> {
       },
       actions: [...config.mcp.actions],
       confirmActions: [...config.mcp.confirmActions],
+      answers: [...config.mcp.answers],
     },
     ...(config.ask.graceSecs === DEFAULT_ASK.graceSecs
       ? {}
