@@ -4,7 +4,7 @@
  */
 
 /** The separator a command's usage uses between its subcommands. */
-export const SUBCOMMAND_SEPARATOR = " | ";
+const SUBCOMMAND_SEPARATOR = " | ";
 
 /** Splits a usage at its top-level ` | ` separators, never inside parentheses. */
 export function splitCommandUsage(args: string): readonly string[] {
