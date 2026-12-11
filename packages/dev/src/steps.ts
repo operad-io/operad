@@ -68,6 +68,7 @@ import { classifyStop, isConnectionError, STOP_REASONS } from "./stops.ts";
 import { findRepository, putTaskKeepingPlanCost, withRepoLock } from "./service.ts";
 import {
   createOutbox,
+  halfTimeMessage,
   LEFT_UNCOMMITTED_MESSAGE,
   NOTE_REMOVED_MESSAGE,
   previousAttemptText,
@@ -1599,7 +1600,17 @@ export function conflictPrompt(files: readonly string[]): string {
   ].join("\n\n");
 }
 
-/** Builds the prompt a worker reads: conflict note, worker brief, task brief. */
+/**
+ * The way every worker is asked to work, whatever its repository brief says:
+ * a run that reads first and commits last has nothing to show when its time
+ * runs out.
+ */
+export const WORKER_INSTRUCTIONS = [
+  "Start changing code and commit early, then continue your research.",
+  "Commit at each working point, so finished work is never left uncommitted.",
+].join("\n");
+
+/** Builds the prompt a worker reads: conflict note, worker brief, task brief, and how to work. */
 export function buildWorkerPrompt(
   worktree: string,
   workerBrief: string,
@@ -1614,6 +1625,7 @@ export function buildWorkerPrompt(
   pieces.push(workerBrief.trim());
   const taskText = briefText(task).trim();
   if (taskText.length > 0) pieces.push(taskText);
+  pieces.push(WORKER_INSTRUCTIONS);
   return pieces.join("\n\n");
 }
 
@@ -2098,7 +2110,12 @@ export async function runWork(ctx: StepContext, stepParams?: unknown): Promise<P
       Math.floor(runMs * context.settings.work.wrapUpAt),
       hardMs,
     );
+    const halfMs = Math.floor(runMs / 2);
     runTimers = [
+      // A wrap-up at or before half already says to commit; no second message.
+      ...(halfMs < wrapMs
+        ? [clock.setTimeout(() => outbox.send(halfTimeMessage(wrapMs - halfMs)), halfMs)]
+        : []),
       clock.setTimeout(() => {
         warned = true;
         outbox.send(wrapUpMessage());

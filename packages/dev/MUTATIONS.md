@@ -2076,3 +2076,12 @@ The blank lines and the T-0909-M6 row above are part of this file at the check b
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0974-M3 | packages/dev/src/service.ts | `requireEditable` accepted a started task, so edit and update changed it | `operad mcp > task update changes a not-yet-started task, and edit and update refuse one that started` (`packages/mcp/test/heavy/server.test.ts`) |
+
+## T-0975 — an unattended worker changes code and commits early
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0975-M1 | packages/dev/src/steps.ts | the worker prompt left out operad's instruction to change code and commit early, so a repository brief that says to read first stood alone | `dev/work > every worker prompt says to change code and commit early, whatever the repository brief` (`packages/dev/test/heavy/work.test.ts`) |
+| T-0975-M2 | packages/dev/src/steps.ts | no timer sent the half-time message, so a worker learned nothing until the wrap-up | `a work step that runs out of time > the half-time and wrap-up messages arrive at their shares of the limit, not before` (`packages/dev/test/heavy/wrap-up.test.ts`) |
+| T-0975-M3 | packages/dev/src/steps.ts | a half timer was set even when the wrap-up was at or before half, so two messages fired together or the half-time message came after the wrap-up | `work.wrapUpAt > a wrap-up at or below half sends only its own message` (`packages/dev/test/heavy/wrap-up.test.ts`) |
+| T-0975-M4 | packages/dev/src/steps.ts | the half-time message counted half the wall time instead of the time until the wrap-up, so a 1h run was told 30m when it had 21m | `a work step that runs out of time > the half-time message says how long is left until the wrap-up, not half the wall time` (`packages/dev/test/heavy/wrap-up.test.ts`) |
