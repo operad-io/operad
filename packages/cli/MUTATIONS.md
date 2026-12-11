@@ -905,3 +905,9 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 |---|---|---|---|
 | T-0966-M7 | packages/cli/src/main.ts | `operad settings` did not append the effective worker time rows | `dev settings through operad settings > lists the home's and the repository's settings with descriptions` (`packages/dev/test/heavy/settings-api.test.ts`) |
 | T-0966-M8 | packages/cli/src/doctor.ts | the worker time checks were skipped | `operad doctor > each worker's wall and stall time is an ok line, naming the default` (`packages/cli/test/doctor.test.ts`) |
+
+## T-0969 — pools and every worker in settings
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0969-M1 | packages/cli/src/worker-times.ts | the effective worker rows did not name the worker's `count` | `dev settings through operad settings > lists the home's and the repository's settings with descriptions` (`packages/dev/test/heavy/settings-api.test.ts`) |

@@ -11,7 +11,8 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { FlowDefinition, StepShape } from "@operad-io/engine";
-import type { DevSettings } from "./settings.ts";
+import { DEFAULT_POOL } from "@operad-io/pool";
+import { poolWorkers, type DevSettings } from "./settings.ts";
 import type { DevStage } from "./flow-compiler.ts";
 import { isWorkQuestionWait } from "./waits.ts";
 import { isRecord } from "@operad-io/engine";
@@ -216,15 +217,40 @@ export interface FlowInfo {
   readonly refused?: string;
 }
 
+/** A worker as the built-in flow lists it: every worker of the code stage's pool. */
+export interface DefaultFlowWorker {
+  readonly name: string;
+  readonly use: string;
+  readonly args: readonly string[];
+  readonly count: number;
+  readonly wallTimeSecs?: number | undefined;
+  readonly stallSecs?: number | undefined;
+}
+
+/** A stage as the built-in flow lists it; the code stage names its pool and workers. */
+export type DefaultFlowStage = DevStage & {
+  readonly pool?: string | undefined;
+  readonly workers?: readonly DefaultFlowWorker[] | undefined;
+};
+
 /**
  * The stages of the built-in default flow, with the parameters this
  * repository's `worker`, `reviewer` and `gate` settings give them (ADR 0020
  * D7), so a client can show them and start an edited copy from them. These
- * three settings carry no secrets.
+ * three settings carry no secrets. The code stage names its pool and every
+ * worker in it, because the pool, not its first worker, chooses who runs.
  */
-export function defaultFlowStages(settings: DevSettings): DevStage[] {
+export function defaultFlowStages(settings: DevSettings): DefaultFlowStage[] {
+  const workers = poolWorkers(settings, DEFAULT_POOL).map((worker): DefaultFlowWorker => ({
+    name: worker.name,
+    use: worker.use,
+    args: [...worker.args],
+    count: worker.count,
+    ...(worker.wallTimeSecs === undefined ? {} : { wallTimeSecs: worker.wallTimeSecs }),
+    ...(worker.stallSecs === undefined ? {} : { stallSecs: worker.stallSecs }),
+  }));
   return [
-    { stage: "code", use: settings.worker.use, args: [...settings.worker.args] },
+    { stage: "code", pool: DEFAULT_POOL, workers },
     { stage: "test", commands: [...settings.gate.commands] },
     { stage: "review", use: settings.reviewer.use, args: [...settings.reviewer.args] },
     { stage: "human" },

@@ -67,6 +67,7 @@ import {
   DEV_SETTINGS_FILE,
   readDevSettings,
   flowPool,
+  poolWorkers,
   repositoryTaskCap,
   runningTaskCap,
   settingsProblem,
@@ -1202,12 +1203,25 @@ async function scheduleRepository(
           .map((other) => idOfKey(other.id))
           .filter((held) => held !== self)
           .sort();
-        if (
-          Object.keys(settings.workers.pools).length > 1 &&
-          inPool.length >= repositoryConcurrency(settings, pool)
-        ) {
-          // Which pool is full: a full code pool is not a full image pool.
-          note = `waiting for the ${pool} pool's slot (${heldBy(inPool)})`;
+        if (inPool.length >= repositoryConcurrency(settings, pool)) {
+          const workerCount = poolWorkers(settings, pool).reduce(
+            (sum, worker) => sum + worker.count,
+            0,
+          );
+          const poolLimit = settings.workers.poolConcurrency?.[pool];
+          const workersAreLimit = poolLimit === undefined || workerCount <= poolLimit;
+          // The concurrency allows more than the workers can run: say that the
+          // workers, not the repository, are the limit.
+          const concurrencyAllowsMore =
+            !settings.concurrencySet || settings.concurrency > (poolLimit ?? workerCount);
+          if (workersAreLimit && concurrencyAllowsMore) {
+            note = `waiting for the ${pool} pool's slot (worker count ${String(workerCount)}; ${heldBy(inPool)})`;
+          } else if (Object.keys(settings.workers.pools).length > 1 || !workersAreLimit) {
+            // Which pool is full: a full code pool is not a full image pool.
+            note = `waiting for the ${pool} pool's slot (${heldBy(inPool)})`;
+          } else {
+            note = `waiting for the repository's slot (${heldBy(all)})`;
+          }
         } else if (all.length >= repositoryConcurrency(settings)) {
           note = `waiting for the repository's slot (${heldBy(all)})`;
         }
