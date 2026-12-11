@@ -131,6 +131,8 @@ export interface ChannelHandle {
 interface RunStepRead {
   lastSeq: number;
   step: string | undefined;
+  /** The sequence of the latest waiting_for_person fact, or 0 when none was seen. */
+  waitSeq: number;
   /** The latest fact time and sequence, which order several runs on one object. */
   time: number;
   seq: number;
@@ -274,6 +276,8 @@ class ClaudeChannel implements ChannelHandle {
   private readonly runSteps = new Map<string, RunStepRead>();
   /** The step each waiting object last showed, so its item is read only when it may change. */
   private readonly steps = new Map<string, string>();
+  /** The latest wait fact each waiting object showed, so a new wait reads its item. */
+  private readonly waitMarks = new Map<string, string>();
   /** Types whose starting rows could not be read: a first sighting is a baseline. */
   private readonly unseeded = new Set<string>();
   private held: Held[] | undefined;
@@ -554,15 +558,21 @@ class ClaudeChannel implements ChannelHandle {
       });
   }
 
-  /** The last step of the object's active run, if it has one. */
-  private async stepOf(object: ObjectRef): Promise<string | undefined> {
-    if (this.log === undefined) return undefined;
+  /**
+   * The last step and latest wait fact of the object's active run, if it has
+   * one. A new wait under the same step still changes `waitMark`.
+   */
+  private async stepOf(
+    object: ObjectRef,
+  ): Promise<{ readonly step: string | undefined; readonly waitMark: string | undefined }> {
+    if (this.log === undefined) return { step: undefined, waitMark: undefined };
     try {
       const key = `${object.type}:${object.id}`;
       const runs = await this.log.runs({ active: true });
       // An object can have active runs of several flows: report the run with
       // the latest fact, which is the one that changed the object just now.
       let step: string | undefined;
+      let waitMark: string | undefined;
       let latest:
         | { time: number; started: number; seq: number; runId: string }
         | undefined;
@@ -570,7 +580,13 @@ class ClaudeChannel implements ChannelHandle {
         if (run.object !== key) continue;
         let read = this.runSteps.get(run.runId);
         if (read === undefined) {
-          read = { lastSeq: 0, step: undefined, time: run.startedAt, seq: 0 };
+          read = {
+            lastSeq: 0,
+            step: undefined,
+            waitSeq: 0,
+            time: run.startedAt,
+            seq: 0,
+          };
           this.runSteps.set(run.runId, read);
         }
         for await (const fact of this.log.read(run.runId, { after: read.lastSeq })) {
@@ -579,6 +595,9 @@ class ClaudeChannel implements ChannelHandle {
           read.lastSeq = fact.seq;
           read.time = Math.max(read.time, fact.time);
           read.seq = Math.max(read.seq, fact.seq);
+          if (fact.kind === "waiting_for_person") {
+            read.waitSeq = Math.max(read.waitSeq, fact.seq);
+          }
           const payload = fact.payload;
           if (
             fact.kind === "step_entered" &&
@@ -605,12 +624,14 @@ class ClaudeChannel implements ChannelHandle {
             runId: run.runId,
           };
           step = read.step;
+          waitMark =
+            read.waitSeq === 0 ? undefined : `${run.runId}:${read.waitSeq}`;
         }
       }
-      return step;
+      return { step, waitMark };
     } catch (error) {
       this.onLog(`channel: the step of "${object.type}:${object.id}" could not be read: ${messageOf(error)}`);
-      return undefined;
+      return { step: undefined, waitMark: undefined };
     }
   }
 
@@ -665,6 +686,7 @@ class ClaudeChannel implements ChannelHandle {
         this.pendingSent.delete(rowKey(object.type, object.id));
         this.visits.delete(rowKey(object.type, object.id));
         this.steps.delete(rowKey(object.type, object.id));
+        this.waitMarks.delete(rowKey(object.type, object.id));
         this.quiet.delete(rowKey(object.type, object.id));
         if (this.sent.delete(rowKey(object.type, object.id))) {
           await this.saveSent();
@@ -701,10 +723,13 @@ class ClaudeChannel implements ChannelHandle {
     const waitStart = next.waiting && previous?.waiting !== true;
     const lastSent = this.pendingSent.get(key) ?? this.sent.get(key);
     let step: string | undefined;
+    let waitMark: string | undefined;
     let stepRead = false;
     const objectStep = async (): Promise<string | undefined> => {
       if (!stepRead) {
-        step = await this.stepOf(object);
+        const read = await this.stepOf(object);
+        step = read.step;
+        waitMark = read.waitMark;
         stepRead = true;
       }
       return step;
@@ -720,12 +745,16 @@ class ClaudeChannel implements ChannelHandle {
       const stepChanged = currentStep !== this.steps.get(key);
       if (currentStep === undefined) this.steps.delete(key);
       else this.steps.set(key, currentStep);
-      // Read the pending list only when the wait or its step may have changed,
-      // not on every edit of an object that is already waiting.
+      const waitChanged = waitMark !== this.waitMarks.get(key);
+      if (waitMark === undefined) this.waitMarks.delete(key);
+      else this.waitMarks.set(key, waitMark);
+      // Read the pending list only when the wait, its row state or its step may
+      // have changed, not on every edit of an object that is already waiting.
       if (
         waitStart ||
         stateChanged ||
         stepChanged ||
+        waitChanged ||
         this.quiet.has(key)
       ) {
         item = await this.waitItem(object);
@@ -759,6 +788,7 @@ class ClaudeChannel implements ChannelHandle {
       }
     } else {
       this.steps.delete(key);
+      this.waitMarks.delete(key);
       this.quiet.delete(key);
     }
     this.last.set(key, next);

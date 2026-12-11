@@ -1043,10 +1043,7 @@ describe("the channel's sources", () => {
       const channel = await open(s, sent, { pending });
       try {
         const info = await s.log.startRun("demo-flow", "task:t-1");
-        await s.log.append(info.runId, 0, [
-          stepFact("review"),
-          waitFact("wait:1"),
-        ]);
+        await s.log.append(info.runId, 0, [waitFact("wait:1")]);
         const first = await sent.next();
         expect(first.meta).toMatchObject({
           state: "waiting",
@@ -1055,12 +1052,9 @@ describe("the channel's sources", () => {
         });
         expect(first.content).toContain("review failed");
 
-        // The task still waits, at the same state, for a new reason.
+        // The task still waits, at the same state and step, for a new reason.
         reason = "ready to merge";
-        await s.log.append(info.runId, 2, [
-          stepFact("merge"),
-          waitFact("wait:2"),
-        ]);
+        await s.log.append(info.runId, 1, [waitFact("wait:2")]);
         const second = await sent.next();
         expect(second.meta).toMatchObject({
           state: "waiting",
@@ -1095,17 +1089,11 @@ describe("the channel's sources", () => {
       const channel = await open(s, sent, { pending });
       try {
         const info = await s.log.startRun("demo-flow", "task:t-1");
-        await s.log.append(info.runId, 0, [
-          stepFact("review"),
-          waitFact("wait:1"),
-        ]);
+        await s.log.append(info.runId, 0, [waitFact("wait:1")]);
         expect((await sent.next()).content).toContain("review failed");
 
         // A new wait with the same reason is the same thing to tell the person.
-        await s.log.append(info.runId, 2, [
-          stepFact("merge"),
-          waitFact("wait:2"),
-        ]);
+        await s.log.append(info.runId, 1, [waitFact("wait:2")]);
         await s.log.endRun(info.runId);
         put(s, "task", "t-1", { title: "One", phase: "merged" });
         const ended = await sent.next();
@@ -1128,10 +1116,7 @@ describe("the channel's sources", () => {
       const channel = await open(s, sent, { pending });
       try {
         const info = await s.log.startRun("demo-flow", "task:t-1");
-        await s.log.append(info.runId, 0, [
-          stepFact("review"),
-          waitFact("wait:1"),
-        ]);
+        await s.log.append(info.runId, 0, [waitFact("wait:1")]);
         const first = await sent.next();
         expect(first.content).not.toContain("review findings");
 
@@ -1146,10 +1131,7 @@ describe("the channel's sources", () => {
             object: "task:t-1",
           },
         ];
-        await s.log.append(info.runId, 2, [
-          stepFact("merge"),
-          waitFact("wait:2"),
-        ]);
+        await s.log.append(info.runId, 1, [waitFact("wait:2")]);
         const second = await sent.next();
         expect(second.meta.reason).toBe("waiting");
         expect(second.content).toContain("review findings");
@@ -1179,27 +1161,18 @@ describe("the channel's sources", () => {
         },
       ];
       const info = await s.log.startRun("demo-flow", "task:t-1");
-      await s.log.append(info.runId, 0, [
-        stepFact("review"),
-        waitFact("wait:1"),
-      ]);
+      await s.log.append(info.runId, 0, [waitFact("wait:1")]);
       const channel = await open(s, sent, { pending, notify: ["changes"] });
       try {
-        // The same reason at a new step is not announced after the restart.
-        await s.log.append(info.runId, 2, [
-          stepFact("review again"),
-          waitFact("wait:2"),
-        ]);
+        // The same reason at a new wait is not announced after the restart.
+        await s.log.append(info.runId, 1, [waitFact("wait:2")]);
         put(s, "task", "t-1", { title: "One", phase: "review" });
         const changed = await sent.next();
         expect(changed.meta.reason).toBe("changes");
 
         // A new reason is.
         reason = "ready to merge";
-        await s.log.append(info.runId, 4, [
-          stepFact("merge"),
-          waitFact("wait:3"),
-        ]);
+        await s.log.append(info.runId, 2, [waitFact("wait:3")]);
         const waiting = await sent.next();
         expect(waiting.meta.reason).toBe("waiting");
         expect(waiting.content).toContain("ready to merge");
@@ -1236,20 +1209,14 @@ describe("the channel's sources", () => {
       });
       try {
         const info = await s.log.startRun("demo-flow", "task:t-1");
-        await s.log.append(info.runId, 0, [
-          stepFact("review"),
-          waitFact("wait:1"),
-        ]);
+        await s.log.append(info.runId, 0, [waitFact("wait:1")]);
         const first = await sent.next();
         expect(first.content).toContain("review failed");
         await step("task", ["review"]);
         expect((await sent.next()).meta.reason).toBe("changes");
 
         reason = "ready to merge";
-        await s.log.append(info.runId, 2, [
-          stepFact("merge"),
-          waitFact("wait:2"),
-        ]);
+        await s.log.append(info.runId, 1, [waitFact("wait:2")]);
         const second = await sent.next();
         expect(second.meta.reason).toBe("waiting");
         expect(second.content).toContain("ready to merge");
