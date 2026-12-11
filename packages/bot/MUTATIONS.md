@@ -833,3 +833,13 @@ The blank lines and the two T-0895-M10 rows above are part of this file at the c
 | T-0977-M8 | packages/bot/src/routine.ts | a Runs page read only the first transcript page of its run | `a Runs page reads every transcript page of a long run` (`packages/bot/test/schedule.test.ts`) |
 | T-0977-M9 | packages/bot/src/routine.ts | a run past the newest 30 still became a Runs cursor, so its old link showed an unknown page instead of the first page | `Runs keeps at most 30 runs and leaves an internal id out of every label` (`packages/bot/test/schedule.test.ts`) |
 | T-0977-M10 | packages/bot/src/routine.ts | an unknown Runs cursor returned no pages table, so the reader could not move on | `a routine's page has one live run, Routine and Runs, and pages past runs newest first` (`packages/bot/test/schedule.test.ts`) |
+
+## T-0979 — a Runs cursor names its run, and a joined run keeps its data
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0979-M1 | packages/bot/src/routine.ts | the Runs page table used positional indices again, so a cursor moved when a newer run was recorded | `a Runs cursor names its run, so a new run does not move it, and a run now is labelled` (`packages/bot/test/schedule.test.ts`) |
+| T-0979-M2 | packages/bot/src/routine.ts | the run label dropped the `run now` marker, so two runs in one minute looked alike | `a Runs cursor names its run, so a new run does not move it, and a run now is labelled` (`packages/bot/test/schedule.test.ts`) |
+| T-0979-M3 | packages/bot/src/routine.ts | joining a run's transcript pages kept no data, so its structured replies and process were lost | `a Runs page reads every transcript page of a long run` (`packages/bot/test/schedule.test.ts`) |
+| T-0979-M4 | packages/bot/src/routine.ts | each joined transcript page kept its `Agent:` and private-status header, so a long run repeated them | `a Runs page reads every transcript page of a long run` (`packages/bot/test/schedule.test.ts`) |
+| T-0979-M5 | packages/bot/src/routine.ts | the Runs `next` cursor was a positional index again, so it moved when a newer run was recorded | `a Runs cursor names its run, so a new run does not move it, and a run now is labelled` (`packages/bot/test/schedule.test.ts`) |

@@ -8,7 +8,7 @@
  * source keeps its routine object in step (see `syncDreaming`).
  */
 
-import { CHAT_TYPE, TRANSCRIPT, chatData, chatViews } from "@operad-io/chat";
+import { CHAT_TYPE, PRIVATE_STATUS, TRANSCRIPT, agentLine, chatData, chatViews } from "@operad-io/chat";
 import type {
   ActionArgsSchema,
   ActionTypeDefinition,
@@ -136,10 +136,15 @@ const RUNS_SECTION = "runs";
 /** How many runs a routine's page keeps reachable. */
 const RUN_SECTIONS = 30;
 
-/** The short label of a run: when it started locally and how it ended. */
+/** The short label of a run: when it started locally, how it ended and who started it. */
 export function runLabel(run: RoutineRun): string {
   const how = run.status === "quiet" ? "nothing to report" : run.status;
-  return `${localStamp(run.at)} · ${how}`;
+  return `${localStamp(run.at)} · ${how}${run.manual === true ? " · run now" : ""}`;
+}
+
+/** The Runs cursor that names one run, so a new run does not move it. */
+function runCursor(run: RoutineRun): string {
+  return `run-${run.id}`;
 }
 
 /** The runs the page keeps, newest first. */
@@ -236,13 +241,41 @@ async function runContent(
   };
 }
 
+/** The header every transcript page repeats; a joined run shows it once. */
+function transcriptHeader(chat: ReturnType<typeof chatData>): string {
+  const agent = chat.harness.length > 0 ? `Agent: ${agentLine(chat)}\n\n` : "";
+  return chat.private === true ? `**${PRIVATE_STATUS}**\n\n${agent}` : agent;
+}
+
+/** The transcript data that belongs to one page, not to the chat's state on every page. */
+const PAGE_DATA_KEYS = ["replies", "failures", "deliveries"] as const;
+
+/** The data of every transcript page of a run, as one read of the whole run. */
+function joinRunData(pages: readonly SectionContent[]): Readonly<Record<string, JsonValue>> | undefined {
+  const last = [...pages].reverse().find((page) => page.data !== undefined)?.data;
+  if (last === undefined) return undefined;
+  const joined: Record<string, JsonValue> = { ...last };
+  for (const key of PAGE_DATA_KEYS) {
+    const values: JsonValue[] = [];
+    for (const page of pages) {
+      const value = page.data?.[key];
+      if (Array.isArray(value)) values.push(...value);
+    }
+    if (values.length > 0 || joined[key] !== undefined) joined[key] = values;
+  }
+  return joined;
+}
+
 /** Every transcript page of a run, joined, so a Runs page loses none of a long run. */
 async function completeRunContent(
   ctx: Parameters<ObjectViews["load"]>[0],
   run: RoutineRun,
   full: boolean,
 ): Promise<SectionContent> {
+  const record = await ctx.store.get(CHAT_TYPE, run.id);
+  const header = record !== undefined && chatData(record.data).run === true ? transcriptHeader(chatData(record.data)) : "";
   const parts: string[] = [];
+  const pages: SectionContent[] = [];
   const seen = new Set<string>();
   let cursor: string | undefined;
   do {
@@ -250,12 +283,20 @@ async function completeRunContent(
       ...(full ? { full: true } : {}),
       ...(cursor === undefined ? {} : { cursor }),
     });
-    if (content.markdown.length > 0) parts.push(content.markdown);
+    const text = pages.length > 0 && header !== "" && content.markdown.startsWith(header)
+      ? content.markdown.slice(header.length)
+      : content.markdown;
+    if (text.length > 0) parts.push(text);
+    pages.push(content);
     cursor = content.next;
     if (cursor !== undefined && seen.has(cursor)) break;
     if (cursor !== undefined) seen.add(cursor);
   } while (cursor !== undefined);
-  return { markdown: parts.join("\n\n") };
+  const data = joinRunData(pages);
+  return {
+    markdown: parts.join("\n\n"),
+    ...(data === undefined ? {} : { data }),
+  };
 }
 
 async function runsSection(
@@ -284,10 +325,12 @@ async function runsSection(
     };
   }
   const content = withRunHeading(run, await completeRunContent(ctx, run, options.full === true));
+  const following = runs[index + 1];
   return {
     markdown: content.markdown,
+    ...(content.data === undefined ? {} : { data: content.data }),
     ...(pages === undefined ? {} : { pages }),
-    ...(index + 1 < runs.length ? { next: String(index + 1) } : {}),
+    ...(following === undefined ? {} : { next: runCursor(following) }),
   };
 }
 
@@ -296,7 +339,7 @@ function runPages(runs: readonly RoutineRun[]): readonly SectionPage[] | undefin
   if (runs.length <= 1) return undefined;
   return runs.map((item, at) => ({
     label: runLabel(item),
-    ...(at === 0 ? {} : { cursor: String(at) }),
+    ...(at === 0 ? {} : { cursor: runCursor(item) }),
   }));
 }
 
