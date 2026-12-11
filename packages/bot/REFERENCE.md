@@ -294,7 +294,9 @@ local start time and outcome, plus `run now` when a person started it; the curso
 names its run and reaches the later pages, and the run's
 internal id is in the page's body, and a failed run that never started shows no
 made-up id. The page holds every transcript page of its run, and at most the
-newest 30 runs are reachable. An old `run-<id>` link opens that run's page in
+newest 30 runs are reachable. An older numeric cursor still starts at that
+position; joined data over the size cap leaves out its oldest entries and counts
+them in `leftOut`. An old `run-<id>` link opens that run's page in
 `runs`; a run that left the history opens the first page. A run in progress is
 the first section and is `live`. Actions on a routine: `edit`,
 `pause`, `resume`, `run-now`, `remove` (none on the built-in one). Actions on a

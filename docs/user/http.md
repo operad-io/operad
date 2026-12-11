@@ -591,7 +591,10 @@ after the first names its run, so recording a newer run does not move it. The
 run's process and result are in the page. The page holds every transcript page of
 that run. The run's internal id is in the page's
 body, not its label; a failed run that never started has no real id and shows
-none. The page keeps at most the newest 30 runs reachable. An old `run-<id>`
+none. The page keeps at most the newest 30 runs reachable. An older numeric
+cursor still starts at that position, and when the joined data is over the size
+cap the oldest entries are left out and `leftOut` counts them, so the newest
+replies stay. An old `run-<id>`
 link opens that run's page in `runs`, or the first page of `runs` when the run
 left the history. The actions are `bot:edit` (optional `schedule`, `prompt`,
 `agent`, `model`, `effort`), `bot:pause`, `bot:resume`, `bot:run-now` and `bot:remove` on
