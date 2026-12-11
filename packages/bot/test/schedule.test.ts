@@ -1979,6 +1979,95 @@ describe("a routine's own page", () => {
     }
   });
 
+  test("a Runs page trims joined data to the section cap and keeps the newest replies", async () => {
+    const r = await rig();
+    const cap = 20_000;
+    const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined, sectionCapBytes: cap });
+    try {
+      await add(r, { name: "Morning", schedule: "0 6 * * *", prompt: "Digest." });
+      const object = await findRoutine(r.store, "default", "Morning");
+      if (object === undefined) throw new Error("no routine");
+      const runId = "R-BIG-DATA";
+      await r.store.put(CHAT_TYPE, runId, { run: true, title: "Big data" }, "test");
+      const output = "o".repeat(8_000);
+      for (let page = 0; page < 3; page += 1) {
+        const taken: string[] = [];
+        for (let at = 0; at < 49; at += 1) {
+          const index = page * 49 + at;
+          const id = `m-${index}`;
+          taken.push(id);
+          await r.store.append({
+            type: MESSAGE_FACT,
+            object: chatRef(runId),
+            cause: "test",
+            data: {
+              id,
+              role: "user",
+              from: { via: "cli", id: "me" },
+              text: `message ${index}`,
+              attachments: [],
+              source: { kind: "cli", ref: null },
+            },
+          });
+        }
+        const answer = page * 49 + 49;
+        await r.store.append({
+          type: ENTRY_FACT,
+          object: chatRef(runId),
+          cause: "test",
+          data: {
+            runId: `run-${page}`,
+            kind: "tool",
+            callId: `call-${page}`,
+            toolName: "Bash",
+            input: "echo data",
+            result: "done",
+            output,
+            startedAt: answer,
+          },
+        });
+        await r.store.append({
+          type: MESSAGE_FACT,
+          object: chatRef(runId),
+          cause: "test",
+          data: {
+            id: `a-${page}`,
+            role: "assistant",
+            from: { via: "claude", id: "claude" },
+            text: `answer ${page}`,
+            attachments: [],
+            source: { kind: "claude", ref: null },
+            runId: `run-${page}`,
+            replyTo: taken,
+          },
+        });
+      }
+      await r.store.put(
+        ROUTINE_TYPE,
+        object.id,
+        { ...object.data, runs: [{ id: runId, at: Date.parse("2026-12-01T06:00:00Z"), status: "done" }] },
+        "test",
+      );
+
+      const runs = await views.section("bot-routine:RT-0001", "runs");
+      expect(runs.markdown).toContain("message 146");
+      expect(Buffer.byteLength(JSON.stringify(runs.data), "utf8")).toBeLessThanOrEqual(cap);
+      const shown = JSON.stringify(runs.data);
+      expect(shown).toContain("answer 2");
+      expect(shown).not.toContain("answer 0");
+      const leftOut = runs.data?.leftOut;
+      if (typeof leftOut !== "object" || leftOut === null || Array.isArray(leftOut)) throw new Error("data has no leftOut counts");
+      expect(Number(leftOut.replies)).toBeGreaterThan(0);
+
+      const full = await views.section("bot-routine:RT-0001", "runs", undefined, { full: true });
+      expect(JSON.stringify(full.data)).toContain("answer 0");
+      expect(JSON.stringify(full.data)).toContain("answer 2");
+      expect(full.data?.leftOut).toBeUndefined();
+    } finally {
+      views.close();
+    }
+  });
+
   test("a run older than 30 days leaves the history when the next run is recorded", () => {
     const now = Date.parse("2026-03-01T00:00:00Z");
     const day = 24 * 60 * 60_000;

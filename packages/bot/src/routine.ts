@@ -266,6 +266,51 @@ function joinRunData(pages: readonly SectionContent[]): Readonly<Record<string, 
   return joined;
 }
 
+/** The arrays whose oldest entries go first when joined data is over the section cap. */
+const TRIM_DATA_KEYS = ["queued", "pending", "segments", "failures", "deliveries", "replies"] as const;
+
+function runDataBytes(data: Readonly<Record<string, JsonValue>>): number {
+  return Buffer.byteLength(JSON.stringify(data), "utf8");
+}
+
+/** The joined data with the oldest entries left out, and `leftOut` counts saying how many. */
+function trimRunData(
+  data: Readonly<Record<string, JsonValue>>,
+  maxBytes: number,
+): Readonly<Record<string, JsonValue>> | undefined {
+  if (runDataBytes(data) <= maxBytes) return data;
+  const kept: Record<string, JsonValue> = { ...data };
+  const leftOut: Record<string, number> = {};
+  const withLeftOut = (): Record<string, JsonValue> =>
+    Object.keys(leftOut).length === 0 ? kept : { ...kept, leftOut: { ...leftOut } };
+  const dropOldest = (key: string): boolean => {
+    const value = kept[key];
+    if (!Array.isArray(value) || value.length === 0) return false;
+    kept[key] = value.slice(1);
+    leftOut[key] = (leftOut[key] ?? 0) + 1;
+    return true;
+  };
+  // Keep the newest replies first; a chat's state on every page goes last.
+  while (runDataBytes(withLeftOut()) > maxBytes) {
+    let dropped = false;
+    for (const key of TRIM_DATA_KEYS) {
+      if (dropOldest(key)) {
+        dropped = true;
+        break;
+      }
+    }
+    if (!dropped) break;
+  }
+  // A value that is not an array is state, not a page: drop it whole when it alone is too large.
+  for (const key of Object.keys(kept)) {
+    if (runDataBytes(withLeftOut()) <= maxBytes) break;
+    delete kept[key];
+    leftOut[key] = (leftOut[key] ?? 0) + 1;
+  }
+  const trimmed = withLeftOut();
+  return runDataBytes(trimmed) <= maxBytes ? trimmed : undefined;
+}
+
 /** Every transcript page of a run, joined, so a Runs page loses none of a long run. */
 async function completeRunContent(
   ctx: Parameters<ObjectViews["load"]>[0],
@@ -293,9 +338,26 @@ async function completeRunContent(
     if (cursor !== undefined) seen.add(cursor);
   } while (cursor !== undefined);
   const data = joinRunData(pages);
+  const markdown = parts.join("\n\n");
+  if (full || data === undefined) {
+    return {
+      markdown,
+      ...(data === undefined ? {} : { data }),
+    };
+  }
+  // The kernel counts the Markdown and data together. Leave a note's room, and
+  // give the data at least half the cap even when a long run's Markdown fills it.
+  const cap = ctx.sectionCapBytes;
+  const noteRoom = 512;
+  const markdownBytes = Buffer.byteLength(markdown, "utf8");
+  const dataBudget = Math.max(
+    0,
+    Math.min(cap - noteRoom, Math.max(Math.floor(cap / 2), cap - markdownBytes - noteRoom)),
+  );
+  const trimmed = trimRunData(data, dataBudget);
   return {
-    markdown: parts.join("\n\n"),
-    ...(data === undefined ? {} : { data }),
+    markdown,
+    ...(trimmed === undefined ? {} : { data: trimmed }),
   };
 }
 
