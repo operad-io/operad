@@ -538,6 +538,8 @@ export interface Prepared {
   readonly files?: readonly string[] | undefined;
   /** The main this visit merged into the branch, when it merged one. */
   readonly merged?: MergedMain | undefined;
+  /** The files dev committed from the worktree before it could merge main. */
+  readonly leftovers?: readonly string[] | undefined;
   /** Set when the prepare commands failed. */
   readonly reason?: string | undefined;
   readonly log?: string | undefined;
@@ -766,6 +768,7 @@ function mergeLatest(path: string, mainRef: string): Prepared {
   if (left.error !== undefined) {
     return failed(`cannot commit what the worker left before merging: ${left.error}`);
   }
+  const leftovers = left.committed ? left.files : undefined;
   const before = headOf(path);
   const commit = git(path, ["rev-parse", "--short", mainRef]).out;
   const mutationFiles =
@@ -786,6 +789,7 @@ function mergeLatest(path: string, mainRef: string): Prepared {
         base: headOf(path),
         files,
         merged: { ref: mainRef, commit, conflict: true },
+        ...(leftovers === undefined ? {} : { leftovers }),
       };
     }
     return failed(
@@ -803,6 +807,7 @@ function mergeLatest(path: string, mainRef: string): Prepared {
   return {
     kind: "ready",
     base: after,
+    ...(leftovers === undefined ? {} : { leftovers }),
     ...(after === before
       ? {}
       : { merged: { ref: mainRef, commit, conflict: false } }),
@@ -1448,6 +1453,12 @@ export async function runWorktree(
       : prepared.merged.conflict
         ? `merged ${prepared.merged.ref} ${prepared.merged.commit} into the branch (conflict)`
         : `merged ${prepared.merged.ref} ${prepared.merged.commit} into the branch (clean)`;
+  const leftoversNote =
+    prepared.leftovers === undefined || prepared.leftovers.length === 0
+      ? undefined
+      : `committed what the worker left uncommitted: ${namedFiles(prepared.leftovers)}`;
+  const changeNote =
+    [leftoversNote, mergedNote].filter((line): line is string => line !== undefined).join("; ");
   const next: TaskData = {
     ...context.task,
     phase: "running",
@@ -1459,9 +1470,9 @@ export async function runWorktree(
     attempt: nextAttempt,
     // A merge conflict between two review failures resets the count.
     ...(prepared.kind === "conflict" ? { reviewFailed: undefined } : {}),
-    ...(mergedNote === undefined
+    ...(changeNote.length === 0
       ? {}
-      : { brief: appendChange(context.task.brief, mergedNote) }),
+      : { brief: appendChange(context.task.brief, changeNote) }),
   };
   if (!(await saveTaskGuarded(ctx, context.taskKey, next, "dev:worktree"))) {
     return cancelledStep();
@@ -1476,6 +1487,7 @@ export async function runWorktree(
     ...(prepared.reason === undefined ? {} : { reason: prepared.reason }),
     ...(prepared.log === undefined ? {} : { log: prepared.log }),
     ...(prepared.files === undefined ? {} : { files: prepared.files }),
+    ...(prepared.leftovers === undefined ? {} : { leftovers: prepared.leftovers }),
     ...(prepared.merged === undefined ? {} : { merged: prepared.merged }),
   };
   return { result: prepared.kind, data };
@@ -1516,6 +1528,10 @@ export async function runReverify(
       : prepareWorktree(context.repository, context.settings, context.workName),
   );
   const base = prepared.base ?? attempt.base ?? null;
+  const leftoversNote =
+    prepared.leftovers === undefined || prepared.leftovers.length === 0
+      ? undefined
+      : `committed what the worker left uncommitted: ${namedFiles(prepared.leftovers)}`;
   const message =
     prepared.kind === "conflict"
       ? "reverify: main conflicts, sending to work"
@@ -1524,6 +1540,9 @@ export async function runReverify(
           ? "reverify: main already contained, checking again"
           : `reverify: merged main ${prepared.merged.commit}, checking again`
         : undefined;
+  const changeNote = [leftoversNote, message]
+    .filter((line): line is string => line !== undefined)
+    .join("; ");
   const nextAttempt: TaskAttempt = {
     ...attempt,
     run: ctx.runId,
@@ -1552,9 +1571,9 @@ export async function runReverify(
     attempt: nextAttempt,
     // A merge conflict between two review failures resets the count.
     ...(prepared.kind === "conflict" ? { reviewFailed: undefined } : {}),
-    ...(message === undefined
+    ...(changeNote.length === 0
       ? {}
-      : { brief: appendChange(context.task.brief, message) }),
+      : { brief: appendChange(context.task.brief, changeNote) }),
   };
   if (!(await saveTaskGuarded(ctx, context.taskKey, next, "dev:reverify"))) {
     return cancelledStep();
@@ -1572,6 +1591,7 @@ export async function runReverify(
       ...(prepared.reason === undefined ? {} : { reason: prepared.reason }),
       ...(prepared.log === undefined ? {} : { log: prepared.log }),
       ...(prepared.files === undefined ? {} : { files: prepared.files }),
+      ...(prepared.leftovers === undefined ? {} : { leftovers: prepared.leftovers }),
       ...(prepared.merged === undefined ? {} : { merged: prepared.merged }),
     },
   };
@@ -1901,8 +1921,8 @@ export async function runWork(ctx: StepContext, stepParams?: unknown): Promise<P
     };
   }
 
-  if (beforeAttemptOf(stage) === "merge-main") {
-    const remote = context.settings.remote;
+  let beforeAttemptLeftovers: readonly string[] = [];
+  if (beforeAttemptOf(stage) === "merge-main") {    const remote = context.settings.remote;
     const mainRef = baseName(context.settings);
     const failBefore = async (message: string): Promise<PluginStepResult> => {
       const nextAttempt: TaskAttempt = {
@@ -1946,6 +1966,7 @@ export async function runWork(ctx: StepContext, stepParams?: unknown): Promise<P
     if (prepared.kind === "failed") {
       return failBefore(prepared.message ?? `cannot merge "${mainRef}"`);
     }
+    beforeAttemptLeftovers = prepared.leftovers ?? [];
   }
 
   // A conflict is left for the worker to resolve and commit. Keep the main it
@@ -2351,10 +2372,22 @@ export async function runWork(ctx: StepContext, stepParams?: unknown): Promise<P
 
   // The worker ran past its limit: the step stopped it, the harness's own
   // wall or stall time did, or it wrapped up after the warning. A done result
-  // after the warning is still a run time ended, not work that finished.
+  // after the warning is still a run time ended, not work that finished. A
+  // person's cancel, and a model that became unavailable, keep their own
+  // meaning even after the warning.
+  const stoppedByPerson =
+    outcome?.result === "interrupted" &&
+    (outcomeData.reason === "signal" || outcomeData.reason === "cancelled");
+  const modelUnavailable =
+    outcome !== undefined &&
+    outcome.result !== "done" &&
+    modelErrorIn(outcomeData) !== undefined;
   const timedOutRun =
     hostError === undefined &&
-    (timedOut || warned || outcomeData.reason === "wall" || outcomeData.reason === "stall");
+    (timedOut ||
+      outcomeData.reason === "wall" ||
+      outcomeData.reason === "stall" ||
+      (warned && !stoppedByPerson && !modelUnavailable));
 
   // The changes a worker ended normally without committing, when dev saved
   // them so the check can run on a commit.
@@ -2382,9 +2415,13 @@ export async function runWork(ctx: StepContext, stepParams?: unknown): Promise<P
       ...extra,
       ...(mainMessage === undefined ? {} : { message: mainMessage }),
     };
-    const briefLines = [mainLine, leftoversLine].filter(
-      (line): line is string => line !== undefined,
-    );
+    const briefLines = [
+      mainLine,
+      leftoversLine,
+      beforeAttemptLeftovers.length === 0
+        ? undefined
+        : `committed what the worker left uncommitted: ${namedFiles(beforeAttemptLeftovers)}`,
+    ].filter((line): line is string => line !== undefined);
     const note = readNote(path);
     const progress: Progress | undefined =
       note === null && !timedOutRun
@@ -2468,6 +2505,9 @@ export async function runWork(ctx: StepContext, stepParams?: unknown): Promise<P
         ...(progress === undefined
           ? {}
           : { progress: progress.note, commits: progress.commits }),
+        ...(beforeAttemptLeftovers.length === 0
+          ? {}
+          : { leftovers: beforeAttemptLeftovers }),
         ...(nextAttempt.worker === null || nextAttempt.worker === undefined
           ? {}
           : {

@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { realGitFinderHost } from "@operad-io/engine/platform";
-import { addPlan, addRepository, addTask, cancelPlan, cancelTask, confirmPlan, confirmTask, devTestHooks, editTaskBrief, findRepository, getPlan, getTask, listRepositories, removeRepository, resolveObjectRepository, resolveRepository, setAuto, setPriority, updateTask } from "../../src/service.ts";
+import { addPlan, addRepository, addTask, cancelPlan, cancelTask, confirmPlan, confirmTask, devTestHooks, editTaskBrief, findRepository, getPlan, getTask, listRepositories, removeRepository, resolveDevKey, resolveObjectRepository, resolveRepository, setAuto, setPriority, updateTask } from "../../src/service.ts";
 import { idOfKey, briefBody, listAll, repositoryData, storeKey, taskData, type RepositoryData } from "../../src/model.ts";
 import { cleanupTempRoots, guardLockHandles, makeGitRepository, storeAt, tempRoot, setTaskPhase, addRework, changesBody } from "../support.ts";
 import { gitOrThrow, silentGit } from "../git-support.ts";
@@ -592,6 +592,19 @@ describe("dev per-repository ids", () => {
     expect(
       (await resolveObjectRepository(store, "task", "T-0001", { name: repository.name })).id,
     ).toBe(idOfKey(task.id));
+  });
+
+  test("a short id qualified by its repository names the same object", async () => {
+    const { repository, store } = await setup();
+    const plan = await addPlan(store, { repository, slug: "work", title: "Work" });
+    const task = await addTask(store, { plan: plan.id, slug: "one", title: "One" });
+
+    expect(await resolveDevKey(store, "task", `${repository.name}/T-0001`, repository.path)).toBe(
+      task.id,
+    );
+    expect(await resolveDevKey(store, "plan", `${repository.name}/P-0001`, repository.path)).toBe(
+      plan.id,
+    );
   });
 
   test("new ids count past old ids in either form", async () => {

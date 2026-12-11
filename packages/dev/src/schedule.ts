@@ -1179,6 +1179,7 @@ async function scheduleRepository(
     const task = taskData(object.data);
     if (task.phase !== "ready" || started.has(object.id)) continue;
     let note: string | undefined;
+    let slotBy: "workers" | "pool" | "repository" | undefined;
     if (plansById.get(task.plan)?.status === "paused") {
       note = "waiting for the plan to resume";
     } else if (queuedIds.has(object.id)) {
@@ -1213,21 +1214,24 @@ async function scheduleRepository(
           // The concurrency allows more than the workers can run: say that the
           // workers, not the repository, are the limit.
           const concurrencyAllowsMore =
-            !settings.concurrencySet || settings.concurrency > (poolLimit ?? workerCount);
+            settings.concurrencySet && settings.concurrency > (poolLimit ?? workerCount);
           if (workersAreLimit && concurrencyAllowsMore) {
             note = `waiting for the ${pool} pool's slot (worker count ${String(workerCount)}; ${heldBy(inPool)})`;
+            slotBy = "workers";
           } else if (Object.keys(settings.workers.pools).length > 1 || !workersAreLimit) {
             // Which pool is full: a full code pool is not a full image pool.
             note = `waiting for the ${pool} pool's slot (${heldBy(inPool)})`;
+            slotBy = "pool";
           } else {
             note = `waiting for the repository's slot (${heldBy(all)})`;
+            slotBy = "repository";
           }
         } else if (all.length >= repositoryConcurrency(settings)) {
           note = `waiting for the repository's slot (${heldBy(all)})`;
         }
       }
     }
-    dirty = (await setSlotHold(ctx.store, object.id, note, task)) || dirty;
+    dirty = (await setSlotHold(ctx.store, object.id, note, task, slotBy)) || dirty;
   }
 
   // Name each open task's flow when the repository defines more than one, and

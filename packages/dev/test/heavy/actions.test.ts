@@ -255,10 +255,9 @@ describe("dev actions", () => {
       actor: ACTOR,
     });
     expect(answers).toEqual([["merge", undefined]]);
-    expect(run.value).toContain("merge started for T-0001-one");
-    expect(run.value).toContain("integration started in the background");
-    expect(run.value).toContain("operad running");
-    expect(run.value).toContain("channel notice when it ends");
+    expect(run.value).toBe(
+      "merge for T-0001-one began; integration runs in the background and a channel notice says when it ends",
+    );
   });
 
   test("merge refuses a task whose head was never verified, and says why", async () => {

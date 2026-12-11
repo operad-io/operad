@@ -77,7 +77,7 @@ export async function devStanding(ctx: StandingContext): Promise<readonly Standi
   for (const object of await listAll(ctx.store, "task", { phase: "ready" })) {
     const task = taskData(object.data);
     const text = task.slotHeld;
-    if (typeof text !== "string" || !text.includes("worker count")) continue;
+    if (typeof text !== "string" || task.slotHeldBy !== "workers") continue;
     const found = held.get(task.repository);
     if (found === undefined) {
       held.set(task.repository, { id: idOfKey(object.id), text, count: 1 });

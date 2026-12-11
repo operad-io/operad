@@ -20,7 +20,7 @@ import {
 } from "@operad-io/engine";
 import { createPoolPlugin } from "@operad-io/pool";
 import { createShellPlugin } from "@operad-io/shell";
-import { addRepository, compileDevFlow, createDevPlugin } from "../../src/index.ts";
+import { addRepository, compileDevFlow, createDevPlugin, validateDevSettings } from "../../src/index.ts";
 import {
   cleanupTempRoots,
   guardLockHandles,
@@ -92,6 +92,7 @@ interface Listed {
   readonly name: string;
   readonly source: string;
   readonly stages?: unknown[];
+  readonly workers?: { name: string; use: string; args: string[]; count: number }[];
   readonly steps?: { id: string; use?: string }[];
   readonly refused?: string;
 }
@@ -148,18 +149,19 @@ describe("dev.flows and dev.flowList in settings", () => {
       name: "default",
       source: "built-in",
       stages: [
-        {
-          stage: "code",
-          pool: "default",
-          workers: [
-            { name: "claude", use: "claude/agent", args: ["--model", "opus"], count: 1 },
-          ],
-        },
+        { stage: "code", pool: "default" },
         { stage: "test", commands: ["bun test"] },
         { stage: "review", use: "pi/agent", args: ["--model", "gpt"] },
         { stage: "human" },
       ],
+      workers: [
+        { name: "claude", use: "claude/agent", args: ["--model", "opus"], count: 1 },
+      ],
     });
+    // A client may copy the built-in stages into a flow of its own.
+    expect(() =>
+      validateDevSettings({ flows: { copy: { stages: built?.stages } } }),
+    ).not.toThrow();
   });
 
   test("a dev.json default is listed instead of the built-in one", async () => {

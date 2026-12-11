@@ -20,6 +20,7 @@ import {
   openLog,
   PluginRegistry,
   Runner,
+  recordAnswer,
   type AskTimer,
   type Fact,
   type PluginStepResult,
@@ -1456,6 +1457,10 @@ describe("dev/work after main moved", () => {
 
     const prepared = await visit(state, "rework-dirty");
     expect(prepared.result).toBe("ready");
+    expect(prepared.data?.leftovers).toEqual(["README.md", "left.txt"]);
+    expect((await taskDataOf(state)).brief).toContain(
+      "committed what the worker left uncommitted: README.md, left.txt",
+    );
     expect(gitOrThrow(path, ["log", "--format=%s", "-3"])).toContain(LEFT_UNCOMMITTED_MESSAGE);
     expect(gitOrThrow(path, ["show", "HEAD:left.txt"])).toBe("left by the worker");
     expect(gitOrThrow(path, ["show", "HEAD:README.md"])).toContain("TWO");
@@ -2131,6 +2136,55 @@ describe("dev/work with workers", () => {
         { id: "loader", text: "Giallo, with the five token sets kept." },
       ]);
       expect(record.askAnswer?.prompt).toBe("Which loader should the diff use?");
+    } finally {
+      await dev.log.close();
+    }
+  }, 30_000);
+
+  test("a text answer within the grace reaches the running worker and finishes the work", async () => {
+    const askWorker = (name: string) => ({
+      use: "fake-harness/agent",
+      args: ["ask-open", name],
+    });
+    const question = questionFlow("question-open-now");
+    const state = await fixture("nothing", {
+      workers: { alpha: askWorker("alpha") },
+      plugins: [question.plugin],
+    });
+    const dev = await startDevFlow(state, question.name);
+    const timer = new QuestionTimer();
+    try {
+      const running = dev.runner(timer).run();
+      await timer.armed();
+      let pending = await listPending(dev.log, state.registry);
+      for (let turn = 0; pending.length === 0 && turn < 10_000; turn += 1) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        pending = await listPending(dev.log, state.registry);
+      }
+      const waitId = pending[0]?.waitId;
+      if (waitId === undefined) throw new Error("the running worker's question is not pending");
+      await recordAnswer({
+        log: dev.log,
+        runId: dev.runId,
+        waitId,
+        choice: undefined,
+        answers: [{ id: "loader", text: "Giallo, while the worker still runs." }],
+        actor: { via: "test", id: "me" },
+      });
+      // The flow goes on to its person stage after the work ends.
+      await running;
+      const facts = await readFacts(dev.log, dev.runId);
+      const workResults: Record<string, unknown>[] = [];
+      for (const fact of facts) {
+        if (
+          fact.kind === "step_result" &&
+          isRecord(fact.payload) &&
+          fact.payload.step === "work"
+        ) {
+          workResults.push(fact.payload);
+        }
+      }
+      expect(workResults.at(-1)?.result).toBe("done");
     } finally {
       await dev.log.close();
     }

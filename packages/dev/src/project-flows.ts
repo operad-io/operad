@@ -211,6 +211,8 @@ export interface FlowInfo {
   readonly source: "dev.json" | "typescript" | "built-in";
   /** A dev.json flow or the built-in default: its stages. */
   readonly stages?: readonly unknown[];
+  /** The built-in default: every worker of the pool its code stage names. */
+  readonly workers?: readonly DefaultFlowWorker[];
   /** A TypeScript flow: the steps dev reads when it loads the file. */
   readonly steps?: readonly { readonly id: string; readonly kind: string; readonly use?: string }[];
   /** Why dev refuses the flow; the flow starts no task. */
@@ -227,21 +229,26 @@ export interface DefaultFlowWorker {
   readonly stallSecs?: number | undefined;
 }
 
-/** A stage as the built-in flow lists it; the code stage names its pool and workers. */
-export type DefaultFlowStage = DevStage & {
-  readonly pool?: string | undefined;
-  readonly workers?: readonly DefaultFlowWorker[] | undefined;
-};
-
 /**
  * The stages of the built-in default flow, with the parameters this
  * repository's `worker`, `reviewer` and `gate` settings give them (ADR 0020
  * D7), so a client can show them and start an edited copy from them. These
- * three settings carry no secrets. The code stage names its pool and every
- * worker in it, because the pool, not its first worker, chooses who runs.
+ * three settings carry no secrets, and every stage is itself a valid `dev.json`
+ * stage. The code stage names its pool; the flow entry carries the workers of
+ * that pool, because the pool, not its first worker, chooses who runs.
  */
-export function defaultFlowStages(settings: DevSettings): DefaultFlowStage[] {
-  const workers = poolWorkers(settings, DEFAULT_POOL).map((worker): DefaultFlowWorker => ({
+export function defaultFlowStages(settings: DevSettings): DevStage[] {
+  return [
+    { stage: "code", pool: DEFAULT_POOL },
+    { stage: "test", commands: [...settings.gate.commands] },
+    { stage: "review", use: settings.reviewer.use, args: [...settings.reviewer.args] },
+    { stage: "human" },
+  ];
+}
+
+/** Every worker of the pool the built-in default's code stage names. */
+export function defaultFlowWorkers(settings: DevSettings): DefaultFlowWorker[] {
+  return poolWorkers(settings, DEFAULT_POOL).map((worker): DefaultFlowWorker => ({
     name: worker.name,
     use: worker.use,
     args: [...worker.args],
@@ -249,12 +256,6 @@ export function defaultFlowStages(settings: DevSettings): DefaultFlowStage[] {
     ...(worker.wallTimeSecs === undefined ? {} : { wallTimeSecs: worker.wallTimeSecs }),
     ...(worker.stallSecs === undefined ? {} : { stallSecs: worker.stallSecs }),
   }));
-  return [
-    { stage: "code", pool: DEFAULT_POOL, workers },
-    { stage: "test", commands: [...settings.gate.commands] },
-    { stage: "review", use: settings.reviewer.use, args: [...settings.reviewer.args] },
-    { stage: "human" },
-  ];
 }
 
 /**
@@ -302,6 +303,7 @@ export async function listRepositoryFlows(
       name: "default",
       source: "built-in",
       stages: defaultFlowStages(settings),
+      workers: defaultFlowWorkers(settings),
     });
   }
   return infos;

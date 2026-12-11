@@ -297,7 +297,7 @@ const mergeTask: ActionTypeDefinition = {
     });
     if (settled !== undefined) return settled;
     const id = idOfKey(ctx.object.id);
-    return `merge started for ${id}; integration started in the background; follow it with operad running, or wait for the channel notice when it ends`;
+    return `merge for ${id} began; integration runs in the background and a channel notice says when it ends`;
   },
 };
 
