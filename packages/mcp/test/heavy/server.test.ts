@@ -505,11 +505,17 @@ describe("operad mcp", () => {
       expect(MCP_VERSION).toBe(packageVersion);
       expect(init.serverInfo).toEqual({ name: "operad", version: packageVersion });
       expect(init.instructions).toBe(
-        instructionsFor({
-          channel: { notify: [], loopAfter: 3 },
-          actions: ["demo:approve", "demo:drop"],
-          confirmActions: ["demo:drop"],
-        }),
+        instructionsFor(
+          {
+            channel: { notify: [], loopAfter: 3 },
+            actions: ["demo:approve", "demo:drop"],
+            confirmActions: ["demo:drop"],
+          },
+          [
+            { plugin: "demo", action: "approve", name: "demo:approve", confirm: false },
+            { plugin: "demo", action: "drop", name: "demo:drop", confirm: true },
+          ] as unknown as ActionInfo[],
+        ),
       );
       expect(init.instructions).toContain("demo:approve, demo:drop");
       expect(INSTRUCTIONS.split(". ")).toHaveLength(2);
@@ -1247,9 +1253,15 @@ describe("operad mcp", () => {
   test("instructions follow the configured allow lists", () => {
     const none = { channel: { notify: [], loopAfter: 3 }, actions: [], confirmActions: [] };
     expect(instructionsFor(none)).toBe(INSTRUCTIONS);
-    const some = instructionsFor({ ...none, actions: ["dev:rework", "dev:merge"], confirmActions: ["dev:merge", "dev:other"] });
+    const info = (action: string, confirm: boolean) =>
+      ({ plugin: "dev", action, name: `dev:${action}`, confirm }) as unknown as ActionInfo;
+    const some = instructionsFor(
+      { ...none, actions: ["dev:rework", "dev:merge", "dev:ghost"], confirmActions: ["dev:merge", "dev:other"] },
+      [info("rework", false), info("merge", true)],
+    );
     expect(some).toContain("dev:rework, dev:merge");
     expect(some).not.toContain("dev:other");
+    expect(some).not.toContain("dev:ghost");
     expect(some).not.toContain("Owner decisions are not offered here");
   });
 

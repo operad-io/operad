@@ -11,7 +11,7 @@ import { Kernel, ViewError, configPath, defaultOperadHome, isRecord, listPending
   sharedStandInPlugins,
 } from "@operad-io/engine";
 import { InvalidToolArguments } from "./arguments.ts";
-import { actionInfoNamed, actionMayRun, mcpPolicy } from "./policy.ts";
+import { actionConfigWarnings, actionInfoNamed, actionMayRun, mcpPolicy } from "./policy.ts";
 import {
   CHANNEL_CAPABILITY,
   CHANNEL_INSTRUCTIONS,
@@ -52,10 +52,11 @@ export function instructionsFor(
 ): string {
   const policy = mcpPolicy(mcp);
   // An action that asks for confirmation and is not in `confirmActions` is
-  // refused when run, so it is not promised here.
+  // refused when run, so it is not promised here. An entry that names no loaded
+  // action is not promised either.
   const runnable = (name: string): boolean => {
     const info = actionInfoNamed(actions, name);
-    return info === undefined || actionMayRun(policy, info);
+    return info !== undefined && actionMayRun(policy, info);
   };
   const allowed = [...policy.actions].filter(
     (name) => !policy.confirmActions.has(name) && runnable(name),
@@ -133,6 +134,8 @@ interface OpenContext {
   readonly log: LogBackend;
   readonly registry: PluginRegistry;
   readonly kernel: Kernel;
+  readonly config: OperadConfig;
+  readonly problems: readonly string[];
   readonly mcp: OperadConfig["mcp"];
   readonly cwd: string;
   readonly storeRoot: string;
@@ -236,6 +239,8 @@ async function openContext(
     log: opened.log,
     registry: opened.registry,
     kernel: opened.kernel,
+    config: opened.config,
+    problems: opened.problems,
     mcp: opened.config.mcp,
     cwd: opened.cwd,
     storeRoot: opened.storeRoot,
@@ -463,8 +468,8 @@ export async function runMcpServer(
   if (options.standIns !== undefined) shareStandInPlugins(options.standIns);
   if (options.needs !== undefined) sharePluginNeeds(options.needs);
 
-  const open = (): Promise<OpenContext> =>
-    openContext(
+  const open = async (): Promise<OpenContext> => {
+    const opened = await openContext(
       home,
       cwd,
       clock,
@@ -473,6 +478,9 @@ export async function runMcpServer(
       options.optional,
       options.standIns,
     );
+    for (const warning of actionConfigWarnings(opened)) await log(warning.message);
+    return opened;
+  };
   const stamp = (): string => {
     try {
       const file = statSync(configPath(home));
@@ -591,8 +599,8 @@ export interface OpenMcpToolsOptions {
 export async function openMcpTools(options: OpenMcpToolsOptions = {}): Promise<McpTools> {
   const home = options.home ?? defaultOperadHome();
   const clock = options.clock ?? (() => Date.now());
-  const open = (): Promise<OpenContext> =>
-    openContext(
+  const open = async (): Promise<OpenContext> => {
+    const opened = await openContext(
       home,
       options.cwd ?? process.cwd(),
       clock,
@@ -602,6 +610,9 @@ export async function openMcpTools(options: OpenMcpToolsOptions = {}): Promise<M
       options.installOnEnable,
       options.optional,
     );
+    for (const warning of actionConfigWarnings(opened)) options.onLog?.(warning.message);
+    return opened;
+  };
   let opened = await open();
   const stamp = (): string => {
     try {

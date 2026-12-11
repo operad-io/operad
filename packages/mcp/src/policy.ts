@@ -5,10 +5,34 @@ import {
   splitActionName,
   type ActionInfo,
   type McpConfig,
+  type OperadConfig,
   type PendingItem,
+  type PluginRegistry,
   type ViewAction,
   type ViewObject,
 } from "@operad-io/engine";
+
+/** A key of a home's MCP allow lists. */
+export type ActionConfigKey = "mcp.actions" | "mcp.confirmActions";
+
+/** One configured allow-list entry no loaded plugin defines. */
+export interface ActionConfigWarning {
+  readonly key: ActionConfigKey;
+  readonly entry: string;
+  /** The line that names the key, the entry and, for a plugin that did not load, the plugin. */
+  readonly message: string;
+}
+
+/** What an opened home tells about its allow lists; a test may supply it alone. */
+export interface ActionConfigHome {
+  readonly config: Pick<OperadConfig, "mcp" | "plugins">;
+  readonly registry: Pick<
+    PluginRegistry,
+    "actions" | "commandNames" | "names" | "refusals" | "skipped"
+  >;
+  /** What did not load at start. */
+  readonly problems?: readonly string[] | undefined;
+}
 
 /** The configured allow lists, prepared for lookups. */
 export interface McpPolicy {
@@ -88,6 +112,75 @@ export function splitActions(
     else ownerActions.push(action.name);
   }
   return { ...object, actions, ownerActions };
+}
+
+/** True when an entry names an action a loaded plugin declares. */
+function namesAction(entry: string, actions: readonly ActionInfo[]): boolean {
+  return actionInfoNamed(actions, entry) !== undefined;
+}
+
+/**
+ * True when an entry names a command grant: `<plugin>:<verb>`, optionally
+ * followed by the subcommand the grant is for (ADR 0013 D9).
+ */
+function namesCommand(entry: string, commands: ReadonlySet<string>): boolean {
+  const split = splitActionName(entry);
+  if (split === undefined) return false;
+  const [verb] = split.action.trim().split(/\s+/);
+  return verb !== undefined && verb.length > 0 && commands.has(`${split.plugin} ${verb}`);
+}
+
+/** The enabled plugins the home configured but did not load. */
+function didNotLoad(home: ActionConfigHome): ReadonlySet<string> {
+  const loaded = new Set(home.registry.names());
+  const skipped = new Set(home.registry.skipped().map((item) => item.plugin));
+  const failed = new Set(home.registry.refusals().map((item) => item.plugin));
+  for (const entry of home.config.plugins) {
+    if (!entry.enabled) continue;
+    const name = entry.name ?? entry.module;
+    if (!loaded.has(name) && !skipped.has(name)) failed.add(name);
+  }
+  for (const line of home.problems ?? []) {
+    const named = /^plugin "([^"]+)":/.exec(line);
+    if (named?.[1] !== undefined) failed.add(named[1]);
+  }
+  return failed;
+}
+
+/**
+ * The warnings for the entries of `mcp.actions` and `mcp.confirmActions` that
+ * no loaded plugin defines. An entry of a plugin that did not load names that
+ * plugin instead of being called unknown, since its actions could not be read.
+ */
+export function actionConfigWarnings(
+  home: ActionConfigHome,
+): readonly ActionConfigWarning[] {
+  const actions = home.registry.actions();
+  const commands = new Set(home.registry.commandNames());
+  const failed = didNotLoad(home);
+  const warnings: ActionConfigWarning[] = [];
+  for (const [key, field] of [
+    ["mcp.actions", "actions"],
+    ["mcp.confirmActions", "confirmActions"],
+  ] as const) {
+    const seen = new Set<string>();
+    for (const entry of home.config.mcp[field]) {
+      if (seen.has(entry)) continue;
+      seen.add(entry);
+      if (namesAction(entry, actions) || namesCommand(entry, commands)) continue;
+      const split = splitActionName(entry);
+      const plugin = split?.plugin;
+      warnings.push({
+        key,
+        entry,
+        message:
+          plugin !== undefined && failed.has(plugin)
+            ? `${key}: "${entry}" belongs to plugin "${plugin}", which did not load`
+            : `${key}: "${entry}" is not defined by a loaded plugin`,
+      });
+    }
+  }
+  return warnings;
 }
 
 /** Keeps only the pending actions the lead may run. */

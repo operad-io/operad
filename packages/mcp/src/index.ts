@@ -13,6 +13,12 @@ export {
   type McpServerOptions,
 } from "./server.ts";
 export {
+  actionConfigWarnings,
+  type ActionConfigHome,
+  type ActionConfigKey,
+  type ActionConfigWarning,
+} from "./policy.ts";
+export {
   CHANNEL_CAPABILITY,
   CHANNEL_INSTRUCTIONS,
   CHANNEL_METHOD,
