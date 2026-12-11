@@ -315,6 +315,37 @@ async function prompted(id, params) {
     finish(id, "end_turn");
     return;
   }
+  if (mode === "ask_user_text") {
+    const rawInput = {
+      id: "detail",
+      prompt: "How should the view look?",
+      kind: "single",
+      options: [
+        { id: "built-in", label: "Built-in" },
+        { id: "giallo", label: "Giallo" },
+      ],
+      allow_other: true,
+      required: true,
+    };
+    const toolCall = {
+      toolCallId: "ask-text-1",
+      title: "How should the view look?",
+      kind: "other",
+      status: "pending",
+      locations: [],
+      rawInput,
+    };
+    const options = [
+      { optionId: "detail:built-in", name: "Built-in", kind: "allow_once" },
+      { optionId: "detail:giallo", name: "Giallo", kind: "allow_once" },
+      { optionId: "detail:__decline", name: "Decline", kind: "reject_once" },
+    ];
+    const response = await permission(toolCall, options);
+    record.decisions.push(optionSelected(response) ?? null);
+    save();
+    finish(id, "end_turn");
+    return;
+  }
   if (mode === "mcp" || mode === "unknown-tool" || mode === "unknown-tool-path") {
     const toolCall = mode === "mcp"
       ? {

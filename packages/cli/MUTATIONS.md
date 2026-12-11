@@ -928,3 +928,10 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0974-M1 | packages/cli/src/main.ts | the plugin and command help check returned before printing anything | `a plugin's help > a bare plugin and --help list every subcommand on its own line` |
+
+## T-0976 — the command line answers an open question
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0976-M4 | packages/cli/src/main.ts | `operad answer` ignored `--text`, so a one-question form could not take the person's words | `operad pending shows how to answer an open question > operad answer records a text answer for the same kernel path` (`packages/cli/test/pending-row.test.ts`) |
+| T-0976-M5 | packages/cli/src/main.ts | `operad pending` printed no `answer:` line, so a client could not see how to answer | `operad pending shows how to answer an open question > a form of one question names the choices and the answer command` (`packages/cli/test/pending-row.test.ts`) |

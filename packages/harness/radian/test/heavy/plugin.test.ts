@@ -584,9 +584,37 @@ describe("radian/agent over ACP", () => {
         id: "tier",
         text: "Which tier?",
         choices: [{ label: "A" }, { label: "B" }],
+        freeText: true,
       },
     ]);
     expect(recordOf(env).decisions).toEqual(["tier:b"]);
+  });
+
+  test("a radian text question is a free-text form put to the person as a wait", async () => {
+    const env = await setup("ask_user_text");
+    const asked: Record<string, unknown>[] = [];
+    const result = await runAgent(env, { prompt: "hello", cwd: env.root }, {
+      asker: {
+        ask: (request) => {
+          asked.push(request as unknown as Record<string, unknown>);
+          return Promise.resolve({
+            kind: "answered",
+            answer: { choice: undefined, answers: [{ id: "detail", text: "Giallo colors" }] },
+          });
+        },
+      },
+    });
+    expect(result.result).toBe("done");
+    expect(asked).toHaveLength(1);
+    expect(asked[0]?.["questions"]).toEqual([
+      {
+        id: "detail",
+        text: "How should the view look?",
+        choices: [{ label: "Built-in" }, { label: "Giallo" }],
+        freeText: true,
+      },
+    ]);
+    expect(asked[0]?.["graceSecs"]).toBe(0);
   });
 
   test("cancel sends session/cancel and reports interrupted", async () => {

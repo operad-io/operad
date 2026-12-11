@@ -174,6 +174,15 @@
           },
           "default": [],
           "description": "Allowed actions that also carry confirm: true. An action listed here runs through MCP; one that is only in actions is refused. Takes effect at the next operad mcp start."
+        },
+        "answers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "default": [],
+          "description": "The open questions a lead may answer through operad mcp: * for every one, a flow name, an object key <type>:<id>, or an object type. Only a question the worker asked as a form is answered; a permission ask and a question whose choices are the object's actions keep their own rules. Takes effect at the next operad mcp start."
         }
       },
       "additionalProperties": false

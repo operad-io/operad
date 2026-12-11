@@ -55,6 +55,7 @@ export function askFormRequest(form: AskForm): AskRequest {
   return {
     prompt: form.questions.map((question) => question.text).join("\n\n"),
     questions: form.questions,
+    ...(form.graceSecs === undefined ? {} : { graceSecs: form.graceSecs }),
     ...(form.session === null
       ? { onTimeout: "reject_once" as const }
       : { resume: { session: form.session } }),
@@ -75,11 +76,21 @@ export function formAnswer(answer: AskAnswer): FormAnswer {
 export function askedForm(
   asker: CallAsker,
   id: number,
-  form: { readonly questions: readonly AskQuestion[]; readonly session: string | null },
+  form: {
+    readonly questions: readonly AskQuestion[];
+    readonly session: string | null;
+    readonly graceSecs?: number | undefined;
+  },
 ): Promise<FormAnswer> {
   return new Promise<FormAnswer>((resolve) => {
     void asker.handle(
-      JSON.stringify({ type: "ask_form", id, questions: form.questions, session: form.session }),
+      JSON.stringify({
+        type: "ask_form",
+        id,
+        questions: form.questions,
+        session: form.session,
+        ...(form.graceSecs === undefined ? {} : { graceSecs: form.graceSecs }),
+      }),
       (reply) => {
         try {
           const ack: unknown = JSON.parse(reply);
@@ -152,6 +163,8 @@ export interface AskForm {
   readonly questions: readonly AskQuestion[];
   /** The session a late answer continues; null when the program has none. */
   readonly session: string | null;
+  /** A grace this form needs, such as radian's text questions; absent is the setting. */
+  readonly graceSecs?: number | undefined;
 }
 
 /** How a form's question ended, as the program reads it. */
@@ -172,16 +185,22 @@ export function askFormLine(line: string): AskForm | undefined {
     return undefined;
   }
   if (!isRecord(parsed) || parsed.type !== "ask_form") return undefined;
-  const { id, questions, session } = parsed;
+  const { id, questions, session, graceSecs } = parsed;
   if (typeof id !== "number" || !Array.isArray(questions)) return undefined;
   if (session !== null && typeof session !== "string") return undefined;
+  if (graceSecs !== undefined && typeof graceSecs !== "number") return undefined;
   const form: AskQuestion[] = [];
   for (const raw of questions) {
     if (!isRecord(raw) || typeof raw.id !== "string" || typeof raw.text !== "string") return undefined;
     form.push(raw as unknown as AskQuestion);
   }
   if (form.length === 0) return undefined;
-  return { id, questions: form, session };
+  return {
+    id,
+    questions: form,
+    session,
+    ...(graceSecs === undefined ? {} : { graceSecs }),
+  };
 }
 
 /**

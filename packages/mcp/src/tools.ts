@@ -4,6 +4,7 @@ import type {
   Kernel,
   LogBackend,
   McpConfig,
+  AskQuestionAnswer,
   PendingItem,
   PluginRegistry,
   RunningItem,
@@ -43,8 +44,11 @@ import {
   actionMayRun,
   commandRefusal,
   mcpPolicy,
+  isWorkerOpenQuestion,
   ownerRefusal,
   PERSON_ANSWERS,
+  questionMayRun,
+  questionRefusal,
   splitActions,
   splitPendingActions,
 } from "./policy.ts";
@@ -176,10 +180,10 @@ export const TOOLS = [
   {
     name: "answer",
     description:
-      "Run the action a pending item's question stands for, when the owner allows it. Every other question is answered by the person only.",
+      "Answer an open question a worker asked, or run the action a pending item's question stands for, when the owner allows it. Every other question is answered by the person only.",
     inputSchema: {
       type: "object",
-      required: ["runId", "waitId", "choice"],
+      required: ["runId", "waitId"],
       additionalProperties: false,
       properties: {
         runId: {
@@ -196,6 +200,16 @@ export const TOOLS = [
           type: "string",
           minLength: 1,
           description: "One of the item's choices.",
+        },
+        text: {
+          type: "string",
+          description: "The answer to a one-question form whose person may write.",
+        },
+        answers: {
+          type: "array",
+          items: { type: "object" },
+          description:
+            "A form's answers, one per question: { id, choices?: [<label>], text?, skipped? }.",
         },
         note: {
           type: "string",
@@ -568,7 +582,11 @@ export async function runTool(
     case "answer": {
       const runId = String(args.runId);
       const waitId = String(args.waitId);
-      const choice = String(args.choice);
+      const choice = typeof args.choice === "string" ? args.choice : undefined;
+      const written = typeof args.text === "string" ? args.text : undefined;
+      const answers = Array.isArray(args.answers)
+        ? (args.answers as readonly AskQuestionAnswer[])
+        : undefined;
       const note = args.note === undefined ? undefined : String(args.note);
       const actor: Actor = { via: "mcp", id: "lead" };
       const pending = await listPending(
@@ -583,12 +601,49 @@ export async function runTool(
       if (item === undefined) {
         return toolError(`there is no open question "${waitId}" in run "${runId}"`);
       }
-      // An agent answers no question of its own accord: every question waits for
-      // the person (ADR 0013 D8). One whose choices are the object's actions
-      // stands for those actions, so the owner's allow list and the action's own
-      // confirmation decide; no other answer is recorded.
+      // An agent answers no question of its own accord (ADR 0013 D8), except
+      // a lead answering an open question a worker asked when the owner's
+      // config names it. A chat agent's question and a plan review are not
+      // that; the tools of an agent that works on an object never answer one.
+      if (item.questions !== undefined) {
+        if (context.caller !== undefined || !isWorkerOpenQuestion(item)) {
+          return toolError(PERSON_ANSWERS);
+        }
+        if (!questionMayRun(mcpPolicy(context.mcp), item)) {
+          return toolError(questionRefusal(item));
+        }
+        const given =
+          answers ??
+          (written === undefined || item.questions.length !== 1
+            ? undefined
+            : [{ id: item.questions[0]?.id ?? "", text: written }]);
+        if (choice === undefined && given === undefined) {
+          return toolError("this question needs text or answers");
+        }
+        try {
+          await context.views.answer({
+            runId,
+            waitId,
+            choice,
+            ...(given === undefined ? {} : { answers: given }),
+            ...(note === undefined ? {} : { note }),
+            ...(args.confirmed === true ? { confirmed: true } : {}),
+            actor,
+          });
+          const record = { runId, waitId, ...(choice === undefined ? {} : { choice }), ...(given === undefined ? {} : { answers: given }) };
+          return {
+            content: [text(`answered "${waitId}"\n`)],
+            structuredContent: record,
+          };
+        } catch (error) {
+          return toolError(messageOf(error));
+        }
+      }
+      // One whose choices are the object's actions stands for those actions,
+      // so the owner's allow list and the action's own confirmation decide; no
+      // other answer is recorded.
       const throughAction =
-        item.questions === undefined &&
+        choice !== undefined &&
         item.choices.includes(choice) &&
         item.choices.every((name) =>
           item.actions.some((action) => action.action === name),

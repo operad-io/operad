@@ -6,7 +6,7 @@
 import { expect, test } from "bun:test";
 import { ASK_TOOL_SCHEMA, askToolForm, askToolResult, holdsSecretValue } from "../src/index.ts";
 
-test("the tool's input becomes a form; a question without choices takes free text", () => {
+test("the tool's input becomes a form and every question takes free text", () => {
   expect(
     askToolForm({
       questions: [
@@ -26,6 +26,7 @@ test("the tool's input becomes a form; a question without choices takes free tex
       header: "Channels",
       choices: [{ label: "Mail", description: "by mail" }],
       multiple: true,
+      freeText: true,
     },
     { id: "q2", text: "What name?", freeText: true },
   ]);

@@ -2156,3 +2156,8 @@ The T-0909-M5 row above is part of this file at the check base; rows are append-
 | T-0977-M1 | packages/engine/src/views/presentation.ts | an alias's cursor was ignored, so an old run link opened the first Runs page instead of its run | `the name of a section > an old id reads the section its type names, at the cursor it gives` (`packages/engine/test/views/section-name.test.ts`) |
 | T-0977-M2 | packages/engine/src/views/presentation.ts | an alias kept the `after` mark made for the old section, so the target refused it | `the name of a section > an alias drops an after mark made for the old section` (`packages/engine/test/views/section-name.test.ts`) |
 | T-0977-M3 | packages/engine/src/plugin/validate.ts | a views `sectionAlias` that was not a function was accepted | `plugin registry validation > rejects a views sectionAlias that is not a function` (`packages/engine/test/plugin/validate.test.ts`) |
+## T-0976 — a grant to answer a worker's open question
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0976-M1 | packages/engine/src/config/config.ts | `mcp.answers` was read as the default empty list, so the owner's grant was lost | `operad config > reads mcp actions and applies their defaults` (`packages/engine/test/config.test.ts`) |

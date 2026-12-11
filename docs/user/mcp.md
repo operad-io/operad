@@ -19,7 +19,7 @@ The server implements the MCP JSON-RPC 2.0 transport, protocol version
 
 A lead agent such as Claude Code needs to see what operad holds (objects, pending items, running items, history) and sometimes to act on it. Without this server it would have to run `operad` commands and parse their output, or call the `/v1` interface itself. The server gives it typed tools over the same data, and the same lead actions, so what it reads and does matches the command line and the app.
 
-It is deliberately limited. It never starts a step and never takes an owner decision: only `operad serve` runs steps, and an action runs from here only if you list it in `mcp.actions`. The optional channel exists so the lead hears when something changes, such as a wait that opens, instead of polling; it is one-way and relays no permission prompts.
+It is deliberately limited. It never starts a step and never takes an owner decision: only `operad serve` runs steps, an action runs from here only if you list it in `mcp.actions`, and an open question a worker asked is answered from here only if you list it in `mcp.answers`. The optional channel exists so the lead hears when something changes, such as a wait that opens, instead of polling; it is one-way and relays no permission prompts.
 
 ## How it works
 
@@ -27,7 +27,7 @@ It is deliberately limited. It never starts a step and never takes an owner deci
 2. The client sends `initialize`, then calls tools. The read tools (`types`, `list`, `show`, `section`, `pending`, `running`, `history`) return the same data as the matching commands and `/v1` calls ([Tools](#tools)).
 3. `command` runs a plugin verb as `operad <plugin> <verb>` would, with `input` standing in for stdin; a call its plugin does not open to agents is refused to a chat's agent and needs [your grant](#command) from a lead. `act` runs an action through the same path as `POST /v1/act`, recorded with the actor `{ "via": "mcp", "id": "lead" }`.
 4. Before `act` runs anything, the server checks [`mcp.actions`](#lead-permissions) from `config.json`. An action not listed is refused with a message that says the owner runs it. An action that asks to confirm also needs `mcp.confirmActions`. `show` lists the refused actions under `ownerActions`, so the lead can tell you what to run.
-5. `answer` never answers a question for you. Only when every choice of a question is also an action on its object does it run that action, under the same allow list and confirmation as `act`; every other question waits for you.
+5. `answer` answers a question for you only when you allow it. An open question a worker asked as a form needs [`mcp.answers`](#lead-permissions); when every choice of a question is also an action on its object it runs that action, under the same allow list and confirmation as `act`; every other question, a permission ask included, waits for you.
 6. A malformed request gets a JSON-RPC error; a refusal from the data itself comes back as a normal result with `"isError": true` ([Errors](#errors)).
 
 With `operad mcp --claude-channel` the server also sends `notifications/claude/channel`:
@@ -261,7 +261,9 @@ claude --dangerously-load-development-channels server:operad
 
 The server may run only the actions `mcp.actions` names, and the same list
 grants [`command`](#command) calls; every other action is
-the owner's, and `show` lists it under `ownerActions` instead. An action that
+the owner's, and `show` lists it under `ownerActions` instead. It may answer
+only the open questions `mcp.answers` names; every other question, a permission
+ask included, is yours. An action that
 carries `confirm: true` also needs `mcp.confirmActions` to name it. An entry in
 either list that no loaded plugin defines is a warning at `operad mcp` start
 that names the key and the entry; when the plugin itself did not load, the
@@ -271,19 +273,22 @@ settings are in `config.json` and are read when `operad mcp` starts:
 
 | Key | Type | Default | Allowed values | When it takes effect |
 |---|---|---|---|---|
-| `mcp` | object | see the keys below | `channel`, `actions`, `confirmActions` | When `operad mcp` starts. |
+| `mcp` | object | see the keys below | `channel`, `actions`, `confirmActions`, `answers` | When `operad mcp` starts. |
 | `mcp.actions` | array of strings | `[]` (`operad init` writes `["chat:close"]` into a new file) | `plugin:action` names, and `plugin:verb` names for `command` | When `operad mcp` starts: the actions the lead may run, and the verbs whose changing calls it may make. Any other is refused with a message naming it and saying the owner runs it. An entry no loaded plugin defines is a warning at start. |
 | `mcp.confirmActions` | array of strings | `[]` (`operad init` writes `["chat:close"]` into a new file) | `plugin:action` names | When `operad mcp` starts: the allowed actions that also carry `confirm: true`. An action that is only in `actions` and asks to confirm is refused; one only in this list is refused too. An entry no loaded plugin defines is a warning at start. |
+| `mcp.answers` | array of strings | `[]` | `*`, a flow name, an object key `<type>:<id>`, or an object type | When `operad mcp` starts: the open questions a lead may answer. Only an open question a worker asked is opened; a permission ask, a plan review, a chat agent's question, a bot login's question and a question whose choices are the object's actions keep their own rules. |
 | `mcp.channel` | object | see the three keys below | `notify`, `loopAfter`, `repos` | When `operad mcp --claude-channel` starts. |
 | `mcp.channel.notify` | array of strings | `["waiting", "ended", "loop"]` | `waiting`, `ended`, `loop`, `changes` | When the channel starts: what sends a block. `waiting` is a wait opening or its reason changing; `ended` a final state; `loop` the same state reached `loopAfter` times with no wait or end between; `changes` every state change. An unknown value is a config error naming it. |
 | `mcp.channel.loopAfter` | integer | `3` | A whole number from 2 | When the channel starts: how many times in a row an object reaches the same state before a `loop` block. A value below 2 is a config error naming it. |
 | `mcp.channel.repos` | array of strings | every repository | repository names | When the channel starts: sends a block only for an object of one of these repositories. An object with no repository, or whose scope is not a registered repository, still sends. A name that no registered repository has is refused with a message naming it, unless no loaded plugin registers repositories or one cannot list them. With no registered plugin the list is not checked; when a plugin cannot list its repositories, its rows' scopes still count as repositories and the list keeps filtering them, but its names are not checked and the channel says so. |
 
-`mcp.actions` and `mcp.confirmActions` never change an action already running.
-The MCP server never offers the owner's actions as its own; `show` lists them
-separately so the lead can tell the owner what to run.
+`mcp.actions`, `mcp.confirmActions` and `mcp.answers` never change an action or
+a question already running. The MCP server never offers the owner's actions as
+its own; `show` lists them separately so the lead can tell the owner what to
+run.
 
-With no `mcp.actions` in `config.json` the lead may run no action. A home made
+With no `mcp.actions` in `config.json` the lead may run no action, and with no
+`mcp.answers` it may answer no open question. A home made
 before `operad init` wrote these lists may lack them; add the lines from
 [config.json](config.md) to its `mcp` section and restart `operad mcp`. Enabling
 a plugin later does not add its actions; list them by hand.
@@ -448,23 +453,37 @@ Input:
 ```json
 {
   "type": "object",
-  "required": ["runId", "waitId", "choice"],
+  "required": ["runId", "waitId"],
   "additionalProperties": false,
   "properties": {
     "runId": { "type": "string", "minLength": 1, "description": "The pending item's runId." },
     "waitId": { "type": "string", "minLength": 1, "description": "The pending item's waitId." },
     "choice": { "type": "string", "minLength": 1, "description": "One of the item's choices." },
+    "text": { "type": "string", "description": "The answer to a one-question form whose person may write." },
+    "answers": { "type": "array", "items": { "type": "object" }, "description": "A form's answers, one per question: { id, choices?: [<label>], text?, skipped? }." },
     "note": { "type": "string", "description": "The note, when the question asks for one." },
     "confirmed": { "type": "boolean", "description": "Set when the answer is a choice whose action asks to confirm." }
   }
 }
 ```
 
-A question that waits for a person is the person's. A permission question, a
-question an agent asked, a form and any other question whose choices are not all
-actions of its object get a tool error saying that the owner answers it, and
-nothing is recorded, whichever run asked. This holds for a chat agent's tools
-too.
+A question that waits for a person is the person's. A permission question and
+any other question whose choices are not all actions of its object get a tool
+error saying that the owner answers it, and nothing is recorded, whichever run
+asked. This holds for a chat agent's tools too.
+
+An open question a worker asked as a form is the exception: it carries
+`questions` and its own text, and a lead may answer it with `text` when it has
+one question, or with `answers` when it has more, only when
+[`mcp.answers`](#lead-permissions) names `*`, the item's flow, its object key
+`<type>:<id>` or its object type. Without that grant the tool refuses it, and
+the owner answers it. Only a lead gets this: the tools an agent that works on an
+object is given never answer a form, its own question included. A permission
+ask has no `questions`, and a plan review is the form whose question carries the
+plan as its `body`, not an open question the worker chose to ask; `mcp.answers` never opens either, and a permission
+ask's `allow_once`, `allow_always` and `reject_once` choices stay with the
+person's clients. A chat agent's question is not a worker's and stays with the
+person too.
 
 When every choice is an action on the item's object (a `dev` wait), the choice
 runs through that action, as [`act`](#act) does: the action must be in

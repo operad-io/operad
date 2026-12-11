@@ -291,3 +291,8 @@ recorded. The root [MUTATIONS.md](../../../MUTATIONS.md) explains the format and
 | T-0945-M4 | packages/harness/codex/src/install.ts | a full model list was kept for 30 seconds instead of minutes, so a plugin list read started a whole probe again | `a full model list is kept for minutes, so a plugin list read spawns no probe` (`packages/harness/codex/test/install.test.ts`) |
 | T-0945-M5 | packages/harness/codex/src/install.ts | an empty model list was tried again after 2 seconds, so a missing Codex started a whole probe every couple of seconds | `an empty answer is kept for minutes, then tried again` (`packages/harness/codex/test/install.test.ts`) |
 
+## T-0976 — every open question takes the person's words
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0976-M11 | packages/harness/codex/src/index.ts | a question with options and no `isOther` was not given free text | `a question with options and no isOther still takes the person's own words` (`packages/harness/codex/test/ask-form.test.ts`) |

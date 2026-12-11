@@ -132,6 +132,7 @@ export function distributionConfig(
       channel: DEFAULT_MCP_CHANNEL,
       actions: DEFAULT_LEAD_ACTIONS,
       confirmActions: DEFAULT_CONFIRM_ACTIONS,
+      answers: [],
     },
   };
 }

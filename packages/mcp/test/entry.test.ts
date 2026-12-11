@@ -25,6 +25,7 @@ test("with no mcp config the policy allows no action; the configured lists decid
     channel: DEFAULT_MCP_CHANNEL,
     actions: ["chat:close", "dev:merge"],
     confirmActions: ["chat:close"],
+    answers: [],
   });
   expect(actionMayRun(policy, { name: "chat:close", confirm: true })).toBe(true);
   expect(actionMayRun(policy, { name: "dev:merge", confirm: true })).toBe(false);

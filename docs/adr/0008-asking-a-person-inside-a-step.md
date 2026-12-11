@@ -77,6 +77,11 @@ needs `multiple`, and a skipped answer carries neither. An invalid answer is
 refused before anything is recorded. A plain `choice` is still an answer when
 the form is one question, and is refused for any other form.
 
+A worker's open question is a form and is told apart from a permission ask by
+carrying `questions`: a permission ask carries none and keeps D1 to D6. Its text
+and options stay the pending item's question even after the flow's wait step
+takes it over; the wait step's own permission choices never replace them.
+
 A form asks no one-time permission: `resume.grant` and the approving choices
 play no part. The flow edge a late form answer takes is the one the asker named
 in `resume.choice` when that is an edge of the wait step, else the answer's own
