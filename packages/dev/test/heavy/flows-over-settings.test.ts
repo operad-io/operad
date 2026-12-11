@@ -148,7 +148,13 @@ describe("dev.flows and dev.flowList in settings", () => {
       name: "default",
       source: "built-in",
       stages: [
-        { stage: "code", use: "claude/agent", args: ["--model", "opus"] },
+        {
+          stage: "code",
+          pool: "default",
+          workers: [
+            { name: "claude", use: "claude/agent", args: ["--model", "opus"], count: 1 },
+          ],
+        },
         { stage: "test", commands: ["bun test"] },
         { stage: "review", use: "pi/agent", args: ["--model", "gpt"] },
         { stage: "human" },

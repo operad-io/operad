@@ -548,6 +548,18 @@ describe("operad with the dev plugin", () => {
       "request\n",
     );
     expect((await run(home, repository, ["show", plain.out.trim()])).out).toContain("// 1");
+
+    const repoName = repository.split("/").pop() ?? "repository";
+    const onRepo = await run(home, repository, [
+      "dev:concurrency",
+      repoName,
+      "--count",
+      "2",
+    ]);
+    expect(onRepo.code).not.toBe(0);
+    expect(onRepo.err).toContain(".operad/dev.json");
+    expect(onRepo.err).toContain('"concurrency"');
+    expect(onRepo.err).toContain("applies to plans");
   });
 
   test("a command outside the repository takes --repo and edit opens $EDITOR", async () => {

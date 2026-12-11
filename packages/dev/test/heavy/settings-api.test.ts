@@ -42,6 +42,7 @@ describe("dev settings through operad settings", () => {
     expect(project.code).toBe(0);
     const items = JSON.parse(project.out) as {
       name: string;
+      value?: unknown;
       editable: boolean;
       confirm: boolean;
       title?: string;
@@ -70,6 +71,13 @@ describe("dev settings through operad settings", () => {
     });
     expect(byName.get("dev.workerTimes.pi.wallTimeSecs")?.description).toContain("the default");
     expect(byName.get("dev.workerTimes.pi.stallSecs")).toMatchObject({ value: 600, default: 600 });
+    expect(byName.get("dev.workerTimes.pi.count")).toMatchObject({
+      value: 1,
+      default: 1,
+      editable: false,
+      title: "Worker count: pi",
+    });
+    expect(byName.get("dev.workerTimes.pi.count")?.description).toContain("the default");
     expect(byName.get("dev.reviewer.use")?.description).toContain("reviews a task");
     expect(byName.get("dev.reviewer.timeoutSecs")?.editable).toBe(true);
     expect(byName.get("dev.gate.commandTimeoutSecs")?.editable).toBe(true);
@@ -101,6 +109,48 @@ describe("dev settings through operad settings", () => {
     ]);
     expect(old.code).toBe(1);
     expect(old.err).toContain('no setting "dev.dev.concurrency"');
+  });
+
+  test("shows every worker of every pool with its count and the time limits in effect", async () => {
+    const { home, repository, name } = await setup();
+    writeFileSync(
+      join(repository, ".operad", "dev.json"),
+      JSON.stringify({
+        name,
+        workers: {
+          pi: { use: "pi/agent", count: 3 },
+          radian: { use: "radian/agent" },
+        },
+        pools: { default: ["pi", "radian"] },
+      }),
+    );
+    const listed = await run(home, repository, ["settings", "--repo", name, "--json"]);
+    expect(listed.code).toBe(0);
+    const items = JSON.parse(listed.out) as {
+      name: string;
+      value?: unknown;
+      default?: unknown;
+      description?: string;
+    }[];
+    const byName = new Map(items.map((item) => [item.name, item]));
+    expect(byName.get("dev.workerTimes.pi.count")).toMatchObject({ value: 3, default: 1 });
+    expect(byName.get("dev.workerTimes.pi.count")?.description).toContain("set on the worker");
+    expect(byName.get("dev.workerTimes.radian.count")).toMatchObject({ value: 1, default: 1 });
+    expect(byName.get("dev.workerTimes.radian.count")?.description).toContain("the default");
+    for (const worker of ["pi", "radian"]) {
+      expect(byName.get(`dev.workerTimes.${worker}.wallTimeSecs`)).toBeDefined();
+      expect(byName.get(`dev.workerTimes.${worker}.stallSecs`)).toBeDefined();
+    }
+    const flowList = byName.get("dev.flowList")?.value as {
+      name: string;
+      stages: { stage: string; pool?: string; workers?: { name: string; count: number }[] }[];
+    }[];
+    const code = flowList.find((flow) => flow.name === "default")?.stages[0];
+    expect(code).toMatchObject({ stage: "code", pool: "default" });
+    expect(code?.workers?.map((worker) => [worker.name, worker.count])).toEqual([
+      ["pi", 3],
+      ["radian", 1],
+    ]);
   });
 
   test("a worker's own wall and stall time are shown as its own, with the default still named", async () => {

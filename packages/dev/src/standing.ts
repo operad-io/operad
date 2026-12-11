@@ -45,7 +45,8 @@ function chatCover(id: string): { readonly type: string; readonly id: string } {
 /** The `standing` hook of the dev plugin. */
 export async function devStanding(ctx: StandingContext): Promise<readonly StandingItem[]> {
   const items: StandingItem[] = [];
-  for (const repository of await listRepositories(ctx.store)) {
+  const repositories = await listRepositories(ctx.store);
+  for (const repository of repositories) {
     const problem = settingsProblem(repository.path);
     if (problem === undefined) {
       try {
@@ -67,6 +68,29 @@ export async function devStanding(ctx: StandingContext): Promise<readonly Standi
       prompt: hasValidSettings(repository.path)
         ? `the repository settings are not valid: ${problem}; the last valid settings are in use (repository ${repository.name})`
         : `the repository settings are not valid: ${problem}; no valid settings were read before, so nothing starts in it until the file is fixed (repository ${repository.name})`,
+    });
+  }
+  // A ready task held by the workers rather than by the repository's
+  // concurrency says so once: the owner may expect the concurrency to run more.
+  // The scheduler wrote the line on the task; pending repeats it.
+  const held = new Map<string, { readonly id: string; readonly text: string; count: number }>();
+  for (const object of await listAll(ctx.store, "task", { phase: "ready" })) {
+    const task = taskData(object.data);
+    const text = task.slotHeld;
+    if (typeof text !== "string" || !text.includes("worker count")) continue;
+    const found = held.get(task.repository);
+    if (found === undefined) {
+      held.set(task.repository, { id: idOfKey(object.id), text, count: 1 });
+    } else {
+      found.count += 1;
+    }
+  }
+  for (const [repository, waiting] of held) {
+    items.push({
+      id: `workers:${repository}`,
+      prompt: `${waiting.id} waits for a worker: ${waiting.text}${
+        waiting.count > 1 ? ` (and ${String(waiting.count - 1)} more task${waiting.count === 2 ? "" : "s"})` : ""
+      }`,
     });
   }
   // A proposed task has no run, so it is pending here: whoever opened it, the

@@ -2027,3 +2027,12 @@ The blank lines and the T-0909-M6 row above are part of this file at the check b
 | T-0967-M3 | packages/dev/src/steps.ts | the progress note was neither excluded from the worktree's status nor kept out of the commit | `dev/work > a worker's progress note is not committed with the changes it left` (`packages/dev/test/heavy/work.test.ts`) |
 | T-0967-M4 | packages/dev/src/steps.ts | `mergeLatest` tried to commit leftovers before noticing a merge already in progress, so a conflicted rework failed instead of reaching the worker | `dev/work > beforeAttempt merge-main hands an open conflict to the worker instead of failing` (`packages/dev/test/heavy/work.test.ts`) |
 | T-0967-M5 | packages/dev/src/steps.ts | the progress note was left staged, so the new leftover commit swept it in | `dev/work > a worker's progress note is not committed with the changes it left` (`packages/dev/test/heavy/work.test.ts`) |
+
+## T-0969 — the workers are the limit a person sees
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0969-M2 | packages/dev/src/project-flows.ts | the built-in `default` flow listed only the first worker of its pool | `dev settings through operad settings > shows every worker of every pool with its count and the time limits in effect` (`packages/dev/test/heavy/settings-api.test.ts`) |
+| T-0969-M3 | packages/dev/src/schedule.ts | a full pool always said the repository's slot, even when its workers were the limit | `a ready task says what holds it back > the workers are named as the limit when the concurrency would allow more` (`packages/dev/test/heavy/slot-note.test.ts`) |
+| T-0969-M4 | packages/dev/src/standing.ts | `operad pending` did not repeat a ready task's wait for a worker | `a ready task says what holds it back > the workers are named as the limit when the concurrency would allow more` (`packages/dev/test/heavy/slot-note.test.ts`) |
+| T-0969-M5 | packages/dev/src/actions.ts | `dev:concurrency` on a repository did not say where a repository's concurrency is set | `operad with the dev plugin > plan add takes --concurrency and dev:concurrency takes --count` (`packages/dev/test/heavy/cli.test.ts`) |
