@@ -818,3 +818,13 @@ The blank lines and the two T-0895-M10 rows above are part of this file at the c
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0958-M1 | packages/bot/src/guide.ts | the guide kept the old Chinese title 配置 Operad Bot, so a Chinese computer's chat was titled the old title | `on a Chinese computer the chat is titled 设置 Operad Bot and the agent is told the language` (`packages/bot/test/first-chat.test.ts`) |
+
+## T-0977 — a routine's past runs in one Runs section
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0977-M1 | packages/bot/src/routine.ts | every finished run was a section of its own again, so the page had one tab per run | `a routine's page has one live run, Routine and Runs, and pages past runs newest first` (`packages/bot/test/schedule.test.ts`) |
+| T-0977-M2 | packages/bot/src/routine.ts | a run label carried the internal id again | `Runs keeps at most 30 runs and leaves an internal id out of every label` (`packages/bot/test/schedule.test.ts`) |
+| T-0977-M3 | packages/bot/src/routine.ts | the Runs pages were listed oldest first | `a routine's page has one live run, Routine and Runs, and pages past runs newest first` (`packages/bot/test/schedule.test.ts`) |
+| T-0977-M4 | packages/bot/src/routine.ts | an old `run-<id>` link was not accepted as the Runs cursor | `a routine's page has one live run, Routine and Runs, and pages past runs newest first` (`packages/bot/test/schedule.test.ts`) |
+| T-0977-M5 | packages/bot/src/routine.ts | the page kept more than the newest 30 runs reachable | `Runs keeps at most 30 runs and leaves an internal id out of every label` (`packages/bot/test/schedule.test.ts`) |
