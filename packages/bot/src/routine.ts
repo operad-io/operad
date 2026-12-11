@@ -18,6 +18,7 @@ import type {
   ObjectStore,
   ObjectViews,
   SectionContent,
+  SectionPage,
   StoredObject,
   ViewSection,
 } from "@operad-io/engine";
@@ -264,6 +265,7 @@ async function runsSection(
   options: Parameters<ObjectViews["load"]>[3],
 ): Promise<SectionContent> {
   const runs = pageRuns(object).filter((run) => run.status !== "running");
+  const pages = runPages(runs);
   if (runs.length === 0) return { markdown: "_No runs yet._" };
   // An old `run-<id>` link falls back to this section, with the run's id as its cursor.
   const indexOf = (at: string | undefined): number => {
@@ -275,20 +277,27 @@ async function runsSection(
   };
   const index = indexOf(cursor);
   const run = Number.isInteger(index) ? runs[index] : undefined;
-  if (run === undefined) return { markdown: "_That page of the runs does not exist._" };
+  if (run === undefined) {
+    return {
+      markdown: "_That page of the runs does not exist._",
+      ...(pages === undefined ? {} : { pages }),
+    };
+  }
   const content = withRunHeading(run, await completeRunContent(ctx, run, options.full === true));
   return {
     markdown: content.markdown,
-    ...(runs.length > 1
-      ? {
-          pages: runs.map((item, at) => ({
-            label: runLabel(item),
-            ...(at === 0 ? {} : { cursor: String(at) }),
-          })),
-        }
-      : {}),
+    ...(pages === undefined ? {} : { pages }),
     ...(index + 1 < runs.length ? { next: String(index + 1) } : {}),
   };
+}
+
+/** The table of contents the Runs pages share, when there is more than one run. */
+function runPages(runs: readonly RoutineRun[]): readonly SectionPage[] | undefined {
+  if (runs.length <= 1) return undefined;
+  return runs.map((item, at) => ({
+    label: runLabel(item),
+    ...(at === 0 ? {} : { cursor: String(at) }),
+  }));
 }
 
 async function routineLoad(
@@ -329,7 +338,7 @@ export const routineViews: ObjectViews = {
   sectionAlias: (object, sectionId) => {
     if (!sectionId.startsWith("run-")) return undefined;
     const runId = sectionId.slice("run-".length);
-    const present = scheduledPromptOf(object.data)?.runs?.some((run) => run.id === runId) === true;
+    const present = pageRuns(object).some((run) => run.id === runId);
     return { section: RUNS_SECTION, ...(present ? { cursor: `run-${runId}` } : {}) };
   },
   load: routineLoad,

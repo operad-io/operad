@@ -1833,6 +1833,8 @@ describe("a routine's own page", () => {
 
       const missing = await views.section("bot-routine:RT-0001", "runs", "run-R-9999", { full: true });
       expect(missing.markdown).toContain("does not exist");
+      // The pages stay, so a reader can move on from an unknown cursor.
+      expect(missing.pages).toEqual(first.pages);
       // A link to a run that left the history opens Runs at its first page.
       const gone = await views.section("bot-routine:RT-0001", "run-R-9999", undefined, { full: true });
       expect(gone.markdown).toBe(first.markdown);
@@ -1875,6 +1877,10 @@ describe("a routine's own page", () => {
       const last = await views.section("bot-routine:RT-0001", "runs", "29", { full: true });
       expect(last.markdown).toContain("R-0006");
       expect(last.markdown).not.toContain("R-0005");
+      // A link past the newest 30 runs is not a cursor; it opens Runs at its first page.
+      const beyond = await views.section("bot-routine:RT-0001", "run-R-0001", undefined, { full: true });
+      expect(beyond.markdown).toBe(first.markdown);
+      expect(beyond.pages).toEqual(first.pages);
     } finally {
       views.close();
     }
