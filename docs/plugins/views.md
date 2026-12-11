@@ -44,6 +44,7 @@ A filter is a named subset of a type's rows, by `state`:
 |---|---|---|---|---|
 | `row` | `(object) => ObjectRow` | yes | The one line a list shows. Must be pure, synchronous and fast: it reads the stored object and nothing else | `views.<t>: row: must be a function`; see [the row](#the-row) |
 | `sections` | `(object) => ViewSection[]` | yes | The section directory only; it reads no content | `views.<t>: sections: must be a function`; `sections must return an array`; `each section must be { id, title, live? }` |
+| `sectionAlias` | `(object, sectionId) => { section, cursor? } \| undefined` | no | Where an old section id the directory no longer lists is read now: the kernel finds `section` in the directory and starts at `cursor`, dropping an `after` made for the old id | `views.<t>: sectionAlias: must be a function` |
 | `load` | `(ctx, object, sectionId, options) => SectionContent` | yes | Called when a person opens a section; may be slow and paged | `views.<t>: load: must be a function`; see [sections](#sections) |
 | `showScope` | `(ctx) => boolean` | no | Whether a list shows each row's `scope` beside its id because more than one namespace exists. Read once per list | `views.<t>: showScope: must be a function` |
 | `context` | `(ctx, object) => { used, window?, model? }` | no | Numbers a detail page shows beside the row, such as how full an agent's context is. It may read facts and may be slow; the kernel passes it through without reading it. A chat returns the last finished reply's context here | `views.<t>: context: must be a function` |
@@ -87,6 +88,7 @@ See [Putting objects in levels](index.md#putting-objects-in-levels) for `parent`
 
 `sections(object)` returns `{ id, title, live? }` entries. `live: true` says the content still grows; it must be a boolean (`section.live must be a boolean`).
 Each entry's `id` is what a client passes back to `load`.
+A type may also supply `sectionAlias(object, sectionId)` for an id the directory no longer lists, such as an old link to one run's page. It returns the section to read instead and, optionally, the cursor to start at; the kernel drops an `after` made for the old id. A type without it refuses an unknown section as below.
 
 `load(ctx, object, sectionId, { cursor, after, full })` returns `SectionContent`:
 
@@ -111,7 +113,7 @@ Each entry's `id` is what a client passes back to `load`.
 | A throw in `load` | | Each read | `section "<s>" of "<id>" failed: <message>` |
 | Size of one read | 256 KiB (`DEFAULT_SECTION_CAP_BYTES`) for `markdown`, `tail` and `data` together | Fixed | A plugin that carries data cuts its own data first; a chat cuts tool output text, keeps its line count and sets `truncated`. The kernel then shortens the finished `markdown` at a character boundary and ends it with `[Truncated. See all of it with \`operad show <id> --section <s> --full\`.]`. The `tail` is never cut; when even the tail, data and the note do not fit, the read is refused with `section "<s>" of "<id>" is over the 262144-byte size cap; ...`. `--full` (the client's `full` option) lifts the cap and leaves the data whole |
 | Announcing growth of a `live` section | At most once per object per 250 ms (`GROWTH_EVENT_INTERVAL_MS`) | Fixed | When a run about the object records a fact the kernel announces the object; announcements inside the window are held and the last one is sent when the window ends. An object's own stored change is always announced at once |
-| An unknown section | | | `object "<id>" has no section "<s>"` |
+| An unknown section | | | `object "<id>" has no section "<s>"`, unless `sectionAlias` names one |
 
 ### Reading only what is new: `mark`, `tail` and `after`
 

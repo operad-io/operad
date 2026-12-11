@@ -194,6 +194,9 @@ function normalizeViews(
     if (typeof raw.load !== "function") {
       throw new PluginError(`${at}.${type}: load: must be a function`);
     }
+    if (raw.sectionAlias !== undefined && typeof raw.sectionAlias !== "function") {
+      throw new PluginError(`${at}.${type}: sectionAlias: must be a function`);
+    }
     if (raw.showScope !== undefined && typeof raw.showScope !== "function") {
       throw new PluginError(`${at}.${type}: showScope: must be a function`);
     }
@@ -216,6 +219,9 @@ function normalizeViews(
       row: raw.row as ObjectViews["row"],
       sections: raw.sections as ObjectViews["sections"],
       load: raw.load as ObjectViews["load"],
+      ...(raw.sectionAlias === undefined
+        ? {}
+        : { sectionAlias: raw.sectionAlias as NonNullable<ObjectViews["sectionAlias"]> }),
       ...(raw.showScope === undefined
         ? {}
         : { showScope: raw.showScope as NonNullable<ObjectViews["showScope"]> }),

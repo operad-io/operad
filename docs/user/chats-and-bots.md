@@ -560,11 +560,12 @@ the prompt, an optional agent, model and effort, and whether it is paused. Routi
 their own list, **Routines**: each row shows the routine's name, its bot's name,
 the next run and the last result (done, nothing to report, failed or stopped), and while
 one of its runs is active the row is also running. A routine's page shows the
-prompt, the schedule, the agent, model and effort, and its runs as history; the
-run in progress is the first section, live, and each run is a section with its
-process and result. A timed firing that comes while the previous run is still
-replying waits; when it ends, only the latest missed time is caught up. The bot
-page lists its routines too.
+prompt, the schedule, the agent, model and effort. The run in progress is the
+first section, live; Routine and Runs are the other fixed sections, and Runs
+lists the past runs newest first, one page per run with its local start time and
+outcome as the label and its process and result in the page. A timed firing that
+comes while the previous run is still replying waits; when it ends, only the
+latest missed time is caught up. The bot page lists its routines too.
 
 Each bot also has **Dreaming** (Chinese 梦境整理), a built-in routine for its
 nightly memory tidy (see [Memory](memory.md)). It is in the list with its next
@@ -633,8 +634,8 @@ result is failed. A run whose agent is signed out fails the same way.
 
 When a routine runs, the bot starts a run under itself and sends the prompt as
 its first message. A run is not a chat: it has no chat id, is not in the chat
-list and cannot be continued; it is a section of the routine's history, with its
-process and result. It runs as the bot, with its skills, MCP servers and access
+list and cannot be continued; it is a page in the routine's Runs section, with
+its process and result. It runs as the bot, with its skills, MCP servers and access
 profile, and starts at `full`: only the profile's deny rules, `readOnly` and a
 write under `readPaths` can stop a call; an ask rule and an outward write do not
 ask. Its first message has no person's source, so that reply is a background

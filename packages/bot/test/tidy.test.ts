@@ -518,7 +518,8 @@ describe("Run and Skip", () => {
       expect(row).toMatchObject({ title: "Dreaming", parent: "bot:default", state: "open" });
       expect(row?.data).toMatchObject({ builtin: true, bot: "default", schedule: "30 3 * * *", lastResult: "done" });
       const detail = await s.views.get("bot-routine:dreaming-default");
-      expect(detail.sections.map((section) => section.id)).toEqual(["routine", `run-${id}`, "history"]);
+      expect(detail.sections.map((section) => section.id)).toEqual(["routine", "runs", "history"]);
+      expect((await s.views.section("bot-routine:dreaming-default", "runs", undefined, { full: true })).markdown).toContain(id);
       expect((await s.views.section("bot-routine:dreaming-default", "routine", undefined, { full: true })).markdown).toContain("Run or Skip");
       // It is built in: no action edits or removes it.
       expect(detail.actions.map((action) => action.name)).not.toContain("bot:remove");

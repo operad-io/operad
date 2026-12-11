@@ -105,6 +105,27 @@ describe("plugin registry validation", () => {
     expect(error.message).toContain("views.thing: tail: must be a function");
   });
 
+  test("rejects a views sectionAlias that is not a function", () => {
+    const error = errorOf(
+      () =>
+        new PluginRegistry([
+          def({
+            name: "a",
+            objects: [{ name: "thing" }],
+            views: {
+              thing: {
+                row: (object) => ({ id: object.id, title: "Thing", state: "new" }),
+                sections: () => [],
+                load: () => ({ markdown: "" }),
+                sectionAlias: "no" as unknown as NonNullable<ObjectViews["sectionAlias"]>,
+              },
+            },
+          }),
+        ]),
+    );
+    expect(error.message).toContain("views.thing: sectionAlias: must be a function");
+  });
+
   test("rejects a views file check that is not a function", () => {
     const error = errorOf(
       () =>
