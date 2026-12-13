@@ -154,7 +154,7 @@ A client of `serve` does the same over HTTP with `GET /v1/plugins` and `POST /v1
 | `--types <t,…>` | `mcp` | Limits the channel to these object types, separated by commas. |
 | `--repos <r,…>` | `mcp` | Limits the channel to these repositories, separated by commas, overriding `mcp.channel.repos`. Objects with no repository still send. |
 | `--url <url>` | `pair`, `tui` | The address to name. For `pair` it must be `http` or `https`, without credentials, query or fragment. |
-| `--show-token` | `pair` | Prints `url`, `token` and `link` as plain lines, with no QR code, even when the output is not a terminal. A `lan` line joins them when the code carries a tailnet address. |
+| `--show-token` | `pair` | Prints `url`, `token` and `link` as plain lines, with no QR code, even when the output is not a terminal. A `lan` line joins them when the code carries a tailnet address and `http.listen` names a LAN address a phone can reach. |
 | `--token <token>` | `tui` | The bearer token of the running `serve`. |
 | `--no-start` | `tui` | Never starts `operad serve`. |
 | `--theme <name>` | `tui` | The theme for this session; beats `tui.json`. |

@@ -40,12 +40,18 @@ const packages = [
   "cli",
 ];
 
+const PINNED_COMMIT = "6e39932dde8ba75d13a79281cb0792d78e74e79f";
+
 /** A repository with the script and every package the script names. */
 function repository(): { root: string; calls: string; bin: string } {
   const root = mkdtempSync(join(tmpdir(), "publish-script-"));
   roots.push(root);
   mkdirSync(join(root, "scripts"), { recursive: true });
   writeFileSync(join(root, "scripts", "publish.sh"), readFileSync(new URL("../publish.sh", import.meta.url)));
+  writeFileSync(
+    join(root, "scripts", "build-libtailscale.sh"),
+    readFileSync(new URL("../build-libtailscale.sh", import.meta.url)),
+  );
   for (const directory of packages) {
     mkdirSync(join(root, "packages", directory), { recursive: true });
     writeFileSync(
@@ -55,6 +61,17 @@ function repository(): { root: string; calls: string; bin: string } {
     if (directory.startsWith("tailscale-")) {
       const library = directory.startsWith("tailscale-darwin") ? "libtailscale.dylib" : "libtailscale.so";
       writeFileSync(join(root, "packages", directory, library), "");
+      const [os, arch] = directory.replace("tailscale-", "").split("-");
+      writeFileSync(
+        join(root, "packages", directory, "build.json"),
+        JSON.stringify({
+          commit: PINNED_COMMIT,
+          os,
+          arch,
+          library,
+          glibc: os === "linux" ? "2.17" : "",
+        }),
+      );
     }
   }
   const bin = join(root, "bin");
@@ -213,7 +230,63 @@ describe("publish.sh", () => {
       "@operad-io/tailscale-linux-x64@0.1.0 has no libtailscale.so; run bash scripts/build-libtailscale.sh linux-x64 first",
     );
     const lines = readFileSync(calls, "utf8").trim().split("\n");
-    expect(lines.some((line) => line.startsWith("publish ") && line.includes("/tailscale-linux-x64.tgz"))).toBe(false);
+    expect(lines.some((line) => line.startsWith("publish "))).toBe(false);
+    expect(lines.some((line) => line.startsWith("pm pack"))).toBe(false);
+  });
+
+  test("--publish refuses a library with no build.json before it publishes anything", () => {
+    const { root, calls, bin } = repository();
+    rmSync(join(root, "packages", "tailscale-linux-x64", "build.json"));
+    const ran = run(root, calls, bin, ["--publish"]);
+    expect(ran.code).toBe(1);
+    expect(ran.out).toContain("has no build.json; run bash scripts/build-libtailscale.sh linux-x64 first");
+    const lines = readFileSync(calls, "utf8").trim().split("\n");
+    expect(lines.some((line) => line.startsWith("publish "))).toBe(false);
+  });
+
+  test("--publish refuses a library built from another commit", () => {
+    const { root, calls, bin } = repository();
+    writeFileSync(
+      join(root, "packages", "tailscale-linux-x64", "build.json"),
+      JSON.stringify({
+        commit: "0000000000000000000000000000000000000000",
+        os: "linux",
+        arch: "x64",
+        library: "libtailscale.so",
+      }),
+    );
+    const ran = run(root, calls, bin, ["--publish"]);
+    expect(ran.code).toBe(1);
+    expect(ran.out).toContain("was built from 0000000000000000000000000000000000000000");
+    const lines = readFileSync(calls, "utf8").trim().split("\n");
+    expect(lines.some((line) => line.startsWith("publish "))).toBe(false);
+  });
+
+
+  test("--publish refuses a Linux library with no recorded glibc floor", () => {
+    const { root, calls, bin } = repository();
+    const build = join(root, "packages", "tailscale-linux-x64", "build.json");
+    const fields = JSON.parse(readFileSync(build, "utf8")) as Record<string, unknown>;
+    delete fields.glibc;
+    writeFileSync(build, JSON.stringify(fields));
+    const ran = run(root, calls, bin, ["--publish"]);
+    expect(ran.code).toBe(1);
+    expect(ran.out).toContain("has no glibc floor in build.json");
+    const lines = readFileSync(calls, "utf8").trim().split("\n");
+    expect(lines.some((line) => line.startsWith("publish "))).toBe(false);
+  });
+
+  test("--publish refuses a Linux library above the glibc floor", () => {
+    const { root, calls, bin } = repository();
+    const build = join(root, "packages", "tailscale-linux-x64", "build.json");
+    const fields = JSON.parse(readFileSync(build, "utf8")) as Record<string, unknown>;
+    fields.glibc = "2.34";
+    writeFileSync(build, JSON.stringify(fields));
+    const ran = run(root, calls, bin, ["--publish"]);
+    expect(ran.code).toBe(1);
+    expect(ran.out).toContain("needs glibc 2.34, above the 2.17 floor");
+    const lines = readFileSync(calls, "utf8").trim().split("\n");
+    expect(lines.some((line) => line.startsWith("publish "))).toBe(false);
   });
 
   test("a word it does not know is a usage error", () => {

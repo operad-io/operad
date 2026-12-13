@@ -19,6 +19,13 @@ function controlName(): string {
   return process.platform === "darwin" ? "libtstestcontrol.dylib" : "libtstestcontrol.so";
 }
 
+/** The built library, when the test control library sits beside it. */
+function realLibrary(): string | undefined {
+  const library = findLibraryPath();
+  if (library === undefined) return undefined;
+  return existsSync(join(dirname(library), controlName())) ? library : undefined;
+}
+
 interface TestControl {
   readonly url: string;
   stop(): void;
@@ -112,7 +119,7 @@ test("a library that cannot load leaves no log fd behind", async () => {
   expect(after).toBe(before);
 });
 
-test.skipIf(findLibraryPath() === undefined)("the LocalAPI is not sent through HTTP_PROXY", async () => {
+test.skipIf(realLibrary() === undefined)("the LocalAPI is not sent through HTTP_PROXY", async () => {
   const root = mkdtempSync(join(tmpdir(), "tailscale-proxy-env-"));
   roots.push(root);
   const before = {
@@ -128,8 +135,8 @@ test.skipIf(findLibraryPath() === undefined)("the LocalAPI is not sent through H
   let node: TailscaleNodeHandle | undefined;
   let control: TestControl | undefined;
   try {
-    const library = findLibraryPath();
-    if (library === undefined) throw new Error("the library is built");
+    const library = realLibrary();
+    if (library === undefined) throw new Error("the library and its test control library are built");
     control = startTestControl(library);
     node = await createNativeBinding().openNode({
       stateDir: join(root, "tailscale"),
@@ -149,9 +156,9 @@ test.skipIf(findLibraryPath() === undefined)("the LocalAPI is not sent through H
   }
 });
 
-test.skipIf(findLibraryPath() === undefined)("the built library proxies a tailnet request through a serve config", async () => {
-  const library = findLibraryPath();
-  if (library === undefined) throw new Error("the library is built");
+test.skipIf(realLibrary() === undefined)("the built library proxies a tailnet request through a serve config", async () => {
+  const library = realLibrary();
+  if (library === undefined) throw new Error("the library and its test control library are built");
   const control = startTestControl(library);
   const controlUrl = control.url;
 

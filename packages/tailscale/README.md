@@ -10,7 +10,10 @@ The plugin is off in a new home. `operad plugin enable tailscale` adds it;
 `operad tailscale:on tailscale` starts the device, and its page has the actions
 `on`, `off`, `login` and `logout`. The object carries the state, the tailnet
 name, the device's tailnet address and name, the URL a client uses and a waiting
-login link.
+login link. A logout that the running source cannot perform says why, keeps the
+device's saved state, turns the device off, and is tried again later; an action
+in another process waits for that answer and says the logout is still pending
+when none comes.
 
 ## The library
 
@@ -27,11 +30,12 @@ bash scripts/build-libtailscale.sh
 
 The script clones the pinned commit, builds this machine's
 `packages/tailscale-<os>-<arch>/libtailscale.dylib` (or `.so`) and records the
-commit and Go version there. It accepts another supported target when `CC`
-names a C compiler for it, and also builds the test control library the
-real-library test uses. The libraries are not committed. A library at
-`OPERAD_TAILSCALE_LIB` is loaded instead. When there is none the plugin says how
-to install or build one and stays off.
+commit, Go version and (on Linux) glibc floor there. A Linux library that needs
+a newer glibc than `OPERAD_GLIBC_MAX` (default 2.17) is refused. It accepts
+another supported target when `CC` names a C compiler for it, and also builds
+the test control library the real-library test uses. The libraries are not committed. A library at
+`OPERAD_TAILSCALE_LIB` is loaded instead. When there is none the plugin says that it is not
+installed and stays off.
 
 ## Documentation
 

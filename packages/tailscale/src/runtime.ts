@@ -4,9 +4,10 @@
  * and close everything when it is turned off or serve stops.
  */
 
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
+import { waitForChange } from "@operad-io/engine/platform";
 import {
   isRecord,
   messageOf,
@@ -15,6 +16,7 @@ import {
   type JsonValue,
   type ObjectStore,
 } from "@operad-io/engine";
+import { writeFileAtomicSync } from "@operad-io/engine/platform";
 import type {
   TailscaleBinding,
   TailscaleNodeHandle,
@@ -51,6 +53,15 @@ const CAUSE = "tailscale/status";
 /** The request a CLI action leaves for the running source. */
 const CONTROL_FILE = "tailscale-control.json";
 
+/** The answer the running source leaves for the action that asked. */
+const CONTROL_REPLY_FILE = "tailscale-control-reply.json";
+
+/** How long a CLI action waits for the running source's answer. */
+export const CONTROL_TIMEOUT_MS = 5_000;
+
+/** How often a waiting CLI action checks for the answer. */
+const CONTROL_POLL_MS = 50;
+
 /** What the running source records so an action can tell it is there. */
 const RUNTIME_FILE = "tailscale-runtime.json";
 
@@ -73,6 +84,8 @@ export interface RuntimeOptions {
   readonly readAuthKey: () => Promise<string | undefined>;
   /** Another place a line goes, such as a test's array. */
   readonly onLog?: ((message: string) => void) | undefined;
+  /** Called inside the atomic marker write before its rename, for a test. */
+  readonly beforeMarkerRename?: ((temporary: string, file: string) => void) | undefined;
 }
 
 /** The node's state directory and log file. */
@@ -89,14 +102,93 @@ export function controlRequestPath(home: string): string {
   return join(home, CONTROL_FILE);
 }
 
-/** The file a source writes so a CLI action can tell it is running. */
-export function runtimeMarkerPath(home: string): string {
-  return join(stateDirectory(home), RUNTIME_FILE);
+/** The file the running source answers the action in. */
+export function controlReplyPath(home: string): string {
+  return join(home, CONTROL_REPLY_FILE);
 }
 
-/** Leaves an action for the running source. */
+/** What the running source answered a logout action. */
+export interface ControlReply {
+  readonly action: "logout";
+  readonly ok: boolean;
+  readonly message: string;
+}
+
+/**
+ * The file a source writes so a CLI action can tell it is running. It sits in
+ * the home, not in the node's state, so a logout can remove the state without
+ * hiding the running source.
+ */
+export function runtimeMarkerPath(home: string): string {
+  return join(home, RUNTIME_FILE);
+}
+
+/** Leaves an action for the running source, without an old answer beside it. */
 export function writeControlRequest(home: string, action: "logout"): void {
+  rmSync(controlReplyPath(home), { force: true });
   writeFileSync(controlRequestPath(home), `${JSON.stringify({ action })}\n`);
+}
+
+/** Removes a request and its answer, so turning the node on cancels it. */
+export function clearControl(home: string): void {
+  rmSync(controlRequestPath(home), { force: true });
+  rmSync(controlReplyPath(home), { force: true });
+}
+
+/** Writes the running source's answer for the action that asked. */
+function writeControlReply(home: string, reply: ControlReply): void {
+  writeFileSync(controlReplyPath(home), `${JSON.stringify(reply)}\n`);
+}
+
+/** Reads the answer to one action, if the running source wrote one. */
+export function readControlReply(home: string, action: "logout"): ControlReply | undefined {
+  try {
+    const raw: unknown = JSON.parse(readFileSync(controlReplyPath(home), "utf8"));
+    if (
+      !isRecord(raw) ||
+      raw.action !== action ||
+      typeof raw.ok !== "boolean" ||
+      typeof raw.message !== "string"
+    ) {
+      return undefined;
+    }
+    return { action, ok: raw.ok, message: raw.message };
+  } catch {
+    return undefined;
+  }
+}
+
+/** What a waiting action may inject: its deadline, timer and clock. */
+export interface ControlWaitOptions {
+  readonly timeoutMs?: number | undefined;
+  readonly pollMs?: number | undefined;
+  readonly clock?: (() => number) | undefined;
+  readonly wait?: ((ms: number) => Promise<void>) | undefined;
+}
+
+/**
+ * Waits for the running source to answer an action, for a limited time. An
+ * action that gets no answer says the request is still pending and leaves it
+ * for a later source pass.
+ */
+export async function waitForControlReply(
+  home: string,
+  action: "logout",
+  options: ControlWaitOptions = {},
+): Promise<ControlReply | undefined> {
+  const clock = options.clock ?? (() => Date.now());
+  const timeoutMs = options.timeoutMs ?? CONTROL_TIMEOUT_MS;
+  const pollMs = options.pollMs ?? CONTROL_POLL_MS;
+  const wait =
+    options.wait ??
+    ((ms: number) => waitForChange(home, basename(controlReplyPath(home)), ms));
+  const deadline = clock() + timeoutMs;
+  for (;;) {
+    const reply = readControlReply(home, action);
+    if (reply !== undefined) return reply;
+    if (clock() >= deadline) return undefined;
+    await wait(Math.max(1, Math.min(pollMs, deadline - clock())));
+  }
 }
 
 /** What the running source records, for an action or `pair` in another process. */
@@ -146,6 +238,42 @@ export function tailnetUrlFor(home: string): string | undefined {
   const marker = readMarker(home);
   if (marker === undefined || marker.state !== "running" || marker.url === undefined) return undefined;
   return processIsAlive(marker.pid) ? marker.url : undefined;
+}
+
+/**
+ * Logs a node that no source of this process holds out of the control server
+ * through its state directory, so `logout` does not leave the device listed.
+ */
+export async function logoutStoredNode(options: {
+  readonly home: string;
+  readonly binding?: TailscaleBinding | undefined;
+  readonly hostname: string;
+  readonly controlUrl?: string | undefined;
+}): Promise<void> {
+  const directory = stateDirectory(options.home);
+  if (!existsSync(directory)) return;
+  let node: TailscaleNodeHandle | undefined;
+  try {
+    node = await (options.binding ?? createNativeBinding()).openNode({
+      stateDir: directory,
+      hostname: options.hostname,
+      logPath: logPath(options.home),
+      ...(options.controlUrl === undefined ? {} : { controlUrl: options.controlUrl }),
+    });
+    await node.logout();
+  } catch (error) {
+    throw new Error(
+      `Tailscale could not log this device out of the control server, so its state was kept: ${messageOf(error)}`,
+    );
+  } finally {
+    if (node !== undefined) {
+      try {
+        await node.close();
+      } catch {
+        // The logout failure, if any, is the one to report.
+      }
+    }
+  }
 }
 
 /** The settings a config edit leaves in force, with defaults filled. */
@@ -213,6 +341,8 @@ export class TailscaleRuntime {
   private serveAttemptedFor: string | undefined;
   private failedKey: string | undefined;
   private serial: Promise<unknown> = Promise.resolve();
+  private syncSoonRun: Promise<void> | undefined;
+  private syncSoonSettings: Promise<TailscaleSettings> | undefined;
 
   constructor(options: RuntimeOptions, settings: TailscaleSettings) {
     this.options = options;
@@ -239,27 +369,54 @@ export class TailscaleRuntime {
   /** Starts the node when the setting says on, and publishes the first state. */
   async start(): Promise<void> {
     await this.queue(async () => {
-      this.writeMarker();
+      // What an earlier source learned about this node is still true: the state
+      // directory on disk is the same node, so keep its name and address and
+      // only say it is not running now.
+      try {
+        const stored = await this.options.store.get(NODE_TYPE, NODE_ID);
+        if (stored !== undefined) {
+          this.status = stoppedData(nodeDataOf(stored.data), {
+            enabled: this.settings.enabled,
+            hostname: this.settings.hostname,
+            checkedAt: this.clock(),
+          });
+        }
+      } catch {
+        // The first state is the constructor's when the store cannot be read.
+      }
       await this.publish(this.status);
       if (this.settings.enabled) await this.startNode();
     });
   }
 
   /** Follows a config edit and any action another process left. */
-  async sync(settings: TailscaleSettings): Promise<void> {
+  async sync(
+    settings: TailscaleSettings,
+    options: { readonly retry?: boolean | undefined } = {},
+  ): Promise<void> {
     await this.queue(async () => {
       if (this.closing) return;
-      await this.takeControl();
+      // Turning the node on again cancels a logout that is still being tried,
+      // also when the setting was edited rather than changed by the action.
+      if (settings.enabled) clearControl(this.options.home);
       const previous = this.settings;
       this.settings = settings;
+      // An action a person ran asks again even after a start failed, while a
+      // tick that saw the same failure does not retry it on every pass.
+      if (options.retry === true) this.failedKey = undefined;
       if (!settings.enabled) {
         this.failedKey = undefined;
+        // Try the open node first, then turn the device off even when the
+        // logout failed; the request and its state stay for a later pass.
+        await this.takeControl();
+        const note = existsSync(controlRequestPath(this.options.home)) ? this.status.note : undefined;
         if (this.node !== undefined) await this.stopNode();
         await this.publish(
           stoppedData(this.status, {
             enabled: false,
             hostname: settings.hostname,
             checkedAt: this.clock(),
+            ...(note === undefined ? {} : { note }),
           }),
         );
         return;
@@ -274,6 +431,34 @@ export class TailscaleRuntime {
         await this.refresh(this.node);
       }
     });
+  }
+
+  /**
+   * Follows a config edit without making the caller wait on the node, and
+   * keeps at most one more sync pending: a tick that arrives while a sync is
+   * slow replaces the settings the next pass reads instead of adding a sync
+   * to the queue.
+   */
+  syncSoon(settings: Promise<TailscaleSettings>): Promise<void> {
+    this.syncSoonSettings = settings;
+    if (this.syncSoonRun !== undefined) return this.syncSoonRun;
+    const run = (async () => {
+      try {
+        while (this.syncSoonSettings !== undefined) {
+          const next = this.syncSoonSettings;
+          this.syncSoonSettings = undefined;
+          try {
+            await this.sync(await next);
+          } catch (error) {
+            await this.say(`tailscale: could not follow the settings: ${messageOf(error)}`);
+          }
+        }
+      } finally {
+        this.syncSoonRun = undefined;
+      }
+    })();
+    this.syncSoonRun = run;
+    return run;
   }
 
   /** Closes the serve config, the proxy and the node. */
@@ -322,17 +507,34 @@ export class TailscaleRuntime {
 
   /** Logs out, closes the node and deletes its state, so the next start is new. */
   async logout(): Promise<string> {
-    return this.queue(() => this.logoutNow());
+    return this.queue(async () => {
+      try {
+        const message = await this.logoutNow();
+        clearControl(this.options.home);
+        return message;
+      } catch (error) {
+        // A logout that failed in the serve process is retried on a later pass
+        // just like one another process asked for.
+        writeControlRequest(this.options.home, "logout");
+        throw error;
+      }
+    });
   }
 
   private async logoutNow(): Promise<string> {
-    const node = this.node;
-    if (node !== undefined) {
-      try {
-        await node.logout();
-      } catch (error) {
-        await this.say(`tailscale: could not log the node out: ${messageOf(error)}`);
-      }
+    try {
+      await this.logoutAttempt();
+    } catch (error) {
+      const reason = messageOf(error);
+      await this.say(`tailscale: could not log the node out: ${reason}`);
+      await this.publish({
+        ...this.status,
+        enabled: this.settings.enabled,
+        hostname: this.settings.hostname,
+        note: reason,
+        checkedAt: this.clock(),
+      });
+      throw error;
     }
     await this.stopNode();
     try {
@@ -349,6 +551,29 @@ export class TailscaleRuntime {
     };
     await this.publish(this.status);
     return "Tailscale forgot this node.";
+  }
+
+  /** One logout attempt: the open node, or the node kept in the state directory. */
+  private async logoutAttempt(): Promise<void> {
+    const node = this.node;
+    if (node !== undefined) {
+      try {
+        await node.logout();
+      } catch (error) {
+        throw new Error(
+          `Tailscale could not log this device out of the control server, so its state was kept: ${messageOf(error)}`,
+        );
+      }
+      return;
+    }
+    // The device can be off in a live source; open it from its state, so the
+    // logout reaches the control server instead of only deleting the state.
+    await logoutStoredNode({
+      home: this.options.home,
+      binding: this.options.binding ?? this.binding,
+      hostname: this.settings.hostname,
+      ...(this.settings.controlUrl === undefined ? {} : { controlUrl: this.settings.controlUrl }),
+    });
   }
 
   private queue<T>(work: () => Promise<T>): Promise<T> {
@@ -557,25 +782,59 @@ export class TailscaleRuntime {
     await this.options.store.put(NODE_TYPE, NODE_ID, data, CAUSE);
   }
 
+  /** Performs a request another process left; a failure keeps it for a later pass. */
   private async takeControl(): Promise<void> {
+    let raw: unknown;
     try {
-      const raw: unknown = JSON.parse(readFileSync(controlRequestPath(this.options.home), "utf8"));
-      rmSync(controlRequestPath(this.options.home), { force: true });
-      if (isRecord(raw) && raw.action === "logout") await this.logoutNow();
+      raw = JSON.parse(readFileSync(controlRequestPath(this.options.home), "utf8"));
     } catch {
       // No request, or one another action already consumed.
+      return;
+    }
+    if (!isRecord(raw) || raw.action !== "logout") {
+      rmSync(controlRequestPath(this.options.home), { force: true });
+      return;
+    }
+    try {
+      const message = await this.logoutNow();
+      try {
+        writeControlReply(this.options.home, { action: "logout", ok: true, message });
+      } catch (error) {
+        await this.say(`tailscale: could not answer the logout request: ${messageOf(error)}`);
+      }
+      rmSync(controlRequestPath(this.options.home), { force: true });
+    } catch (error) {
+      const message = messageOf(error);
+      try {
+        writeControlReply(this.options.home, { action: "logout", ok: false, message });
+      } catch (writeError) {
+        await this.say(`tailscale: could not answer the logout request: ${messageOf(writeError)}`);
+      }
+      // The request and the device's state stay, so the next pass tries again.
     }
   }
 
   private writeMarker(): void {
+    const path = runtimeMarkerPath(this.options.home);
     try {
-      mkdirSync(stateDirectory(this.options.home), { recursive: true });
       const marker: RuntimeMarker = {
         pid: process.pid,
         state: this.status.state,
         ...(this.status.url === undefined ? {} : { url: this.status.url }),
       };
-      writeFileSync(runtimeMarkerPath(this.options.home), `${JSON.stringify(marker)}\n`);
+      const text = `${JSON.stringify(marker)}\n`;
+      // Each tick publishes; an unchanged marker is left alone so a reader in
+      // another process never sees needless churn.
+      try {
+        if (readFileSync(path, "utf8") === text) return;
+      } catch {
+        // No marker yet, or one that is not readable: write it.
+      }
+      writeFileAtomicSync(path, text, {
+        ...(this.options.beforeMarkerRename === undefined
+          ? {}
+          : { beforeRename: this.options.beforeMarkerRename }),
+      });
     } catch (error) {
       void this.say(`tailscale: could not record the running source: ${messageOf(error)}`);
     }
