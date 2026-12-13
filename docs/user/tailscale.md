@@ -84,9 +84,9 @@ pending item and the `login` action shows it again.
 
 The device runs on the `libtailscale` shared library, and installing operad from
 npm installs the library for your platform too. It is supported on macOS 13 or
-later on arm64 and x64, and on Linux x64 and arm64. You need no Go toolchain.
-Windows is not supported yet: the plugin says it is not available there and
-stays off.
+later on arm64 and x64, and on Linux x64 and arm64 with glibc 2.17 or later. You
+need no Go toolchain. Windows is not supported yet: the plugin says it is not
+available there and stays off.
 
 The library comes from a small platform package, such as
 `@operad-io/tailscale-darwin-arm64` or `@operad-io/tailscale-linux-x64`, which
@@ -101,8 +101,10 @@ To build a library from source for development, run:
 bash scripts/build-libtailscale.sh
 ```
 
-The script clones a pinned commit and builds this machine's platform package,
-`packages/tailscale-<os>-<arch>/`, recording the commit and Go version there. It
+The script clones a pinned commit, builds this machine's platform package,
+`packages/tailscale-<os>-<arch>/`, recording the commit, Go version and (on
+Linux) the glibc floor there. A Linux library that needs a newer glibc than
+`OPERAD_GLIBC_MAX` (default 2.17) is refused. The script
 accepts another supported target, such as `linux-x64`, when `CC` names a C
 compiler for it. The libraries themselves are not committed.
 
