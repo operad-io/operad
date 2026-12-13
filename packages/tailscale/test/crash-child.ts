@@ -1,7 +1,8 @@
 /** Starts the plugin's runtime and leaves a real Worker listening until it is killed. */
 
 import { writeFileSync } from "node:fs";
-import { memoryStore } from "@operad-io/engine/testing";
+import { join } from "node:path";
+import { MemoryPluginStore } from "@operad-io/engine";
 import type {
   TailscaleAcceptLoop,
   TailscaleBinding,
@@ -55,10 +56,11 @@ const binding: TailscaleBinding = {
   closeFd: () => undefined,
 };
 
+const home = process.argv[4] ?? ".";
 const runtime = new TailscaleRuntime(
   {
-    home: process.argv[4] ?? ".",
-    store: memoryStore(),
+    home,
+    store: new MemoryPluginStore({ root: join(home, "store") }),
     logger: { write: async () => undefined },
     binding,
     target: async () => ({ target: { host: "127.0.0.1", port: 8765 } }),

@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { memoryStore, waitUntil } from "@operad-io/engine/testing";
+import { cleanup, memoryStore, waitUntil } from "@operad-io/engine/testing";
 import type { StandingContext } from "@operad-io/engine";
 import { createTailscalePlugin } from "../src/index.ts";
 import { TailscaleRuntime, type RuntimeOptions } from "../src/runtime.ts";
@@ -12,7 +12,8 @@ import { NODE_ID, NODE_TYPE, nodeDataOf, statusMarkdown } from "../src/status.ts
 import { FakeBinding, type FakeNode } from "./support.ts";
 
 const roots: string[] = [];
-afterAll(() => {
+afterAll(async () => {
+  await cleanup();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 

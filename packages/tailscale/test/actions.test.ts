@@ -3,12 +3,13 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ActionContext, ActionTypeDefinition, JsonValue } from "@operad-io/engine";
-import { memoryStore } from "@operad-io/engine/testing";
+import { cleanup, memoryStore } from "@operad-io/engine/testing";
 import { createTailscalePlugin } from "../src/index.ts";
 import { NODE_ID, NODE_TYPE, nodeDataOf } from "../src/status.ts";
 
 const roots: string[] = [];
-afterAll(() => {
+afterAll(async () => {
+  await cleanup();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
