@@ -323,6 +323,8 @@ passing after it.
 
 - [harness/agy](packages/harness/agy/MUTATIONS.md)
 
+- [harness/grok](packages/harness/grok/MUTATIONS.md)
+
 - [usage](packages/usage/MUTATIONS.md)
 
 - [tailscale](packages/tailscale/MUTATIONS.md)

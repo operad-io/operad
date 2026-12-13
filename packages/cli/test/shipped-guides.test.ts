@@ -76,6 +76,7 @@ const SETUP_GUIDES: Readonly<Record<string, Readonly<Record<string, string>>>> =
   "harness/claude/skills/setup/SKILL.md": HARNESS,
   "harness/codex/skills/setup/SKILL.md": HARNESS,
   "harness/agy/skills/setup/SKILL.md": HARNESS,
+  "harness/grok/skills/setup/SKILL.md": HARNESS,
   "harness/pi/skills/setup/SKILL.md": HARNESS,
   "harness/radian/skills/setup/SKILL.md": HARNESS,
   "telegram/skills/setup/SKILL.md": {

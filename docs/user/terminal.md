@@ -36,7 +36,7 @@ HTTP, so [`http.enabled`](http.md#the-http-section) must be true. There is no
   so it sees the `PATH` and the variables your shell sets up. `TERM` is
   `xterm-256color`.
 - **A shell.** An empty command line opens the login shell itself.
-- **An agent.** For each enabled harness among `claude`, `codex`, `pi` and `agy`
+- **An agent.** For each enabled harness among `claude`, `codex`, `pi`, `agy` and `grok`
   whose agent is on the machine, a client may offer a command line to fill in: the one
   in the harness's `command` setting, the pi operad installed when your `PATH` has
   none, else the agent's name. It is an ordinary command: it uses the agent's own

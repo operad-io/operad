@@ -13,7 +13,7 @@ import { join } from "node:path";
  * new home may leave off (`claude`, with no `claude` on `PATH`) and those a
  * home made before the current defaults may still need.
  */
-export const OPTIONAL_PLUGINS: readonly string[] = ["shell", "cron", "pi", "claude", "codex", "agy", "pool", "bot", "telegram", "memory", "dev", "terminal", "usage", "tailscale"];
+export const OPTIONAL_PLUGINS: readonly string[] = ["shell", "cron", "pi", "claude", "codex", "agy", "grok", "pool", "bot", "telegram", "memory", "dev", "terminal", "usage", "tailscale"];
 
 /** The shipped plugins a plugin needs; enabling it enables these first (ADR 0012 D2). */
 export const PLUGIN_NEEDS: Readonly<Record<string, readonly string[]>> = {
@@ -65,7 +65,7 @@ export const PI_CODING_AGENT_VERSION = "1.7.0";
 export const INIT_HARNESS_PLUGINS: readonly string[] = ["claude", "pi"];
 
 /** Harness plugins are named after their agent; their npm packages are `harness-<agent>`. */
-const HARNESS_PLUGINS: readonly string[] = ["claude", "codex", "pi", "agy"];
+const HARNESS_PLUGINS: readonly string[] = ["claude", "codex", "pi", "agy", "grok"];
 
 /** The package name of a plugin shipped with operad. */
 export function defaultPluginModule(name: string): string {

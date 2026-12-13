@@ -22,6 +22,7 @@
     { "path": "packages/harness/claude" },
     { "path": "packages/harness/codex" },
     { "path": "packages/harness/agy" },
+    { "path": "packages/harness/grok" },
     { "path": "packages/tui" },
     { "path": "packages/pool" },
     { "path": "packages/review-grading" },

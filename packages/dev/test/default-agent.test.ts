@@ -25,6 +25,7 @@ const every = {
   pi: { module: "@operad-io/harness-pi" },
   codex: { module: "@operad-io/harness-codex" },
   agy: { module: "@operad-io/harness-agy" },
+  grok: { module: "@operad-io/harness-grok" },
 };
 
 function homeWith(

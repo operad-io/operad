@@ -60,7 +60,7 @@ A folder needs no git and no remote to be added and chatted with; git is needed 
 
 The agent needs a model. When it is not signed in to one, `operad doctor` and `operad pending` say so and name the command to type next: `operad bot:login default` takes an API key, and a ChatGPT plan logs in with pi's own `pi auth login openai-codex`. For a signed-out `claude`, the item names `claude auth login` and offers `bot:done`, which asks claude again once you have signed in.
 
-A new home turns the shipped plugins on, except `claude` when `claude` is not on your `PATH`: it needs a download, so you turn it on with `operad plugin enable claude`. The optional `agy` and `usage` start off too; turn one on with `operad plugin enable agy` or `operad plugin enable usage`. A plugin you have not set up stays quiet.
+A new home turns the shipped plugins on, except `claude` when `claude` is not on your `PATH`: it needs a download, so you turn it on with `operad plugin enable claude`. The optional `agy`, `grok` and `usage` start off too; turn one on with `operad plugin enable agy`, `operad plugin enable grok` or `operad plugin enable usage`. A plugin you have not set up stays quiet.
 
 The macOS app, once you download it, updates itself: a new version downloads in the background and the app asks before it restarts.
 
@@ -127,7 +127,7 @@ The packages are published under `@operad-io`. Most people install only `@operad
 | [`telegram`](packages/telegram) | chats and pending items in Telegram |
 | [`usage`](packages/usage) | how much of each model subscription on this machine is left |
 | [`tui`](packages/tui), [`mcp`](packages/mcp) | the terminal client; the MCP server |
-| [`harness/claude`](packages/harness/claude), [`harness/codex`](packages/harness/codex), [`harness/pi`](packages/harness/pi), [`harness/agy`](packages/harness/agy) | the agents operad can run |
+| [`harness/claude`](packages/harness/claude), [`harness/codex`](packages/harness/codex), [`harness/pi`](packages/harness/pi), [`harness/agy`](packages/harness/agy), [`harness/grok`](packages/harness/grok) | the agents operad can run |
 | [`harness/process`](packages/harness/process) | helpers shared by the harnesses |
 | [`access-match`](packages/access-match), [`review-grading`](packages/review-grading) | access profiles for tool calls; review grading |
 
