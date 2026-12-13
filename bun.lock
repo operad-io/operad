@@ -221,6 +221,28 @@
       "dependencies": {
         "@operad-io/engine": "workspace:*",
       },
+      "optionalDependencies": {
+        "@operad-io/tailscale-darwin-arm64": "workspace:*",
+        "@operad-io/tailscale-darwin-x64": "workspace:*",
+        "@operad-io/tailscale-linux-arm64": "workspace:*",
+        "@operad-io/tailscale-linux-x64": "workspace:*",
+      },
+    },
+    "packages/tailscale-darwin-arm64": {
+      "name": "@operad-io/tailscale-darwin-arm64",
+      "version": "0.6.2",
+    },
+    "packages/tailscale-darwin-x64": {
+      "name": "@operad-io/tailscale-darwin-x64",
+      "version": "0.6.2",
+    },
+    "packages/tailscale-linux-arm64": {
+      "name": "@operad-io/tailscale-linux-arm64",
+      "version": "0.6.2",
+    },
+    "packages/tailscale-linux-x64": {
+      "name": "@operad-io/tailscale-linux-x64",
+      "version": "0.6.2",
     },
     "packages/telegram": {
       "name": "@operad-io/telegram",
@@ -419,6 +441,14 @@
     "@operad-io/source-cron": ["@operad-io/source-cron@workspace:packages/source-cron"],
 
     "@operad-io/tailscale": ["@operad-io/tailscale@workspace:packages/tailscale"],
+
+    "@operad-io/tailscale-darwin-arm64": ["@operad-io/tailscale-darwin-arm64@workspace:packages/tailscale-darwin-arm64"],
+
+    "@operad-io/tailscale-darwin-x64": ["@operad-io/tailscale-darwin-x64@workspace:packages/tailscale-darwin-x64"],
+
+    "@operad-io/tailscale-linux-arm64": ["@operad-io/tailscale-linux-arm64@workspace:packages/tailscale-linux-arm64"],
+
+    "@operad-io/tailscale-linux-x64": ["@operad-io/tailscale-linux-x64@workspace:packages/tailscale-linux-x64"],
 
     "@operad-io/telegram": ["@operad-io/telegram@workspace:packages/telegram"],
 

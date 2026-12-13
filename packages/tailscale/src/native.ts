@@ -14,7 +14,7 @@ import type {
   TailscaleStatus,
   TailscaleWhois,
 } from "./binding.ts";
-import { findLibraryPath, openNativeFfi, type NativeFfi } from "./ffi.ts";
+import { findLibraryPath, libraryMissingMessage, openNativeFfi, type NativeFfi } from "./ffi.ts";
 import { parseTailscaleStatus, parseTailscaleWhois } from "./status.ts";
 
 /** The LocalAPI request timeout. */
@@ -172,9 +172,7 @@ export function createNativeBinding(): TailscaleBinding {
   return {
     async openNode(options) {
       const path = findLibraryPath();
-      if (path === undefined) {
-        throw new Error("the tailscale library is not built; run `bash scripts/build-libtailscale.sh`");
-      }
+      if (path === undefined) throw new Error(libraryMissingMessage());
       return NativeNode.open(options, path);
     },
   };

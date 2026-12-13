@@ -8,3 +8,6 @@ node_modules/
 /.radian-sandbox/
 .archify/
 packages/tailscale/native/
+packages/tailscale-*/libtailscale.*
+packages/tailscale-*/libtstestcontrol.*
+packages/tailscale-*/build.json

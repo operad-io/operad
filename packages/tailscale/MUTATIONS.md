@@ -45,3 +45,9 @@ that catches it. The rows are appended, never rewritten.
 | T-0995-M7 | packages/tailscale/src/runtime.ts | a node that did not start threw instead of leaving the stopped state and the build line; replaces T-0994-M10 | `a missing library logs how to build it once and stays off until settings change` |
 | T-0995-M8 | packages/tailscale/src/status.ts | the status section said nothing when the tailnet had no HTTPS | `an enabled node publishes its status and points Tailscale at the loopback proxy` |
 | T-0995-M9 | packages/tailscale/src/runtime.ts | the recorded state was ignored, so a stopped node still offered its tailnet URL | `the running node offers its tailnet URL to pair, and the stopped one offers none` |
+
+| T-0996-M1 | packages/tailscale/src/ffi.ts | the platform package name ignored the host architecture and asked for arm64 everywhere | `the plugin asks for the platform package that matches this host` |
+| T-0996-M2 | packages/tailscale/src/ffi.ts | a platform with no package still loaded a library from `OPERAD_TAILSCALE_LIB`, so Windows looked supported | `a platform with no shipped library says it is not available there yet` |
+
+| T-0996-M7 | packages/tailscale/src/ffi.ts | the platform package was never searched, so an npm install found no library | `the library comes from the matching platform package` |
+| T-0996-M8 | packages/tailscale/src/ffi.ts | the platform package was searched before the local `native/` build, so a development build was ignored | `a local build and an explicit path win over the platform package` |
