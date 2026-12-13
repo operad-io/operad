@@ -24,7 +24,8 @@ function guidesUnder(folder: string): string[] {
 /** The command line's verbs that are not in the kernel's list, and the plugins' names. */
 const OTHER_VERBS: readonly string[] = [
   "act", "answer", "dismiss", "help", "running", "start",
-  "bot", "chat", "claude", "codex", "cron", "dev", "memory", "pi", "pool", "radian", "shell", "telegram", "terminal",
+  "agy", "bot", "chat", "claude", "codex", "cron", "dev", "memory", "pi", "pool", "radian", "shell", "telegram", "terminal",
+  "usage",
 ];
 
 const VERBS = [...KERNEL_VERBS, ...OTHER_VERBS].join("|");

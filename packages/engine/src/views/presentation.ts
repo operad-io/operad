@@ -44,6 +44,7 @@ import type {
   FactsPage,
   ListOptions,
   ObjectRef,
+  ObjectTypeDefinition,
   ObjectViews,
   PluginFact,
   PluginStore,
@@ -729,7 +730,8 @@ export class Views {
   private readonly unsubscribe: (() => void)[] = [];
   private readonly liveLogs: LiveLogWatch | undefined = undefined;
   private candidateSource: CandidateSource | undefined;
-  private preparing: Promise<void> | undefined;
+  /** The prepare of each type, keyed by the function, so types that share one run it once. */
+  private readonly prepared = new Map<NonNullable<ObjectTypeDefinition["prepare"]>, Promise<void>>();
 
   constructor(options: ViewsOptions) {
     this.registry = options.registry;
@@ -786,24 +788,34 @@ export class Views {
     }
   }
 
-  /** Runs each object type's `prepare` once; a failure is tried again next time. */
-  private prepared(): Promise<void> {
-    if (this.preparing === undefined) {
-      const running = (async () => {
-        for (const entry of this.registry.objectTypes()) {
-          await entry.definition.prepare?.({
+  /**
+   * Runs the `prepare` of the types a view is about, once each; a root list or
+   * a bare id may be any type, so it runs every type's prepare. Types that
+   * share one function run it once. A failure is tried again next time.
+   */
+  private async prepareTypes(types: readonly string[] | undefined): Promise<void> {
+    const entries = this.registry.objectTypes();
+    const wanted = types === undefined ? entries : entries.filter((entry) => types.includes(entry.type));
+    for (const entry of wanted) {
+      const prepare = entry.definition.prepare;
+      if (prepare === undefined) continue;
+      let running = this.prepared.get(prepare);
+      if (running === undefined) {
+        const started = (async () => {
+          await prepare({
             store: this.store,
             home: this.registry.home,
             settings: this.registry.settingsFor(entry.plugin),
           });
-        }
-      })();
-      this.preparing = running;
-      running.catch(() => {
-        if (this.preparing === running) this.preparing = undefined;
-      });
+        })();
+        this.prepared.set(prepare, started);
+        started.catch(() => {
+          if (this.prepared.get(prepare) === started) this.prepared.delete(prepare);
+        });
+        running = started;
+      }
+      await running;
     }
-    return this.preparing;
   }
 
   /**
@@ -914,7 +926,7 @@ export class Views {
     type: string,
     options: TreeListOptions = {},
   ): Promise<ViewListPage> {
-    await this.prepared();
+    await this.prepareTypes([type]);
     const tree = options;
     const { filter, root: _root, parent: _parent, ...listOptions } = options;
     if (tree.root === true || tree.parent !== undefined) {
@@ -937,7 +949,7 @@ export class Views {
     type: string | undefined,
     options: TreeListOptions,
   ): Promise<ViewListPage> {
-    await this.prepared();
+    await this.prepareTypes(type === undefined ? undefined : [type]);
     const root = options.root === true;
     const parent = options.parent;
     if (root && parent !== undefined) {
@@ -2276,8 +2288,9 @@ export class Views {
   }
 
   private async resolve(id: string): Promise<ResolvedObject> {
-    await this.prepared();
     const typed = parseObjectId(id);
+    // A typed id can only name its own type; a bare one may name any type.
+    await this.prepareTypes(typed === undefined ? undefined : [typed.type]);
     // A qualified id names its namespace; a different `--repo` is a mistake.
     const qualified = (typed?.id ?? id).split("/");
     if (this.scope !== undefined && qualified.length > 1 && qualified[0] !== this.scope) {

@@ -58,6 +58,44 @@ describe("object type prepare", () => {
     expect(runs()).toBe(1);
   });
 
+  test("a list of one type runs only that type's prepare, and a shared one once", async () => {
+    const store = new MemoryPluginStore({ root: "unused" });
+    const runs = { one: 0, two: 0, shared: 0 };
+    const shared = (): void => {
+      runs.shared += 1;
+    };
+    const view = {
+      row: (object: { readonly id: string }) => ({ id: object.id, title: object.id, state: "open" }),
+      sections: () => [],
+      load: async () => ({ markdown: "" }),
+    };
+    const plugin = definePlugin({
+      name: "two-types",
+      kind: "domain",
+      version: "0.0.0",
+      objects: [
+        { name: "one", prepare: () => { runs.one += 1; } },
+        { name: "two", prepare: () => { runs.two += 1; } },
+        { name: "three", prepare: shared },
+        { name: "four", prepare: shared },
+      ],
+      views: { one: view, two: view, three: view, four: view },
+    });
+    const registry = new PluginRegistry([plugin], { store });
+    const views = createViews({ registry, store, onLog: () => undefined });
+    opened.push(views);
+    await views.list("one");
+    expect(runs).toEqual({ one: 1, two: 0, shared: 0 });
+    await views.list("two");
+    expect(runs).toEqual({ one: 1, two: 1, shared: 0 });
+    await views.list("three");
+    expect(runs).toEqual({ one: 1, two: 1, shared: 1 });
+    await views.list("four");
+    expect(runs).toEqual({ one: 1, two: 1, shared: 1 });
+    await views.listTree(undefined, { root: true });
+    expect(runs).toEqual({ one: 1, two: 1, shared: 1 });
+  });
+
   test("prepare gets the home and the plugin's validated settings", async () => {
     const store = new MemoryPluginStore({ root: "unused" });
     let seen: unknown;

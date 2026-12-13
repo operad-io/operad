@@ -1,8 +1,41 @@
 #!/usr/bin/env bun
-// A stand-in for a `codex app-server` that never answers and ignores TERM:
-// only the group's KILL after the grace may end it.
+// A stand-in for a `codex app-server` that ignores TERM: only the group's KILL
+// after the grace may end it. It writes its pid, answers `initialize`, and waits
+// for the test's trigger before it answers `account/rateLimits/read`.
 const at = process.argv.indexOf("--pid-file");
 const pidFile = at >= 0 ? process.argv[at + 1] : undefined;
+const triggerAt = process.argv.indexOf("--trigger-file");
+const triggerFile = triggerAt >= 0 ? process.argv[triggerAt + 1] : undefined;
 if (pidFile !== undefined) await Bun.write(pidFile, `${process.pid}\n`);
 process.on("SIGTERM", () => {});
-await Bun.sleep(5_000);
+
+const decoder = new TextDecoder();
+let buffer = "";
+for await (const chunk of Bun.stdin.stream()) {
+  buffer += decoder.decode(chunk, { stream: true });
+  for (let end = buffer.indexOf("\n"); end >= 0; end = buffer.indexOf("\n")) {
+    const message = JSON.parse(buffer.slice(0, end));
+    buffer = buffer.slice(end + 1);
+    if (message.method === "initialize") {
+      console.log(JSON.stringify({ id: message.id, result: { userAgent: "stubborn" } }));
+    }
+    if (message.method === "account/rateLimits/read") {
+      if (triggerFile !== undefined) {
+        while (!(await Bun.file(triggerFile).exists())) await Bun.sleep(10);
+      }
+      console.log(
+        JSON.stringify({
+          id: message.id,
+          result: {
+            rateLimits: {
+              primary: { usedPercent: 25, windowDurationMins: 300, resetsAt: 1797152609 },
+              secondary: { usedPercent: 50, windowDurationMins: 10080, resetsAt: 1797655112 },
+              planType: "plus",
+              rateLimitReachedType: null,
+            },
+          },
+        }),
+      );
+    }
+  }
+}

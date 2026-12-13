@@ -93,12 +93,19 @@ describe("the distribution's defaults", () => {
   test("every plugin a plugin of a fresh home needs is on and listed before it", () => {
     const names = defaultPluginsFor([]);
     for (const [name, needed] of Object.entries(PLUGIN_NEEDS)) {
-      expect(names).toContain(name);
+      if (!names.includes(name)) continue;
       for (const other of needed) {
         expect(names).toContain(other);
         expect(names.indexOf(other)).toBeLessThan(names.indexOf(name));
       }
     }
+  });
+
+  test("usage needs chat, and a new home has chat ready for it", () => {
+    expect(PLUGIN_NEEDS.usage).toEqual(["chat"]);
+    const names = defaultPluginsFor([]);
+    expect(names).toContain("chat");
+    expect(names).not.toContain("usage");
   });
 });
 

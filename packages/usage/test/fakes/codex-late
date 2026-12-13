@@ -1,0 +1,9 @@
+#!/bin/sh
+# A stand-in for a `codex app-server` that exits before its descendant writes
+# the answer: the answer is still in the pipe when the app-server is gone.
+(
+  sleep 0.2
+  printf '%s\n' '{"id":1,"result":{"userAgent":"late"}}'
+  printf '%s\n' '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":0,"windowDurationMins":300,"resetsAt":1797152609},"secondary":{"usedPercent":33,"windowDurationMins":10080,"resetsAt":1797655112},"planType":"plus","rateLimitReachedType":null}}}'
+) &
+exit 0

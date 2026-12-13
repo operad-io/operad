@@ -844,6 +844,13 @@ export const botViews: ObjectViews = {
 
 /** Builds the bot plugin. */
 export function createBotPlugin() {
+  // Every bot object is made from the same settings file; a root list runs the
+  // shared prepare once.
+  const prepare = (ctx: {
+    readonly store: ObjectStore;
+    readonly home: string;
+    readonly settings: Readonly<Record<string, JsonValue>>;
+  }): Promise<void> => syncBots(ctx.store, ctx.home, ctx.settings);
   return definePlugin({
     name: "bot",
     kind: "domain",
@@ -862,7 +869,7 @@ export function createBotPlugin() {
           { name: "removed", states: ["removed"] },
         ],
         // Every list and get sees the bots the settings name.
-        prepare: ({ store, home, settings }) => syncBots(store, home, settings),
+        prepare,
       },
       {
         name: PROPOSAL_TYPE,
@@ -872,9 +879,10 @@ export function createBotPlugin() {
           { name: "applied", states: ["applied"] },
           { name: "rejected", states: ["rejected"] },
         ],
+        prepare,
       },
-      { name: TIDY_TYPE, index: ["bot", "state"] },
-      { name: ROUTINE_TYPE, index: ["bot"], filters: ROUTINE_FILTERS },
+      { name: TIDY_TYPE, index: ["bot", "state"], prepare },
+      { name: ROUTINE_TYPE, index: ["bot"], filters: ROUTINE_FILTERS, prepare },
     ],
     steps: [
       { name: "settings", results: ["done", "failed"], run: runSettings },

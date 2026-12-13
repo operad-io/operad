@@ -1,0 +1,14 @@
+#!/bin/sh
+# A stand-in for a `codex app-server` that answers, ignores TERM, then waits for
+# its stdin to end and records that the reading closed its pipes.
+at=""
+for word in "$@"; do
+  if [ "$at" = "wanted" ]; then at="$word"; fi
+  if [ "$word" = "--eof-file" ]; then at="wanted"; fi
+done
+trap '' TERM
+printf '%s\n' '{"id":1,"result":{"userAgent":"pipe-watch"}}'
+printf '%s\n' '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":0,"windowDurationMins":300,"resetsAt":1797152609},"secondary":{"usedPercent":33,"windowDurationMins":10080,"resetsAt":1797655112},"planType":"plus","rateLimitReachedType":null}}}'
+cat >/dev/null
+printf 'eof\n' > "$at"
+sleep 5

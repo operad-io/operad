@@ -1217,8 +1217,9 @@ export interface ObjectTypeDefinition {
   ) => MaybePromise<string | undefined>;
   /**
    * Brings this type's stored objects up to date (for example after a rename)
-   * before a client reads them. Views run it once per instance, before the
-   * first list or get; it must be safe to run again.
+   * before a client reads them. Views run it before the first list or get of
+   * the type, before a root list, and before a bare id that may name any type;
+   * types that share one function share the run. It must be safe to run again.
    */
   readonly prepare?: (ctx: {
     readonly store: ObjectStore;

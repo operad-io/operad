@@ -160,6 +160,9 @@ export async function syncSubscriptions(
       if (stored === undefined) await store.put(SUBSCRIPTION_TYPE, source.id, dataOf(source, undefined), "usage/found");
     } else if (stored !== undefined) {
       await store.remove(SUBSCRIPTION_TYPE, source.id);
+      // The next object of this id starts unread, so what this process read
+      // before must not stand in for it.
+      lastRead.delete(source.id);
     }
   }
   return present;
@@ -255,6 +258,9 @@ export function createUsagePlugin(
     name: "usage",
     kind: "domain",
     version: pkg.version,
+    // `/usage` is an action on a chat, so a home without chat cannot load this
+    // plugin; enabling usage turns chat on first.
+    requires: { plugins: { chat: "~0.6.0" } },
     settings: USAGE_SETTINGS,
     actions: [usageAction(sources, env, now)],
     objects: [

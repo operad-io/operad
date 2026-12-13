@@ -55,6 +55,13 @@ async function claimIfStored(
 
 /** Builds the memory plugin. */
 export function createMemoryPlugin() {
+  // Both wiki types are one projection: a read of either brings both up to
+  // date, and a root list runs the shared function once.
+  const prepare = (ctx: {
+    readonly store: ObjectStore;
+    readonly home: string;
+    readonly settings: Readonly<Record<string, JsonValue>>;
+  }): Promise<void> => prepareWiki(ctx.store, ctx.home, ctx.settings);
   return definePlugin({
     name: "memory",
     kind: "domain",
@@ -67,13 +74,13 @@ export function createMemoryPlugin() {
         name: WIKI_FOLDER_TYPE,
         filters: WIKI_FILTERS,
         resolve: (ctx, type, id) => claimIfStored(ctx.store, type, resolveWikiFolderId(id)),
-        // This scan writes the notes too, so only one type declares it.
-        prepare: ({ store, home, settings }) => prepareWiki(store, home, settings),
+        prepare,
       },
       {
         name: WIKI_NOTE_TYPE,
         filters: WIKI_FILTERS,
         resolve: (ctx, type, id) => claimIfStored(ctx.store, type, resolveWikiNoteId(id)),
+        prepare,
       },
     ],
     actions: caseProposalActions,
