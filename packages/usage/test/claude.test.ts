@@ -5,15 +5,18 @@
  */
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { findProgram } from "@operad-io/engine/platform";
 import { memoryStore } from "@operad-io/engine/testing";
 import {
   ClaudeAskError,
   SOURCES,
   SUBSCRIPTION_TYPE,
+  askClaudeUsage,
+  claudeSdkEntry,
   createClaudeAsk,
   createClaudeSource,
   createUsagePlugin,
@@ -229,8 +232,7 @@ describe("the session is started once and closed", () => {
     expect(starts).toBe(0);
   });
 
-  test("a tick starts one session at most, and none before its interval", async () => {
-    const store = memoryStore();
+  test("a tick starts one session at most, and none before its interval", async () => {    const store = memoryStore();
     const counts = { starts: 0, asks: 0, closes: 0 };
     const source = createClaudeSource(
       createClaudeAsk(async () => {
@@ -257,6 +259,53 @@ describe("the session is started once and closed", () => {
     expect(counts.closes).toBe(2);
     const stored = await store.get(SUBSCRIPTION_TYPE, "claude");
     expect(stored?.data).toMatchObject({ title: "Claude", plan: "max" });
+  });
+
+  test("the home's claude install is the SDK loaded, with no prompt and skipBehaviors", async () => {
+    const home = join(scratch, "home");
+    const project = join(home, "plugins");
+    const packageDirectory = join(project, "node_modules", "@anthropic-ai", "claude-agent-sdk");
+    mkdirSync(packageDirectory, { recursive: true });
+    writeFileSync(join(project, "package.json"), JSON.stringify({ name: "operad-plugins", private: true }));
+    writeFileSync(
+      join(packageDirectory, "package.json"),
+      JSON.stringify({
+        name: "@anthropic-ai/claude-agent-sdk",
+        version: "0.3.319",
+        type: "module",
+        exports: { ".": "./index.js" },
+      }),
+    );
+    writeFileSync(
+      join(packageDirectory, "index.js"),
+      [
+        "export const calls = [];",
+        "export function query(params) {",
+        "  calls.push({ prompt: typeof params.prompt, options: params.options });",
+        "  return {",
+        "    usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: async (opts) => {",
+        "      calls.push({ skipBehaviors: opts.skipBehaviors });",
+        '      return { subscription_type: "max", rate_limits_available: true, rate_limits: { five_hour: { utilization: 5 } } };',
+        "    },",
+        "    close: () => calls.push({ closed: true }),",
+        "  };",
+        "}",
+      ].join("\n"),
+    );
+    const entry = join(packageDirectory, "index.js");
+    expect(claudeSdkEntry(home)).toBe(entry);
+    const answer = await askClaudeUsage(fakeClaude, 5_000, home);
+    expect(parseClaudeUsage(answer)).toEqual({
+      plan: "max",
+      windows: [{ label: "5h", usedPercent: 5 }],
+    });
+    const loaded = (await import(pathToFileURL(entry).href)) as {
+      calls: { prompt?: string; options?: Record<string, unknown>; skipBehaviors?: boolean; closed?: boolean }[];
+    };
+    expect(loaded.calls[0]?.prompt).toBe("object");
+    expect(loaded.calls[0]?.options?.["persistSession"]).toBe(false);
+    expect(loaded.calls[0]?.options?.["tools"]).toEqual([]);
+    expect(loaded.calls.slice(1)).toEqual([{ skipBehaviors: true }, { closed: true }]);
   });
 });
 
