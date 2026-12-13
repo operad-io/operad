@@ -30,20 +30,30 @@ Usage is read only where the subscription's own tool publishes it:
 - Antigravity, by running `agy usage`;
 - a ChatGPT plan, by starting `codex app-server` and asking it
   `account/rateLimits/read`;
-- OpenCode Go, by `GET https://opencode.ai/zen/go/v1/usage`.
+- OpenCode Go, by `GET https://opencode.ai/zen/go/v1/usage`;
+- Claude, by one Claude Agent SDK session that asks its experimental usage
+  control request (`get_usage`, with `skip_behaviors` set) and is closed before
+  the reading ends. The session starts with no prompt and no tools, so no model
+  is called and no transcript is written.
 
-No model is called. The login of `agy` and `codex` stays their own. The OpenCode
+No model is called and no prompt is sent. The login of `agy` and `codex` stays
+their own, and a Claude reading uses Claude Code's own login: operad reads no
+Claude credential, Keychain entry or `~/.claude/.credentials.json`. The OpenCode
 Go request carries the key pi keeps for its `opencode-go` provider in
 `~/.pi/agent/auth.json`. That file is read for each request and the key is sent
 to opencode.ai and nowhere else. It is never stored, logged or put in an error
 message or a row. A refused or unreachable request says only which kind of
-failure it was. Claude and Z.AI are not read by this plugin.
+failure it was. The Claude usage API is marked experimental by its SDK, so its
+answer is read in one function behind a small interface, its shape is checked,
+and a changed answer is an `unknown` row with the reason, never a failed
+reading. Z.AI is not read by this plugin.
 
 ### D3: When it reads
 
 While `operad serve` runs, a tick brings the subscriptions up to date every
 `refreshMinutes`, 15 by default; `0` turns the tick off. A tick starts a reading
-and does not wait for the provider. A list is at most one interval old even when
+and does not wait for the provider. A reading starts at most one claude session,
+so a tick can start at most one. A list is at most one interval old even when
 no `serve` runs: the first view of the subscriptions in a command reads what is
 older, and a list of another type reads nothing. A reading less than a minute
 old is reused. A reading that says the same as the stored one
@@ -68,4 +78,6 @@ output as pipes, because it speaks JSON lines and a terminal would add escape
 sequences on Windows. On macOS and Linux the child leads a process group of its
 own, and its stop signals the platform's group stop with TERM, then KILL; on
 Windows it stops the process by its own pid. The plugin starts no process of its
-own and signals only what it started.
+own and signals only what it started. A Claude reading's session is started and
+stopped by the Agent SDK through the one call this plugin makes; the reading
+closes that session before it ends, so it leaves no claude behind.
