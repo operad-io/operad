@@ -43,6 +43,7 @@ function runningRuntime(
   store: ReturnType<typeof memoryStore>,
   binding: FakeBinding,
   logs: string[] = [],
+  clock: () => number = () => 1_000,
 ): TailscaleRuntime {
   return new TailscaleRuntime(
     {
@@ -50,7 +51,7 @@ function runningRuntime(
       store,
       logger: { write: async (text) => (logs.push(text), text) },
       binding,
-      clock: () => 1_000,
+      clock,
       target: async () => ({ target: { host: "127.0.0.1", port: 8765 } }),
       readAuthKey: async () => undefined,
       onLog: (line) => logs.push(line),
@@ -204,7 +205,8 @@ test("a logout failure reaches the CLI and is tried again on a later pass", asyn
   const store = memoryStore();
   const binding = new FakeBinding();
   const logs: string[] = [];
-  const runtime = runningRuntime(home, store, binding, logs);
+  const now = { value: 1_000 };
+  const runtime = runningRuntime(home, store, binding, logs, () => now.value);
   binding.node.logoutFailures = 1;
   await runtime.start();
   mkdirSync(join(home, "tailscale"), { recursive: true });
@@ -225,6 +227,10 @@ test("a logout failure reaches the CLI and is tried again on a later pass", asyn
   expect(kept.note).toContain("the control server is unreachable");
   expect(logs.join("\n")).toContain("the control server is unreachable");
 
+  // The failed pass waits a second before it opens the stored node again.
+  await runtime.sync(runtimeSettings({ enabled: false }));
+  expect(binding.node.logoutCount).toBe(1);
+  now.value += 1_000;
   await runtime.sync(runtimeSettings({ enabled: false }));
   expect(binding.node.logoutCount).toBe(2);
   expect(existsSync(controlRequestPath(home))).toBe(false);
@@ -253,6 +259,35 @@ test("a logout that gets no answer says the request is still pending", async () 
   }).run(context(store, home, data, { enabled: false }, changes), {});
   expect(answer).toBe("Tailscale logout is still pending; the running serve will try it again.");
   expect(existsSync(controlRequestPath(home))).toBe(true);
+});
+
+test("logout with no running source forgets the node and its request", async () => {
+  const home = scratch();
+  const state = join(home, "tailscale");
+  mkdirSync(state, { recursive: true });
+  writeFileSync(join(state, "tailscaled.state"), "node");
+  const store = memoryStore();
+  await store.put(
+    NODE_TYPE,
+    NODE_ID,
+    { state: "stopped", enabled: false, hostname: "operad-test" },
+    "test",
+  );
+  // An earlier attempt left a request that no source is there to perform.
+  writeControlRequest(home, "logout");
+  const changes: Changes = { file: { enabled: false }, calls: [] };
+  const data = (await store.get(NODE_TYPE, NODE_ID))?.data ?? {};
+  const binding = new FakeBinding();
+  const answer = await actionOf("logout", binding).run(
+    context(store, home, data, { enabled: false }, changes),
+    {},
+  );
+  expect(answer).toBe("Tailscale forgot this node.");
+  expect(binding.node.logoutCount).toBe(1);
+  expect(existsSync(state)).toBe(false);
+  // The node the request named is gone, so no later source may run it.
+  expect(existsSync(controlRequestPath(home))).toBe(false);
+  expect(existsSync(controlReplyPath(home))).toBe(false);
 });
 
 test("login shows the link again and logout forgets the node's state", async () => {
