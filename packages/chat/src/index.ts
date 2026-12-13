@@ -62,6 +62,7 @@ import {
 import { keepInterrupted, recordNoReply, runReply, withLevelFileDeny, WORKTREE_ALLOW_ALWAYS, WORKTREE_ALLOW_ONCE, WORKTREE_CHOICES, WORKTREE_DENY, WORKTREE_REPLY_EVENT, WORKTREE_YES, worktreeChoiceInfo } from "./reply.ts";
 import { syncQueuedLocked, withQueueLock } from "./queue.ts";
 import { chatCommands, findCommand, helpText, parseCommand, runCommand } from "./command.ts";
+import { runAttachCommand } from "./attach.ts";
 import { AWAY_MINUTES_DEFAULT, recapIdOf, recapOf } from "./recap.ts";
 import { readChatSkills } from "./skills.ts";
 import { chatViews } from "./views.ts";
@@ -1186,6 +1187,16 @@ export function createChatPlugin() {
       },
     ],
     flows: [replyFlow],
+    commands: [
+      {
+        name: "attach",
+        args: "<chat> --file <path> [--caption <text>]",
+        // The agent's own: a file rides on the reply it is writing, in its own
+        // chat (ADR 0027 D10).
+        agentMayRun: (_argv, caller) => caller !== undefined,
+        run: runAttachCommand,
+      },
+    ],
     // A message from a client or a channel is answered without anyone starting
     // the answer; a user rule for the same source and type replaces these.
     rules: [
@@ -1219,6 +1230,7 @@ export * from "./deliver.ts";
 export * from "./pending.ts";
 export * from "./recap.ts";
 export * from "./command.ts";
+export * from "./attach.ts";
 export * from "./queue.ts";
 export * from "./reply.ts";
 export * from "./skills.ts";

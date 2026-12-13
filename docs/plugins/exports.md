@@ -110,6 +110,7 @@ Types (`StepContext`, `ActionTypeDefinition`, `ObjectRow`, ...) are exported too
 | `attachmentUrl` | The `/v1/attachments/...` path of a stored file, or `undefined` outside the attachment directories | [Actions](actions.md#the-args-schema) |
 | `findAttachment` | The stored file a `/v1/attachments/<rel>` request names | [Actions](actions.md#the-args-schema) |
 | `safeFileName` | A file name that is safe as one path segment | [Actions](actions.md#the-args-schema) |
+| `Uploads` | `new Uploads({ home, clock? })`: the upload store an action's file argument takes; `save(stream, name, type)` returns the reference to pass | [Actions](actions.md#the-args-schema) |
 | `storedType` | The type the upload of a stored file gave | [Actions](actions.md#the-args-schema) |
 
 ## Storage, settings and secrets

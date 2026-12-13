@@ -228,6 +228,7 @@ export default createTelegramPlugin();
 export * from "./api.ts";
 export * from "./commands.ts";
 export * from "./connect.ts";
+export * from "./files.ts";
 export * from "./format.ts";
 export * from "./pending.ts";
 export * from "./progress.ts";

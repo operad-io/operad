@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { definePlugin, type PluginStepResult } from "@operad-io/engine";
-import { allMessages } from "../src/index.ts";
+import { allMessages, attachInstruction } from "../src/index.ts";
 import { cleanupRoots, reply, rig } from "./support.ts";
 
 afterAll(cleanupRoots);
@@ -40,7 +40,7 @@ describe("a repository chat's starting text", () => {
     const chat = await r.chat({ refresh: "settings/refresh" });
     await r.say(chat, "first");
     await r.round(chat);
-    expect(r.calls[0]?.params.prompt).toBe(`${FULL}\n\nfirst`);
+    expect(r.calls[0]?.params.prompt).toBe(`${FULL}\n\n${attachInstruction(chat)}\n\nfirst`);
 
     await r.say(chat, "second");
     await r.round(chat);
@@ -63,7 +63,7 @@ describe("a repository chat's starting text", () => {
     const chat = await r.chat({ refresh: "settings/refresh" });
     await r.say(chat, "first");
     await r.round(chat);
-    expect(r.calls[0]?.params.prompt).toBe(`${FULL}\n\nfirst`);
+    expect(r.calls[0]?.params.prompt).toBe(`${FULL}\n\n${attachInstruction(chat)}\n\nfirst`);
 
     const worktree = join(r.root, "worktree");
     cwd = worktree;

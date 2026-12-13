@@ -22,6 +22,22 @@ export interface TelegramChat {
   readonly type: string;
 }
 
+/** One file Telegram names, while the message still points at it. */
+export interface TelegramDocument {
+  readonly file_id: string;
+  readonly file_size?: number | undefined;
+  readonly file_name?: string | undefined;
+  readonly mime_type?: string | undefined;
+}
+
+/** One size of a photo; a message carries several, largest last. */
+export interface TelegramPhotoSize {
+  readonly file_id: string;
+  readonly file_size?: number | undefined;
+  readonly width: number;
+  readonly height: number;
+}
+
 /** One Telegram message, as far as the source reads it. */
 export interface TelegramMessage {
   readonly message_id: number;
@@ -30,8 +46,33 @@ export interface TelegramMessage {
   readonly from?: TelegramUser | undefined;
   readonly text?: string | undefined;
   readonly caption?: string | undefined;
+  /** Updates of one album share it; one chat message takes all of them. */
+  readonly media_group_id?: string | undefined;
+  readonly photo?: readonly TelegramPhotoSize[] | undefined;
+  readonly document?: TelegramDocument | undefined;
+  readonly video?: TelegramDocument | undefined;
+  readonly audio?: TelegramDocument | undefined;
+  readonly voice?: TelegramDocument | undefined;
   /** The message this one replies to, when it is a reply. */
   readonly reply_to_message?: { readonly message_id: number } | undefined;
+}
+
+/** Where Telegram keeps a file, and how large it says that file is. */
+export interface GetFileRequest {
+  readonly fileId: string;
+  readonly signal?: AbortSignal | undefined;
+}
+
+/** What `getFile` answers: the path the file URL needs and its size when known. */
+export interface TelegramFile {
+  readonly filePath: string;
+  readonly fileSize?: number | undefined;
+}
+
+/** One file's bytes, fetched from the file URL. */
+export interface DownloadFileRequest {
+  readonly filePath: string;
+  readonly signal?: AbortSignal | undefined;
 }
 
 /** A tap on an inline-keyboard button. */
@@ -160,6 +201,10 @@ export interface BotApi {
   /** The bot the token belongs to; a refused token is a `BotApiError` that is not retryable. */
   getMe(request?: { readonly signal?: AbortSignal | undefined }): Promise<{ readonly username: string }>;
   getUpdates(request: GetUpdatesRequest): Promise<readonly TelegramUpdate[]>;
+  /** Finds where Telegram keeps a file; the path goes to `downloadFile`, never to a fact or a line. */
+  getFile(request: GetFileRequest): Promise<TelegramFile>;
+  /** Fetches one file's bytes from the file URL, which holds the token. */
+  downloadFile(request: DownloadFileRequest): Promise<Uint8Array>;
   /** Sends one text message; returns its Telegram `message_id`. */
   sendMessage(request: SendMessageRequest): Promise<number>;
   /** Sets one emoji reaction on a message. */
@@ -238,6 +283,39 @@ function userOf(value: Record<string, unknown>, id: number): TelegramUser {
   };
 }
 
+function fileOf(value: unknown): TelegramDocument | undefined {
+  if (!isRecord(value) || typeof value.file_id !== "string" || value.file_id.length === 0) return undefined;
+  return {
+    file_id: value.file_id,
+    ...(typeof value.file_size === "number" ? { file_size: value.file_size } : {}),
+    ...(typeof value.file_name === "string" ? { file_name: value.file_name } : {}),
+    ...(typeof value.mime_type === "string" ? { mime_type: value.mime_type } : {}),
+  };
+}
+
+function photoOf(value: unknown): readonly TelegramPhotoSize[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const found: TelegramPhotoSize[] = [];
+  for (const item of value) {
+    if (
+      !isRecord(item) ||
+      typeof item.file_id !== "string" ||
+      item.file_id.length === 0 ||
+      typeof item.width !== "number" ||
+      typeof item.height !== "number"
+    ) {
+      continue;
+    }
+    found.push({
+      file_id: item.file_id,
+      width: item.width,
+      height: item.height,
+      ...(typeof item.file_size === "number" ? { file_size: item.file_size } : {}),
+    });
+  }
+  return found.length === 0 ? undefined : found;
+}
+
 function updateOf(value: unknown): TelegramUpdate | undefined {
   if (!isRecord(value) || typeof value.update_id !== "number" || !Number.isInteger(value.update_id)) {
     return undefined;
@@ -266,6 +344,12 @@ function updateOf(value: unknown): TelegramUpdate | undefined {
       ...(isRecord(from) && typeof from.id === "number" ? { from: userOf(from, from.id) } : {}),
       ...(typeof message.text === "string" ? { text: message.text } : {}),
       ...(typeof message.caption === "string" ? { caption: message.caption } : {}),
+      ...(typeof message.media_group_id === "string" ? { media_group_id: message.media_group_id } : {}),
+      ...(photoOf(message.photo) === undefined ? {} : { photo: photoOf(message.photo) }),
+      ...(fileOf(message.document) === undefined ? {} : { document: fileOf(message.document) }),
+      ...(fileOf(message.video) === undefined ? {} : { video: fileOf(message.video) }),
+      ...(fileOf(message.audio) === undefined ? {} : { audio: fileOf(message.audio) }),
+      ...(fileOf(message.voice) === undefined ? {} : { voice: fileOf(message.voice) }),
       ...(isRecord(message.reply_to_message) && typeof message.reply_to_message.message_id === "number"
         ? { reply_to_message: { message_id: message.reply_to_message.message_id } }
         : {}),
@@ -393,6 +477,59 @@ export function createBotApi(options: BotApiOptions): BotApi {
         },
         input.signal,
       );
+    },
+    async getFile(input) {
+      const query = new URLSearchParams({ file_id: input.fileId });
+      const url = `${origin}/bot${token}/getFile?${query.toString()}`;
+      let response: Response;
+      let body: unknown;
+      try {
+        response = await request(url, { method: "GET", signal: limited(input.signal) });
+        body = await response.json();
+      } catch (error) {
+        throw new BotApiError(`Telegram could not give the file: ${redactToken(messageOf(error), token)}`, {
+          retryable: true,
+        });
+      }
+      const result = isRecord(body) && body.ok === true ? body.result : undefined;
+      if (isRecord(result) && typeof result.file_path === "string" && result.file_path.length > 0) {
+        return {
+          filePath: result.file_path,
+          ...(typeof result.file_size === "number" ? { fileSize: result.file_size } : {}),
+        };
+      }
+      const description =
+        isRecord(body) && typeof body.description === "string" ? body.description : `HTTP ${response.status}`;
+      throw new BotApiError(`Telegram refused the file: ${redactToken(description, token)}`, {
+        retryable: response.status === 429 || response.status >= 500,
+      });
+    },
+    async downloadFile(input) {
+      const parts = input.filePath.split("/");
+      if (parts.some((part) => part.length === 0 || part === "." || part === ".." || part.includes("\\"))) {
+        throw new BotApiError("Telegram gave a file path that is not one file", { retryable: false });
+      }
+      const url = `${origin}/file/bot${token}/${parts.map(encodeURIComponent).join("/")}`;
+      let response: Response;
+      try {
+        response = await request(url, { method: "GET", signal: limited(input.signal) });
+      } catch (error) {
+        throw new BotApiError(`Telegram could not send the file: ${redactToken(messageOf(error), token)}`, {
+          retryable: true,
+        });
+      }
+      if (!response.ok) {
+        throw new BotApiError(`Telegram did not send the file: HTTP ${response.status}`, {
+          retryable: response.status === 429 || response.status >= 500,
+        });
+      }
+      try {
+        return new Uint8Array(await response.arrayBuffer());
+      } catch (error) {
+        throw new BotApiError(`Telegram's file ended early: ${redactToken(messageOf(error), token)}`, {
+          retryable: true,
+        });
+      }
     },
     async getUpdates(input) {
       const query = new URLSearchParams({
