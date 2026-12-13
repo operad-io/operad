@@ -138,6 +138,11 @@ search that does not ask the client cannot be refused, so a deny only reaches
 those when Antigravity asks about one (`list_directory` and `grep_search` are
 judged then, like the read tools).
 
+A harness whose agent carries only `full` writes its path rules when a reply
+starts, and a chat cannot lower its level while that reply runs: `chat:access`
+refuses a level its agent cannot carry, so the file tools never run under a
+level whose asks the settings file was not given.
+
 MCP tools do ask, as this observation showed: a third-party tool is one
 `session/request_permission` with `name` `call_mcp_tool`, `kind` `execute`, and
 `rawInput` `{ ServerName, ToolName, Arguments }`. Operad's own server is named
