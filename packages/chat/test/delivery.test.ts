@@ -111,7 +111,8 @@ describe("a delivered result", () => {
   test("the transcript's data names the routine and the run of a delivery, and the header stays", async () => {
     const r = await rig(() => reply("ok", "s-1"));
     const chat = await r.chat();
-    await deliver(r, chat, delivery("R-0001", { routineId: "bot-routine:RT-0001" }));
+    const file = { path: "/tmp/report.pdf", name: "report.pdf", type: "application/pdf", size: 3 };
+    await deliver(r, chat, delivery("R-0001", { routineId: "bot-routine:RT-0001", attachments: [file] }));
     await deliver(r, chat, delivery("R-0002", { failed: true }));
     const object = await r.store.get("chat", chat);
     if (object === undefined) throw new Error("no chat");
@@ -123,9 +124,15 @@ describe("a delivered result", () => {
     );
     const data = shown.data as unknown as { deliveries?: readonly Record<string, unknown>[] };
     expect(data.deliveries).toHaveLength(2);
-    expect(data.deliveries?.[0]).toMatchObject({ routine: "Morning news", routineId: "bot-routine:RT-0001", runId: "R-0001" });
+    expect(data.deliveries?.[0]).toMatchObject({
+      routine: "Morning news",
+      routineId: "bot-routine:RT-0001",
+      runId: "R-0001",
+      attachments: [file],
+    });
     expect(data.deliveries?.[1]).toMatchObject({ runId: "R-0002", failed: true });
     expect(data.deliveries?.[1]?.routineId).toBeUndefined();
+    expect(data.deliveries?.[1]?.attachments).toBeUndefined();
     expect(shown.markdown).toContain("**Routine · Morning news** ·");
   });
 });

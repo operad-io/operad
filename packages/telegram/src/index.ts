@@ -30,6 +30,7 @@ import { PendingSender } from "./pending.ts";
 import { ProgressSender } from "./progress.ts";
 import { ReplySender } from "./replies.ts";
 import { TelegramSource, delay } from "./source.ts";
+import { TopicBindings } from "./targets.ts";
 import { readOffset, writeOffset } from "./state.ts";
 import { TypingSender } from "./typing.ts";
 
@@ -78,27 +79,30 @@ export function createTelegramPlugin(options: TelegramPluginOptions = {}) {
     const offset = readOffset(ctx.home, botId);
     if (offset > 0) writeOffset(ctx.home, offset, ctx.clock(), botId);
     const wait = options.wait ?? delay;
+    const topics = new TopicBindings(ctx);
     const events = new TelegramEvents(ctx, { wait });
-    const pending = new PendingSender(ctx, { api, wait });
+    const pending = new PendingSender(ctx, { api, wait, topics });
     pendingSender = pending;
-    const commands = new CommandSender(ctx, { api });
+    const commands = new CommandSender(ctx, { api, topics });
     const typingSender = new TypingSender(ctx, {
       api,
+      topics,
       ...(options.clock === undefined ? {} : { clock: options.clock }),
       wait,
       ...(options.intervalMs === undefined ? {} : { intervalMs: options.intervalMs }),
     });
     const typing = typingSender.start(events);
-    const replySender = new ReplySender(ctx, { api, wait });
+    const replySender = new ReplySender(ctx, { api, wait, topics });
     const replies = replySender.start(events);
     const progressSender = new ProgressSender(ctx, {
       api,
+      topics,
       replies: replySender,
       ...(options.clock === undefined ? {} : { clock: options.clock }),
       wait,
     });
     const progress = progressSender.start(events);
-    const telegram = new TelegramSource(ctx, { api, botId, pending, commands, typing: typingSender });
+    const telegram = new TelegramSource(ctx, { api, botId, pending, commands, typing: typingSender, topics });
     const source = telegram.start();
     const menu = commands.start(events);
     const sent = pending.start(events);
@@ -237,5 +241,6 @@ export * from "./replies.ts";
 export * from "./senders.ts";
 export * from "./settings.ts";
 export * from "./source.ts";
+export * from "./targets.ts";
 export * from "./state.ts";
 export * from "./typing.ts";

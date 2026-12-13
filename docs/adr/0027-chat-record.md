@@ -80,8 +80,8 @@ attachment and carried in its record; it is never put into the model's context.
 A path is judged as the agent wrote it and as the disk reads it after links, and
 a deny entry that is or passes through a link holds after it is resolved too.
 
-A routine's run can attach the same way, and a run whose chat has no other
-starting text carries the command's line in its first prompt. The files ride on
+A routine's run can attach the same way, and a chat whose first prompt has no
+other starting text carries the command's line in it, alone. The files ride on
 the delivery message (ADR 0026 D19) and are copied into the main chat's own
 attachment directory, so a link stays readable after the run's record leaves
 the routine's history. The transcript shows a reply's attachment as it shows a

@@ -43,6 +43,16 @@ import { SETUP_GIT_INSTRUCTION } from "./setup-git.ts";
 import { SETUP_INSTRUCTION } from "./setup.ts";
 import { PLUGIN_INSTRUCTION } from "./plugin-proposals.ts";
 import { agentHostOf, checkRoutineAgent, withNote, type AgentHost } from "./routine-agent.ts";
+import {
+  CHECK_ARG_SCHEMA,
+  checkFromInput,
+  checkPromptBlock,
+  routineCheckOf,
+  runRoutineCheck,
+  type CheckOutcome,
+  type RoutineCheck,
+} from "./routine-check.ts";
+import type { Clock } from "@operad-io/engine/platform";
 
 /** The source's name for a scheduled message; a message from it is a background run. */
 export const SCHEDULE_SOURCE = "bot";
@@ -79,6 +89,8 @@ export interface ScheduledLast {
   readonly failed?: boolean | undefined;
   /** True once the notify command was run for `result`. */
   readonly notified?: boolean | undefined;
+  /** True while this firing's check runs, before its run or its result. */
+  readonly checking?: boolean | undefined;
   /** True when a person ran the entry now: `firedAt` is then the run's time, and `plannedAt` is untouched. */
   readonly manual?: boolean | undefined;
 }
@@ -106,6 +118,9 @@ export const SCHEDULE_PREAMBLE = `If there is nothing new to report, reply with 
 /** How one run of a routine ended. */
 export type RoutineRunStatus = "running" | "done" | "quiet" | "failed" | "stopped";
 
+/** What a routine's check did before its run: skipped the agent, gave output, or failed. */
+export type RoutineCheckStatus = "quiet" | "output" | "failed";
+
 /** One run in a routine's history. */
 export interface RoutineRun {
   /** The id of the run's record, which holds its process and reply. */
@@ -117,6 +132,8 @@ export interface RoutineRun {
   readonly result?: string | undefined;
   /** True when a person ran it now. */
   readonly manual?: boolean | undefined;
+  /** What the routine's check did before this run, when the routine has one. */
+  readonly check?: RoutineCheckStatus | undefined;
 }
 
 /** One routine of a bot. */
@@ -129,6 +146,8 @@ export interface ScheduledPrompt {
   readonly agent?: string | undefined;
   readonly model?: string | undefined;
   readonly effort?: string | undefined;
+  /** A command that runs before the agent at every firing (ADR 0030 D10). */
+  readonly check?: RoutineCheck | undefined;
   readonly paused: boolean;
   readonly last?: ScheduledLast | undefined;
   /** The last few finished results, oldest first. */
@@ -166,6 +185,7 @@ function lastOf(value: unknown): ScheduledLast | undefined {
     ...(text(value.result) === undefined ? {} : { result: value.result as string }),
     ...(value.failed === true ? { failed: true } : {}),
     ...(value.notified === true ? { notified: true } : {}),
+    ...(value.checking === true ? { checking: true } : {}),
     ...(value.manual === true ? { manual: true } : {}),
   };
 }
@@ -184,6 +204,7 @@ function runsOf(value: unknown): readonly RoutineRun[] {
       status,
       ...(text(item.result) === undefined ? {} : { result: item.result as string }),
       ...(item.manual === true ? { manual: true } : {}),
+      ...(item.check === "quiet" || item.check === "output" || item.check === "failed" ? { check: item.check } : {}),
     });
   }
   return found;
@@ -215,6 +236,7 @@ export function scheduledPromptOf(value: unknown): ScheduledPrompt | undefined {
     ...(text(value.agent) === undefined ? {} : { agent: value.agent as string }),
     ...(text(value.model) === undefined ? {} : { model: value.model as string }),
     ...(text(value.effort) === undefined ? {} : { effort: value.effort as string }),
+    ...(routineCheckOf(value.check) === undefined ? {} : { check: routineCheckOf(value.check) }),
     paused: value.paused === true,
     ...(last === undefined ? {} : { last }),
     ...(recent.length === 0 ? {} : { recent: recent.slice(-SCHEDULE_RECENT_COUNT) }),
@@ -327,6 +349,7 @@ function stored(entry: ScheduledPrompt): Record<string, JsonValue> {
     ...(entry.agent === undefined ? {} : { agent: entry.agent }),
     ...(entry.model === undefined ? {} : { model: entry.model }),
     ...(entry.effort === undefined ? {} : { effort: entry.effort }),
+    ...(entry.check === undefined ? {} : { check: entry.check as unknown as JsonValue }),
     paused: entry.paused,
     ...(entry.last === undefined ? {} : { last: entry.last as unknown as JsonValue }),
     ...(entry.recent === undefined || entry.recent.length === 0
@@ -435,6 +458,16 @@ function isReplying(last: ScheduledLast | undefined): boolean {
   return last?.runId !== undefined && last.result === undefined;
 }
 
+/** True while the last firing is still running its check, before its run or its result. */
+function isCheckingFiring(last: ScheduledLast | undefined): boolean {
+  return (
+    last?.checking === true &&
+    last.firedAt !== undefined &&
+    last.runId === undefined &&
+    last.result === undefined
+  );
+}
+
 /**
  * What a firing tells the agent beyond the person's own prompt: the earlier
  * results of the same entry so it does not repeat them, the quiet-ending line,
@@ -479,7 +512,7 @@ export const SCHEDULE_INSTRUCTION =
 
 /** How a routine of this bot is changed, so the chat's agent need not guess the command (ADR 0030 D11). */
 export function scheduleEditInstruction(bot: string): string {
-  return `To change a routine, such as its agent or model, propose that the same way: \`bot schedule ${bot} edit <name> --model <model> --words <schedule in words>\` (the tool's args are [\`${bot}\`, \`edit\`, <name>, ...]), with \`--agent <agent>\`, \`--schedule <cron>\`, \`--prompt <text>\` or \`--effort <effort>\` for whatever else changes. Verb \`help\` of plugin \`bot\` lists its commands.`;
+  return `To change a routine, such as its agent or model, propose that the same way: \`bot schedule ${bot} edit <name> --model <model> --words <schedule in words>\` (the tool's args are [\`${bot}\`, \`edit\`, <name>, ...]), with \`--agent <agent>\`, \`--schedule <cron>\`, \`--prompt <text>\`, \`--effort <effort>\` or \`--check '{"command":["<program>","<arg>"],"timeoutSecs":30}'\` for whatever else changes. Verb \`help\` of plugin \`bot\` lists its commands.`;
 }
 
 /** The line telling the agent how to set a follow-up for itself in this chat (ADR 0030 D16). */
@@ -595,7 +628,7 @@ async function replaceEntry(
   store: ObjectStore,
   bot: string,
   name: string,
-  change: (entry: ScheduledPrompt) => ScheduledPrompt | undefined,
+  change: (entry: ScheduledPrompt, object: StoredObject) => ScheduledPrompt | undefined,
   cause: string,
 ): Promise<ScheduledPrompt | undefined> {
   return withBotLock(store, bot, async () => {
@@ -603,7 +636,7 @@ async function replaceEntry(
     const object = await findRoutine(store, bot, name, true);
     const entry = scheduledPromptOf(object?.data);
     if (object === undefined || entry === undefined) return undefined;
-    const changed = change(entry);
+    const changed = change(entry, object);
     if (changed === undefined) return undefined;
     await store.put(ROUTINE_TYPE, object.id, { ...stored(changed), bot }, cause);
     return changed;
@@ -631,6 +664,7 @@ function mergedEdit(
   const agent = after.agent === before.agent ? current.agent : after.agent;
   const model = after.model === before.model ? current.model : after.model;
   const effort = after.effort === before.effort ? current.effort : after.effort;
+  const check = sameCheck(after.check, before.check) ? current.check : after.check;
   return {
     ...current,
     name: after.name,
@@ -639,7 +673,18 @@ function mergedEdit(
     ...(agent === undefined ? { agent: undefined } : { agent }),
     ...(model === undefined ? { model: undefined } : { model }),
     ...(effort === undefined ? { effort: undefined } : { effort }),
+    ...(check === undefined ? { check: undefined } : { check }),
   };
+}
+
+/** True when two checks name the same command and timeout. */
+function sameCheck(left: RoutineCheck | undefined, right: RoutineCheck | undefined): boolean {
+  if (left === undefined || right === undefined) return left === right;
+  return (
+    left.timeoutSecs === right.timeoutSecs &&
+    left.command.length === right.command.length &&
+    left.command.every((word, at) => word === right.command[at])
+  );
 }
 
 /** Applies a schedule proposal: the add, edit or remove the person approved. */
@@ -730,6 +775,7 @@ function entryArgs(required: boolean): ActionTypeDefinition["args"] {
         type: "string",
         description: "The effort a run uses; the bot's effort when left out. An empty value clears it.",
       },
+      check: CHECK_ARG_SCHEMA,
     },
     ...(required ? { required: ["name", "schedule", "prompt"] } : { required: ["name"] }),
     additionalProperties: false,
@@ -755,6 +801,7 @@ export interface AddInput {
   readonly agent?: string | undefined;
   readonly model?: string | undefined;
   readonly effort?: string | undefined;
+  readonly check?: RoutineCheck | undefined;
   readonly paused?: boolean | undefined;
 }
 
@@ -765,6 +812,8 @@ export interface EditInput {
   readonly agent?: string | undefined;
   readonly model?: string | undefined;
   readonly effort?: string | undefined;
+  /** A check object sets it, null clears it, and leaving it out keeps it. */
+  readonly check?: RoutineCheck | null | undefined;
 }
 
 /** Adds a routine to a bot. `host` says what the agents offer; without it nothing is checked. */
@@ -776,6 +825,7 @@ export async function addRoutine(store: ObjectStore, bot: string, input: AddInpu
     ...(text(input.agent) === undefined ? {} : { agent: (input.agent as string).trim() }),
     ...(text(input.model) === undefined ? {} : { model: input.model as string }),
     ...(text(input.effort) === undefined ? {} : { effort: input.effort as string }),
+    ...(checkFromInput(input.check) === undefined ? {} : { check: checkFromInput(input.check) }),
     paused: input.paused === true,
   };
   if (entry.prompt.length === 0) throw new BotError("a routine needs a prompt");
@@ -811,6 +861,7 @@ export async function editRoutine(store: ObjectStore, bot: string, name: string,
       const agent = input.agent === undefined ? entry.agent : text(input.agent)?.trim();
       const model = input.model === undefined ? entry.model : text(input.model);
       const effort = input.effort === undefined ? entry.effort : text(input.effort);
+      const check = input.check === undefined ? entry.check : checkFromInput(input.check);
       return {
         ...entry,
         schedule,
@@ -818,6 +869,7 @@ export async function editRoutine(store: ObjectStore, bot: string, name: string,
         ...(agent === undefined ? { agent: undefined } : { agent }),
         ...(model === undefined ? { model: undefined } : { model }),
         ...(effort === undefined ? { effort: undefined } : { effort }),
+        ...(check === undefined ? { check: undefined } : { check }),
         // A changed schedule keeps `last`: the poll sees its schedule is not the
         // entry's, starts from a new baseline and keeps the run of a firing
         // that still awaits its notification, so no missed time is caught up.
@@ -862,6 +914,11 @@ export async function runRoutineNow(store: ObjectStore, bot: string, name: strin
   if (current !== undefined && isReplying(current.last)) {
     throw new BotError(
       `routine "${name}" of bot ${bot} is still running its previous run; run it now after that run ends`,
+    );
+  }
+  if (current !== undefined && isCheckingFiring(current.last)) {
+    throw new BotError(
+      `routine "${name}" of bot ${bot} is still running its check; run it now after that check ends`,
     );
   }
   const changed = await replaceEntry(
@@ -992,6 +1049,9 @@ interface ScheduledSource {
   readonly clock: () => number;
   readonly logger: PluginBaseContext["logger"];
   readonly client: SourceContext["client"];
+  /** The working directory a bot without one falls back to. */
+  readonly cwd?: string | undefined;
+  readonly signal?: AbortSignal | undefined;
   readonly runs?: RunControl | undefined;
   /** What a follow-up needs to put its message in the chat; without them none is sent. */
   readonly facts?: SourceContext["facts"] | undefined;
@@ -1003,6 +1063,11 @@ export class BotScheduleSource {
   private readonly ctx: ScheduledSource;
   private readonly notify: (notice: ScheduleNotice) => Promise<void>;
   private readonly chatWatches: ChatWatches;
+  private readonly checkClock: Clock | undefined;
+  private readonly checkTasks = new Set<Promise<void>>();
+  private readonly checking = new Set<string>();
+  private readonly checkStop = new AbortController();
+  private readonly checkSignal: AbortSignal;
   private timer: ReturnType<typeof setInterval> | undefined;
   private stopped = false;
   private busy = false;
@@ -1010,10 +1075,19 @@ export class BotScheduleSource {
 
   constructor(
     ctx: ScheduledSource,
-    options: { readonly notify?: ((notice: ScheduleNotice) => Promise<void>) | undefined } = {},
+    options: {
+      readonly notify?: ((notice: ScheduleNotice) => Promise<void>) | undefined;
+      /** A test drives the check's timeout; the real clock otherwise. */
+      readonly checkClock?: Clock | undefined;
+    } = {},
   ) {
     this.ctx = ctx;
     this.notify = options.notify ?? ((notice) => this.deliverFor(notice));
+    this.checkClock = options.checkClock;
+    this.checkSignal =
+      ctx.signal === undefined
+        ? this.checkStop.signal
+        : AbortSignal.any([ctx.signal, this.checkStop.signal]);
     this.chatWatches = new ChatWatches(ctx.logger, ctx.store, ctx.runs);
   }
 
@@ -1021,8 +1095,18 @@ export class BotScheduleSource {
     return mainChatDelivery(this.ctx)(notice);
   }
 
-  /** Waits for the checks that are running now; a test calls this after a reply. */
+  /** One routine's key in the in-memory set of checks that run now. */
+  private checkKey(bot: string, name: string): string {
+    return `${bot}\u0000${name}`;
+  }
+
+  private isChecking(bot: string, name: string): boolean {
+    return this.checking.has(this.checkKey(bot, name));
+  }
+
+  /** Waits for the checks and replies that are running now; a test calls this after a poll or a reply. */
   async settled(): Promise<void> {
+    while (this.checkTasks.size > 0) await Promise.allSettled([...this.checkTasks]);
     await this.chatWatches.settled();
   }
 
@@ -1099,6 +1183,9 @@ export class BotScheduleSource {
 
   private async one(bot: string, entry: ScheduledPrompt, now: number, catchUp: boolean): Promise<void> {
     entry = await this.closeInactiveRun(bot, entry.name, entry);
+    // A check that runs now owns the routine even when a person pauses it: the
+    // paused branch must not move the planned time under it.
+    if (this.isChecking(bot, entry.name)) return;
     const latest = latestCronMinute(parseCron(entry.schedule), now, CATCH_UP_DAYS);
     const baseline = latest ?? minuteStart(now);
     if (entry.paused) {
@@ -1166,11 +1253,19 @@ export class BotScheduleSource {
       "source:bot/run-now",
     );
     if (cleared === undefined) return;
+    // A check that is running now owns the routine; drop the request rather than
+    // fire a second run after the check ends.
+    if (this.isChecking(bot, entry.name)) {
+      await this.chatWatches.log(
+        `routine "${entry.name}" of bot ${bot}: run now dropped, its check is still running`,
+      );
+      return;
+    }
     const current = await this.closeInactiveRun(bot, entry.name, cleared);
     // A firing started since the request was made still owns `last`: drop the request.
     if (isReplying(current.last)) {
       await this.chatWatches.log(
-        `routine "${entry.name}" of bot ${bot}: run now dropped, the previous firing is still replying`,
+        `routine "${entry.name}" of bot ${bot}: run now dropped, the previous firing is still running`,
       );
       return;
     }
@@ -1194,8 +1289,163 @@ export class BotScheduleSource {
       schedule: entry.schedule,
       ...(skipped.length > 0 ? { skippedEarlier: true } : {}),
       ...(manual ? { manual: true } : {}),
+      ...(entry.check === undefined ? {} : { checking: true }),
     };
     await this.setLast(bot, entry.name, recorded);
+    if (entry.check !== undefined) {
+      this.startCheck(bot, entry, minute, now, skipped, manual, recorded);
+      return;
+    }
+    await this.startTriggeredRun(bot, entry, minute, now, skipped, manual, recorded, entry.prompt, undefined);
+  }
+
+  /** Starts a check without holding the poll, so another routine or follow-up is served meanwhile. */
+  private startCheck(
+    bot: string,
+    entry: ScheduledPrompt,
+    minute: number,
+    now: number,
+    skipped: readonly number[],
+    manual: boolean,
+    recorded: ScheduledLast & { readonly firedAt: number },
+  ): void {
+    const key = this.checkKey(bot, entry.name);
+    this.checking.add(key);
+    const task = this.checkThenRun(bot, entry, minute, now, skipped, manual, recorded);
+    const settle = async (error?: unknown): Promise<void> => {
+      try {
+        // A check that ended without a run or result leaves `last` as only a
+        // firing. Clear it, so run now does not treat that check as still going.
+        await this.clearFinishedCheck(bot, entry.name, recorded);
+      } catch (cause) {
+        await this.chatWatches.log(`routine "${entry.name}" of bot ${bot}: check: ${messageOf(cause)}`);
+      } finally {
+        this.checking.delete(key);
+      }
+      if (error !== undefined) {
+        await this.chatWatches.log(`routine "${entry.name}" of bot ${bot}: check: ${messageOf(error)}`);
+      }
+    };
+    const finishing = task.then(
+      () => settle(),
+      (error) => settle(error),
+    );
+    this.checkTasks.add(finishing);
+    void finishing.then(() => {
+      this.checkTasks.delete(finishing);
+    });
+  }
+
+  /** Clears the firing of a check that ended without starting a run or recording a result. */
+  private async clearFinishedCheck(
+    bot: string,
+    name: string,
+    recorded: ScheduledLast,
+  ): Promise<void> {
+    await replaceEntry(
+      this.ctx.store,
+      bot,
+      name,
+      (current, object) => {
+        const last = current.last;
+        if (object.data.removed === true || last === undefined || last.plannedAt !== recorded.plannedAt) {
+          return undefined;
+        }
+        if (last.checking !== true || last.runId !== undefined || last.result !== undefined) return undefined;
+        return { ...current, last: { plannedAt: last.plannedAt, schedule: last.schedule } };
+      },
+      "source:bot/check-end",
+    );
+  }
+
+  /** Clears a check a previous process left unfinished, so run now is not blocked by it. */
+  private async clearInterruptedChecks(): Promise<void> {
+    for (const object of await this.bots()) {
+      if (object.data.removed === true) continue;
+      for (const entry of await routinesOf(this.ctx.store, object.id)) {
+        const last = entry.last;
+        if (
+          last?.checking !== true ||
+          last.firedAt === undefined ||
+          last.runId !== undefined ||
+          last.result !== undefined
+        ) {
+          continue;
+        }
+        await this.clearFinishedCheck(object.id, entry.name, last);
+      }
+    }
+  }
+
+  private async checkThenRun(
+    bot: string,
+    entry: ScheduledPrompt,
+    minute: number,
+    now: number,
+    skipped: readonly number[],
+    manual: boolean,
+    recorded: ScheduledLast & { readonly firedAt: number },
+  ): Promise<void> {
+    const check = entry.check;
+    if (check === undefined) return;
+    let outcome: CheckOutcome;
+    try {
+      outcome = await runRoutineCheck({
+        check,
+        cwd: await this.botWorkingDirectory(bot),
+        routine: entry.name,
+        plannedAt: minute,
+        clock: this.checkClock,
+        signal: this.checkSignal,
+      });
+    } catch (error) {
+      await this.couldNotStart(
+        bot,
+        entry.name,
+        recorded,
+        replySummary(`Could not start the check: ${messageOf(error)}`),
+        "failed",
+      );
+      return;
+    }
+    if (outcome.status === "stopped" || this.stopped) return;
+    if (outcome.status === "quiet") {
+      await this.recordQuietCheck(bot, entry.name, recorded, SCHEDULE_QUIET_RESULT);
+      return;
+    }
+    if (outcome.status === "failed") {
+      await this.couldNotStart(bot, entry.name, recorded, replySummary(outcome.result), "failed");
+      return;
+    }
+    await this.startTriggeredRun(
+      bot,
+      entry,
+      minute,
+      now,
+      skipped,
+      manual,
+      recorded,
+      `${entry.prompt}\n\n${checkPromptBlock(outcome.output)}`,
+      "output",
+    );
+  }
+
+  private async startTriggeredRun(
+    bot: string,
+    entry: ScheduledPrompt,
+    minute: number,
+    now: number,
+    skipped: readonly number[],
+    manual: boolean,
+    recorded: ScheduledLast & { readonly firedAt: number },
+    message: string,
+    checkStatus: RoutineCheckStatus | undefined,
+  ): Promise<void> {
+    const current = scheduledPromptOf((await findRoutine(this.ctx.store, bot, entry.name))?.data);
+    // A check that ends after its firing was superseded starts no run; the in-memory
+    // mark clears when the check's task ends. A pause during a timed check starts none.
+    if (this.stopped || current === undefined || current.last?.plannedAt !== minute) return;
+    if (current.paused && !manual) return;
     const title = `${entry.name} (${localDate(manual ? now : minute)})`.slice(0, 120);
     let runId: string | undefined;
     try {
@@ -1203,7 +1453,7 @@ export class BotScheduleSource {
         args: {
           title,
           // The person's own prompt; the bot:chat action adds what only the agent needs.
-          message: entry.prompt,
+          message,
           ...(entry.agent === undefined ? {} : { agent: entry.agent }),
           ...(entry.model === undefined ? {} : { model: entry.model }),
           ...(entry.effort === undefined ? {} : { effort: entry.effort }),
@@ -1216,14 +1466,26 @@ export class BotScheduleSource {
         ? run.opens.slice(CHAT_TYPE.length + 1)
         : undefined;
     } catch (error) {
-      await this.couldNotStart(bot, entry.name, recorded, replySummary(`Could not start: ${messageOf(error)}`));
+      await this.couldNotStart(
+        bot,
+        entry.name,
+        recorded,
+        replySummary(`Could not start: ${messageOf(error)}`),
+        checkStatus,
+      );
       return;
     }
     if (runId === undefined) {
       await this.chatWatches.log(`routine "${entry.name}" of bot ${bot} started no run`);
       return;
     }
-    const startedRun: RoutineRun = { id: runId, at: now, status: "running", ...(manual ? { manual: true } : {}) };
+    const startedRun: RoutineRun = {
+      id: runId,
+      at: now,
+      status: "running",
+      ...(manual ? { manual: true } : {}),
+      ...(checkStatus === undefined ? {} : { check: checkStatus }),
+    };
     const dropped: string[] = [];
     const changed = await replaceEntry(
       this.ctx.store,
@@ -1233,7 +1495,7 @@ export class BotScheduleSource {
         current.last?.plannedAt === minute
           ? {
               ...current,
-              last: { ...current.last, runId },
+              last: { ...current.last, checking: undefined, runId },
               runs: (dropped.push(...droppedRuns(current.runs, startedRun, now)), withRun(current.runs, startedRun, now)),
             }
           : undefined,
@@ -1251,31 +1513,101 @@ export class BotScheduleSource {
     }
   }
 
+  /** Records a check that found nothing to do: a quiet run with no agent and no delivery. */
+  private async recordQuietCheck(
+    bot: string,
+    name: string,
+    recorded: ScheduledLast & { readonly firedAt: number },
+    result: string,
+  ): Promise<void> {
+    if (this.stopped) return;
+    const now = recorded.firedAt;
+    const quiet: RoutineRun = {
+      id: `check-${now}`,
+      at: now,
+      status: "quiet",
+      result,
+      check: "quiet",
+      ...(recorded.manual === true ? { manual: true } : {}),
+    };
+    const plannedAt = recorded.manual === true ? now : recorded.plannedAt;
+    const dropped: string[] = [];
+    const changed = await replaceEntry(
+      this.ctx.store,
+      bot,
+      name,
+      (current, object) => {
+        if (object.data.removed === true || current.last?.plannedAt !== recorded.plannedAt) return undefined;
+        dropped.push(...droppedRuns(current.runs, quiet, now));
+        return {
+          ...current,
+          last: { ...recorded, checking: undefined, result, notified: true },
+          recent: [
+            ...(current.recent ?? []).filter((item) => item.plannedAt !== plannedAt),
+            { plannedAt, result },
+          ].slice(-SCHEDULE_RECENT_COUNT),
+          runs: withRun(current.runs, quiet, now),
+        };
+      },
+      "source:bot/scheduled",
+    );
+    if (changed === undefined) return;
+    await forgetRuns(this.ctx.store, dropped);
+  }
+
+  /** The bot's working directory, where its check and its runs work. */
+  private async botWorkingDirectory(bot: string): Promise<string> {
+    const object = await this.ctx.store.get(BOT_TYPE, bot);
+    const cwd = object?.data.cwd;
+    return typeof cwd === "string" && cwd.length > 0 ? cwd : (this.ctx.cwd ?? this.ctx.home);
+  }
+
   /**
    * Records a firing that started no run as a failed run of the routine, so its
    * row and page say it failed and not how an earlier run ended. The run has no
    * record; its id is only the one its history section goes by.
    */
-  private async couldNotStart(bot: string, name: string, recorded: ScheduledLast & { readonly firedAt: number }, result: string): Promise<void> {
+  private async couldNotStart(
+    bot: string,
+    name: string,
+    recorded: ScheduledLast & { readonly firedAt: number },
+    result: string,
+    check?: RoutineCheckStatus | undefined,
+  ): Promise<void> {
+    if (this.stopped) return;
     const now = recorded.firedAt;
-    const failed: RoutineRun = { id: `failed-${now}`, at: now, status: "failed", result, ...(recorded.manual === true ? { manual: true } : {}) };
+    const failed: RoutineRun = {
+      id: `failed-${now}`,
+      at: now,
+      status: "failed",
+      result,
+      ...(recorded.manual === true ? { manual: true } : {}),
+      ...(check === undefined ? {} : { check }),
+    };
     const dropped: string[] = [];
-    await replaceEntry(
+    const changed = await replaceEntry(
       this.ctx.store,
       bot,
       name,
-      (current) => {
+      (current, object) => {
+        if (object.data.removed === true || current.last?.plannedAt !== recorded.plannedAt) return undefined;
         dropped.push(...droppedRuns(current.runs, failed, now));
-        return { ...current, last: { ...recorded, result, failed: true }, runs: withRun(current.runs, failed, now) };
+        return {
+          ...current,
+          last: { ...recorded, checking: undefined, result, failed: true },
+          runs: withRun(current.runs, failed, now),
+        };
       },
       "source:bot/scheduled",
     );
+    if (changed === undefined) return;
     await forgetRuns(this.ctx.store, dropped);
     // A firing that could not start is a failed run like a failed reply: it is delivered.
     try {
       const routine = await findRoutine(this.ctx.store, bot, name);
+      if (routine === undefined) return;
       await this.notify({
-        routineId: routine?.id ?? "",
+        routineId: routine.id,
         runId: failed.id,
         title: name,
         summary: result,
@@ -1432,6 +1764,7 @@ export class BotScheduleSource {
           ...(recorded?.manual === true || (current && entry.last?.manual === true)
             ? { manual: true }
             : {}),
+          ...(recorded?.check === undefined ? {} : { check: recorded.check }),
         };
         dropped.push(...droppedRuns(entry.runs, finished, now));
         return {
@@ -1511,10 +1844,15 @@ export class BotScheduleSource {
       this.timer.unref();
     }
     return {
-      stop: () => {
+      stop: async () => {
         this.stopped = true;
         if (this.timer !== undefined) clearInterval(this.timer);
+        // Stop each check now, not only when the kernel's own signal aborts (it
+        // passes none to a source). Wait for them to clear their own marks, so a
+        // stopped source leaves no routine owned by a check.
+        this.checkStop.abort();
         this.chatWatches.stopAll();
+        await Promise.allSettled([...this.checkTasks]);
       },
     };
   }
@@ -1526,6 +1864,7 @@ export class BotScheduleSource {
     } catch (error) {
       await this.chatWatches.log(`routines: ${messageOf(error)}`);
     }
+    await this.clearInterruptedChecks();
     await this.resumeWatches();
     await this.poll();
   }

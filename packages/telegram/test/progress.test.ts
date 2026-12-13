@@ -1,8 +1,8 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CHAT_TYPE, ENTRY_FACT, MESSAGE_FACT, chatRef, pendingMarkdown, withPending } from "@operad-io/chat";
+import { CHAT_TYPE, ENTRY_FACT, MESSAGE_FACT, chatData, chatRef, pendingMarkdown, withPending } from "@operad-io/chat";
 import { Secret, type ClientApi, type JsonValue, type SectionOptions, type SourceContext, type ViewEvent } from "@operad-io/engine";
 import { fakeClock, type FakeClock } from "@operad-io/engine/testing";
 import {
@@ -11,8 +11,10 @@ import {
   ProgressSender,
   ReplySender,
   TelegramSource,
+  TopicBindings,
   createBotApi,
   telegramProgress,
+  telegramTargetsOf,
 } from "../src/index.ts";
 import { FakeApi, createTelegramWorld, update, type TelegramWorld } from "./support.ts";
 
@@ -133,6 +135,7 @@ interface Fixture {
   readonly clock: FakeClock;
   readonly replies: ReplySender;
   readonly progress: ProgressSender;
+  readonly topics: TopicBindings;
   stopProgress(): Promise<void>;
   stop(): Promise<void>;
 }
@@ -140,12 +143,13 @@ interface Fixture {
 /** A world with one chat bound to Telegram chat 555, and a client the test drives. */
 async function setup(
   makeWait?: (clock: FakeClock) => (ms: number, signal: AbortSignal) => Promise<void>,
+  threadId?: number,
 ): Promise<Fixture> {
   const root = await mkdtemp(join(tmpdir(), "telegram-progress-"));
   roots.push(root);
   const w = await createTelegramWorld({ root, users: [42] });
   const api = new FakeApi();
-  api.updates = [update(100, 42, 555, "hello")];
+  api.updates = [update(100, 42, 555, "hello", "private", threadId)];
   await new TelegramSource(w.ctx, { api }).poll();
   const chat = (await w.store.list(CHAT_TYPE)).objects[0]?.id;
   if (chat === undefined) throw new Error("no chat was opened");
@@ -153,10 +157,12 @@ async function setup(
   const ctx: SourceContext = { ...w.ctx, client };
   const clock = fakeClock();
   const wait = makeWait?.(clock) ?? clockWait(clock);
-  const replies = new ReplySender(ctx, { api, wait: clockWait(clock) });
+  const topics = new TopicBindings(w.ctx);
+  const replies = new ReplySender(ctx, { api, wait: clockWait(clock), topics });
   const progress = new ProgressSender(ctx, {
     api,
     replies,
+    topics,
     clock: () => clock.now(),
     wait,
   });
@@ -170,6 +176,7 @@ async function setup(
     clock,
     replies,
     progress,
+    topics,
     stopProgress: () => handle.stop(),
     async stop() {
       await handle.stop();
@@ -206,6 +213,27 @@ async function appendFailure(f: Fixture, text: string): Promise<void> {
   });
 }
 
+/** Records the reply the chat's user message waits for, carrying files. */
+async function appendReplyWithFiles(
+  f: Fixture,
+  text: string,
+  attachments: readonly { path: string; name: string; type: string; size: number }[],
+): Promise<void> {
+  counter += 1;
+  await f.w.ctx.facts.append({
+    type: MESSAGE_FACT,
+    object: chatRef(f.chat),
+    data: {
+      id: `m-progress-${counter}`,
+      role: "assistant",
+      from: { via: "agent", id: "default" },
+      text,
+      attachments,
+      source: { kind: "agent", ref: null },
+    },
+  });
+}
+
 /** Lets work already woken by a clock advance run before the next assertion. */
 function nextTurn(): Promise<void> {
   return new Promise<void>((resolve) => setImmediate(resolve));
@@ -227,6 +255,75 @@ describe("the progress message of a reply", () => {
     expect(calls[0]?.body).toMatchObject({ chat_id: 555, message_id: 7, text: "<b>x</b>", parse_mode: "HTML" });
     expect(calls[1]?.url.endsWith("/deleteMessage")).toBe(true);
     expect(calls[1]?.body).toEqual({ chat_id: 555, message_id: 7 });
+  });
+
+  test("a topic chat writes its progress into its thread", async () => {
+    const f = await setup(undefined, 7);
+    f.client.tail = "partial";
+    await f.progress.syncChat(f.chat);
+    await f.api.until(() => f.api.sent.length >= 1);
+    expect(f.api.sent[0]).toMatchObject({ chatId: 555, messageThreadId: 7, text: "partial" });
+    await f.stop();
+  });
+
+  test("a topic reported gone is not sent to again, even before a progress message exists", async () => {
+    const f = await setup(undefined, 7);
+    let attempts = 0;
+    f.api.beforeSend = (request) => {
+      if (request.messageThreadId !== 7) return;
+      attempts += 1;
+      throw new BotApiError("Bad Request: message thread not found", { retryable: false, status: 400 });
+    };
+    f.client.tail = "first";
+    await f.progress.syncChat(f.chat);
+    expect(attempts).toBe(1);
+
+    for (let index = 0; index < 5; index += 1) {
+      f.client.announceEvent({
+        id: f.chat,
+        type: "chat",
+        section: "transcript",
+        tail: `tail ${index}`,
+        status: { text: "Running", since: 0 },
+      });
+    }
+    await nextTurn();
+    await f.progress.settled();
+    expect(attempts).toBe(1);
+    await f.stop();
+  });
+
+  test("a progress message in a gone topic is deleted at most once", async () => {
+    const f = await setup(undefined, 7);
+    f.client.tail = "partial";
+    await f.progress.syncChat(f.chat);
+    await f.api.until(() => f.api.sent.length >= 1);
+    const stored = await f.w.store.get(CHAT_TYPE, f.chat);
+    const target = telegramTargetsOf(chatData(stored?.data ?? {}).channels)[0];
+    if (target === undefined) throw new Error("the chat has no target");
+    await f.topics.drop(target);
+    f.clock.advance(PROGRESS_INTERVAL_MS);
+
+    let deletes = 0;
+    f.api.beforeDelete = () => {
+      deletes += 1;
+      throw new BotApiError("Bad Request: message to delete not found", { retryable: false, status: 400 });
+    };
+    for (let index = 0; index < 5; index += 1) {
+      f.client.announceEvent({
+        id: f.chat,
+        type: "chat",
+        section: "transcript",
+        tail: `tail ${index}`,
+        status: { text: "Running", since: 0 },
+      });
+    }
+    await nextTurn();
+    await f.progress.settled();
+    expect(deletes).toBe(1);
+    const log = await Bun.file(f.w.ctx.logger.path).text();
+    expect(log.match(/could not delete the progress message/g)).toHaveLength(1);
+    await f.stop();
   });
 
   test("nothing is sent before the first text, and an unfinished code fence is closed", async () => {
@@ -443,7 +540,7 @@ describe("the progress message of a reply", () => {
     await f.stop();
   });
 
-  test("the final reply is a new message and the progress message is deleted after it", async () => {
+  test("the final reply is a new message and the progress message goes as it does", async () => {
     const f = await setup();
     f.client.tail = "partial";
     await f.progress.syncChat(f.chat);
@@ -453,9 +550,80 @@ describe("the progress message of a reply", () => {
     await appendReply(f, "the answer");
     f.clock.advance(PROGRESS_INTERVAL_MS);
     f.client.announce(f.chat);
-    await f.api.until(() => f.api.deleted.length >= 1);
+    await f.api.until(() => f.api.sent.some((request) => request.text === "the answer") && f.api.deleted.length >= 1);
     expect(f.api.sent.map((request) => request.text)).toEqual(["partial", "the answer"]);
     expect(f.api.deleted[0]).toMatchObject({ chatId: 555, messageId: progressId });
+    await f.stop();
+  });
+
+  test("the progress message goes before the final reply's files are uploaded", async () => {
+    const f = await setup();
+    f.client.tail = "partial";
+    await f.progress.syncChat(f.chat);
+    await f.api.until(() => f.api.sent.length >= 1);
+    const progressId = 9_000 + f.api.sent.length;
+
+    const path = join(f.w.root, "report.pdf");
+    await writeFile(path, "a report");
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let started: () => void = () => undefined;
+    const began = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    f.api.beforeFile = async () => {
+      started();
+      await held;
+    };
+    await appendReplyWithFiles(f, "the answer", [{ path, name: "report.pdf", type: "application/pdf", size: 8 }]);
+    f.clock.advance(PROGRESS_INTERVAL_MS);
+    f.client.announce(f.chat);
+    await began;
+
+    // The final text is up and its file is still uploading: the progress message is gone.
+    expect(f.api.sent.map((request) => request.text)).toContain("the answer");
+    expect(f.api.deleted[0]).toMatchObject({ chatId: 555, messageId: progressId });
+    release();
+    await f.api.until(() => f.api.sentFiles.length >= 1);
+    await f.stop();
+  });
+
+  test("the progress message goes before the files upload when the reply side is told first", async () => {
+    const f = await setup();
+    f.client.tail = "partial";
+    await f.progress.syncChat(f.chat);
+    await f.api.until(() => f.api.sent.length >= 1);
+    const progressId = 9_000 + f.api.sent.length;
+
+    const path = join(f.w.root, "report.pdf");
+    await writeFile(path, "a report");
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let started: () => void = () => undefined;
+    const began = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    f.api.beforeFile = async () => {
+      started();
+      await held;
+    };
+    await appendReplyWithFiles(f, "the answer", [{ path, name: "report.pdf", type: "application/pdf", size: 8 }]);
+
+    f.clock.advance(PROGRESS_INTERVAL_MS);
+    // The plugin tells the reply side first, then the progress side for a stored change.
+    f.replies.handleEvent({ id: f.chat });
+    f.progress.handleEvent({ id: f.chat });
+    await began;
+
+    // The file upload is held; the progress message must already be gone.
+    await f.api.until(() => f.api.deleted.length >= 1);
+    expect(f.api.deleted[0]).toMatchObject({ chatId: 555, messageId: progressId });
+    release();
+    await f.api.until(() => f.api.sentFiles.length >= 1);
     await f.stop();
   });
 
@@ -556,7 +724,7 @@ describe("the progress message of a reply", () => {
     await appendReply(f, "the answer");
     f.clock.advance(PROGRESS_INTERVAL_MS);
     f.client.announce(f.chat);
-    await f.api.until(() => f.api.deleted.length >= 1);
+    await f.api.until(() => f.api.sent.some((request) => request.text === "the answer") && f.api.deleted.length >= 1);
     expect(f.api.sent.map((request) => request.text)).toEqual(["partial", "the answer"]);
     expect(f.api.deleted[0]).toMatchObject({ chatId: 555, messageId: progressId });
     await f.stop();

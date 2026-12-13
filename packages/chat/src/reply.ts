@@ -33,7 +33,6 @@ import {
   agentHandover,
   ANSWER_FACT,
   answeredOfFact,
-  attachedOfFact,
   attachmentsOf,
   attachedToReply,
   ATTEMPT_END_FACT,
@@ -63,7 +62,6 @@ import {
   type ChatRead,
   type CursorHandover,
   type Entry,
-  type Attachment,
   chatRef,
   currentSession,
   cursorHandover,
@@ -1034,9 +1032,9 @@ function sessionContextOf(value: unknown): SessionContext | undefined {
 function contextFor(chat: ChatData, live: Live, session: string | undefined, id: string): string | undefined {
   // A new session is told how the agent hands a file to the person (ADR 0027 D10).
   const attachLine = attachInstruction(id);
-  // A routine's run has no starting text of another plugin, so its first prompt
-  // carries the line alone; a chat with a starting text gets it after that text.
-  if (live.context === undefined) return chat.run === true && session === undefined ? attachLine : undefined;
+  // A chat with no starting text of a plugin carries the line alone; a chat with
+  // a starting text gets it after that text. Every new session is told.
+  if (live.context === undefined) return session === undefined ? attachLine : undefined;
   if (session === undefined) return `${live.context.text}\n\n${attachLine}`;
   if (chat.contextCwd !== undefined && chat.contextCwd !== live.cwd) return live.context.where;
   return undefined;
@@ -2014,16 +2012,10 @@ async function replyOnce(
   }
 
   let stopWatching: (() => void) | undefined;
-  /** The files the agent hands to the person while this round runs (ADR 0027 D10). */
-  let stopAttach: (() => void) | undefined;
   const closeMidRun = async (): Promise<void> => {
     if (stopWatching !== undefined) {
       stopWatching();
       stopWatching = undefined;
-    }
-    if (stopAttach !== undefined) {
-      stopAttach();
-      stopAttach = undefined;
     }
     if (stopMidRun !== undefined) {
       stopMidRun();
@@ -2133,7 +2125,7 @@ async function replyOnce(
   recheckBase = baseAccess;
   const base = withAccessLevel(baseAccess, level);
   try {
-    await writeLiveAccess(levelPath, baseAccess, level);
+    await writeLiveAccess(levelPath, baseAccess, level, live.cwd);
   } catch (error) {
     await ctx.logger.write(
       `the live access level could not be written: ${messageOf(error)}`,
@@ -2214,15 +2206,8 @@ async function replyOnce(
     await ctx.facts.append({ type: RUN_FACT, object: chatRef(object.id), data: { runId: ctx.runId, agent: chat.harness } });
   }
 
-  // A file the agent attaches while this round runs is taken from the fact the
-  // command writes, so the reply needs no extra read of the chat. A file an
-  // earlier round attached is already in the read this round holds.
-  const attachedFiles: Attachment[] = locked === undefined ? [] : [...attachedToReply(locked.facts, locked.messages, ctx.runId)];
-  stopAttach = ctx.store.subscribe(chatRef(object.id), {}, (fact) => {
-    const attached = attachedOfFact(fact);
-    if (attached !== undefined && attached.runId === ctx.runId) attachedFiles.push(attached.attachment);
-  });
-
+  // A file the agent attaches while this round runs is read when the reply is
+  // built, so a call that lands after the harness returns is not dropped.
   const sessionFacts = (locked as ChatRead | undefined)?.facts ?? read.facts;
   const handoverText =
     resumeBack !== undefined && !continuing
@@ -2446,13 +2431,16 @@ async function replyOnce(
 
   // The reply is a fact before the step counts as done: a rerun reads it and
   // does not answer the same messages twice.
-  // The files the agent attached while this round ran ride on its reply, in call order (ADR 0027 D10).
+  // The files the agent attached while this round ran ride on its reply, in call
+  // order (ADR 0027 D10), read now so the whole round is included.
+  const finalRead = readChat(ctx.store, object.id);
+  const replyFiles = [...attachedToReply(finalRead.facts, finalRead.messages, ctx.runId)];
   const reply: MessageData = {
     id: newMessageId(),
     role: "assistant",
     from: { via: chat.harness, id: chat.harness },
     text,
-    attachments: attachedFiles,
+    attachments: replyFiles,
     source: { kind: chat.harness, ref: null },
     replyTo: [...pending.map((message) => message.id), ...(midRun?.handed ?? [])],
     // The answer to a message of the stretch is part of it.

@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CHAT_TYPE, ENTRY_FACT, MESSAGE_FACT, allMessages, chatRef } from "@operad-io/chat";
+import { CHAT_TYPE, ENTRY_FACT, MESSAGE_FACT, allMessages, chatData, chatRef } from "@operad-io/chat";
 import { Secret, type ClientApi, type SourceContext, type ViewEvent } from "@operad-io/engine";
 import { fakeClock, type FakeClock } from "@operad-io/engine/testing";
 import {
@@ -13,6 +13,8 @@ import {
   TypingSender,
   TYPING_INTERVAL_MS,
   createBotApi,
+  telegramChannel,
+  telegramTargetsOf,
 } from "../src/index.ts";
 import { FakeApi, createTelegramWorld, update, type TelegramWorld } from "./support.ts";
 
@@ -463,6 +465,29 @@ describe("the typing indicator", () => {
     await f.sender.settled();
     expect(f.api.chatActions).toHaveLength(sent);
     await f.stop();
+  });
+
+  test("a topic chat shows the indicator in its thread", async () => {
+    const root = await mkdtemp(join(tmpdir(), "telegram-typing-topic-"));
+    roots.push(root);
+    const w = await createTelegramWorld({ root, users: [42] });
+    const api = new FakeApi();
+    api.updates = [update(100, 42, 555, "hello", "private", 7)];
+    await new TelegramSource(w.ctx, { api }).poll();
+    const chat = (await w.store.list(CHAT_TYPE)).objects.find((object) =>
+      chatData(object.data).channels.includes(telegramChannel(555, 7)),
+    );
+    if (chat === undefined) throw new Error("no topic chat was opened");
+    const target = telegramTargetsOf(chatData(chat.data).channels)[0];
+    if (target === undefined) throw new Error("the chat has no target");
+    const sender = new TypingSender(w.ctx, { api, wait: async () => undefined });
+    const handle = sender.start();
+    await handle.ready;
+    sender.received(chat.id, target);
+    await api.until(() => api.chatActions.length > 0);
+    expect(api.chatActions[0]).toMatchObject({ chatId: 555, messageThreadId: 7, action: "typing" });
+    await handle.stop();
+    await w.close();
   });
 
 });

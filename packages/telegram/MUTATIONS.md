@@ -382,3 +382,63 @@ T-0588 added the `bot-tidy` type, which stores one object per bot under the bot'
 | T-0984-M12 | packages/telegram/src/replies.ts | a file Telegram refused got no line in the chat, so the person was told nothing | `the files a reply or a delivery carries > a file Telegram refuses or one no longer on disk gets one line naming its base name only, and the others still go` |
 | T-0984-M13 | packages/telegram/src/attachments.ts | an image over the 10 MB limit was still sent as a photo | `the files a reply or a delivery carries > follow the text in order: an image up to 10 MB as a photo, anything else as a document, the caption plain text cut to 1024` |
 | T-0984-M14 | packages/telegram/src/replies.ts | a file send that could be retried was given up on at once, so no wait happened and the file never went | `the files a reply or a delivery carries > a file send that can be retried is tried again after the waits the clock gives, and waits as long as Telegram asked` |
+
+## T-0987 — the file follow-ups the reviews found
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0987-M1 | packages/telegram/src/api.ts | a file transfer used the 30 second send limit | `a file transfer has its own time limit, and an upload that ended by it is not retried` (`packages/telegram/test/telegram.test.ts`) |
+| T-0987-M2 | packages/telegram/src/api.ts | a timed-out file upload was retried | `a file transfer has its own time limit, and an upload that ended by it is not retried` (`packages/telegram/test/telegram.test.ts`) |
+| T-0987-M3 | packages/telegram/src/files.ts | a failed getFile or download was logged nowhere | `a getFile or download that fails is logged with why` (`packages/telegram/test/files.test.ts`) |
+| T-0987-M4 | packages/telegram/src/source.ts | a file's line went out before its message was recorded, so a re-read sent it twice | `a line about a file is not sent again when a stop makes the update be read again` (`packages/telegram/test/files.test.ts`) |
+| T-0987-M5 | packages/telegram/src/source.ts | the album wait ended on another chat's update alone | `the album wait does not end on another chat's update alone` (`packages/telegram/test/files.test.ts`) |
+| T-0987-M6 | packages/telegram/src/source.ts | an album's handled items were not remembered, so a partial re-read wrote a second message | `a later read of some of an album's items writes no second message when its chat is closed` (`packages/telegram/test/files.test.ts`) |
+| T-0987-M7 | packages/telegram/src/source.ts | a file whose caption answered an item was dropped with no line to the person | `a file whose caption answers a note is not passed on, and the person is told` (`packages/telegram/test/pending.test.ts`) |
+| T-0987-M8 | packages/telegram/src/replies.ts | an aborted context did not count as a stop, so a file was marked handled | `an abort of the context leaves the file for the next run, without a line` (`packages/telegram/test/replies.test.ts`) |
+| T-0987-M9 | packages/telegram/src/replies.ts | a file's failure line that could not be sent left no send_failed event | `a file's refusal line that cannot be sent is recorded as a send_failed event` (`packages/telegram/test/replies.test.ts`) |
+| T-0987-M10 | packages/telegram/src/replies.ts | a text that gave up dropped the reply's files | `a text that gives up still sends the reply's files` (`packages/telegram/test/replies.test.ts`) |
+| T-0987-M11 | packages/telegram/src/replies.ts | an attachment's path went to Telegram as the file name | `a file name that holds a path goes to Telegram and into the lines as its base name only` (`packages/telegram/test/replies.test.ts`) |
+| T-0987-M12 | packages/telegram/src/progress.ts | the progress message was deleted only after the files were uploaded | `the progress message goes before the final reply's files are uploaded` (`packages/telegram/test/progress.test.ts`) |
+
+### Corrections to rows above (rows are append-only, so the old lines stay)
+
+- T-0982-M11 is stale: the offset is computed from the sorted handled set, so an item later in update order can no longer move it back and the mutation it names no longer exists; T-0982-M23 covers the current offset rule.
+- T-0982-M20's named test was renamed to `a file in a private message > a stop after an album's items are recorded advances the offset past them, and the next read writes no second message`.
+- T-0984-M4's named test was renamed to `the files a reply or a delivery carries > a photo Telegram refuses with a 400 is sent once more as a document; a refusal that cannot change is not`.
+
+### The rework's checks for the plugin order and the caption outcome
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0987-M13 | packages/telegram/src/progress.ts | the progress message was deleted only after the reply side swept, so it stayed while the files uploaded | `the progress message goes before the files upload when the reply side is told first` (`packages/telegram/test/progress.test.ts`) |
+| T-0987-M14 | packages/telegram/src/pending.ts | an answer the client refused counted as taken | `a caption to a question that was refused or too long is not called its answer` (`packages/telegram/test/pending.test.ts`) |
+| T-0987-M15 | packages/telegram/src/source.ts | the caption-taken line was sent for a reply the item did not take | `a caption the item did not take is not called its answer` (`packages/telegram/test/pending.test.ts`) |
+
+## T-0986 — a topic is a chat of its own
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0986-M1 | packages/telegram/src/source.ts | a topic message used the user's own channel instead of the chat and thread pair | `a private chat with topics > each topic opens one chat named by its service message, and the service messages open none` |
+| T-0986-M2 | packages/telegram/src/source.ts | the topic-created service message did not give the new chat its title | `a private chat with topics > each topic opens one chat named by its service message, and the service messages open none` |
+| T-0986-M3 | packages/telegram/src/replies.ts | a reply chunk did not carry its topic's thread, so it went to the user's own chat | `a private chat with topics > two topics reply at the same time into their own thread` |
+| T-0986-M4 | packages/telegram/src/targets.ts | a gone topic was logged but its binding was left on the operad chat | `a private chat with topics > a topic Telegram reports gone loses its binding, stays open, and its next message opens a new chat` |
+| T-0986-M6 | packages/telegram/src/pending.ts | a pending item of a topic was sent without its thread | `the pending command > a pending item of a topic goes there, and its tap and reply answer it in that topic` |
+| T-0986-M7 | packages/telegram/src/typing.ts | the typing action did not carry the topic's thread | `a topic chat shows the indicator in its thread` |
+| T-0986-M8 | packages/telegram/src/progress.ts | a cached progress target kept sending after its topic was reported gone | `the progress message of a reply > a topic reported gone is not sent to again, even before a progress message exists` |
+| T-0986-M9 | packages/telegram/src/replies.ts | a reply's file did not carry its topic's thread | `a private chat with topics > a reply's files go into the topic too` |
+| T-0986-M10 | packages/telegram/src/commands.ts | a command's answer did not carry the topic's thread | `a command in a Telegram chat > a command typed in a topic answers in that topic` |
+| T-0986-M11 | packages/telegram/src/commands.ts | a command's choice keyboard did not carry the topic's thread | `a command in a Telegram chat > a command keyboard in a topic keeps its tap in that topic` |
+| T-0986-M12 | packages/telegram/src/commands.ts | a keyboard was keyed by its Telegram chat only, so a tap could not find the topic's keyboard | `a command in a Telegram chat > a keyboard in one topic does not take a tap for the same message id in another` |
+| T-0986-M13 | packages/telegram/src/pending.ts | an item was matched by its Telegram chat and message id only, so a tap or reply could answer another topic's item | `the pending command > two topics with the same message id answer their own item, by tap and by reply` |
+| T-0986-M14 | packages/telegram/src/source.ts | a created-topic service message fell through to the ordinary message path and opened a chat | `a private chat with topics > a topic service message with words still opens no chat and starts no reply` |
+| T-0986-M15 | packages/telegram/src/source.ts | an album key left out the thread, so two topics' albums with one media group became one message | `a file in a private message > two topics keep albums with the same media group apart` |
+| T-0986-M16 | packages/telegram/src/api.ts | the Bot API's message parser dropped message_thread_id | `the Bot API reads and sends topic ids > keeps message_thread_id and the forum topic service fields, and sends the thread on every request that takes one` |
+| T-0986-M17 | packages/telegram/src/api.ts | sendMessage did not put message_thread_id in its request body | `the Bot API reads and sends topic ids > keeps message_thread_id and the forum topic service fields, and sends the thread on every request that takes one` |
+| T-0986-M18 | packages/telegram/src/api.ts | sendChatAction did not put message_thread_id in its request body | `the Bot API reads and sends topic ids > keeps message_thread_id and the forum topic service fields, and sends the thread on every request that takes one` |
+| T-0986-M19 | packages/telegram/src/api.ts | a file send did not put message_thread_id in its multipart body | `the Bot API reads and sends topic ids > keeps message_thread_id and the forum topic service fields, and sends the thread on every request that takes one` |
+| T-0986-M20 | packages/telegram/src/api.ts | the Bot API's message parser dropped the forum topic service fields | `the Bot API reads and sends topic ids > keeps message_thread_id and the forum topic service fields, and sends the thread on every request that takes one` |
+| T-0986-M21 | packages/telegram/src/progress.ts | the progress message did not carry the topic's thread | `the progress message of a reply > a topic chat writes its progress into its thread` |
+| T-0986-M22 | packages/telegram/src/progress.ts | a gone topic's progress message kept its id and its throttle after a refused delete, so a live tail deleted it again | `the progress message of a reply > a progress message in a gone topic is deleted at most once` |
+| T-0986-M23 | packages/telegram/src/source.ts | a no-thread album key gained an empty thread segment, changing the state file and missing older entries | `a file in a private message > an album is one message with every item in message id order and the caption of the item that has one` |
+| T-0986-M24 | packages/telegram/src/source.ts | the file-not-passed line of a topic was sent to the user's own chat | `pending items go to Telegram > the file-not-passed line of a topic stays in that topic` |
+| T-0986-M25 | packages/telegram/src/source.ts | a topic's file-failure line was sent to the user's own chat | `a file in a private message > a topic's file-failure line stays in its topic` |

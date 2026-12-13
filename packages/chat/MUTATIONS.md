@@ -950,3 +950,21 @@ The blank lines above are part of this file at the check base; rows are append-o
 | T-0983-M19 | packages/chat/src/attach.ts | only the link-resolved path was judged, against deny entries as written | `chat attach refusals > a deny entry that is a link refuses the file behind it, and a link into a denied folder refuses too` (`packages/chat/test/attach-command.test.ts`) |
 | T-0983-M20 | packages/chat/src/model.ts | a handover transcript listed the files an earlier reply attached | `an attached file stays out of the model's context > a handover transcript does not carry the file an earlier reply attached` (`packages/chat/test/attach-command.test.ts`) |
 | T-0983-M21 | packages/chat/src/reply.ts | a routine's run was told nothing about the attach command in its first prompt | `chat attach refusals > a routine's run is told about the command in its first prompt` (`packages/chat/test/attach-command.test.ts`) |
+
+## T-0987 — the chat attach follow-ups the reviews found
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0987-M1 | packages/chat/src/views.ts | an attachment's caption went into the transcript unescaped and across lines | `a caption stays in its one line, with its Markdown escaped` (`packages/chat/test/attachments.test.ts`) |
+| T-0987-M2 | packages/chat/src/views.ts | a delivery's data left its files out | `the transcript's data names the routine and the run of a delivery, and the header stays` (`packages/chat/test/delivery.test.ts`) |
+| T-0987-M3 | packages/chat/src/attach.ts | a relative path resolved against the chat's own folder instead of the reply's live one | `a relative path resolves against the folder the reply runs in now, not the chat's own` (`packages/chat/test/attach-command.test.ts`) |
+| T-0987-M4 | packages/chat/src/attach.ts | the link-resolved path was judged under the folder as named, so the nested git deny missed it | `a nested git deny holds under a symlinked working directory` (`packages/chat/test/attach-command.test.ts`) |
+| T-0987-M5 | packages/chat/src/reply.ts | the reply's files were read before the harness returned, so a late attach was dropped | `a file attached after the harness returns still rides on the reply` (`packages/chat/test/attach-command.test.ts`) |
+| T-0987-M6 | packages/chat/src/reply.ts | a chat with no starting text and no routine run was told nothing about `chat attach` | `a bot chat, with no refresh step, gets only the attach line` (`packages/chat/test/context.test.ts`) |
+| T-0987-M7 | packages/chat/src/views.ts | an empty caption left its separator in the transcript | `a caption stays in its one line, with its Markdown escaped` (`packages/chat/test/attachments.test.ts`) |
+
+## T-0986 — the main chat has no topic thread
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0986-M5 | packages/chat/src/model.ts | a topic chat counted as a chat bound to Telegram, so the main chat became the newest topic | `a private chat with topics > the main chat is the one with no thread, never a topic` (`packages/telegram/test/topics.test.ts`) |

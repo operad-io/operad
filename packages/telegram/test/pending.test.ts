@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CHAT_TYPE, allMessages, type ChatCommand } from "@operad-io/chat";
+import { CHAT_TYPE, allMessages, chatData, type ChatCommand } from "@operad-io/chat";
 import {
   ViewError,
   type ClientApi,
@@ -19,14 +19,16 @@ import {
   createTelegramPlugin,
   prunePending,
   readPending,
+  telegramChannel,
   telegramPendingPath,
   writePending,
   type CommandResponder,
   type PendingResponder,
   type PendingState,
   type SentItem,
+  type TelegramUpdate,
 } from "../src/index.ts";
-import { FakeApi, createTelegramWorld, replyUpdate, tap, update, type TelegramWorld } from "./support.ts";
+import { FakeApi, createTelegramWorld, replyUpdate, tap, topicService, update, type TelegramWorld } from "./support.ts";
 
 const roots: string[] = [];
 
@@ -36,6 +38,23 @@ afterAll(async () => {
 
 const ACT_REJECT = { plugin: "dev", action: "reject" };
 const ACT_MERGE = { plugin: "dev", action: "merge" };
+
+/** A file and its caption as a reply to a pending item's card. */
+function fileReply(updateId: number, card: number, caption: string, threadId?: number): TelegramUpdate {
+  return {
+    update_id: updateId,
+    message: {
+      message_id: updateId,
+      date: 1_700_000_000,
+      chat: { id: 555, type: "private" },
+      from: { id: 42 },
+      caption,
+      document: { file_id: `file-${updateId}`, file_name: "log.txt" },
+      reply_to_message: { message_id: card },
+      ...(threadId === undefined ? {} : { message_thread_id: threadId, is_topic_message: true as const }),
+    },
+  };
+}
 
 function actionInfo(plugin: string, action: string, noteRequired: boolean): ViewAction {
   return { plugin, action, on: "task", name: `${plugin}:${action}`, noteRequired, confirm: false };
@@ -958,6 +977,148 @@ describe("pending items go to Telegram", () => {
     await w.close();
   });
 
+  test("a file whose caption answers a note is not passed on, and the person is told", async () => {
+    const { w, api, chat, client, sender, source } = await setup();
+    client.items = [
+      item({
+        runId: "r1",
+        waitId: "w1",
+        flow: "chat",
+        prompt: "Send it back?",
+        choices: ["merge", "rework"],
+        object: `chat:${chat}`,
+        choiceInfo: {
+          merge: { label: "Merge" },
+          rework: { label: "Rework", hint: "Send the task back to the agent.", note: "required" },
+        },
+      }),
+    ];
+    await sender.sync();
+    const card = 9_000 + api.sent.length;
+    api.updates = [
+      {
+        update_id: 302,
+        message: {
+          message_id: 302,
+          date: 1_700_000_000,
+          chat: { id: 555, type: "private" },
+          from: { id: 42 },
+          caption: "the tests fail",
+          document: { file_id: "log", file_name: "log.txt" },
+          reply_to_message: { message_id: card },
+        },
+      },
+    ];
+    await source.poll();
+
+    expect(client.answers).toEqual([
+      { runId: "r1", waitId: "w1", choice: "rework", note: "the tests fail", actor: { via: "telegram", id: "42" } },
+    ]);
+    expect(api.getFileCalls).toHaveLength(0);
+    expect(api.sent.at(-1)?.text).toBe("The caption was taken as your answer; the file was not passed on.");
+    await w.close();
+  });
+
+  test("the file-not-passed line of a topic stays in that topic", async () => {
+    const { w, api, client, sender, source } = await setup();
+    api.updates = [
+      topicService(101, 42, 555, 7, "created", "Ideas"),
+      update(102, 42, 555, "hello topic", "private", 7),
+    ];
+    await source.poll();
+    api.sent.length = 0;
+    const topic = (await w.store.list(CHAT_TYPE)).objects.find((object) =>
+      chatData(object.data).channels.includes(telegramChannel(555, 7)),
+    );
+    if (topic === undefined) throw new Error("no topic chat was opened");
+    client.items = [
+      item({
+        runId: "r1",
+        waitId: "w1",
+        flow: "chat",
+        prompt: "Send it back?",
+        choices: ["merge", "rework"],
+        object: `chat:${topic.id}`,
+        choiceInfo: {
+          merge: { label: "Merge" },
+          rework: { label: "Rework", hint: "Send the task back to the agent.", note: "required" },
+        },
+      }),
+    ];
+    await sender.sync();
+    const card = 9_000 + api.sent.length;
+    api.updates = [fileReply(302, card, "the tests fail", 7)];
+    await source.poll();
+
+    expect(client.answers).toEqual([
+      { runId: "r1", waitId: "w1", choice: "rework", note: "the tests fail", actor: { via: "telegram", id: "42" } },
+    ]);
+    expect(api.sent.at(-1)).toMatchObject({
+      chatId: 555,
+      messageThreadId: 7,
+      text: "The caption was taken as your answer; the file was not passed on.",
+    });
+    await w.close();
+  });
+
+  test("a caption the item did not take is not called its answer", async () => {
+    const { w, api, chat, client, sender, source } = await setup();
+    client.items = [
+      item({
+        runId: "r1",
+        waitId: "w1",
+        flow: "chat",
+        prompt: "Send it back?",
+        choices: ["merge", "rework"],
+        object: `chat:${chat}`,
+        choiceInfo: {
+          merge: { label: "Merge", note: "required" },
+          rework: { label: "Rework", note: "required" },
+        },
+      }),
+    ];
+    await sender.sync();
+    const card = 9_000 + api.sent.length;
+
+    // Two note choices and no label: the bot says how to start, not that it took the caption.
+    api.updates = [fileReply(303, card, "the tests fail")];
+    await source.poll();
+    expect(api.sent.at(-1)?.text).toBe('Start your reply with "Merge:" or "Rework:", then your note.');
+    expect(api.sent.some((request) => request.text.includes("caption was taken"))).toBe(false);
+    expect(api.getFileCalls).toHaveLength(0);
+    expect(client.answers).toEqual([]);
+    await w.close();
+  });
+
+  test("a caption to a question that was refused or too long is not called its answer", async () => {
+    const { w, api, chat, client, sender, source } = await setup();
+    client.items = [
+      item({
+        runId: "r-question",
+        waitId: "w-question",
+        flow: "chat",
+        prompt: "What should it say?",
+        object: `chat:${chat}`,
+        questions: [{ id: "text", text: "What should it say?", freeText: true }],
+      }),
+    ];
+    await sender.sync();
+    const card = 9_000 + api.sent.length;
+
+    api.updates = [fileReply(304, card, "x".repeat(4_001))];
+    await source.poll();
+    expect(api.sent.at(-1)?.text).toBe("An answer holds at most 4000 characters.");
+    expect(api.sent.some((request) => request.text.includes("caption was taken"))).toBe(false);
+
+    client.refuse = true;
+    api.updates = [fileReply(305, card, "my answer")];
+    await source.poll();
+    expect(api.sent.at(-1)?.text).toBe("already answered");
+    expect(api.sent.some((request) => request.text.includes("caption was taken"))).toBe(false);
+    expect(api.getFileCalls).toHaveLength(0);
+    await w.close();
+  });
+
   test("a choice whose note is optional answers at once, and a reply instead adds the note", async () => {
     const { w, api, chat, client, sender, source } = await setup();
     client.items = [
@@ -1637,7 +1798,7 @@ describe("the pending command", () => {
       handleCallback: async () => false,
       handleReply: async () => false,
       show: async (target) => {
-        shown.push(target);
+        shown.push(typeof target === "number" ? target : target.chatId);
         await sender.show(target);
       },
     };
@@ -1705,4 +1866,110 @@ describe("the pending command", () => {
     expect((await w.store.list(CHAT_TYPE)).objects).toHaveLength(1);
     await w.close();
   });
+  test("two topics with the same message id answer their own item, by tap and by reply", async () => {
+    const state: PendingState = {
+      "r1//555:7": {
+        runId: "r1",
+        object: "task:t1",
+        chatId: 555,
+        threadId: 7,
+        messageId: 9001,
+        text: "Topic 7",
+        options: [{ label: "merge", how: "act", action: "dev:merge" }],
+        at: 1,
+      },
+      "r2//555:8": {
+        runId: "r2",
+        object: "task:t2",
+        chatId: 555,
+        threadId: 8,
+        messageId: 9001,
+        text: "Topic 8",
+        options: [{ label: "merge", how: "act", action: "dev:merge" }],
+        at: 1,
+      },
+      "r3//555:7": {
+        runId: "r3",
+        object: "task:t3",
+        chatId: 555,
+        threadId: 7,
+        messageId: 9002,
+        text: "Topic 7 note",
+        options: [{ label: "merge", how: "act", action: "dev:merge", note: "optional" }],
+        at: 1,
+      },
+      "r4//555:8": {
+        runId: "r4",
+        object: "task:t4",
+        chatId: 555,
+        threadId: 8,
+        messageId: 9002,
+        text: "Topic 8 note",
+        options: [{ label: "merge", how: "act", action: "dev:merge", note: "optional" }],
+        at: 1,
+      },
+    };
+    const { w, api, client, source } = await setup({ state, wait: async () => undefined });
+
+    api.updates = [tap(201, 42, 555, 9001, "o:0", 8)];
+    await source.poll();
+    expect(client.acts.map((act) => act.id)).toEqual(["task:t2"]);
+
+    api.updates = [replyUpdate(202, 42, 555, "note for 8", 9002, 8)];
+    await source.poll();
+    expect(client.acts.at(-1)).toMatchObject({ id: "task:t4", note: "note for 8" });
+    await w.close();
+  });
+
+  test("a pending item of a topic goes there, and its tap and reply answer it in that topic", async () => {
+    const { w, api, client, sender, source } = await setup({ wait: async () => undefined });
+    api.updates = [
+      topicService(101, 42, 555, 7, "created", "Ideas"),
+      update(102, 42, 555, "hello topic", "private", 7),
+    ];
+    await source.poll();
+    api.sent.length = 0;
+    const topic = (await w.store.list(CHAT_TYPE)).objects.find((object) =>
+      chatData(object.data).channels.includes(telegramChannel(555, 7)),
+    );
+    if (topic === undefined) throw new Error("no topic chat was opened");
+
+    client.items = [
+      item({
+        runId: "bot:t1",
+        kind: "standing",
+        prompt: "Merge?",
+        object: "task:t1",
+        actions: [ACT_MERGE],
+        covers: [`chat:${topic.id}`],
+      }),
+    ];
+    await sender.sync();
+    expect(api.sent[0]).toMatchObject({ chatId: 555, messageThreadId: 7 });
+    const card = 9_000 + api.sent.length;
+
+    api.updates = [tap(201, 42, 555, card, "o:0", 7)];
+    await source.poll();
+    expect(client.acts.map((act) => act.name)).toEqual(["dev:merge"]);
+    expect(api.edits.at(-1)?.text).toEndWith("answered: merge");
+
+    client.items = [
+      item({
+        runId: "bot:t2",
+        kind: "standing",
+        prompt: "Reject?",
+        object: "task:t2",
+        actions: [ACT_REJECT],
+        covers: [`chat:${topic.id}`],
+      }),
+    ];
+    await sender.sync();
+    const noted = 9_000 + api.sent.length;
+    api.updates = [replyUpdate(202, 42, 555, "not this one", noted, 7)];
+    await source.poll();
+    expect(client.acts.at(-1)).toMatchObject({ name: "dev:reject", note: "not this one" });
+    expect(api.edits.at(-1)?.text).toEndWith("answered: reject");
+    await w.close();
+  });
+
 });

@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { allMessages, chatData, createChat, currentSession, unanswered } from "../src/index.ts";
-import { cleanupRoots, reply, rig } from "./support.ts";
+import { cleanupRoots, firstPrompt, reply, rig } from "./support.ts";
 
 afterAll(cleanupRoots);
 
@@ -13,7 +13,7 @@ describe("chat/reply", () => {
     const result = await r.round(chat);
     expect(result.result).toBe("done");
     expect(r.calls).toHaveLength(1);
-    expect(r.calls[0]?.params.prompt).toBe("hello");
+    expect(r.calls[0]?.params.prompt).toBe(firstPrompt(chat, "hello"));
     expect(r.calls[0]?.params.resumeSession).toBeUndefined();
     // The agent gets operad's tools of the home it runs in, not a shell command.
     expect(r.calls[0]?.params.operadTools).toEqual({ home: join(r.root, "home"), caller: `chat:${chat}` });
@@ -87,7 +87,7 @@ describe("chat/reply", () => {
     expect(one.result).toBe("more");
     const two = await r.round(chatId);
     expect(two.result).toBe("done");
-    expect(r.calls.map((call) => call.params.prompt)).toEqual(["first", "second"]);
+    expect(r.calls.map((call) => call.params.prompt)).toEqual([firstPrompt(chatId, "first"), "second"]);
     expect(r.calls[1]?.params.resumeSession).toBe("s-1");
     const messages = allMessages(r.store, chatId);
     const first = messages[0]?.id ?? "";
@@ -103,7 +103,7 @@ describe("chat/reply", () => {
     await r.say(chat, "one");
     await r.say(chat, "two");
     await r.round(chat);
-    expect(r.calls[0]?.params.prompt).toBe("one\n\n---\n\ntwo");
+    expect(r.calls[0]?.params.prompt).toBe(firstPrompt(chat, "one\n\n---\n\ntwo"));
   });
 
   test("the session after the last reply wins over a stale reference on the chat", async () => {

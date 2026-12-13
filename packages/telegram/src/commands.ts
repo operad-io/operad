@@ -37,6 +37,7 @@ import { TelegramEvents } from "./events.ts";
 import { telegramChunks } from "./format.ts";
 import { telegramSettings, type TelegramSettings } from "./settings.ts";
 import { boundChats, delay } from "./source.ts";
+import { TopicBindings, asTarget, targetKey, type TelegramTarget } from "./targets.ts";
 import {
   pruneCommands,
   readCommands,
@@ -106,13 +107,13 @@ export function pendingCommandAction(
 /** What the source asks of the command side. */
 export interface CommandResponder {
   /** Sends the greeting when the text is `/start`; true when it was. */
-  greet(text: string, target: number): Promise<boolean>;
+  greet(text: string, target: number | TelegramTarget): Promise<boolean>;
   /** The command this chat has by this name, or undefined. */
   command(chatId: string, name: string): Promise<ChatCommand | undefined>;
   /** Sends the choices of a command that gives none; true when the keyboard was sent. */
-  offer(command: ChatCommand, text: string, chatId: string, target: number): Promise<boolean>;
+  offer(command: ChatCommand, text: string, chatId: string, target: number | TelegramTarget): Promise<boolean>;
   /** Sends what a command returned to the Telegram chat. */
-  say(target: number, outcome: string): Promise<void>;
+  say(target: number | TelegramTarget, outcome: string): Promise<void>;
   /** A tap on one of the choice keyboards; true when it was one. */
   handleCallback(callback: TelegramCallback): Promise<boolean>;
   /** Registers the menu when the set of commands changed. */
@@ -121,6 +122,8 @@ export interface CommandResponder {
 
 export interface CommandSenderOptions {
   readonly api: BotApi;
+  /** The topic bindings, shared by every sender of this plugin run. */
+  readonly topics?: TopicBindings | undefined;
 }
 
 /**
@@ -201,14 +204,15 @@ function descriptionOf(command: ChatCommand): string {
 }
 
 /** The key one keyboard is remembered by. */
-function keyOf(target: number, messageId: number): string {
-  return `${target}/${messageId}`;
+function keyOf(target: TelegramTarget, messageId: number): string {
+  return `${targetKey(target)}/${messageId}`;
 }
 
 export class CommandSender implements CommandResponder {
   private readonly ctx: SourceContext;
   private readonly api: BotApi;
   private readonly settings: TelegramSettings;
+  private readonly topics: TopicBindings;
   private readonly controller = new AbortController();
   private state: CommandState;
   private stopped = false;
@@ -226,6 +230,7 @@ export class CommandSender implements CommandResponder {
     this.ctx = ctx;
     this.api = options.api;
     this.settings = telegramSettings(ctx.settings);
+    this.topics = options.topics ?? new TopicBindings(ctx);
     this.state = readCommands(ctx.home);
     if (ctx.signal.aborted) this.controller.abort();
     else ctx.signal.addEventListener("abort", () => this.controller.abort(), { once: true });
@@ -307,14 +312,21 @@ export class CommandSender implements CommandResponder {
     return (chats.find((chat) => !chat.closed) ?? chats[0])?.id;
   }
 
-  async greet(text: string, target: number): Promise<boolean> {
+  async greet(text: string, target: number | TelegramTarget): Promise<boolean> {
     const parsed = parseCommand(text);
     if (parsed === undefined || parsed.name !== "start") return false;
-    await this.api.sendMessage({
-      chatId: target,
-      text: START_GREETING,
-      signal: this.controller.signal,
-    });
+    const at = asTarget(target);
+    try {
+      await this.api.sendMessage({
+        chatId: at.chatId,
+        text: START_GREETING,
+        ...(at.threadId === undefined ? {} : { messageThreadId: at.threadId }),
+        signal: this.controller.signal,
+      });
+    } catch (error) {
+      await this.topics.refused(at, error);
+      throw error;
+    }
     return true;
   }
 
@@ -327,20 +339,29 @@ export class CommandSender implements CommandResponder {
     }
   }
 
-  async offer(command: ChatCommand, text: string, chatId: string, target: number): Promise<boolean> {
+  async offer(command: ChatCommand, text: string, chatId: string, target: number | TelegramTarget): Promise<boolean> {
     const { choices, labels } = choicesOf(command);
     const parsed = parseCommand(text);
     if (choices.length === 0 || parsed === undefined || parsed.rest.length > 0) return false;
+    const at = asTarget(target);
     const message = descriptionOf(command);
-    const messageId = await this.api.sendMessage({
-      chatId: target,
-      text: message,
-      keyboard: keyboardFor(labels, 0),
-      signal: this.controller.signal,
-    });
-    this.remember(keyOf(target, messageId), {
+    let messageId: number;
+    try {
+      messageId = await this.api.sendMessage({
+        chatId: at.chatId,
+        text: message,
+        keyboard: keyboardFor(labels, 0),
+        ...(at.threadId === undefined ? {} : { messageThreadId: at.threadId }),
+        signal: this.controller.signal,
+      });
+    } catch (error) {
+      await this.topics.refused(at, error);
+      throw error;
+    }
+    this.remember(keyOf(at, messageId), {
       chatId,
-      target,
+      target: at.chatId,
+      ...(at.threadId === undefined ? {} : { threadId: at.threadId }),
       messageId,
       text: message,
       name: command.name,
@@ -351,14 +372,17 @@ export class CommandSender implements CommandResponder {
     return true;
   }
 
-  async say(target: number, outcome: string): Promise<void> {
+  async say(target: number | TelegramTarget, outcome: string): Promise<void> {
+    const at = asTarget(target);
+    if (this.topics.isGone(at)) return;
     for (const chunk of telegramChunks(outcome)) {
       if (this.stopped) return;
       try {
         await this.api.sendMessage({
-          chatId: target,
+          chatId: at.chatId,
           text: chunk.html,
           parseMode: "HTML",
+          ...(at.threadId === undefined ? {} : { messageThreadId: at.threadId }),
           signal: this.controller.signal,
         });
       } catch (error) {
@@ -366,8 +390,9 @@ export class CommandSender implements CommandResponder {
         if (error instanceof BotApiError && error.badMarkup) {
           try {
             await this.api.sendMessage({
-              chatId: target,
+              chatId: at.chatId,
               text: chunk.plain,
+              ...(at.threadId === undefined ? {} : { messageThreadId: at.threadId }),
               signal: this.controller.signal,
             });
             continue;
@@ -375,6 +400,7 @@ export class CommandSender implements CommandResponder {
             error = plain;
           }
         }
+        if (await this.topics.refused(at, error)) return;
         if (this.stopped) return;
         await this.ctx.logger.write(`could not send what a command returned: ${messageOf(error)}`);
         return;
@@ -389,7 +415,7 @@ export class CommandSender implements CommandResponder {
   }
 
   private find(
-    target: number,
+    target: TelegramTarget,
     messageId: number,
   ): { readonly key: string; readonly sent: SentCommand } | undefined {
     const key = keyOf(target, messageId);
@@ -409,8 +435,12 @@ export class CommandSender implements CommandResponder {
   async handleCallback(callback: TelegramCallback): Promise<boolean> {
     const message = callback.message;
     if (message === undefined) return false;
+    const target: TelegramTarget = {
+      chatId: message.chat.id,
+      ...(message.message_thread_id === undefined ? {} : { threadId: message.message_thread_id }),
+    };
     return this.exclusive(async () => {
-      const found = this.find(message.chat.id, message.message_id);
+      const found = this.find(target, message.message_id);
       if (found === undefined) return false;
       // Only a listed user's tap counts; nobody else is told anything.
       if (!this.listed(callback.from.id)) {
