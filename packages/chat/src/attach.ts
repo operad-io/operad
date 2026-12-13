@@ -6,8 +6,9 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { realpathSync } from "node:fs";
 import { copyFile, mkdir, realpath, stat, writeFile } from "node:fs/promises";
-import { basename, join, resolve } from "node:path";
+import { basename, join, posix, resolve } from "node:path";
 import {
   attachmentDir,
   MAX_UPLOAD_BYTES,
@@ -93,6 +94,43 @@ function typeOf(path: string, name: string): string {
   return storedType(path) ?? mediaTypeOf(name);
 }
 
+/** A path as the matcher reads it, with `~` expanded and a relative one put under `cwd`. */
+function expandPath(path: string, cwd: string, home: string): string {
+  const expanded = path === "~" ? home : path.startsWith("~/") ? `${home}${path.slice(1)}` : path;
+  return posix.resolve(cwd, expanded);
+}
+
+/** The path a link writes, when the link and what it names are both there. */
+function realWhenThere(path: string): string | undefined {
+  try {
+    return realpathSync(path);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The profile's path lists with every link resolved too: a deny (or a read
+ * under one) is compared as written and as the disk reads it, so a deny entry
+ * that is a link, or passes through one, holds after the link is resolved.
+ */
+function withResolvedPaths(profile: AccessProfile, cwd: string, home: string): AccessProfile {
+  const both = (list: readonly string[] | undefined): readonly string[] | undefined => {
+    if (list === undefined) return undefined;
+    const found = new Set(list);
+    for (const entry of list) {
+      const real = realWhenThere(expandPath(entry, cwd, home));
+      if (real !== undefined) found.add(real);
+    }
+    return [...found];
+  };
+  return {
+    ...profile,
+    ...(profile.denyPaths === undefined ? {} : { denyPaths: both(profile.denyPaths) }),
+    ...(profile.readPaths === undefined ? {} : { readPaths: both(profile.readPaths) }),
+  };
+}
+
 /**
  * Copies the file into the chat's attachment directory under a directory of its
  * own, so two files with one name stay apart, and records the type beside it for
@@ -143,12 +181,19 @@ export async function runAttachCommand(ctx: CommandContext, argv: readonly strin
   const stored = await ctx.store.get(CHAT_TYPE, chat);
   if (stored === undefined) throw new Error(`there is no chat ${chat}`);
   const data = stored.data;
-  const cwd = chatData(data).contextCwd ?? chatData(data).cwd;
+  // The folder the reply being written runs in: a chat that moved to its
+  // worktree has it here, while `contextCwd` lags until its next reply ends.
+  const cwd = chatData(data).cwd;
+  const asked = resolve(cwd, args.file);
   const real = await resolvedFile(cwd, args.file);
 
-  const profile = profileOf(ctx, chat, data);
-  const verdict = match(profile, { tool: "read", input: { path: real }, cwd }, { home: ctx.home });
-  if (!verdict.allow) {
+  const profile = withResolvedPaths(profileOf(ctx, chat, data), cwd, ctx.home);
+  // Both the path as the agent wrote it and the one the disk reads are checked:
+  // a deny entry can be a link, or the path can pass through one.
+  const refused = [asked, real].some(
+    (path) => !match(profile, { tool: "read", input: { path }, cwd }, { home: ctx.home }).allow,
+  );
+  if (refused) {
     throw new Error(`the access profile of this reply may not read ${real}`);
   }
   return withQueueLock(ctx.home, chat, async () => {

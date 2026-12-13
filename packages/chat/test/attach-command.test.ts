@@ -1,13 +1,18 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, realpathSync, truncateSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { attachmentDir, attachmentUrl, messageOf, MAX_UPLOAD_BYTES } from "@operad-io/engine";
 import {
+  AGENT_FACT,
   allMessages,
   attachInstruction,
   ATTACH_FACT,
+  agentHandover,
+  MESSAGE_FACT,
   chatData,
   chatViews,
+  attachedToReply,
+  chatRef,
   readChat,
   REPLY_ATTACHMENTS_MAX,
   type Message,
@@ -110,6 +115,29 @@ describe("chat attach while a reply is being written", () => {
     expect(await chatViews.file?.(ctx, object, [...parts.slice(0, -1), "not-named.pdf"])).toBe(false);
   });
 
+  test("a relative path resolves against the folder the reply runs in, not the last reply's", async () => {
+    let during: (() => Promise<string>) | undefined;
+    const r = await rig(async () => {
+      await during?.();
+      return reply("here it is");
+    });
+    const worktree = join(r.root, "worktree");
+    const clone = join(r.root, "clone");
+    mkdirSync(worktree, { recursive: true });
+    mkdirSync(clone, { recursive: true });
+    writeFileSync(join(worktree, "report.md"), "the new one");
+    writeFileSync(join(clone, "report.md"), "the stale one");
+    const chat = await r.chat({ cwd: worktree });
+    const data = chatData((await r.store.get("chat", chat))?.data ?? {});
+    await r.store.put("chat", chat, { ...data, contextCwd: clone }, "test");
+    during = async () => (await attach(r, chat, ["--file", "report.md"])).line;
+    await r.say(chat, "send the report");
+    await r.round(chat);
+    const stored = allMessages(r.store, chat).find((item) => item.role === "assistant")?.attachments[0];
+    expect(stored?.name).toBe("report.md");
+    expect(readFileSync(stored?.path ?? "", "utf8")).toBe("the new one");
+  });
+
   test("a call when no reply of that chat is written is refused", async () => {
     const r = await rig(() => reply("x"));
     const chat = await r.chat();
@@ -140,7 +168,7 @@ describe("chat attach refusals", () => {
       }
     });
     mkdirSync(join(r.root, "secret"), { recursive: true });
-    chat = await r.chat({ access: { denyPaths: [realpathSync(join(r.root, "secret"))] }, accessLevel: "full" });
+    chat = await r.chat({ access: { denyPaths: [join(r.root, "secret")] }, accessLevel: "full" });
     source = join(r.root, "secret", "private.txt");
     writeFileSync(source, "hidden");
     await r.say(chat, "send the file");
@@ -148,6 +176,36 @@ describe("chat attach refusals", () => {
     const answer = allMessages(r.store, chat).find((item) => item.role === "assistant");
     expect(answer?.text).toContain("may not read");
     expect(answer?.attachments).toEqual([]);
+  });
+
+  test("a deny entry that is a link refuses the file behind it, and a link into a denied folder refuses too", async () => {
+    /** Attaches `askedPath` inside a reply and answers with what the chat said. */
+    const attempt = async (
+      denyFor: (root: string) => string,
+      askedFor: (root: string) => string,
+    ): Promise<string> => {
+      let r: Rig;
+      let chat = "";
+      r = await rig(async () => {
+        try {
+          await attach(r, chat, ["--file", askedFor(r.root)]);
+          return reply("it went");
+        } catch (error) {
+          return reply(`refused: ${messageOf(error)}`);
+        }
+      });
+      mkdirSync(join(r.root, "real"), { recursive: true });
+      writeFileSync(join(r.root, "real", "k.txt"), "hidden");
+      symlinkSync(join(r.root, "real"), join(r.root, "secret"));
+      chat = await r.chat({ access: { denyPaths: [denyFor(r.root)] }, accessLevel: "full" });
+      await r.say(chat, "send it");
+      await r.round(chat);
+      return allMessages(r.store, chat).find((item) => item.role === "assistant")?.text ?? "";
+    };
+    // The deny names the link; the file is reached through it.
+    expect(await attempt((root) => join(root, "secret"), (root) => join(root, "secret", "k.txt"))).toContain("may not read");
+    // The deny names the folder the link leads to; the file is asked for through the link.
+    expect(await attempt((root) => join(root, "real"), (root) => join(root, "secret", "k.txt"))).toContain("may not read");
   });
 
   test("a path that is not a regular file after links are resolved is refused", async () => {
@@ -249,6 +307,40 @@ describe("chat attach refusals", () => {
     const answer = allMessages(r.store, chat).find((item) => item.role === "assistant");
     expect(answer?.attachments.map((file) => file.name)).toEqual(["digest.txt"]);
   });
+
+  test("a routine's run is told about the command in its first prompt", async () => {
+    const r = await rig(() => reply("the result"));
+    const chat = await r.chat();
+    const data = chatData((await r.store.get("chat", chat))?.data ?? {});
+    await r.store.put("chat", chat, { ...data, run: true }, "test");
+    await r.say(chat, "make the digest");
+    await r.round(chat);
+    expect(String(r.calls[0]?.params.prompt)).toBe(`${attachInstruction(chat)}\n\nmake the digest`);
+  });
+
+  test("a later round of one run lists only the files attached after the reply before it", async () => {
+    const r = await rig(() => reply("x"));
+    const chat = await r.chat();
+    const file = (name: string) => ({ path: join(r.root, name), name, type: "text/plain", size: 1 });
+    await r.store.append({ type: ATTACH_FACT, object: chatRef(chat), cause: "test", data: { runId: "run-1", attachment: file("before.txt") } });
+    await r.store.append({
+      type: MESSAGE_FACT,
+      object: chatRef(chat),
+      cause: "test",
+      data: {
+        id: "m-first",
+        role: "assistant",
+        from: { via: "fake", id: "fake" },
+        text: "the first round",
+        attachments: [file("before.txt")],
+        source: { kind: "fake", ref: null },
+        runId: "run-1",
+      },
+    });
+    await r.store.append({ type: ATTACH_FACT, object: chatRef(chat), cause: "test", data: { runId: "run-1", attachment: file("after.txt") } });
+    const read = readChat(r.store, chat);
+    expect(attachedToReply(read.facts, read.messages, "run-1").map((item) => item.name)).toEqual(["after.txt"]);
+  });
 });
 
 describe("an attached file stays out of the model's context", () => {
@@ -269,5 +361,44 @@ describe("an attached file stays out of the model's context", () => {
     const prompt = String(r.calls[1]?.params.prompt);
     expect(prompt).toBe("and now something else");
     expect(prompt).not.toContain(source);
+  });
+
+  test("a handover transcript does not carry the file an earlier reply attached", async () => {
+    const r = await rig(() => reply("x"));
+    const chat = await r.chat();
+    const path = fileAt(r, "report.txt");
+    await r.store.append({
+      type: MESSAGE_FACT,
+      object: chatRef(chat),
+      cause: "test",
+      data: { id: "m-you", role: "user", from: { via: "cli", id: "me" }, text: "look", attachments: [], source: { kind: "cli", ref: null } },
+    });
+    await r.store.append({
+      type: MESSAGE_FACT,
+      object: chatRef(chat),
+      cause: "test",
+      data: {
+        id: "m-reply",
+        role: "assistant",
+        from: { via: "fake", id: "fake" },
+        text: "here it is",
+        attachments: [{ path, name: "report.txt", type: "text/plain", size: 10 }],
+        source: { kind: "fake", ref: null },
+        runId: "run-0",
+      },
+    });
+    await r.store.append({
+      type: AGENT_FACT,
+      object: chatRef(chat),
+      cause: "test",
+      data: { by: { via: "cli", id: "me" }, from: "fake", to: "pi" },
+    });
+    const read = readChat(r.store, chat);
+    const stored = await r.store.get("chat", chat);
+    const handover = agentHandover(read.messages, read.facts, chatData(stored?.data ?? {}));
+    expect(handover?.text).toContain("[Earlier conversation in this chat]");
+    expect(handover?.text).toContain("here it is");
+    expect(handover?.text).not.toContain(path);
+    expect(handover?.text).not.toContain("Attached files:");
   });
 });

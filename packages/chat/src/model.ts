@@ -1816,9 +1816,12 @@ function handoverTranscript(
     if (message.sequence <= since) continue;
     if (message.role !== "user" && message.role !== "assistant") continue;
     if (message.role === "user" && pending.has(message.id)) continue;
-    const said = [message.text, attachmentLines(message, new Set())]
-      .filter((part) => part.length > 0)
-      .join("\n\n");
+    // A reply's attachments are the files the agent handed over, never something
+    // it is given again: they stay out of the handover transcript (ADR 0027 D10).
+    const said =
+      message.role === "assistant"
+        ? message.text
+        : [message.text, attachmentLines(message, new Set())].filter((part) => part.length > 0).join("\n\n");
     // A message with only a withdrawn or empty body adds no empty block.
     if (said.length === 0) continue;
     blocks.push(`${message.role === "assistant" ? "Assistant" : "Person"}:\n${said}`);

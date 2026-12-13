@@ -258,9 +258,11 @@ when one is given. It is refused with one plain line when no reply of that chat
 is being written, when the reply's access profile may not read the path, when
 the path is not a regular file after links are resolved, when the file is
 empty, when it is over 20 MB, and when the reply would carry more than 10
-files. A routine's run attaches the same way, and the files ride on the delivery
-message. An attached file is not put into the agent's context, and the
-transcript shows it as it shows a file you sent.
+files. A routine's run attaches the same way: its first prompt names the
+command, and its files ride on the delivery message in the main chat, copied
+there so their links stay after the run's record leaves the history. An
+attached file is not put into the agent's context, and the transcript shows it
+as it shows a file you sent.
 
 The agent reaches operad through its tools (`list`, `show`, `section`, `pending`,
 `answer`, `running`, `history`, `command`, `act`, under the same allow lists as

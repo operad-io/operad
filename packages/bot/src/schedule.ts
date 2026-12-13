@@ -561,13 +561,23 @@ export interface ScheduleNotice {
  * nothing and the result stays in the routine's history.
  */
 export function mainChatDelivery(
-  ctx: { readonly store: ObjectStore; readonly facts?: SourceContext["facts"] | undefined; readonly logger: { write(text: string): Promise<string> } },
+  ctx: {
+    readonly store: ObjectStore;
+    readonly facts?: SourceContext["facts"] | undefined;
+    readonly logger: { write(text: string): Promise<string> };
+    /** The operad home; a delivery copies its files into the main chat's directory with it. */
+    readonly home?: string | undefined;
+  },
 ): (notice: ScheduleNotice) => Promise<void> {
   return async (notice) => {
     const bot = notice.bot;
     const { facts } = ctx;
     if (facts === undefined) return;
-    const delivered = await deliverToMainChat({ store: ctx.store, facts }, bot, notice);
+    const delivered = await deliverToMainChat(
+      { store: ctx.store, facts, ...(ctx.home === undefined ? {} : { home: ctx.home }) },
+      bot,
+      notice,
+    );
     if (!delivered) await ctx.logger.write(`routine "${notice.title}" of bot ${bot}: the bot has no open chat; the result stays in the routine's history\n`);
   };
 }

@@ -1032,9 +1032,12 @@ function sessionContextOf(value: unknown): SessionContext | undefined {
 
 /** The text to put before this round's prompt: the whole text for a new session, its place after a move. */
 function contextFor(chat: ChatData, live: Live, session: string | undefined, id: string): string | undefined {
-  if (live.context === undefined) return undefined;
   // A new session is told how the agent hands a file to the person (ADR 0027 D10).
-  if (session === undefined) return `${live.context.text}\n\n${attachInstruction(id)}`;
+  const attachLine = attachInstruction(id);
+  // A routine's run has no starting text of another plugin, so its first prompt
+  // carries the line alone; a chat with a starting text gets it after that text.
+  if (live.context === undefined) return chat.run === true && session === undefined ? attachLine : undefined;
+  if (session === undefined) return `${live.context.text}\n\n${attachLine}`;
   if (chat.contextCwd !== undefined && chat.contextCwd !== live.cwd) return live.context.where;
   return undefined;
 }

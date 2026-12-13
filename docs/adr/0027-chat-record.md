@@ -77,11 +77,17 @@ not read the path, when the path is not a regular file after links are resolved,
 when the file is empty, when it is over the 20 MB limit of D1, and when the
 reply already carries 10 files. A caption, when one is given, is shown with the
 attachment and carried in its record; it is never put into the model's context.
+A path is judged as the agent wrote it and as the disk reads it after links, and
+a deny entry that is or passes through a link holds after it is resolved too.
 
-A routine's run can attach the same way: the files ride on the delivery message
-(ADR 0026 D19). The transcript shows a reply's attachment as it shows a
+A routine's run can attach the same way, and a run whose chat has no other
+starting text carries the command's line in its first prompt. The files ride on
+the delivery message (ADR 0026 D19) and are copied into the main chat's own
+attachment directory, so a link stays readable after the run's record leaves
+the routine's history. The transcript shows a reply's attachment as it shows a
 person's, an image as an image and another file as an `Attachment:` link, and
 the structured reply in `data.replies` carries the same records. The existing
 `GET /v1/attachments/...` route serves the bytes, because the reply's record
 names them. A client that ignores them is unchanged. An attached file is not put
-into the model's context, and the next prompt does not carry it.
+into the model's context, and the next prompt does not carry it: a handover
+transcript of a change of agent leaves a reply's attachments out.

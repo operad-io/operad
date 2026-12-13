@@ -150,12 +150,15 @@ describe("a routine's result reaches the bot's main chat", () => {
       expect(sent).toHaveLength(1);
       const file = sent[0]?.attachments[0];
       expect(file).toMatchObject({ name: "digest.txt", type: "text/plain" });
-      // The transcript shows it as a person's attachment, with the run's own address.
+      // The files live in the main chat's own directory, so the link outlives the run.
+      expect(file?.path).toStartWith(`${attachmentDir(r.home, CHAT_TYPE, main)}/`);
       const page = await views.section(`chat:${main}`, "transcript", undefined, {});
       expect(page.markdown).toContain(`Attachment: [digest.txt](${attachmentUrl(r.home, file?.path ?? "")})`);
-      // The chat plugin's route check accepts the file the run's reply names.
-      const served = await views.file(["chat", run, "att-1", "digest.txt"]);
-      expect(served?.name).toBe("digest.txt");
+      const parts = (file?.path ?? "").slice(`${attachmentDir(r.home, CHAT_TYPE, main)}/`.length).split("/");
+      expect((await views.file(["chat", main, ...parts]))?.name).toBe("digest.txt");
+      // A run record that left the routine's history is no reason for a 404.
+      await r.store.remove(CHAT_TYPE, run);
+      expect((await views.file(["chat", main, ...parts]))?.name).toBe("digest.txt");
     } finally {
       views.close();
     }
