@@ -46,7 +46,11 @@ tailnet name, this device's tailnet name and address, and the URL a client uses.
 
 The URL is this device's MagicDNS name, such as
 `https://operad-mac.tail1234.ts.net` when the tailnet has HTTPS certificates,
-else `http://operad-mac.tail1234.ts.net`. Use it with the bearer token:
+else `http://operad-mac.tail1234.ts.net`. Tailscale answers on `:443` with the
+node's own ts.net certificate, which it fetches and renews, or on `:80` without
+one; the plugin runs no TLS listener of its own. When the tailnet has HTTPS off,
+the section also says `- HTTPS: off in this tailnet` and names the admin setting
+that turns it on. Use the URL with the bearer token:
 
 ```sh
 operad tui --url https://operad-mac.tail1234.ts.net --token <token>
@@ -98,16 +102,33 @@ on, `tailscale status --json` shows `"CertDomains": null`; after it, the list
 holds the machine's name. Turn the device off and on again, or wait for its
 status to refresh, so the URL in the status section switches to `https`.
 
-Pair with that URL:
+With the device running, `operad pair` offers its URL: `url` is the device's
+tailnet name, and the LAN address is printed beside it as `lan`.
 
-```sh
-operad pair --url https://operad-mac.tail1234.ts.net
+```text
+url https://operad-mac.tail1234.ts.net
+lan http://192.168.1.20:8765
+token <the token>
+
+Scan this in the operad app:
+
+<a QR code>
 ```
 
-Scan the code in the app. Pairing details are on
-[the app page](app.md#pairing-the-app); it needs `http.enabled` true. Without
-HTTPS on the tailnet the app cannot use the embedded device's plain `http`
-address.
+Scan the code in the app: it carries the tailnet URL, which the app needs. With
+only loopback addresses in `http.listen`, `pair` uses the device's URL alone and
+never asks for `--url`; the device proxies to the loopback listener. Without a
+running device, `pair` prints the LAN address as a phone on the same network
+uses it. A device that needs a login offers no URL, so pair again once it is
+running. Pairing details are on
+[the app page](app.md#pairing-the-app); it needs `http.enabled` true.
+
+Before HTTPS certificates are on, the device's URL is a plain `http` one and
+the app cannot use it. The status section says so; turn HTTPS certificates on
+in the admin console under DNS and wait for the next status refresh.
+
+`operad pair --url https://operad-mac.tail1234.ts.net` still names an address
+by hand, such as one the Tailscale client on the machine serves instead.
 
 ## Without the plugin
 
@@ -151,5 +172,9 @@ the code in the app. Also checked: the app fails on a plain
 The embedded device was checked on macOS arm64 with Bun 1.4.3, Go 1.26.1 and
 libtailscale `6e39932`: the library builds, `bun:ffi` loads it, a device reaches
 the LocalAPI status, and a Tailscale serve config proxies an HTTP request from a
-second device over the test control server. A connection from another real
-device over WireGuard and Linux or Windows builds were not checked.
+second device over the test control server. The test control server issues no
+HTTPS certificates, so this checks the HTTPS-off case: the device is served on
+plain `http` `:80` and its status carries no certificate names. The `https`
+`:443` config is checked against the fake binding only; no test with the real
+library has a ts.net certificate. A connection from another real device over
+WireGuard and Linux or Windows builds were not checked.
