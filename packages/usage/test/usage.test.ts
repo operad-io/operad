@@ -2,7 +2,8 @@ import { afterAll, beforeEach, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { alive, cleanup, memoryStore, waitForGone, waitForPid } from "@operad-io/engine/testing";
+import { PluginRegistry } from "@operad-io/engine";
+import { alive, cleanup, memoryStore, waitForFile, waitForGone, waitForPid } from "@operad-io/engine/testing";
 import {
   NO_SUBSCRIPTION,
   SUBSCRIPTION_TYPE,
@@ -61,6 +62,18 @@ function answering(status: number, body: unknown, seen?: (request: { url: string
     return Promise.resolve(new Response(JSON.stringify(body), { status }));
   }) as unknown as typeof fetch;
 }
+
+test("usage needs chat, so a home without it refuses usage instead of failing the plugin set", () => {
+  const logs: string[] = [];
+  const registry = new PluginRegistry([createUsagePlugin({ sources: [] })], {
+    store: memoryStore(),
+    onLog: (line) => logs.push(line),
+  });
+  expect(registry.refusals()).toEqual([
+    { plugin: "usage", message: 'plugin "usage": requires plugin "chat" "~0.6.0", but "chat" is not loaded' },
+  ]);
+  expect(logs).toContain('plugin "usage": requires plugin "chat" "~0.6.0", but "chat" is not loaded');
+});
 
 test("the plugin is named usage and its one section is Usage", () => {
   const plugin = createUsagePlugin();
@@ -132,6 +145,25 @@ test("an agy that fails gives its first error line and no numbers", async () => 
   expect(snapshot.error).toBe("agy usage: not signed in; run agy login");
 });
 
+test("agy usage keeps windows beyond the last twenty, and a failure's stderr line", async () => {
+  const windows = Array.from(
+    { length: 25 },
+    (_, index) => `printf 'Gemini Models\\tWindow ${index}\\t50%%\\t\\n'`,
+  ).join("\n");
+  const many = join(scratch, "agy-many");
+  writeFileSync(many, `#!/bin/sh\n${windows}\n`);
+  chmodSync(many, 0o755);
+  const found = await agy.read(envWith({ agyCommand: many }));
+  expect(found.windows).toHaveLength(25);
+  expect([found.windows[0]?.label, found.windows[24]?.label]).toEqual(["Window 0", "Window 24"]);
+
+  const failing = join(scratch, "agy-many-failing");
+  writeFileSync(failing, `#!/bin/sh\n${windows}\necho 'not signed in; run agy login' >&2\nexit 1\n`);
+  chmodSync(failing, 0o755);
+  const failed = await agy.read(envWith({ agyCommand: failing }));
+  expect(failed).toEqual({ windows: [], error: "agy usage: not signed in; run agy login" });
+});
+
 test("a command that is not on the machine is not a subscription", async () => {
   expect(await agy.available(envWith({ agyCommand: join(fakes, "missing") }))).toBe(false);
   expect(await agy.available(envWith())).toBe(true);
@@ -148,22 +180,45 @@ test("codex app-server's rate limits become the plan and two windows", async () 
   });
 });
 
+test("a codex app-server that exits before its answer keeps the answer", async () => {
+  const snapshot = await codex.read(envWith({ codexCommand: join(fakes, "codex-late") }));
+  expect(snapshot.plan).toBe("plus");
+  expect(snapshot.windows).toEqual([
+    { label: "5h", usedPercent: 0, resetsAt: 1797152609000 },
+    { label: "7d", usedPercent: 33, resetsAt: 1797655112000 },
+  ]);
+});
+
+test("a codex app-server's pipes are closed when the reading ends", async () => {
+  const eofFile = join(scratch, "codex.eof");
+  const wrapper = join(scratch, "codex-pipe-watch-wrapper");
+  writeFileSync(wrapper, `#!/bin/sh\nexec "${join(fakes, "codex-pipe-watch")}" --eof-file "${eofFile}" "$@"\n`);
+  chmodSync(wrapper, 0o755);
+  const snapshot = await codex.read(envWith({ codexCommand: wrapper, timeoutMs: 30_000 }));
+  expect(snapshot.plan).toBe("plus");
+  await waitForFile(eofFile, Date.now() + 2_000);
+});
+
 test("a codex app-server that ignores TERM is stopped by the group's KILL", async () => {
   const pidFile = join(scratch, "stubborn.pid");
+  const triggerFile = join(scratch, "stubborn.trigger");
   const wrapper = join(scratch, "codex-stubborn-wrapper");
-  writeFileSync(wrapper, `#!/bin/sh\nexec "${join(fakes, "codex-stubborn")}" --pid-file "${pidFile}" "$@"\n`);
+  writeFileSync(
+    wrapper,
+    `#!/bin/sh\nexec "${join(fakes, "codex-stubborn")}" --pid-file "${pidFile}" --trigger-file "${triggerFile}" "$@"\n`,
+  );
   chmodSync(wrapper, 0o755);
-  const started = Date.now();
-  // The reading and the start event are watched together: the timeout must not
-  // run out before the fake has started and written its pid.
-  const reading = codex.read(envWith({ codexCommand: wrapper, timeoutMs: 2_000 }));
+  // The fake waits for the trigger, so the reading cannot time out while the
+  // test is still on its way to it; the timeout is only a safety bound.
+  const reading = codex.read(envWith({ codexCommand: wrapper, timeoutMs: 30_000 }));
   const pid = await waitForPid(pidFile);
   expect(alive(pid)).toBe(true);
+  const started = Date.now();
+  writeFileSync(triggerFile, "go\n");
   const snapshot = await reading;
-  const elapsed = Date.now() - started;
-  expect(snapshot.error).toBe("codex app-server took too long");
+  expect(snapshot.plan).toBe("plus");
   await waitForGone(pid, 2_000);
-  expect(elapsed).toBeLessThan(4_000);
+  expect(Date.now() - started).toBeLessThan(4_000);
 });
 
 test("a codex window is limited only when codex says the limit is reached", () => {
@@ -239,6 +294,26 @@ test("a subscription on the machine gets an object, and loses it when it is gone
   state.available = false;
   await syncSubscriptions(store, envWith(), [source]);
   expect(await store.get(SUBSCRIPTION_TYPE, "a")).toBeUndefined();
+});
+
+test("a subscription that leaves and comes back is read again before it is shown", async () => {
+  const store = memoryStore();
+  const state = { available: true, snapshot: { windows: [{ label: "5h", usedPercent: 10 }] } as Snapshot, reads: 0 };
+  const source = fakeSource("a", state);
+  await refreshSource(store, source, envWith(), 1_000_000);
+  state.available = false;
+  await syncSubscriptions(store, envWith(), [source]);
+  state.available = true;
+  await syncSubscriptions(store, envWith(), [source]);
+  expect((await store.get(SUBSCRIPTION_TYPE, "a"))?.data).toEqual({ title: "Fake a", read: false });
+  // The next object starts unread: a reading this process kept before must not
+  // stand in for it.
+  state.snapshot = { windows: [{ label: "5h", usedPercent: 20 }] };
+  await refreshSource(store, source, envWith(), 1_030_000);
+  expect(state.reads).toBe(2);
+  expect((await store.get(SUBSCRIPTION_TYPE, "a"))?.data).toEqual(
+    subscriptionData("Fake a", { windows: [{ label: "5h", usedPercent: 20 }] }, 1_030_000),
+  );
 });
 
 test("a reading is stored when it changed, and a fresh one is not read again", async () => {

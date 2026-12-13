@@ -7,6 +7,7 @@ import { createViews, definePlugin, listTypes, Views, type HarnessModelInfo, typ
 import {
   BOT_SETTINGS,
   DEFAULT_BOT,
+  PROPOSAL_TYPE,
   BotError,
   defaultAccess,
   agentRefusal,
@@ -148,6 +149,22 @@ describe("bots", () => {
     } finally {
       views.close();
     }
+  });
+});
+
+describe("a list of another bot type", () => {
+  test("syncs the bots first", async () => {
+    const r = await rig({ reader: {} });
+    await r.store.remove("bot", "reader");
+    await r.store.remove("bot", DEFAULT_BOT);
+    const views = createViews({ registry: r.registry, store: r.store, onLog: () => undefined });
+    try {
+      await views.list(PROPOSAL_TYPE);
+    } finally {
+      views.close();
+    }
+    expect((await r.store.get("bot", "reader"))?.data.removed).toBe(false);
+    expect(await r.store.get("bot", DEFAULT_BOT)).toBeDefined();
   });
 });
 

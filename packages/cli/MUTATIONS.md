@@ -963,3 +963,9 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 |---|---|---|---|
 | T-0989-M20 | packages/cli/src/defaults.ts | `usage` was left out of `OPTIONAL_PLUGINS`, so `plugin enable` no longer offered it | `the distribution's defaults > a new home leaves usage off, and plugin enable offers it` (`packages/cli/test/plugin-resolve.test.ts`) |
 | T-0989-M21 | packages/cli/src/defaults.ts | `usage` was put into `NEW_HOME_PLUGINS`, so a new home turned it on | `the distribution's defaults > a new home leaves usage off, and plugin enable offers it` (`packages/cli/test/plugin-resolve.test.ts`) |
+
+## T-0993 — usage needs chat
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0993-M9 | packages/cli/src/defaults.ts | `usage` was left out of `PLUGIN_NEEDS`, so enabling it no longer turned on `chat` first | `usage needs chat, and a new home has chat ready for it` (`packages/cli/test/plugin-resolve.test.ts`) |

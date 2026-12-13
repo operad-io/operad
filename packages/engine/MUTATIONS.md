@@ -2168,3 +2168,10 @@ The T-0909-M5 row above is part of this file at the check base; rows are append-
 | T-0978-M1 | packages/engine/src/views/presentation.ts | a section id was matched only without regard to case, so the second of two ids differing only in case could not be read | `the name of a section > an exact id wins when two sections differ only in case` (`packages/engine/test/views/section-name.test.ts`) |
 | T-0978-M2 | packages/engine/src/plugin/commands.ts | the usage split ignored parentheses, so a separator inside them became a subcommand | `a usage is split at its top-level separators, never inside parentheses` (`packages/engine/test/plugin/command-usage.test.ts`) |
 | T-0987-M1 | packages/engine/src/views/uploads.ts | a `.meta.json` beside a file gave its type whatever file it named | `a file's type is its own, not another file's metadata beside it` (`packages/chat/test/attach-command.test.ts`) |
+
+## T-0993 — a type's prepare runs for that type
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0993-M8 | packages/engine/src/views/presentation.ts | a typed list ran every type's `prepare`, so reading another type read the usage providers | `a list of one type runs only that type's prepare, and a shared one once` (`packages/engine/test/views/prepare.test.ts`) |
+| T-0993-M13 | packages/engine/src/views/presentation.ts | a typed get ran every type's `prepare`, so opening a typed object read the usage providers | `a typed get runs only that type's prepare` (`packages/engine/test/views/prepare.test.ts`) |

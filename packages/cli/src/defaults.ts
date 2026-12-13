@@ -18,6 +18,7 @@ export const OPTIONAL_PLUGINS: readonly string[] = ["shell", "cron", "pi", "clau
 /** The shipped plugins a plugin needs; enabling it enables these first (ADR 0012 D2). */
 export const PLUGIN_NEEDS: Readonly<Record<string, readonly string[]>> = {
   dev: ["pool", "shell"],
+  usage: ["chat"],
 };
 
 /** The plugins whose package is installed into the home rather than shipped with the CLI. */

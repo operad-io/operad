@@ -44,8 +44,9 @@ failure it was. Claude and Z.AI are not read by this plugin.
 While `operad serve` runs, a tick brings the subscriptions up to date every
 `refreshMinutes`, 15 by default; `0` turns the tick off. A tick starts a reading
 and does not wait for the provider. A list is at most one interval old even when
-no `serve` runs: the first list of a command reads what is older. A reading less
-than a minute old is reused. A reading that says the same as the stored one
+no `serve` runs: the first view of the subscriptions in a command reads what is
+older, and a list of another type reads nothing. A reading less than a minute
+old is reused. A reading that says the same as the stored one
 writes no new version, and its time is written again every quarter of an hour,
 so an unchanged subscription does not grow the history. Opening a subscription
 reads it again unless its reading is less than a minute old.
@@ -54,8 +55,9 @@ reads it again unless its reading is less than a minute old.
 
 The plugin ships with operad, in the CLI's own packages, and a new home leaves
 it off. A person turns it on with `operad plugin enable usage`, which offers it
-among the optional plugins. Whether a new home should instead turn it on is the
-owner's decision and not made by this ADR.
+among the optional plugins and turns on `chat` first, because `/usage` is a
+chat command. Whether a new home should instead turn it on is the owner's
+decision and not made by this ADR.
 
 ### D5: Its commands go through the platform
 
@@ -63,7 +65,7 @@ A command the plugin runs is started and stopped through
 `@operad-io/engine/platform`: the one-shot `agy usage` through `runLine`, and
 `codex app-server` after the platform's program lookup, with standard input and
 output as pipes, because it speaks JSON lines and a terminal would add escape
-sequences on Windows. On this machine the child leads a process group of its
+sequences on Windows. On macOS and Linux the child leads a process group of its
 own, and its stop signals the platform's group stop with TERM, then KILL; on
 Windows it stops the process by its own pid. The plugin starts no process of its
 own and signals only what it started.

@@ -24,7 +24,8 @@ function guidesUnder(folder: string): string[] {
 /** The command line's verbs that are not in the kernel's list, and the plugins' names. */
 const OTHER_VERBS: readonly string[] = [
   "act", "answer", "dismiss", "help", "running", "start",
-  "bot", "chat", "claude", "codex", "cron", "dev", "memory", "pi", "pool", "radian", "shell", "telegram", "terminal",
+  "agy", "bot", "chat", "claude", "codex", "cron", "dev", "memory", "pi", "pool", "radian", "shell", "telegram", "terminal",
+  "usage",
 ];
 
 const VERBS = [...KERNEL_VERBS, ...OTHER_VERBS].join("|");
@@ -136,6 +137,8 @@ describe("the guides operad ships", () => {
     expect(commandsIn("run `operad settings set pi.command <path>`")).toEqual(["operad settings"]);
     expect(commandsIn("run `operad secret set <name>`")).toEqual(["operad secret"]);
     expect(commandsIn("run `operad something-new`")).toEqual(["operad something-new"]);
+    expect(commandsIn("run `operad usage`")).toEqual(["operad usage"]);
+    expect(commandsIn("run `operad agy usage`")).toEqual(["operad agy"]);
     expect(commandsIn("Call the operad `command` tool; operad's dev; ~/.operad run; operad runs it")).toEqual([]);
   });
 

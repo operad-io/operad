@@ -269,6 +269,21 @@ describe("the bot's command menu", () => {
 describe("a command in a Telegram chat", () => {
   const MODELS = ["m0", "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9"] as const;
 
+  test("without the usage plugin a typed /usage is an ordinary message", async () => {
+    const w = await world({ users: [42] });
+    const api = new FakeApi();
+    const { source } = rig(w, api);
+    const chat = await bound(w, api, source);
+    api.updates = [update(100, 42, 555, "/usage")];
+    await source.poll();
+    expect(allMessages(w.store, chat).map((message) => message.text)).toEqual(["hello", "/usage"]);
+    const entries = w.store
+      .facts({ type: CHAT_TYPE, id: chat })
+      .facts.filter((fact) => fact.type === COMMAND_FACT);
+    expect(entries).toEqual([]);
+    await w.close();
+  });
+
   test("/usage answers while a reply is being written and leaves one transcript entry", async () => {
     const fake: Source = {
       id: "fake",

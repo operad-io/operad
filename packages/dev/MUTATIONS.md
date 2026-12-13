@@ -2106,3 +2106,9 @@ The blank lines and the T-0909-M6 row above are part of this file at the check b
 |---|---|---|---|
 | T-0981-M1 | packages/dev/src/settings.ts | `agy` was left out of `DEFAULT_HARNESS_ORDER`, so an enabled agy was never the default worker | `the agent of a repository that names no worker > uses agy only when it is the enabled harness left` (`packages/dev/test/default-agent.test.ts`) |
 | T-0988-M1 | packages/dev/src/settings.ts | `agy` was put back among the harnesses the default worker chooses from, so an enabled agy nobody named became the default worker | `the agent of a repository that names no worker > never picks agy, even when it is the only enabled harness` (`packages/dev/test/default-agent.test.ts`) |
+
+## T-0993 — a plan read carries repositories over
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0993-M11 | packages/dev/src/index.ts | `plan` no longer shared the repositories' prepare, so reading a plan did not carry a legacy repository over first | `the repo type > reading a plan carries a legacy repository over first` (`packages/dev/test/heavy/repo-type.test.ts`) |

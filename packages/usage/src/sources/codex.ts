@@ -82,6 +82,13 @@ async function askAppServer(command: string, timeoutMs: number): Promise<Snapsho
       if (done) return;
       done = true;
       if (timer !== undefined) clearTimeout(timer);
+      const closePipes = (): void => {
+        child.stdin?.destroy();
+        child.stdout?.destroy();
+      };
+      // Close this side of the pipes before the stop, so a descendant that
+      // outlives the process group cannot keep the calling process alive.
+      closePipes();
       const settle = (): void => resolve(snapshot);
       void stop().then(settle, settle);
     };
@@ -132,8 +139,11 @@ async function askAppServer(command: string, timeoutMs: number): Promise<Snapsho
       stdout.setEncoding("utf8");
       stdout.on("data", (chunk: string) => consume(chunk));
     }
+    // A write to a child that has ended is an error this reading ignores; its
+    // close or exit already says how the reading ended.
+    child.stdin?.on("error", () => undefined);
     child.on("error", () => finish({ windows: [], error: "codex app-server could not be started" }));
-    child.on("exit", () => finish({ windows: [], error: "codex app-server ended without an answer" }));
+    child.on("close", () => finish({ windows: [], error: "codex app-server ended without an answer" }));
     timer = setTimeout(() => finish({ windows: [], error: "codex app-server took too long" }), timeoutMs);
     send({
       id: 1,

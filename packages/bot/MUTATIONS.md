@@ -912,3 +912,9 @@ The blank lines and the two T-0895-M10 rows above are part of this file at the c
 | T-0991-M13 | packages/bot/src/schedule.ts | stop no longer awaited the settle handler, so it returned before the check's clear write ended | `a routine's check > stop waits for the check's clear write to end` (`packages/bot/test/schedule.test.ts`) |
 
 | T-0988-M1 | packages/bot/src/no-agent.ts | a chat with only `agy` loaded was told no agent is loaded, instead of that a person has to name agy | `a bot that names no agent > a loaded agy nobody named is not reported as no agent loaded` and `... > with only agy loaded, a chat says a person has to name it` (`packages/bot/test/bot.test.ts`) |
+
+## T-0993 — a secondary bot type syncs the bots
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0993-M10 | packages/bot/src/index.ts | `bot-proposal` no longer shared the bots' prepare, so its list did not make the bots the settings name | `a list of another bot type > syncs the bots first` (`packages/bot/test/bot.test.ts`) |
