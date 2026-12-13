@@ -131,11 +131,13 @@ worker's count.
 
 A file that writes neither `worker` nor `workers` uses one worker whose `use` is
 the first harness enabled in the home's `config.json`, in the order `claude`,
-`pi`, `codex`, then `agy`, whose agent is on the machine (its command on `PATH`
+`pi`, then `codex`, whose agent is on the machine (its command on `PATH`
 or set in its settings, or operad's own pi in the home; a `command` of `claude`
 or `pi` that is only the agent's own name does not count); with none there, the
-first enabled one. A file that leaves out `reviewer.use` uses the same harness. With no
-enabled harness both are `pi/agent`.
+first enabled one. `agy` is never chosen this way, as a bot's agent never is: a
+worker or a reviewer uses `agy` only when a person names it in `worker.use`,
+`workers` or `reviewer.use`. A file that leaves out `reviewer.use` uses the same
+harness. With no enabled harness both are `pi/agent`.
 
 ### The repository and its workers
 
@@ -671,11 +673,13 @@ the `agy` section of `config.json`:
 The step starts `agy acp --disable-telemetry` and never passes
 `--dangerously-skip-permissions`. Antigravity stays in its own `default` mode,
 where it asks before a command. Its file tools obey the temporary settings the
-step prepares from the access profile: `denyPaths` and `askPaths` become
-Antigravity's own path rules, and `readPaths` lifts a read deny for its subtree.
-Because a lower level cannot be enforced through those settings, `agy` carries
-only `full`. Its `command` is a list, as codex's is, so the program and its
-arguments can be replaced without changing `PATH`.
+step prepares from the access profile: `denyPaths` becomes Antigravity's own
+denies, `askPaths` write asks below `full`, and `readPaths` lifts a read deny for
+its subtree while a write there still asks. The user's own deny and ask rules
+stay in those settings and their allow rules do not, so a call they pre-approved
+still reaches the profile. Because a lower level cannot be enforced through
+those settings, `agy` carries only `full`. Its `command` is a list, as codex's
+is, so the program and its arguments can be replaced without changing `PATH`.
 
 ### The `pi` settings
 

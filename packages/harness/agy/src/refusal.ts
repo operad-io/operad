@@ -17,9 +17,27 @@ function field(args: Record<string, unknown>, ...names: readonly string[]): stri
   return undefined;
 }
 
+/**
+ * The keys Antigravity's own tool schemas put a path under, beside the ones a
+ * bot's MCP tool and an older build use: `view_file` reads `AbsolutePath`,
+ * `list_dir` a `DirectoryPath`, and `grep_search` and `find_by_name` a
+ * `SearchPath` or a `SearchDirectory`.
+ */
+const PATH_KEYS = [
+  "Path",
+  "path",
+  "file_path",
+  "FilePath",
+  "TargetFile",
+  "AbsolutePath",
+  "DirectoryPath",
+  "SearchPath",
+  "SearchDirectory",
+] as const;
+
 /** The path an Antigravity file call names, with the same path under the lower-case key. */
 function pathInput(args: Record<string, unknown>): Record<string, unknown> {
-  const path = field(args, "Path", "path", "file_path", "FilePath", "TargetFile");
+  const path = field(args, ...PATH_KEYS);
   return path === undefined ? args : { ...args, path };
 }
 
@@ -29,17 +47,25 @@ function commandInput(args: Record<string, unknown>): Record<string, unknown> {
   return command === undefined ? args : { ...args, command };
 }
 
-/** The tools Antigravity runs without asking; a permission request for them is still judged. */
-const SAFE_TOOLS = new Set(["invoke_subagent", "list_directory", "list_dir", "search_files", "grep_search"]);
+/**
+ * The tools that neither run a command nor name a file, so no deny rule can
+ * apply to them: a subagent is judged by the calls it makes itself, and the
+ * agent's own web tools name no path (a web fetch it chose was observed to run
+ * as `run_command`, which is judged).
+ */
+const INERT_TOOLS = new Set(["invoke_subagent", "read_url_content", "search_web"]);
 
-/** Whether a call is one of operad's own MCP tools, which run outside the profile. */
+/**
+ * Whether a call is one of operad's own MCP tools, which run outside the
+ * profile. The server is named exactly, as another server may be called
+ * `Operad` and is not operad's.
+ */
 function operadMcp(toolName: string, args: Record<string, unknown>): boolean {
-  const lower = toolName.toLowerCase();
-  if (lower === "call_mcp_tool") {
+  if (toolName.toLowerCase() === "call_mcp_tool") {
     const server = field(args, "ServerName", "server", "serverName");
-    if (server !== undefined && server.toLowerCase() === "operad") return true;
+    if (server !== undefined && server === "operad") return true;
   }
-  return lower.startsWith("operad__") || lower.startsWith("mcp__operad__");
+  return toolName.startsWith("operad__") || toolName.startsWith("mcp__operad__");
 }
 
 /** One Antigravity tool call as the access-match call it stands for. */
@@ -55,8 +81,10 @@ export function mapAgyCall(
       return { mapped: "bash", input: commandInput(args) };
     case "read_file":
     case "read_multiple_files":
+    case "view_file":
       return { mapped: "read", input: pathInput(args) };
     case "write_file":
+    case "write_to_file":
       return { mapped: "write", input: pathInput(args) };
     case "edit_file":
     case "replace_file_content":
@@ -66,6 +94,8 @@ export function mapAgyCall(
     case "list_dir":
       return { mapped: "ls", input: pathInput(args) };
     case "search_files":
+    case "find_by_name":
+      return { mapped: "find", input: pathInput(args) };
     case "grep_search":
       return { mapped: "grep", input: pathInput(args) };
     case "call_mcp_tool": {
@@ -107,7 +137,7 @@ export function agyVerdict(
   const mapped = mapAgyCall(toolName, record);
   const call: ToolCall = { tool: mapped.mapped, input: mapped.input, cwd };
   if (operadMcp(toolName, record)) return { call, verdict: { allow: true } };
-  if (SAFE_TOOLS.has(lower)) return { call, verdict: { allow: true } };
+  if (INERT_TOOLS.has(lower)) return { call, verdict: { allow: true } };
   if (
     mapped.mapped !== "bash" &&
     mapped.mapped !== "read" &&

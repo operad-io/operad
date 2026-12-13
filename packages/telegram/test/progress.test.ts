@@ -309,15 +309,24 @@ describe("the progress message of a reply", () => {
       deletes += 1;
       throw new BotApiError("Bad Request: message to delete not found", { retryable: false, status: 400 });
     };
-    for (let index = 0; index < 5; index += 1) {
-      f.client.announceEvent({
-        id: f.chat,
-        type: "chat",
-        section: "transcript",
-        tail: `tail ${index}`,
-        status: { text: "Running", since: 0 },
-      });
-    }
+    const announce = (): void => {
+      for (let index = 0; index < 5; index += 1) {
+        f.client.announceEvent({
+          id: f.chat,
+          type: "chat",
+          section: "transcript",
+          tail: `tail ${index} ${deletes}`,
+          status: { text: "Running", since: 0 },
+        });
+      }
+    };
+    announce();
+    await nextTurn();
+    await f.progress.settled();
+    expect(deletes).toBe(1);
+    // A later wake is past the throttle: only forgetting the message keeps it at one.
+    f.clock.advance(PROGRESS_INTERVAL_MS * 2);
+    announce();
     await nextTurn();
     await f.progress.settled();
     expect(deletes).toBe(1);

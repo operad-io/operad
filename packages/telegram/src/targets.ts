@@ -7,7 +7,7 @@
 // Telegram reports as gone loses that channel, so its operad chat stays open
 // but takes no more messages from or to that topic.
 
-import { CHAT_TYPE } from "@operad-io/chat";
+import { dropChannel } from "@operad-io/chat";
 import { messageOf, type SourceContext } from "@operad-io/engine";
 import { isThreadGone } from "./api.ts";
 
@@ -89,6 +89,12 @@ export class TopicBindings {
     return target.threadId !== undefined && this.gone.has(telegramChannel(target.chatId, target.threadId));
   }
 
+  // A chat is bound to this target again, so its topic takes messages again.
+  rebound(target: TelegramTarget): void {
+    if (target.threadId === undefined) return;
+    this.gone.delete(telegramChannel(target.chatId, target.threadId));
+  }
+
   // The binding was refused as a missing thread: log it once and drop the channel.
   async drop(target: TelegramTarget, error?: unknown): Promise<boolean> {
     if (target.threadId === undefined) return false;
@@ -96,17 +102,7 @@ export class TopicBindings {
     if (this.gone.has(channel)) return false;
     this.gone.add(channel);
     try {
-      let cursor: string | undefined;
-      do {
-        const page = await this.ctx.store.list(CHAT_TYPE, { ...(cursor === undefined ? {} : { cursor }) });
-        for (const object of page.objects) {
-          const data = object.data;
-          if (!Array.isArray(data.channels) || !data.channels.includes(channel)) continue;
-          const channels = data.channels.filter((value) => value !== channel);
-          await this.ctx.store.put(CHAT_TYPE, object.id, { ...data, channels }, TELEGRAM_SOURCE);
-        }
-        cursor = page.next;
-      } while (cursor !== undefined);
+      await dropChannel(this.ctx.home, this.ctx.store, channel, TELEGRAM_SOURCE);
     } catch (caught) {
       await this.ctx.logger.write(`could not drop the binding of a gone Telegram topic: ${messageOf(caught)}`);
     }

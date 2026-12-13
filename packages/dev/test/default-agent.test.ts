@@ -231,7 +231,7 @@ describe("the agent of a repository that names no worker", () => {
     expect(defaultAgentUse(home)).toBe("codex/agent");
   });
 
-  test("puts agy after claude, pi and codex, even when only agy is on PATH", async () => {
+  test("prefers codex over agy when both are on PATH", async () => {
     const root = await tempRoot();
     const bin = join(root, "bin");
     mkdirSync(bin, { recursive: true });
@@ -249,7 +249,7 @@ describe("the agent of a repository that names no worker", () => {
     }
   });
 
-  test("uses agy only when it is the enabled harness left", async () => {
+  test("never picks agy, even when it is the only enabled harness", async () => {
     const root = await tempRoot();
     const bin = join(root, "bin");
     mkdirSync(bin, { recursive: true });
@@ -261,7 +261,7 @@ describe("the agent of a repository that names no worker", () => {
     const previous = process.env.PATH;
     process.env.PATH = bin;
     try {
-      expect(defaultAgentUse(home)).toBe("agy/agent");
+      expect(defaultAgentUse(home)).toBe(DEFAULT_WORKER_USE);
     } finally {
       process.env.PATH = previous;
     }

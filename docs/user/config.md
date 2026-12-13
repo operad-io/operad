@@ -429,7 +429,7 @@ with `operad plugin enable agy`. How to set it up and the settings are on
 
 | Key | Type | Default | Allowed values | When it takes effect | Wrong value |
 |---|---|---|---|---|---|
-| `agy.model` | string | Antigravity's default | a model id Antigravity offers | When an agent step or a new chat starts | Refused by the schema; a model the agent does not offer fails the step |
+| `agy.model` | string | Antigravity's default | a model id Antigravity offers | When an agent step or a new chat starts | Refused by the schema; a variant id such as `gemini-4-neon-high` is not a value the session takes, so it is left at its current base model while the usage records the id asked for |
 | `agy.effort` | string | Antigravity's default | `low`, `medium`, `high`, `xhigh` | When an agent step or a new chat starts | Refused by the schema |
 | `agy.command` | array of strings | `["agy"]` | the program and its arguments | When an agent step starts | Refused by the schema; a command that cannot start fails the plugin check |
 | `agy.wallTimeSecs` | number | `3600` | `1` to `28500` seconds | When an agent step starts | Refused by the schema; a larger value also fails the step with `must be at most 28500` |

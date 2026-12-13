@@ -27,7 +27,7 @@ import type { PendingResponder } from "./pending.ts";
 import { recordSender } from "./senders.ts";
 import { telegramSettings } from "./settings.ts";
 import { readAlbums, readOffset, readTopicName, writeAlbum, writeOffset, writeTopicName } from "./state.ts";
-import { TELEGRAM_SOURCE, TopicBindings, telegramChannel, type TelegramTarget } from "./targets.ts";
+import { TELEGRAM_SOURCE, TopicBindings, telegramChannel, telegramTargetOf, type TelegramTarget } from "./targets.ts";
 
 /** The event type the source records an incoming update as. */
 export const UPDATE_EVENT = "update";
@@ -347,8 +347,17 @@ export class TelegramSource {
     const service = topicServiceOf(message);
     if (service !== undefined) {
       const target = targetOfMessage(message);
-      if (message.chat.type === "private" && target.threadId !== undefined && service.name !== undefined) {
-        writeTopicName(this.ctx.home, target.chatId, target.threadId, service.name);
+      const from = message.from?.id;
+      // Only a listed user's topic names a chat; anyone else's service message is
+      // recorded and changes nothing (ADR 0033 D6).
+      if (
+        message.chat.type === "private" &&
+        target.threadId !== undefined &&
+        service.name !== undefined &&
+        from !== undefined &&
+        this.users.includes(from)
+      ) {
+        writeTopicName(this.ctx.home, target.chatId, target.threadId, service.name, this.clock());
       }
       await this.record(key, undefined, summaryOf(message));
       return;
@@ -638,6 +647,7 @@ export class TelegramSource {
   /** One line for each file that did not make it; a line that cannot go is logged. */
   private async sendLines(target: TelegramTarget, lines: readonly string[]): Promise<void> {
     for (const line of lines) {
+      if (this.topics.isGone(target)) return;
       try {
         await this.api.sendMessage({
           chatId: target.chatId,
@@ -647,6 +657,7 @@ export class TelegramSource {
         });
       } catch (error) {
         this.throwIfStopped();
+        if (await this.topics.refused(target, error)) return;
         await this.ctx.logger.write(`could not tell chat ${target.chatId} about a file: ${messageOf(error)}`);
       }
     }
@@ -654,6 +665,7 @@ export class TelegramSource {
 
   /** Tells the person that a caption answered the item, so the file itself did not go. */
   private async fileNotPassed(target: TelegramTarget): Promise<void> {
+    if (this.topics.isGone(target)) return;
     try {
       await this.api.sendMessage({
         chatId: target.chatId,
@@ -663,6 +675,7 @@ export class TelegramSource {
       });
     } catch (error) {
       this.throwIfStopped();
+      if (await this.topics.refused(target, error)) return;
       await this.ctx.logger.write(`could not tell chat ${target.chatId} that a file was not passed on: ${messageOf(error)}`);
     }
   }
@@ -733,6 +746,9 @@ export class TelegramSource {
     if (opened.opens === undefined || !opened.opens.startsWith("chat:")) {
       throw new Error("bot:chat opened no chat");
     }
+    // A new chat on this channel makes its topic usable again after a gone one.
+    const target = telegramTargetOf(channel);
+    if (target !== undefined) this.topics.rebound(target);
     return opened.opens.slice("chat:".length);
   }
 }

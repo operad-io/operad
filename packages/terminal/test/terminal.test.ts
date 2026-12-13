@@ -208,10 +208,11 @@ describe("starting a terminal", () => {
       version: "1.0.0",
       interactiveCommand: () => "/home/x/bin/pi",
     });
-    const served = await serve(world, { plugins: [own, harness("radian"), harness("claude")] });
+    const served = await serve(world, { plugins: [own, harness("radian"), harness("claude"), harness("agy")] });
     expect((await served.list()).presets).toEqual([
       { name: "claude", command: "claude" },
       { name: "pi", command: "/home/x/bin/pi" },
+      { name: "agy", command: "agy" },
     ]);
   });
 });

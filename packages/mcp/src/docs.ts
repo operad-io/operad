@@ -27,6 +27,7 @@ export function docsDirectory(root: string = fileURLToPath(new URL("..", import.
 
 /** Where each plugin operad ships is described; a section where it has no page of its own. */
 const PLUGIN_PAGES: Readonly<Record<string, string>> = {
+  agy: "dev.md#the-agy-settings",
   bot: "chats-and-bots.md#bot-commands",
   chat: "chats-and-bots.md#chats",
   claude: "dev.md#the-claude-settings",

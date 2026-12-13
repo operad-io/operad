@@ -417,6 +417,107 @@ describe("agy/agent over ACP", () => {
     expect(decisions(env)).toEqual(["deny"]);
   });
 
+  test("a listing permission is judged against denyPaths, not allowed unseen", async () => {
+    const env = await setup("path-permission", {
+      vars: { FAKE_AGY_TOOL: "list_directory", FAKE_AGY_COMMAND: "/w/secret" },
+    });
+    const result = await runAgent(
+      env,
+      { prompt: "hello", cwd: env.root },
+      { access: { denyPaths: ["/w/secret"] } },
+    );
+    expect(result.result).toBe("done");
+    expect(decisions(env)).toEqual(["deny"]);
+    const lines = await logLines(result);
+    expect(lines.some((line) => line["type"] === "blocked")).toBe(true);
+  });
+
+  test("each tool's own path key is read, so a deny still refuses it", async () => {
+    const keyed = [
+      ["view_file", "AbsolutePath"],
+      ["list_dir", "DirectoryPath"],
+      ["grep_search", "SearchPath"],
+      ["find_by_name", "SearchDirectory"],
+      ["write_to_file", "AbsolutePath"],
+    ] as const;
+    for (const [tool, key] of keyed) {
+      const env = await setup("path-permission", {
+        vars: { FAKE_AGY_TOOL: tool, FAKE_AGY_PATH_KEY: key, FAKE_AGY_COMMAND: "/w/secret" },
+      });
+      const result = await runAgent(
+        env,
+        { prompt: "hello", cwd: env.root },
+        { access: { denyPaths: ["/w/secret"] } },
+      );
+      expect(result.result).toBe("done");
+      expect(decisions(env)).toEqual(["deny"]);
+    }
+  });
+
+  test("a search permission is judged against denyPaths, not allowed unseen", async () => {
+    const env = await setup("path-permission", {
+      vars: { FAKE_AGY_TOOL: "grep_search", FAKE_AGY_COMMAND: "/w/secret" },
+    });
+    const result = await runAgent(
+      env,
+      { prompt: "hello", cwd: env.root },
+      { access: { denyPaths: ["/w/secret"] } },
+    );
+    expect(result.result).toBe("done");
+    expect(decisions(env)).toEqual(["deny"]);
+  });
+
+  test("Antigravity's own tool names are mapped, so a clear path runs", async () => {
+    for (const tool of ["view_file", "write_to_file", "find_by_name", "read_url_content", "search_web"]) {
+      const env = await setup("path-permission", {
+        vars: { FAKE_AGY_TOOL: tool, FAKE_AGY_COMMAND: "/w/notes.txt" },
+      });
+      const result = await runAgent(
+        env,
+        { prompt: "hello", cwd: env.root },
+        { access: { denyPaths: ["/w/secret"] } },
+      );
+      expect(result.result).toBe("done");
+      expect(decisions(env)).toEqual(["allow"]);
+    }
+  });
+
+  test("an Antigravity tool name is still denied by a matching denyPath", async () => {
+    for (const tool of ["view_file", "write_to_file", "find_by_name"]) {
+      const env = await setup("path-permission", {
+        vars: { FAKE_AGY_TOOL: tool, FAKE_AGY_COMMAND: "/w/secret/notes.txt" },
+      });
+      const result = await runAgent(
+        env,
+        { prompt: "hello", cwd: env.root },
+        { access: { denyPaths: ["/w/secret"] } },
+      );
+      expect(result.result).toBe("done");
+      expect(decisions(env)).toEqual(["deny"]);
+    }
+  });
+
+  test("a bot's own server called Operad is not taken for operad's", async () => {
+    const env = await setup("mcp-permission", { vars: { FAKE_AGY_MCP_SERVER: "Operad" } });
+    let asked = 0;
+    const result = await runAgent(
+      env,
+      { prompt: "hello", cwd: env.root },
+      {
+        access: { allowMcp: [] },
+        asker: {
+          ask: () => {
+            asked += 1;
+            return Promise.resolve({ kind: "answered", answer: { choice: "reject_once" } });
+          },
+        },
+      },
+    );
+    expect(result.result).toBe("done");
+    expect(asked).toBe(1);
+    expect(decisions(env)).toEqual(["deny"]);
+  });
+
   test("an MCP permission is judged by its server and tool", async () => {
     const env = await setup("mcp-permission");
     const asked: Record<string, unknown>[] = [];
@@ -521,6 +622,13 @@ describe("agy/agent over ACP", () => {
     expect(String(dataOf(result).message)).toContain("Authentication required");
   });
 
+  test("a signed-out agent's session error names Antigravity's sign-in command", async () => {
+    const env = await setup("signed-out");
+    const result = await runAgent(env, { prompt: "hello", cwd: env.root });
+    expect(result.result).toBe("failed");
+    expect(dataOf(result).signInCommand).toBe("agy login");
+  });
+
   test("a command that is not on PATH fails with a clear reason", async () => {
     const env = await setup("done", { settings: { command: [join(await tempRoot(), "no-agy")] } });
     const result = await runAgent(env, { prompt: "hello", cwd: env.root });
@@ -614,6 +722,29 @@ describe("agy's model list and sign-in", () => {
     expect(await plugin.signedIn?.({})).toBe(true);
     expect(readFileSync(counter, "utf8").length).toBe(1);
     clock += SIGNED_IN_CACHE_MS + 1;
+    expect(await plugin.signedIn?.({})).toBe(true);
+    expect(readFileSync(counter, "utf8").length).toBe(2);
+  });
+
+  test("a fresh ask ignores the kept answer, so a sign-in shows at once", async () => {
+    const root = await tempRoot();
+    const counter = join(root, "count");
+    const script = join(root, "agy");
+    writeFileSync(
+      script,
+      `#!/bin/sh\nprintf x >> ${JSON.stringify(counter)}\ncase \"$FAKE_AGY_LOGIN\" in out) printf '%s\\n' 'Please sign in to view available models.' >&2; exit 1;; esac\nexit 0\n`,
+    );
+    const { chmodSync } = await import("node:fs");
+    chmodSync(script, 0o755);
+    const plugin = createAgyHarnessPlugin({ command: [script], now: () => 1000 });
+    setEnv("FAKE_AGY_LOGIN", "out");
+    expect(await plugin.signedIn?.({})).toBe(false);
+    expect(readFileSync(counter, "utf8").length).toBe(1);
+    // A client asking afresh after a sign-in is not given the kept "no".
+    delete process.env.FAKE_AGY_LOGIN;
+    expect(await plugin.signedIn?.({}, { fresh: true })).toBe(true);
+    expect(readFileSync(counter, "utf8").length).toBe(2);
+    // The new answer is the one kept now.
     expect(await plugin.signedIn?.({})).toBe(true);
     expect(readFileSync(counter, "utf8").length).toBe(2);
   });

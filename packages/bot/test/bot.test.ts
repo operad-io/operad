@@ -15,7 +15,7 @@ import {
   resolveBot,
   syncBots,
 } from "../src/index.ts";
-import { noAgent } from "../src/no-agent.ts";
+import { noAgent, noAgentChosen } from "../src/no-agent.ts";
 import { cleanupRoots, rig, writeBotConfig } from "./support.ts";
 
 afterAll(cleanupRoots);
@@ -545,6 +545,28 @@ describe("bot:chat", () => {
     expect(agentRefusal("grok", ["pi"], missing)).toBe('agent "grok" is not loaded; the loaded ones are: pi');
     expect(noAgent(missing, "no agent is loaded")).toBe("no agent is set up; claude: claude is not on PATH");
     expect(noAgent({}, "no agent is loaded")).toBe("no agent is loaded");
+  });
+
+  test("a loaded agy nobody named is not reported as no agent loaded", () => {
+    expect(noAgentChosen(["agy"], {}, "no agent is loaded; load one")).toBe(
+      "agy is loaded, and a chat uses it only when a person names it: set the bot's harness, or name the agent",
+    );
+    expect(noAgentChosen(["agy", "pi"], { pi: "pi is not on PATH" }, "no agent is loaded")).toBe(
+      "no agent is set up; pi: pi is not on PATH; agy is loaded too, and a chat uses agy only when a person names it",
+    );
+    expect(noAgentChosen(["agy"], { agy: "agy is not on PATH" }, "no agent is loaded")).toBe(
+      "no agent is set up; agy: agy is not on PATH",
+    );
+    expect(noAgentChosen(["pi"], {}, "no agent is loaded")).toBe("no agent is loaded");
+  });
+
+  test("with only agy loaded, a chat says a person has to name it", async () => {
+    const r = await rig({}, ["agy"]);
+    await syncBots(r.store, r.home, {});
+    const views = new Views({ registry: r.registry, store: r.store, onLog: () => undefined });
+    await expect(views.act("bot:chat", "bot:default", { surface: "cli", actor: { via: "cli", id: "me" } })).rejects.toThrow(
+      "agy is loaded, and a chat uses it only when a person names it",
+    );
   });
 
   test("opening a chat on a missing agent says how to set it up", async () => {

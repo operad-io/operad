@@ -13,7 +13,9 @@ import { CHAT_TYPE, allMessages, chatData } from "@operad-io/chat";
 import { MAX_UPLOAD_BYTES, Secret, type Uploads } from "@operad-io/engine";
 import {
   ALBUM_QUIET_MS,
+  BotApiError,
   TelegramSource,
+  TopicBindings,
   createBotApi,
   telegramChannel,
   downloadMedia,
@@ -584,8 +586,7 @@ describe("a file in a private message", () => {
     await w.close();
   });
 
-  test("a topic's file-failure line stays in its topic", async () => {
-    const w = await world();
+  test("a topic's file-failure line stays in its topic", async () => {    const w = await world();
     const api = new FakeApi();
     api.updates = [
       messageUpdate(100, {
@@ -599,6 +600,62 @@ describe("a file in a private message", () => {
 
     const line = api.sent.find((sent) => sent.text.includes("huge.zip"));
     expect(line).toMatchObject({ chatId: 555, messageThreadId: 7 });
+    await w.close();
+  });
+
+  test("a thread-not-found file line drops the topic binding instead of only logging", async () => {
+    const w = await world();
+    const api = new FakeApi();
+    const telegram = source(w, api);
+    api.updates = [messageUpdate(100, { text: "hello", message_thread_id: 7, is_topic_message: true })];
+    await telegram.poll();
+    const chat = (await w.store.list(CHAT_TYPE)).objects[0];
+    if (chat === undefined) throw new Error("no topic chat was opened");
+
+    api.beforeSend = () => {
+      throw new BotApiError("Bad Request: message thread not found", { retryable: false, status: 400 });
+    };
+    api.updates = [
+      messageUpdate(101, {
+        message_thread_id: 7,
+        is_topic_message: true,
+        document: document("big", "huge.zip", MAX_UPLOAD_BYTES + 1),
+      }),
+    ];
+    await telegram.poll();
+
+    const after = await w.store.get(CHAT_TYPE, chat.id);
+    if (after === undefined) throw new Error("the chat is gone");
+    expect(chatData(after.data).channels).toEqual([]);
+    expect(chatData(after.data).topicLost).toBe(true);
+    const log = await Bun.file(w.ctx.logger.path).text();
+    expect(log.match(/is gone; its binding is dropped/g)).toHaveLength(1);
+    await w.close();
+  });
+
+  test("a file line is not attempted into a topic already known gone", async () => {
+    const w = await world();
+    const api = new FakeApi();
+    const topics = new TopicBindings(w.ctx);
+    const telegram = new TelegramSource(w.ctx, { api, clock: () => 1_700_000_000_000, topics });
+    api.updates = [messageUpdate(100, { text: "hello", message_thread_id: 7, is_topic_message: true })];
+    await telegram.poll();
+    await topics.drop({ chatId: 555, threadId: 7 });
+
+    let attempts = 0;
+    api.beforeSend = () => {
+      attempts += 1;
+    };
+    api.updates = [
+      messageUpdate(101, {
+        message_thread_id: 7,
+        is_topic_message: true,
+        document: document("big", "huge.zip", MAX_UPLOAD_BYTES + 1),
+      }),
+    ];
+    await telegram.poll();
+
+    expect(attempts).toBe(0);
     await w.close();
   });
 
