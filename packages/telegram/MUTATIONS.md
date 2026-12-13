@@ -405,3 +405,11 @@ T-0588 added the `bot-tidy` type, which stores one object per bot under the bot'
 - T-0982-M11 is stale: the offset is computed from the sorted handled set, so an item later in update order can no longer move it back and the mutation it names no longer exists; T-0982-M23 covers the current offset rule.
 - T-0982-M20's named test was renamed to `a file in a private message > a stop after an album's items are recorded advances the offset past them, and the next read writes no second message`.
 - T-0984-M4's named test was renamed to `the files a reply or a delivery carries > a photo Telegram refuses with a 400 is sent once more as a document; a refusal that cannot change is not`.
+
+### The rework's checks for the plugin order and the caption outcome
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0987-M13 | packages/telegram/src/progress.ts | the progress message was deleted only after the reply side swept, so it stayed while the files uploaded | `the progress message goes before the files upload when the reply side is told first` (`packages/telegram/test/progress.test.ts`) |
+| T-0987-M14 | packages/telegram/src/pending.ts | an answer the client refused counted as taken | `a caption to a question that was refused or too long is not called its answer` (`packages/telegram/test/pending.test.ts`) |
+| T-0987-M15 | packages/telegram/src/source.ts | the caption-taken line was sent for a reply the item did not take | `a caption the item did not take is not called its answer` (`packages/telegram/test/pending.test.ts`) |
