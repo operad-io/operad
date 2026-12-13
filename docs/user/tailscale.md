@@ -91,9 +91,9 @@ stays off.
 The library comes from a small platform package, such as
 `@operad-io/tailscale-darwin-arm64` or `@operad-io/tailscale-linux-x64`, which
 operad installs automatically. The plugin also reads a library path from
-`OPERAD_TAILSCALE_LIB`. When there is no library it says how to install or build
-one and stays off; `serve` does not fail, and the message is not repeated on
-every pass.
+`OPERAD_TAILSCALE_LIB`. When there is no library it says that it is not installed and
+stays off; `serve` does not fail, and the message is not repeated on every
+pass.
 
 To build a library from source for development, run:
 

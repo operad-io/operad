@@ -4,4 +4,5 @@ The `libtailscale` shared library that [`@operad-io/tailscale`](https://www.npmj
 loads on Linux x64. It is built from the commit in `build.json`; install it with
 the plugin rather than on its own.
 
-MIT licensed.
+MIT licensed. The bundled library's third-party licences are in
+`THIRD-PARTY-NOTICES`.

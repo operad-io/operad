@@ -30,8 +30,8 @@ The script clones the pinned commit, builds this machine's
 commit and Go version there. It accepts another supported target when `CC`
 names a C compiler for it, and also builds the test control library the
 real-library test uses. The libraries are not committed. A library at
-`OPERAD_TAILSCALE_LIB` is loaded instead. When there is none the plugin says how
-to install or build one and stays off.
+`OPERAD_TAILSCALE_LIB` is loaded instead. When there is none the plugin says that it is not
+installed and stays off.
 
 ## Documentation
 
