@@ -20,11 +20,14 @@ import type { TailscaleBinding } from "./binding.ts";
 import { findLibraryPath, libraryMissingMessage } from "./ffi.ts";
 import type { RuntimeOptions } from "./runtime.ts";
 import {
+  clearControl,
+  controlReplyPath,
   runtimeIsLive,
   serveTarget,
   settingsFromConfig,
   stateDirectory,
   TailscaleRuntime,
+  waitForControlReply,
   writeControlRequest,
 } from "./runtime.ts";
 import { AUTH_KEY_SECRET, defaultHostname, tailscaleSettings, TAILSCALE_SETTINGS } from "./settings.ts";
@@ -51,6 +54,10 @@ export interface TailscalePluginOptions {
   readonly clock?: (() => number) | undefined;
   readonly machine?: string | undefined;
   readonly target?: RuntimeOptions["target"] | undefined;
+  /** How long a logout action waits for the running source's answer. */
+  readonly controlTimeoutMs?: number | undefined;
+  readonly controlClock?: (() => number) | undefined;
+  readonly controlWait?: ((ms: number) => Promise<void>) | undefined;
 }
 
 function dataOf(settings: Readonly<Record<string, JsonValue>>, machine: string | undefined): NodeData {
@@ -83,6 +90,8 @@ function switchAction(enabled: boolean, machine: string | undefined): ActionType
     when: (state) =>
       enabled ? state.enabled !== true || state.state === "stopped" : state.enabled === true || state.state !== "stopped",
     async run(ctx) {
+      // Turning the node on again cancels a logout that is still being tried.
+      if (enabled) clearControl(ctx.home);
       if ((ctx.settings.enabled === true) !== enabled) {
         if (ctx.changes === undefined) {
           throw new Error("this host cannot change a setting");
@@ -127,7 +136,10 @@ const loginAction: ActionTypeDefinition = {
   },
 };
 
-function logoutAction(machine: string | undefined): ActionTypeDefinition {
+function logoutAction(
+  machine: string | undefined,
+  options: TailscalePluginOptions,
+): ActionTypeDefinition {
   return {
     name: "logout",
     on: NODE_TYPE,
@@ -142,7 +154,16 @@ function logoutAction(machine: string | undefined): ActionTypeDefinition {
       if (runtime !== undefined) return await runtime.logout();
       if (runtimeIsLive(ctx.home)) {
         writeControlRequest(ctx.home, "logout");
-        return "Tailscale forgot this node.";
+        const reply = await waitForControlReply(ctx.home, "logout", {
+          ...(options.controlTimeoutMs === undefined ? {} : { timeoutMs: options.controlTimeoutMs }),
+          ...(options.controlClock === undefined ? {} : { clock: options.controlClock }),
+          ...(options.controlWait === undefined ? {} : { wait: options.controlWait }),
+        });
+        if (reply === undefined) {
+          return "Tailscale logout is still pending; the running serve will try it again.";
+        }
+        rmSync(controlReplyPath(ctx.home), { force: true });
+        return reply.message;
       }
       try {
         rmSync(stateDirectory(ctx.home), { recursive: true, force: true });
@@ -190,7 +211,7 @@ export function createTailscalePlugin(options: TailscalePluginOptions = {}) {
       switchAction(true, options.machine),
       switchAction(false, options.machine),
       loginAction,
-      logoutAction(options.machine),
+      logoutAction(options.machine, options),
     ],
     views: {
       [NODE_TYPE]: {

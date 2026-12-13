@@ -1,11 +1,12 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cleanup, memoryStore } from "@operad-io/engine/testing";
 import type { StandingContext } from "@operad-io/engine";
 import { createTailscalePlugin } from "../src/index.ts";
 import {
+  controlRequestPath,
   runtimeIsLive,
   tailnetUrlFor,
   TailscaleRuntime,
@@ -364,6 +365,23 @@ test("a logout request left by another process reaches the running source", asyn
   expect(r.node.logoutCount).toBe(1);
   expect(r.node.closeCount).toBe(1);
   expect(nodeDataOf((await r.store.get(NODE_TYPE, NODE_ID))?.data).state).toBe("stopped");
+});
+
+test("a failed logout keeps the node and leaves a request for a later pass", async () => {
+  const { rig: r, started } = rig();
+  await started;
+  r.node.logoutFailures = 1;
+  const answer = await r.runtime.logout();
+  expect(answer).toContain("the control server is unreachable");
+  expect(answer).toContain("try again");
+  expect(r.node.closeCount).toBe(0);
+  expect(nodeDataOf((await r.store.get(NODE_TYPE, NODE_ID))?.data).state).toBe("running");
+  expect(existsSync(controlRequestPath(r.home))).toBe(true);
+  await r.runtime.sync(settings({ enabled: false }));
+  expect(r.node.logoutCount).toBe(2);
+  expect(existsSync(controlRequestPath(r.home))).toBe(false);
+  expect(nodeDataOf((await r.store.get(NODE_TYPE, NODE_ID))?.data).state).toBe("stopped");
+  await r.runtime.stop();
 });
 
 test("the node object is made when a list is read before any serve", async () => {

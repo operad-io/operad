@@ -6,7 +6,8 @@
 
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
+import { waitForChange } from "@operad-io/engine/platform";
 import {
   isRecord,
   messageOf,
@@ -51,6 +52,15 @@ const CAUSE = "tailscale/status";
 /** The request a CLI action leaves for the running source. */
 const CONTROL_FILE = "tailscale-control.json";
 
+/** The answer the running source leaves for the action that asked. */
+const CONTROL_REPLY_FILE = "tailscale-control-reply.json";
+
+/** How long a CLI action waits for the running source's answer. */
+export const CONTROL_TIMEOUT_MS = 5_000;
+
+/** How often a waiting CLI action checks for the answer. */
+const CONTROL_POLL_MS = 50;
+
 /** What the running source records so an action can tell it is there. */
 const RUNTIME_FILE = "tailscale-runtime.json";
 
@@ -89,14 +99,95 @@ export function controlRequestPath(home: string): string {
   return join(home, CONTROL_FILE);
 }
 
+/** The file the running source answers the action in. */
+export function controlReplyPath(home: string): string {
+  return join(home, CONTROL_REPLY_FILE);
+}
+
+/** What the running source answered a logout action. */
+export interface ControlReply {
+  readonly action: "logout";
+  readonly ok: boolean;
+  readonly message: string;
+}
+
+/** What one logout attempt did. */
+interface LogoutOutcome {
+  readonly ok: boolean;
+  readonly message: string;
+}
+
 /** The file a source writes so a CLI action can tell it is running. */
 export function runtimeMarkerPath(home: string): string {
   return join(stateDirectory(home), RUNTIME_FILE);
 }
 
-/** Leaves an action for the running source. */
+/** Leaves an action for the running source, without an old answer beside it. */
 export function writeControlRequest(home: string, action: "logout"): void {
+  rmSync(controlReplyPath(home), { force: true });
   writeFileSync(controlRequestPath(home), `${JSON.stringify({ action })}\n`);
+}
+
+/** Removes a request and its answer, so turning the node on cancels it. */
+export function clearControl(home: string): void {
+  rmSync(controlRequestPath(home), { force: true });
+  rmSync(controlReplyPath(home), { force: true });
+}
+
+/** Writes the running source's answer for the action that asked. */
+function writeControlReply(home: string, reply: ControlReply): void {
+  writeFileSync(controlReplyPath(home), `${JSON.stringify(reply)}\n`);
+}
+
+/** Reads the answer to one action, if the running source wrote one. */
+export function readControlReply(home: string, action: "logout"): ControlReply | undefined {
+  try {
+    const raw: unknown = JSON.parse(readFileSync(controlReplyPath(home), "utf8"));
+    if (
+      !isRecord(raw) ||
+      raw.action !== action ||
+      typeof raw.ok !== "boolean" ||
+      typeof raw.message !== "string"
+    ) {
+      return undefined;
+    }
+    return { action, ok: raw.ok, message: raw.message };
+  } catch {
+    return undefined;
+  }
+}
+
+/** What a waiting action may inject: its deadline, timer and clock. */
+export interface ControlWaitOptions {
+  readonly timeoutMs?: number | undefined;
+  readonly pollMs?: number | undefined;
+  readonly clock?: (() => number) | undefined;
+  readonly wait?: ((ms: number) => Promise<void>) | undefined;
+}
+
+/**
+ * Waits for the running source to answer an action, for a limited time. An
+ * action that gets no answer says the request is still pending and leaves it
+ * for a later source pass.
+ */
+export async function waitForControlReply(
+  home: string,
+  action: "logout",
+  options: ControlWaitOptions = {},
+): Promise<ControlReply | undefined> {
+  const clock = options.clock ?? (() => Date.now());
+  const timeoutMs = options.timeoutMs ?? CONTROL_TIMEOUT_MS;
+  const pollMs = options.pollMs ?? CONTROL_POLL_MS;
+  const wait =
+    options.wait ??
+    ((ms: number) => waitForChange(home, basename(controlReplyPath(home)), ms));
+  const deadline = clock() + timeoutMs;
+  for (;;) {
+    const reply = readControlReply(home, action);
+    if (reply !== undefined) return reply;
+    if (clock() >= deadline) return undefined;
+    await wait(Math.max(1, Math.min(pollMs, deadline - clock())));
+  }
 }
 
 /** What the running source records, for an action or `pair` in another process. */
@@ -249,7 +340,10 @@ export class TailscaleRuntime {
   async sync(settings: TailscaleSettings): Promise<void> {
     await this.queue(async () => {
       if (this.closing) return;
-      await this.takeControl();
+      // A logout that failed stays in force: its request is tried again on this
+      // pass, and the node keeps its state until it succeeds or someone turns
+      // the node on again.
+      if (await this.takeControl()) return;
       const previous = this.settings;
       this.settings = settings;
       if (!settings.enabled) {
@@ -322,16 +416,39 @@ export class TailscaleRuntime {
 
   /** Logs out, closes the node and deletes its state, so the next start is new. */
   async logout(): Promise<string> {
-    return this.queue(() => this.logoutNow());
+    return this.queue(async () => {
+      const outcome = await this.logoutNow();
+      if (outcome.ok) {
+        clearControl(this.options.home);
+      } else {
+        // A logout that failed in the serve process is retried on a later pass
+        // just like one another process asked for.
+        writeControlRequest(this.options.home, "logout");
+      }
+      return outcome.message;
+    });
   }
 
-  private async logoutNow(): Promise<string> {
+  private async logoutNow(): Promise<LogoutOutcome> {
     const node = this.node;
     if (node !== undefined) {
       try {
         await node.logout();
       } catch (error) {
-        await this.say(`tailscale: could not log the node out: ${messageOf(error)}`);
+        const reason = messageOf(error);
+        await this.say(`tailscale: could not log the node out: ${reason}`);
+        const note = `could not log the node out: ${reason}`;
+        await this.publish({
+          ...this.status,
+          enabled: this.settings.enabled,
+          hostname: this.settings.hostname,
+          note,
+          checkedAt: this.clock(),
+        });
+        return {
+          ok: false,
+          message: `Tailscale could not log this node out: ${reason}; it will try again later.`,
+        };
       }
     }
     await this.stopNode();
@@ -348,7 +465,7 @@ export class TailscaleRuntime {
       checkedAt: this.clock(),
     };
     await this.publish(this.status);
-    return "Tailscale forgot this node.";
+    return { ok: true, message: "Tailscale forgot this node." };
   }
 
   private queue<T>(work: () => Promise<T>): Promise<T> {
@@ -557,14 +674,30 @@ export class TailscaleRuntime {
     await this.options.store.put(NODE_TYPE, NODE_ID, data, CAUSE);
   }
 
-  private async takeControl(): Promise<void> {
+  /** Performs a request another process left; true while a failed one remains. */
+  private async takeControl(): Promise<boolean> {
+    let raw: unknown;
     try {
-      const raw: unknown = JSON.parse(readFileSync(controlRequestPath(this.options.home), "utf8"));
-      rmSync(controlRequestPath(this.options.home), { force: true });
-      if (isRecord(raw) && raw.action === "logout") await this.logoutNow();
+      raw = JSON.parse(readFileSync(controlRequestPath(this.options.home), "utf8"));
     } catch {
       // No request, or one another action already consumed.
+      return false;
     }
+    if (!isRecord(raw) || raw.action !== "logout") {
+      rmSync(controlRequestPath(this.options.home), { force: true });
+      return false;
+    }
+    const outcome = await this.logoutNow();
+    try {
+      writeControlReply(this.options.home, { action: "logout", ok: outcome.ok, message: outcome.message });
+    } catch (error) {
+      await this.say(`tailscale: could not answer the logout request: ${messageOf(error)}`);
+    }
+    if (outcome.ok) {
+      rmSync(controlRequestPath(this.options.home), { force: true });
+      return false;
+    }
+    return true;
   }
 
   private writeMarker(): void {

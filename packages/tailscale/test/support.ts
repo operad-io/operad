@@ -17,6 +17,8 @@ export class FakeNode implements TailscaleNodeHandle {
   readonly serveConfigReads: unknown[] = [];
   /** How many of the next non-empty serve configs fail before one reaches the node. */
   serveFailures = 0;
+  /** How many logout attempts fail before one reaches the control server. */
+  logoutFailures = 0;
   closeCount = 0;
   loginCount = 0;
   logoutCount = 0;
@@ -48,6 +50,10 @@ export class FakeNode implements TailscaleNodeHandle {
 
   async logout(): Promise<void> {
     this.logoutCount += 1;
+    if (this.logoutFailures > 0) {
+      this.logoutFailures -= 1;
+      throw new Error("the control server is unreachable");
+    }
     this.currentStatus = { ...this.currentStatus, backend: "NeedsLogin" };
   }
 

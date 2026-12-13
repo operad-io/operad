@@ -10,7 +10,9 @@ The plugin is off in a new home. `operad plugin enable tailscale` adds it;
 `operad tailscale:on tailscale` starts the device, and its page has the actions
 `on`, `off`, `login` and `logout`. The object carries the state, the tailnet
 name, the device's tailnet address and name, the URL a client uses and a waiting
-login link.
+login link. A logout that the running source cannot perform says why, keeps the
+device's state, and is tried again later; an action in another process waits for
+that answer and says the logout is still pending when none comes.
 
 ## The library
 

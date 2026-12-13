@@ -52,3 +52,10 @@ that catches it. The rows are appended, never rewritten.
 | T-0996-M7 | packages/tailscale/src/ffi.ts | the platform package was never searched, so an npm install found no library | `the library comes from the matching platform package` |
 | T-0996-M8 | packages/tailscale/src/ffi.ts | the platform package was searched before the local `native/` build, so a development build was ignored | `a local build and an explicit path win over the platform package` |
 | LEAD-2026-12-13-M1 | packages/tailscale/src/index.ts | `on` named `false` as the stored value while the file held none, so the host refused it | `on and off change the setting and leave the node object saying so` |
+
+| T-1000-M1 | packages/tailscale/src/index.ts | the action answered `forgot` without waiting for the running source's reply | `a logout failure reaches the CLI and is tried again on a later pass` |
+| T-1000-M2 | packages/tailscale/src/index.ts | a logout with no answer said the node was forgotten instead of pending | `a logout that gets no answer says the request is still pending` |
+| T-1000-M3 | packages/tailscale/src/runtime.ts | a failed control request did not stay in force, so the node stopped instead of retrying | `a logout failure reaches the CLI and is tried again on a later pass` |
+| T-1000-M4 | packages/tailscale/src/runtime.ts | a failed logout was not recorded in the node's status note | `a logout failure reaches the CLI and is tried again on a later pass` |
+| T-1000-M5 | packages/tailscale/src/runtime.ts | a failed logout in the serve process left no request to retry | `a failed logout keeps the node and leaves a request for a later pass` |
+| T-1000-M6 | packages/tailscale/src/index.ts | turning the node on again did not cancel a pending logout | `turning the node on again cancels a pending logout` |
