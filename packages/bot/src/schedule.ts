@@ -89,6 +89,8 @@ export interface ScheduledLast {
   readonly failed?: boolean | undefined;
   /** True once the notify command was run for `result`. */
   readonly notified?: boolean | undefined;
+  /** True while this firing's check runs, before its run or its result. */
+  readonly checking?: boolean | undefined;
   /** True when a person ran the entry now: `firedAt` is then the run's time, and `plannedAt` is untouched. */
   readonly manual?: boolean | undefined;
 }
@@ -183,6 +185,7 @@ function lastOf(value: unknown): ScheduledLast | undefined {
     ...(text(value.result) === undefined ? {} : { result: value.result as string }),
     ...(value.failed === true ? { failed: true } : {}),
     ...(value.notified === true ? { notified: true } : {}),
+    ...(value.checking === true ? { checking: true } : {}),
     ...(value.manual === true ? { manual: true } : {}),
   };
 }
@@ -457,7 +460,12 @@ function isReplying(last: ScheduledLast | undefined): boolean {
 
 /** True while the last firing is still running its check, before its run or its result. */
 function isCheckingFiring(last: ScheduledLast | undefined): boolean {
-  return last?.firedAt !== undefined && last.runId === undefined && last.result === undefined;
+  return (
+    last?.checking === true &&
+    last.firedAt !== undefined &&
+    last.runId === undefined &&
+    last.result === undefined
+  );
 }
 
 /**
@@ -1281,6 +1289,7 @@ export class BotScheduleSource {
       schedule: entry.schedule,
       ...(skipped.length > 0 ? { skippedEarlier: true } : {}),
       ...(manual ? { manual: true } : {}),
+      ...(entry.check === undefined ? {} : { checking: true }),
     };
     await this.setLast(bot, entry.name, recorded);
     if (entry.check !== undefined) {
@@ -1303,7 +1312,6 @@ export class BotScheduleSource {
     const key = this.checkKey(bot, entry.name);
     this.checking.add(key);
     const task = this.checkThenRun(bot, entry, minute, now, skipped, manual, recorded);
-    this.checkTasks.add(task);
     const settle = async (error?: unknown): Promise<void> => {
       try {
         // A check that ended without a run or result leaves `last` as only a
@@ -1313,13 +1321,19 @@ export class BotScheduleSource {
         await this.chatWatches.log(`routine "${entry.name}" of bot ${bot}: check: ${messageOf(cause)}`);
       } finally {
         this.checking.delete(key);
-        this.checkTasks.delete(task);
       }
       if (error !== undefined) {
         await this.chatWatches.log(`routine "${entry.name}" of bot ${bot}: check: ${messageOf(error)}`);
       }
     };
-    void task.then(() => settle(), (error) => settle(error));
+    const finishing = task.then(
+      () => settle(),
+      (error) => settle(error),
+    );
+    this.checkTasks.add(finishing);
+    void finishing.then(() => {
+      this.checkTasks.delete(finishing);
+    });
   }
 
   /** Clears the firing of a check that ended without starting a run or recording a result. */
@@ -1337,7 +1351,7 @@ export class BotScheduleSource {
         if (object.data.removed === true || last === undefined || last.plannedAt !== recorded.plannedAt) {
           return undefined;
         }
-        if (last.runId !== undefined || last.result !== undefined) return undefined;
+        if (last.checking !== true || last.runId !== undefined || last.result !== undefined) return undefined;
         return { ...current, last: { plannedAt: last.plannedAt, schedule: last.schedule } };
       },
       "source:bot/check-end",
@@ -1350,7 +1364,14 @@ export class BotScheduleSource {
       if (object.data.removed === true) continue;
       for (const entry of await routinesOf(this.ctx.store, object.id)) {
         const last = entry.last;
-        if (last?.firedAt === undefined || last.runId !== undefined || last.result !== undefined) continue;
+        if (
+          last?.checking !== true ||
+          last.firedAt === undefined ||
+          last.runId !== undefined ||
+          last.result !== undefined
+        ) {
+          continue;
+        }
         await this.clearFinishedCheck(object.id, entry.name, last);
       }
     }
@@ -1474,7 +1495,7 @@ export class BotScheduleSource {
         current.last?.plannedAt === minute
           ? {
               ...current,
-              last: { ...current.last, runId },
+              last: { ...current.last, checking: undefined, runId },
               runs: (dropped.push(...droppedRuns(current.runs, startedRun, now)), withRun(current.runs, startedRun, now)),
             }
           : undefined,
@@ -1520,7 +1541,7 @@ export class BotScheduleSource {
         dropped.push(...droppedRuns(current.runs, quiet, now));
         return {
           ...current,
-          last: { ...recorded, result, notified: true },
+          last: { ...recorded, checking: undefined, result, notified: true },
           recent: [
             ...(current.recent ?? []).filter((item) => item.plannedAt !== plannedAt),
             { plannedAt, result },
@@ -1571,7 +1592,11 @@ export class BotScheduleSource {
       (current, object) => {
         if (object.data.removed === true || current.last?.plannedAt !== recorded.plannedAt) return undefined;
         dropped.push(...droppedRuns(current.runs, failed, now));
-        return { ...current, last: { ...recorded, result, failed: true }, runs: withRun(current.runs, failed, now) };
+        return {
+          ...current,
+          last: { ...recorded, checking: undefined, result, failed: true },
+          runs: withRun(current.runs, failed, now),
+        };
       },
       "source:bot/scheduled",
     );
