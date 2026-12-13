@@ -102,8 +102,9 @@ on, `tailscale status --json` shows `"CertDomains": null`; after it, the list
 holds the machine's name. Turn the device off and on again, or wait for its
 status to refresh, so the URL in the status section switches to `https`.
 
-With the device running, `operad pair` offers its URL: `url` is the device's
-tailnet name, and the LAN address is printed beside it as `lan`.
+With the device running and HTTPS certificates on, `operad pair` offers its
+URL: `url` is the device's tailnet name, and the LAN address is printed beside
+it as `lan`.
 
 ```text
 url https://operad-mac.tail1234.ts.net
@@ -125,7 +126,10 @@ running. Pairing details are on
 
 Before HTTPS certificates are on, the device's URL is a plain `http` one and
 the app cannot use it. The status section says so; turn HTTPS certificates on
-in the admin console under DNS and wait for the next status refresh.
+in the admin console under DNS and wait for the next status refresh. Until then
+`pair` keeps the LAN address in the code, so a phone on the same network still
+pairs; with only loopback addresses in `http.listen` it says that a phone cannot
+reach one instead of offering the device's `http` name.
 
 `operad pair --url https://operad-mac.tail1234.ts.net` still names an address
 by hand, such as one the Tailscale client on the machine serves instead.

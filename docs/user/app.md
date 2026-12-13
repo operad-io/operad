@@ -57,18 +57,21 @@ Scan this in the operad app:
 
 The URL is `http://<address>:<port>` for the first non-loopback entry of
 `http.listen` that this machine has now. When the `tailscale` plugin's device is
-running, the URL is the device's tailnet name instead, and the LAN address is
-printed beside it as `lan`; the code then carries the tailnet URL, which is the
-one the app can use when the tailnet has HTTPS certificates (see
-[Tailscale](tailscale.md)). With only loopback entries in `http.listen` and a
-running device, `pair` uses the device's URL alone; otherwise, when it has none
-of them, `pair` names them and asks you to connect that network or pass `--url`.
+running and its URL is an `https` one, the URL is the device's tailnet name
+instead, and the LAN address is printed beside it as `lan`; the code then
+carries the tailnet URL, which is the one the app needs (see
+[Tailscale](tailscale.md)). With only loopback entries in `http.listen` and such
+a running device, `pair` uses the device's URL alone; otherwise, when it has
+none of them, `pair` names them and asks you to connect that network or pass
+`--url`. A device whose URL is still a plain `http` one, one that is not running
+and one that needs a login leave the LAN address as the URL.
 Pass `--url <base url>` to name another address, such as the
 HTTPS name that `tailscale serve` gives on a Tailscale network (`operad pair
 --url https://mac.tail1234.ts.net`; see [Tailscale](tailscale.md)); it must be
 an `http` or `https` URL without credentials or a query. The QR code encodes
 `operad://pair?url=<url>&token=<token>`. It needs `http.enabled` true, and with no
-`--url` an address in `http.listen` that is not loopback or a running device.
+`--url` an address in `http.listen` that is not loopback or a running device's
+`https` URL.
 With the default `http`
 values, `pair` says that `http.listen` has only loopback addresses and asks for
 one or `--url`; it names `http.enabled` only when that is false.
