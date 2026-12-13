@@ -18,7 +18,7 @@ A harness step may end only in the standard end results. A harness plugin that d
 | `nothing` | In the list for a harness whose run changes nothing; no shipped harness ends with it |
 | `failed` | It did not finish; `data.reason` and `data.message` say why |
 | `needs_decision` | In the list for a harness that stops for a person's decision; no shipped harness ends with it |
-| `waiting` | A question was not answered within its grace; see [Asking](asking.md). Only a harness that asks declares it (`claude`, `codex` and `pi` do) |
+| `waiting` | A question was not answered within its grace; see [Asking](asking.md). Only a harness that asks declares it (`claude`, `codex`, `pi` and `agy` do) |
 | `interrupted` | A crash, a timeout or a cancel stopped it |
 
 `isEndResult(value)` tests a name. The shipped harnesses declare `["done", "failed", "interrupted", "waiting"]`.
@@ -58,7 +58,7 @@ Every line of the step's log carries `receivedAt`, the epoch milliseconds when t
 
 ## The `<harness>:prompt` flow
 
-Each harness ships one flow, `<harness>:prompt` (`claude:prompt`, ...): the `agent` step with `replay: "unsafe"` (a crash takes the `interrupted` edge, which ends `cancelled`), and, for `claude`, `codex` and `pi` (the ones that ask), a `person` wait whose choices are `allow_once` and `reject_once` with `allow_always` as a late choice, leading back to `agent`. A flow of your own follows the same shape: give the `agent` step a `waiting` edge to a `wait_person` step.
+Each harness ships one flow, `<harness>:prompt` (`claude:prompt`, ...): the `agent` step with `replay: "unsafe"` (a crash takes the `interrupted` edge, which ends `cancelled`), and, for `claude`, `codex`, `pi` and `agy` (the ones that ask), a `person` wait whose choices are `allow_once` and `reject_once` with `allow_always` as a late choice, leading back to `agent`. A flow of your own follows the same shape: give the `agent` step a `waiting` edge to a `wait_person` step.
 
 ## Models and efforts
 
