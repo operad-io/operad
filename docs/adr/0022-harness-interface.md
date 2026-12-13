@@ -198,13 +198,16 @@ Grok's tool names are mapped to the names the profile judges, and its path keys
 (`file_path`, `target_file`, `path`) are read; a path tool that names no path is
 refused, as is a name that maps to neither. An MCP tool is judged by its server
 and tool, and a server the session was given is never taken for Grok's own.
-Grok's web search and fetch, its tool discovery, and its built-in X tools
+Grok's web search and fetch, its tool discovery, and its X connector's read
+tools are read-only network tools and are allowed at every level, a read-only
+profile included. The connector arrives two ways: as the built-in `x_*` tools
 (`x_search`, `x_keyword_search`, `x_semantic_search`, `x_user_search`,
-`x_thread_fetch`) are read-only network tools and are allowed at every level, a
-read-only profile included. Only those built-in names are: every MCP tool is
-judged by the profile, a person's own server called `X` included, so an X tool
-that writes (`X__create_posts`, `X__delete_posts`) asks below `full` and is
-refused by a profile that denies it. The profile has no field for the network
+`x_thread_fetch`), and as the tools of an MCP server called `X`
+(`X__search_posts_all`, `X__get_users_posts`); both are Grok's own, and a tool
+of that server is let through only when its verb reads. Its writing tools
+(`X__create_posts`, `X__delete_posts`) and every other MCP tool are judged by
+the profile, so they ask below `full` and are refused by a profile that denies
+them; a server operad gave the session is never taken for Grok's own. The profile has no field for the network
 (ADR 0025 D14), so nothing in a profile refuses a read while the run keeps
 Grok's web tools on.
 
@@ -221,13 +224,23 @@ grants that Grok reads before it asks, and Grok's own docs say `deny` beats
 - Every `denyCommands` entry becomes a `Bash` deny, not only the ones Grok
   would run without asking, so a person's allow rule cannot run a denied
   command: the default profile denies `sudo`, `git push --force`, `launchctl`
-  and `pkill` by rule. A rule that cannot be written as Grok's rule text is
-  left out and named in `REFERENCE.md`: one holding a paren, a brace, a `$`, a
-  backtick or a `|`, so the default's `curl … | sh` and its shell-loop entry
-  have no rule, and neither does a path holding a paren.
+  and `pkill` by rule. Grok's `Bash` rule is a character-for-character prefix
+  when it holds no `*` and a whole-command glob when it does, and a prefix has
+  no word boundary (`Bash(su)` matches `supabase`), so a program is written
+  with a wildcard and a space (`Bash(su *)`) and a rule's other words as globs
+  that may sit anywhere after it (`Bash(git *push*--force*)`, which catches
+  `git push origin main --force`). A rule the text cannot express is left out
+  and named in `REFERENCE.md`: a pipeline (`curl … | sh`), a word that must
+  equal a whole path (`rm -rf /`, `rm -rf ~`), and a paren, brace, `$`, backtick
+  or `|`.
 - A level that forbids writes in the working directory (`plan`, and
   `readOnly`) denies `Edit(<cwd>)` and `Edit(<cwd>/**)`, so a read-only run
   refuses a write there even against a person's own allow rule.
+- Below `full`, a command Grok runs without asking although it writes is
+  refused by a rule whenever the profile would ask about it: `mkdir` and
+  `touch` anywhere, and `git branch` (a `git branch -D topic` would otherwise
+  delete a branch unasked). At `full` the profile asks about none of them, so
+  no rule is written.
 - An MCP server the run is given whose tools an `allowMcp` list does not name is
   denied by `MCPTool(<server>__*)` below `full`, where the profile would ask. A
   server whose list names some of its tools cannot be expressed: Grok's rules
@@ -236,11 +249,14 @@ grants that Grok reads before it asks, and Grok's own docs say `deny` beats
 
 Every access level is carried: Grok asks at each request, and the step answers
 from the profile, which reads the level, the asks, `readOnly` and `readPaths`
-for every call. The one gap left is a person's own `allow` rules in their
-`~/.claude` or `~/.grok` settings, and the grants Grok's own interface saved:
-such a rule can let through a call the profile would have asked about, and
-`--permission-mode default` does not remove it. That is the person's own choice
-on their own machine, and it never lifts a `--deny` rule operad wrote.
+for every call. Two gaps are left, both stated in `REFERENCE.md`. A person's own
+`allow` rules in their `~/.claude` or `~/.grok` settings, and the grants Grok's
+own interface saved, can let through a call the profile would have asked about,
+because `--permission-mode default` does not remove them; that is the person's
+own choice on their own machine, and it never lifts a `--deny` rule operad
+wrote. And a deny Grok's rule text cannot spell — a pipeline, or a word that
+must equal a whole path — is enforced only at a permission request, which means
+only where the person's own rules do not cover the command.
 
 Grok did not load skill directories a client gives it, and the ACP client has
 no message into a running turn for it, so the harness declares neither
