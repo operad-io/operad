@@ -2173,4 +2173,5 @@ The T-0909-M5 row above is part of this file at the check base; rows are append-
 
 | id | file | mutation | failing test |
 |---|---|---|---|
-| T-0993-M8 | packages/engine/src/views/presentation.ts | a typed list or get ran every type's `prepare`, so reading another type read the usage providers | `a list of one type runs only that type's prepare, and a shared one once` (`packages/engine/test/views/prepare.test.ts`) |
+| T-0993-M8 | packages/engine/src/views/presentation.ts | a typed list ran every type's `prepare`, so reading another type read the usage providers | `a list of one type runs only that type's prepare, and a shared one once` (`packages/engine/test/views/prepare.test.ts`) |
+| T-0993-M13 | packages/engine/src/views/presentation.ts | a typed get ran every type's `prepare`, so opening a typed object read the usage providers | `a typed get runs only that type's prepare` (`packages/engine/test/views/prepare.test.ts`) |

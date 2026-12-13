@@ -96,6 +96,32 @@ describe("object type prepare", () => {
     expect(runs).toEqual({ one: 1, two: 1, shared: 1 });
   });
 
+  test("a typed get runs only that type's prepare", async () => {
+    const store = new MemoryPluginStore({ root: "unused" });
+    const runs = { one: 0, two: 0 };
+    const view = {
+      row: (object: { readonly id: string }) => ({ id: object.id, title: object.id, state: "open" }),
+      sections: () => [],
+      load: async () => ({ markdown: "" }),
+    };
+    const plugin = definePlugin({
+      name: "typed-get",
+      kind: "domain",
+      version: "0.0.0",
+      objects: [
+        { name: "one", prepare: () => { runs.one += 1; } },
+        { name: "two", prepare: () => { runs.two += 1; } },
+      ],
+      views: { one: view, two: view },
+    });
+    await store.put("one", "k", {}, "test");
+    const registry = new PluginRegistry([plugin], { store });
+    const views = createViews({ registry, store, onLog: () => undefined });
+    opened.push(views);
+    expect((await views.get("one:k")).row.id).toBe("k");
+    expect(runs).toEqual({ one: 1, two: 0 });
+  });
+
   test("prepare gets the home and the plugin's validated settings", async () => {
     const store = new MemoryPluginStore({ root: "unused" });
     let seen: unknown;

@@ -164,6 +164,14 @@ describe("the wiki objects", () => {
     expect(await claim(WIKI_NOTE_TYPE, "topics.md")).toBeUndefined();
   });
 
+  test("a list of notes projects them before the first row", async () => {
+    const r = rig((wiki) => {
+      file(join(wiki, "tea.md"), "# Tea\n");
+    });
+    const page = await r.views.list(WIKI_NOTE_TYPE, { root: true });
+    expect(page.rows.map((row) => row.id)).toEqual(["tea.md"]);
+  });
+
   test("a list does not build the search index", async () => {
     const r = rig((wiki) => {
       file(join(wiki, "tea.md"), "# Tea\n");

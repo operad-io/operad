@@ -299,3 +299,9 @@ line stays as history.
 |---|---|---|---|
 | T-0952-M1 | packages/memory/src/search/sources.ts | a hidden message was indexed as a person's message | `a hidden message is not the person's and stays out of what the full-text index reads` |
 | T-0952-M2 | packages/memory/src/memory.ts | a git call's environment was left to a spread that might omit it | `spawn-env.test.ts > is given an environment, so it sees PATH as it is now` |
+
+## T-0993 — a note list projects the wiki
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0993-M12 | packages/memory/src/index.ts | `note` no longer shared the wiki projection, so its list read no note objects | `the wiki objects > a list of notes projects them before the first row` (`packages/memory/test/wiki-objects.test.ts`) |

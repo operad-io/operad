@@ -219,6 +219,40 @@ describe("the repo type", () => {
     expect(ids(await fresh.list("repo"))).toContain("legacy");
     void views;
   });
+
+  test("reading a plan carries a legacy repository over first", async () => {
+    const { root, store } = await setup();
+    await store.put(
+      "repository",
+      "legacy-plan",
+      { name: "legacy-plan", path: await makeGitRepository(root, "legacy-plan"), removed: false },
+      "test:legacy-plan",
+    );
+    await store.put(
+      "plan",
+      "legacy-plan/one",
+      {
+        repository: "legacy-plan",
+        title: "One",
+        request: "",
+        status: "draft",
+        priority: "P3",
+        concurrency: 1,
+        taskCount: 0,
+        mergedCount: 0,
+        cancelledCount: 0,
+      },
+      "test:plan",
+    );
+    // A fresh store handle has not migrated yet.
+    const again = storeAt(root);
+    const registry = new PluginRegistry([createChatPlugin(), createDevPlugin()], { store: again, storeRoot: again.root });
+    const fresh = createViews({ registry, store: again, onLog: () => undefined });
+    opened.push(fresh);
+    expect(await again.get("repo", "legacy-plan")).toBeUndefined();
+    expect((await fresh.get("plan:legacy-plan/one")).row.id).toBe("one");
+    expect(await again.get("repo", "legacy-plan")).toBeDefined();
+  });
 });
 
 function bare(key: string): string {
