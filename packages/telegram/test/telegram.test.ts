@@ -695,6 +695,7 @@ describe("restart", () => {
         document: { file_id: "doc-1", file_name: "notes.txt" },
       },
     };
+    const later = update(101, 42, 555, "after the crash");
 
     await writeFile(updatesPath, JSON.stringify([media]));
     const one = startChild(root, updatesPath, { TELEGRAM_STOP_AFTER_DOWNLOAD: "1" });
@@ -706,9 +707,10 @@ describe("restart", () => {
       await one.exited;
     }
 
+    await writeFile(updatesPath, JSON.stringify([media, later]));
     const two = startChild(root, updatesPath);
     try {
-      expect(await withDeadline(processedLine(two), "the second process")).toContain("processed 100");
+      expect(await withDeadline(processedLine(two), "the second process")).toContain("processed 100,101");
     } finally {
       two.kill("SIGKILL");
       await two.exited;
@@ -724,15 +726,17 @@ describe("restart", () => {
       const chat = chats.objects[0];
       if (chat === undefined) throw new Error("no chat was opened");
       const messages = allMessages(store, chat.id);
-      expect(messages.map((message) => message.source.ref)).toEqual(["100"]);
+      expect(messages.map((message) => message.source.ref)).toEqual(["100", "101"]);
       expect(messages[0]?.text).toBe("the document");
       expect(messages[0]?.attachments).toHaveLength(1);
       expect(readFileSync(messages[0]?.attachments[0]?.path ?? "", "utf8")).toBe("bytes of doc-1");
+      expect(messages[1]?.text).toBe("after the crash");
 
       const found: InputRecord[] = [];
       for await (const input of log.readInputs()) found.push(input);
       expect(updateInputs(found, "100")).toHaveLength(1);
-      expect(readOffset(home)).toBe(101);
+      expect(updateInputs(found, "101")).toHaveLength(1);
+      expect(readOffset(home)).toBe(102);
     } finally {
       await log.close();
       store.close();

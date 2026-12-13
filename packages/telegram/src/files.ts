@@ -93,6 +93,11 @@ export type MediaOutcome =
   | { readonly ok: true; readonly ref: string; readonly name: string }
   | { readonly ok: false; readonly reason: "too-large" | "failed"; readonly name: string };
 
+/** A stop is not a failed download: it must leave the update for the next run. */
+function throwIfStopped(signal: AbortSignal): void {
+  if (signal.aborted) throw new Error("the Telegram source stopped");
+}
+
 /** A name Telegram gave, made safe and with a plain fallback. */
 function nameOf(media: TelegramMedia, path: string | undefined, messageId: number): string {
   const given = media.name ?? (path === undefined ? undefined : basename(path));
@@ -108,6 +113,7 @@ export async function downloadMedia(options: {
   readonly signal: AbortSignal;
 }): Promise<MediaOutcome> {
   const { api, uploads, media, messageId, signal } = options;
+  throwIfStopped(signal);
   const before = nameOf(media, undefined, messageId);
   if (media.size !== undefined && media.size > FILE_LIMIT_BYTES) {
     return { ok: false, reason: "too-large", name: before };
@@ -116,8 +122,10 @@ export async function downloadMedia(options: {
   try {
     file = await api.getFile({ fileId: media.fileId, signal });
   } catch {
+    throwIfStopped(signal);
     return { ok: false, reason: "failed", name: before };
   }
+  throwIfStopped(signal);
   const name = nameOf(media, file.filePath, messageId);
   const known = file.fileSize ?? media.size;
   if (known !== undefined && known > FILE_LIMIT_BYTES) {
@@ -127,8 +135,10 @@ export async function downloadMedia(options: {
   try {
     bytes = await api.downloadFile({ filePath: file.filePath, signal });
   } catch {
+    throwIfStopped(signal);
     return { ok: false, reason: "failed", name };
   }
+  throwIfStopped(signal);
   if (bytes.byteLength > FILE_LIMIT_BYTES) {
     return { ok: false, reason: "too-large", name };
   }
@@ -140,6 +150,7 @@ export async function downloadMedia(options: {
     );
     return { ok: true, ref: saved.ref, name: saved.name };
   } catch {
+    throwIfStopped(signal);
     return { ok: false, reason: "failed", name };
   }
 }

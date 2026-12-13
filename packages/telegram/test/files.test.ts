@@ -10,11 +10,13 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHAT_TYPE, allMessages } from "@operad-io/chat";
-import { MAX_UPLOAD_BYTES, Secret } from "@operad-io/engine";
+import { MAX_UPLOAD_BYTES, Secret, type Uploads } from "@operad-io/engine";
 import {
   ALBUM_QUIET_MS,
   TelegramSource,
   createBotApi,
+  downloadMedia,
+  readOffset,
   type TelegramDocument,
   type TelegramPhotoSize,
   type TelegramUpdate,
@@ -149,6 +151,137 @@ describe("a file in a private message", () => {
     expect(api.reactions.map((reaction) => reaction.messageId)).toEqual([100, 101]);
     expect(readFileSync(join(w.home, "telegram", "state.json"), "utf8")).toContain("102");
     await w.close();
+  });
+
+  test("an album split across two reads becomes one message", async () => {
+    const w = await world();
+    const api = new FakeApi();
+    const first = messageUpdate(100, {
+      media_group_id: "split",
+      document: document("first", "first.pdf"),
+    });
+    const second = messageUpdate(101, {
+      caption: "the caption of the second",
+      media_group_id: "split",
+      document: document("second", "second.pdf"),
+    });
+    store(api, "first", "documents/first.pdf", "first");
+    store(api, "second", "documents/second.pdf", "second");
+    let reads = 0;
+    api.getUpdates = async () => {
+      reads += 1;
+      return reads === 1 ? [first] : [first, second];
+    };
+    const waits: number[] = [];
+    await source(w, api, async (ms) => {
+      waits.push(ms);
+    }).poll();
+
+    expect(waits).toEqual([ALBUM_QUIET_MS, ALBUM_QUIET_MS]);
+    const chatId = await onlyChat(w);
+    const messages = allMessages(w.store, chatId);
+    expect(messages).toHaveLength(1);
+    const message = messages[0];
+    if (message === undefined) throw new Error("no message was recorded");
+    expect(message.text).toBe("the caption of the second");
+    expect(message.attachments.map((file) => file.name)).toEqual(["first.pdf", "second.pdf"]);
+    expect(readOffset(w.home)).toBe(102);
+    await w.close();
+  });
+
+  test("a stop during a download records nothing and leaves the offset", async () => {
+    const w = await world();
+    const api = new FakeApi();
+    const stop = new AbortController();
+    api.updates = [messageUpdate(100, { document: document("one", "one.pdf") })];
+    let reached: (() => void) | undefined;
+    const started = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    api.getFile = async (request) =>
+      new Promise((_, reject) => {
+        request.signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+        reached?.();
+      });
+    const telegram = new TelegramSource(
+      { ...w.ctx, signal: stop.signal },
+      { api, clock: () => 1_700_000_000_000 },
+    );
+    const polling = telegram.poll();
+    await started;
+    stop.abort();
+    await polling;
+
+    expect((await w.store.list(CHAT_TYPE)).objects).toHaveLength(0);
+    expect(readOffset(w.home)).toBe(0);
+    expect(api.getFileCalls).toHaveLength(0);
+    await w.close();
+  });
+
+  test("a stop during the album quiet downloads nothing and records nothing", async () => {
+    const w = await world();
+    const api = new FakeApi();
+    const stop = new AbortController();
+    api.updates = [
+      messageUpdate(100, { media_group_id: "stopped", document: document("one", "one.pdf") }),
+    ];
+    const telegram = new TelegramSource(
+      { ...w.ctx, signal: stop.signal },
+      {
+        api,
+        clock: () => 1_700_000_000_000,
+        wait: async () => {
+          stop.abort();
+        },
+      },
+    );
+    await telegram.poll();
+
+    expect(api.getFileCalls).toHaveLength(0);
+    expect((await w.store.list(CHAT_TYPE)).objects).toHaveLength(0);
+    expect(readOffset(w.home)).toBe(0);
+    await w.close();
+  });
+
+  test("a stop during getFile rejects instead of reporting a failed file", async () => {
+    const api = new FakeApi();
+    const stop = new AbortController();
+    api.getFile = async () => {
+      stop.abort();
+      throw new Error("aborted");
+    };
+    const uploads = {} as unknown as Uploads;
+    await expect(
+      downloadMedia({
+        api,
+        uploads,
+        media: { fileId: "a", name: "notes.txt", kind: "document" },
+        messageId: 1,
+        signal: stop.signal,
+      }),
+    ).rejects.toThrow("stopped");
+  });
+
+  test("a file name is cleaned before it reaches the upload store", async () => {
+    const api = new FakeApi();
+    store(api, "a", "documents/a.txt", "first");
+    const names: string[] = [];
+    const uploads = {
+      save: async (_stream: ReadableStream<Uint8Array>, name: string, type: string) => {
+        names.push(name);
+        return { ref: "up-1", name, type, size: 5 };
+      },
+    } as unknown as Uploads;
+    const outcome = await downloadMedia({
+      api,
+      uploads,
+      media: { fileId: "a", name: "../../secrets/notes.txt", kind: "document" },
+      messageId: 1,
+      signal: new AbortController().signal,
+    });
+
+    expect(names).toEqual(["notes.txt"]);
+    expect(outcome.ok && outcome.name).toBe("notes.txt");
   });
 
   test("a file over the limit is not downloaded, and a line names it while the caption and other file still go through", async () => {
@@ -301,18 +434,19 @@ describe("a file in a private message", () => {
     const w = await world();
     const api = new FakeApi();
     api.updates = [
-      messageUpdate(100, { document: document("a", "../../secrets/notes.txt") }),
-      messageUpdate(101, { document: document("b", "notes.txt") }),
+      messageUpdate(100, { media_group_id: "same-name", document: document("a", "../../secrets/notes.txt") }),
+      messageUpdate(101, { media_group_id: "same-name", document: document("b", "notes.txt") }),
     ];
     store(api, "a", "documents/a.txt", "first notes");
     store(api, "b", "documents/b.txt", "second notes");
 
-    await source(w, api).poll();
+    await source(w, api, async () => undefined).poll();
 
     const chatId = await onlyChat(w);
     const messages = allMessages(w.store, chatId);
+    expect(messages).toHaveLength(1);
     const first = messages[0]?.attachments[0];
-    const second = messages[1]?.attachments[0];
+    const second = messages[0]?.attachments[1];
     if (first === undefined || second === undefined) throw new Error("an attachment is missing");
     expect(first.name).toBe("notes.txt");
     expect(second.name).toBe("notes.txt");
