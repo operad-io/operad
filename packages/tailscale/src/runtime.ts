@@ -5,11 +5,11 @@
  */
 
 import { rmSync } from "node:fs";
+import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import {
   prepareSettings,
   readConfig,
-  splitListenAddresses,
   type JsonValue,
   type ObjectStore,
 } from "@operad-io/engine";
@@ -102,8 +102,10 @@ export async function serveTarget(
   }
   if (!config.http.enabled) return { problem: "serve's HTTP interface is off" };
   if (config.http.port === 0) return { problem: "serve's HTTP port is 0; set http.port in config.json" };
-  const present = splitListenAddresses(config.http.listen).present;
-  const host = present[0];
+  const own = new Set(
+    Object.values(networkInterfaces()).flatMap((entries) => (entries ?? []).map((entry) => entry.address)),
+  );
+  const host = config.http.listen.find((address) => own.has(address)) ?? config.http.listen[0];
   if (host === undefined) {
     return { problem: `serve listens on no address this machine has (${config.http.listen.join(", ")})` };
   }
