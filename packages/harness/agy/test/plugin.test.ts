@@ -417,6 +417,85 @@ describe("agy/agent over ACP", () => {
     expect(decisions(env)).toEqual(["deny"]);
   });
 
+  test("a listing permission is judged against denyPaths, not allowed unseen", async () => {
+    const env = await setup("path-permission", {
+      vars: { FAKE_AGY_TOOL: "list_directory", FAKE_AGY_COMMAND: "/w/secret" },
+    });
+    const result = await runAgent(
+      env,
+      { prompt: "hello", cwd: env.root },
+      { access: { denyPaths: ["/w/secret"] } },
+    );
+    expect(result.result).toBe("done");
+    expect(decisions(env)).toEqual(["deny"]);
+    const lines = await logLines(result);
+    expect(lines.some((line) => line["type"] === "blocked")).toBe(true);
+  });
+
+  test("a search permission is judged against denyPaths, not allowed unseen", async () => {
+    const env = await setup("path-permission", {
+      vars: { FAKE_AGY_TOOL: "grep_search", FAKE_AGY_COMMAND: "/w/secret" },
+    });
+    const result = await runAgent(
+      env,
+      { prompt: "hello", cwd: env.root },
+      { access: { denyPaths: ["/w/secret"] } },
+    );
+    expect(result.result).toBe("done");
+    expect(decisions(env)).toEqual(["deny"]);
+  });
+
+  test("Antigravity's own tool names are mapped, so a clear path runs", async () => {
+    for (const tool of ["view_file", "write_to_file", "find_by_name", "read_url_content", "search_web"]) {
+      const env = await setup("path-permission", {
+        vars: { FAKE_AGY_TOOL: tool, FAKE_AGY_COMMAND: "/w/notes.txt" },
+      });
+      const result = await runAgent(
+        env,
+        { prompt: "hello", cwd: env.root },
+        { access: { denyPaths: ["/w/secret"] } },
+      );
+      expect(result.result).toBe("done");
+      expect(decisions(env)).toEqual(["allow"]);
+    }
+  });
+
+  test("an Antigravity tool name is still denied by a matching denyPath", async () => {
+    for (const tool of ["view_file", "write_to_file", "find_by_name"]) {
+      const env = await setup("path-permission", {
+        vars: { FAKE_AGY_TOOL: tool, FAKE_AGY_COMMAND: "/w/secret/notes.txt" },
+      });
+      const result = await runAgent(
+        env,
+        { prompt: "hello", cwd: env.root },
+        { access: { denyPaths: ["/w/secret"] } },
+      );
+      expect(result.result).toBe("done");
+      expect(decisions(env)).toEqual(["deny"]);
+    }
+  });
+
+  test("a bot's own server called Operad is not taken for operad's", async () => {
+    const env = await setup("mcp-permission", { vars: { FAKE_AGY_MCP_SERVER: "Operad" } });
+    let asked = 0;
+    const result = await runAgent(
+      env,
+      { prompt: "hello", cwd: env.root },
+      {
+        access: { allowMcp: [] },
+        asker: {
+          ask: () => {
+            asked += 1;
+            return Promise.resolve({ kind: "answered", answer: { choice: "reject_once" } });
+          },
+        },
+      },
+    );
+    expect(result.result).toBe("done");
+    expect(asked).toBe(1);
+    expect(decisions(env)).toEqual(["deny"]);
+  });
+
   test("an MCP permission is judged by its server and tool", async () => {
     const env = await setup("mcp-permission");
     const asked: Record<string, unknown>[] = [];

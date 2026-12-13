@@ -10,8 +10,9 @@
  * answer); `FAKE_AGY_SESSION`, `FAKE_AGY_LOAD_SESSION`, `FAKE_AGY_TEXT`,
  * `FAKE_AGY_COMMAND`, `FAKE_AGY_CONFIG_ERROR`.
  *
- * Modes: `done`, `permission`, `edit-permission`, `unknown-tool`, `tool-detail`,
- * `gated`, `cancel`, `stall`, `wall`, `no-load`, `signed-out`, `config-error`.
+ * Modes: `done`, `permission`, `edit-permission`, `path-permission`,
+ * `unknown-tool`, `tool-detail`, `gated`, `cancel`, `stall`, `wall`, `no-load`,
+ * `signed-out`, `config-error`.
  */
 
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -243,6 +244,16 @@ async function prompted(id: number, params: Record<string, unknown>): Promise<vo
       kind: "edit",
       title: path,
       rawInput: { Path: path, Content: "hi", Overwrite: true },
+    });
+  }
+  if (mode === "path-permission") {
+    const path = process.env.FAKE_AGY_COMMAND ?? "/w/notes.txt";
+    await permission({
+      toolCallId: "p1",
+      name: process.env.FAKE_AGY_TOOL ?? "view_file",
+      kind: "read",
+      title: path,
+      rawInput: { Path: path },
     });
   }
   if (mode === "unknown-tool") {
