@@ -93,6 +93,6 @@ test("a platform with no shipped library says it is not available there yet", ()
       env: { OPERAD_TAILSCALE_LIB: "/tmp/a-library.dll" },
     }),
   ).toBeUndefined();
-  expect(libraryMissingMessage("win32")).toContain("not available on win32 yet");
+  expect(libraryMissingMessage("win32")).toContain("not available on Windows yet");
   expect(libraryMissingMessage("linux")).toContain("build-libtailscale.sh");
 });

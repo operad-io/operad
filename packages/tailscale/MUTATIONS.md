@@ -36,3 +36,5 @@ that catches it. The rows are appended, never rewritten.
 | T-0994-M29 | packages/tailscale/test/crash-child.ts | the child's proxy ran in a detached process that outlived the kill | `a killed child leaves no proxy listener or running source behind` |
 | T-0994-M30 | packages/tailscale/src/runtime.ts | a start after logout did not write the running-source marker again | `a login publishes the link, a pending item and the login action's line` |
 | T-0994-M31 | packages/tailscale/src/native.ts | LocalAPI calls went through fetch and honored HTTP_PROXY | `the LocalAPI is not sent through HTTP_PROXY` |
+| T-0996-M1 | packages/tailscale/src/ffi.ts | the platform package name ignored the host architecture and asked for arm64 everywhere | `the plugin asks for the platform package that matches this host` |
+| T-0996-M2 | packages/tailscale/src/ffi.ts | a platform with no package still loaded a library from `OPERAD_TAILSCALE_LIB`, so Windows looked supported | `a platform with no shipped library says it is not available there yet` |

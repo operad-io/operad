@@ -1,0 +1,134 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+
+const script = join(import.meta.dir, "..", "build-libtailscale.sh");
+const patch = join(import.meta.dir, "..", "libtailscale-userlog.patch");
+const roots: string[] = [];
+afterAll(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+const platforms = ["darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64"];
+
+/** The build script with fake git and go tools, so no network or Go build is needed. */
+function repository(): { root: string; calls: string; bin: string } {
+  const root = mkdtempSync(join(tmpdir(), "build-libtailscale-"));
+  roots.push(root);
+  mkdirSync(join(root, "scripts"));
+  cpSync(script, join(root, "scripts", "build-libtailscale.sh"));
+  cpSync(patch, join(root, "scripts", "libtailscale-userlog.patch"));
+  for (const platform of platforms) {
+    mkdirSync(join(root, "packages", `tailscale-${platform}`), { recursive: true });
+    writeFileSync(
+      join(root, "packages", `tailscale-${platform}`, "package.json"),
+      JSON.stringify({ name: `@operad-io/tailscale-${platform}` }),
+    );
+  }
+  const bin = join(root, "bin");
+  mkdirSync(bin);
+  const calls = join(root, "calls");
+  writeFileSync(
+    join(bin, "git"),
+    `#!/bin/sh
+printf '%s\\n' "$*" >> "$CALLS"
+if [ "$1" = "init" ]; then
+  for last do :; done
+  mkdir -p "$last/tstestcontrol"
+fi
+exit 0
+`,
+  );
+  writeFileSync(
+    join(bin, "go"),
+    `#!/bin/sh
+case "$1" in
+  env)
+    if [ "$2" = "GOOS" ]; then printf '%s\\n' "\${FAKE_GOOS:-darwin}"; else printf '%s\\n' "\${FAKE_GOARCH:-arm64}"; fi
+    ;;
+  version) printf 'go version go1.26.1 %s/%s\\n' "\${FAKE_GOOS:-darwin}" "\${FAKE_GOARCH:-arm64}" ;;
+  build)
+    printf 'build %s %s\\n' "$GOOS" "$GOARCH" >> "$CALLS"
+    out=
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        -o) out=$2; shift 2 ;;
+        *) shift ;;
+      esac
+    done
+    [ -n "$out" ] || exit 3
+    printf 'fake library\\n' > "$out"
+    ;;
+  *) exit 4 ;;
+esac
+`,
+  );
+  chmodSync(join(bin, "git"), 0o755);
+  chmodSync(join(bin, "go"), 0o755);
+  return { root, calls, bin };
+}
+
+function run(root: string, calls: string, bin: string, args: string[], env: Record<string, string> = {}) {
+  const result = Bun.spawnSync({
+    cmd: ["bash", "scripts/build-libtailscale.sh", ...args],
+    cwd: root,
+    env: {
+      ...process.env,
+      PATH: `${bin}${delimiter}${process.env.PATH ?? ""}`,
+      CALLS: calls,
+      ...env,
+    },
+    stdin: "ignore",
+  });
+  return {
+    code: result.exitCode ?? 1,
+    out: `${result.stdout}${result.stderr}`,
+  };
+}
+
+describe("scripts/build-libtailscale.sh", () => {
+  test("an explicit target builds that platform package and records the pinned commit", () => {
+    const { root, calls, bin } = repository();
+    const ran = run(root, calls, bin, ["linux-x64"], { CC: "fake-cc" });
+    expect(ran.code).toBe(0);
+    const directory = join(root, "packages", "tailscale-linux-x64");
+    expect(existsSync(join(directory, "libtailscale.so"))).toBe(true);
+    expect(existsSync(join(directory, "libtstestcontrol.so"))).toBe(true);
+    const build = JSON.parse(readFileSync(join(directory, "build.json"), "utf8")) as {
+      commit: string;
+      go: string;
+      os: string;
+      arch: string;
+      library: string;
+      controlLibrary: string;
+    };
+    expect(build).toMatchObject({
+      commit: "6e39932dde8ba75d13a79281cb0792d78e74e79f",
+      go: "go1.26.1",
+      os: "linux",
+      arch: "x64",
+      library: "libtailscale.so",
+      controlLibrary: "libtstestcontrol.so",
+    });
+    const log = readFileSync(calls, "utf8");
+    expect(log).toContain("fetch --quiet --depth 1 origin 6e39932dde8ba75d13a79281cb0792d78e74e79f");
+    expect(log).toContain("build linux amd64");
+  });
+
+  test("with no target a Linux amd64 host builds the linux-x64 package", () => {
+    const { root, calls, bin } = repository();
+    const ran = run(root, calls, bin, [], { FAKE_GOOS: "linux", FAKE_GOARCH: "amd64" });
+    expect(ran.code).toBe(0);
+    expect(existsSync(join(root, "packages", "tailscale-linux-x64", "libtailscale.so"))).toBe(true);
+    expect(ran.out).toContain("building libtailscale.so for linux/amd64");
+    expect(readFileSync(calls, "utf8")).toContain("build linux amd64");
+  });
+
+  test("a target it does not know is a usage error", () => {
+    const { root, calls, bin } = repository();
+    const ran = run(root, calls, bin, ["windows-x64"]);
+    expect(ran.code).toBe(2);
+    expect(ran.out).toContain("usage: build-libtailscale.sh");
+  });
+});

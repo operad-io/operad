@@ -96,20 +96,22 @@ export function tailscaleIsSupported(platform: NodeJS.Platform = process.platfor
 
 /** The line a person on a platform with no library reads. */
 export function unsupportedPlatformMessage(platform: NodeJS.Platform = process.platform): string {
-  return `the tailscale plugin is not available on ${platform} yet; it runs on macOS and Linux`;
+  const name = platform === "win32" ? "Windows" : platform;
+  return `the tailscale plugin is not available on ${name} yet; it runs on macOS and Linux`;
 }
 
 const require = createRequire(import.meta.url);
 
 /** The directories of one platform package, installed or beside this package in the repository. */
-function platformPackageDirectories(name: string, packagesRoot: string): string[] {
+function platformPackageDirectories(name: string, packagesRoot: string | undefined): string[] {
+  if (packagesRoot !== undefined) return [join(packagesRoot, name.replace("@operad-io/", ""))];
   const found: string[] = [];
   try {
     found.push(dirname(require.resolve(`${name}/package.json`)));
   } catch {
     // A workspace test may run before the platform package is linked.
   }
-  const beside = join(packagesRoot, name.replace("@operad-io/", ""));
+  const beside = join(import.meta.dir, "..", "..", name.replace("@operad-io/", ""));
   if (existsSync(join(beside, "package.json"))) found.push(beside);
   return found;
 }
@@ -135,8 +137,7 @@ export function findLibraryPath(
   if (existsSync(built)) return built;
   const name = platformPackageName(platform, arch);
   if (name === undefined) return undefined;
-  const packagesRoot = options.packagesRoot ?? join(import.meta.dir, "..", "..");
-  for (const directory of platformPackageDirectories(name, packagesRoot)) {
+  for (const directory of platformPackageDirectories(name, options.packagesRoot)) {
     const installed = join(directory, libraryName(platform));
     if (existsSync(installed)) return installed;
   }

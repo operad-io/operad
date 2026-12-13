@@ -34,7 +34,12 @@ for program in git go; do
   fi
 done
 
-host="$(go env GOOS)-$(go env GOARCH)"
+host_goarch=$(go env GOARCH)
+case "$host_goarch" in
+  amd64) host_arch=x64 ;;
+  *) host_arch=$host_goarch ;;
+esac
+host="$(go env GOOS)-$host_arch"
 targets=("$@")
 if [ ${#targets[@]} -eq 0 ]; then targets=("$host"); fi
 for target in "${targets[@]}"; do
@@ -59,6 +64,10 @@ go_version=$(go version | awk '{print $3}')
 for target in "${targets[@]}"; do
   goos=${target%-*}
   goarch=${target#*-}
+  case "$goarch" in
+    x64) goarch_go=amd64 ;;
+    *) goarch_go=$goarch ;;
+  esac
   destination="packages/tailscale-${target}"
   if [ ! -f "$destination/package.json" ]; then
     echo "build-libtailscale: $destination/package.json is missing" >&2
@@ -79,11 +88,11 @@ for target in "${targets[@]}"; do
       ;;
   esac
   if [ "$target" != "$host" ] && [ -z "${CC:-}" ]; then
-    echo "build-libtailscale: cross-building $target needs CC, a C compiler for $goos/$goarch" >&2
+    echo "build-libtailscale: cross-building $target needs CC, a C compiler for $goos/$goarch_go" >&2
     exit 1
   fi
 
-  build_env=(CGO_ENABLED=1 GOOS="$goos" GOARCH="$goarch")
+  build_env=(CGO_ENABLED=1 GOOS="$goos" GOARCH="$goarch_go")
   if [ -n "${CC:-}" ]; then build_env+=(CC="$CC"); fi
   cflags=${CGO_CFLAGS:-}
   ldflags=${CGO_LDFLAGS:-}
@@ -100,7 +109,7 @@ for target in "${targets[@]}"; do
   if [ -n "${cflags// /}" ]; then build_env+=(CGO_CFLAGS="$cflags"); fi
   if [ -n "${ldflags// /}" ]; then build_env+=(CGO_LDFLAGS="$ldflags"); fi
 
-  echo "build-libtailscale: building $library for $goos/$goarch"
+  echo "build-libtailscale: building $library for $goos/$goarch_go"
   (
     cd "$temporary/source"
     env "${build_env[@]}" go build -buildmode=c-shared -trimpath -o "$temporary/$library" .

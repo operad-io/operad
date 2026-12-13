@@ -326,3 +326,10 @@ passing after it.
 - [usage](packages/usage/MUTATIONS.md)
 
 - [tailscale](packages/tailscale/MUTATIONS.md)
+
+## T-0996 — libtailscale ships in per-platform packages
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0996-M3 | scripts/build-libtailscale.sh | the `x64` target asked Go for arm64, so a Linux x64 package held an arm64 library | `scripts/build-libtailscale.sh > an explicit target builds that platform package and records the pinned commit` (`scripts/test/build-libtailscale.test.ts`) |
+| T-0996-M4 | scripts/publish.sh | the plugin was published before the platform packages whose versions it names | `publish.sh > the real order ships every platform library before the plugin that loads it` (`scripts/test/publish.test.ts`) |
