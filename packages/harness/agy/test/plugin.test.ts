@@ -432,6 +432,28 @@ describe("agy/agent over ACP", () => {
     expect(lines.some((line) => line["type"] === "blocked")).toBe(true);
   });
 
+  test("each tool's own path key is read, so a deny still refuses it", async () => {
+    const keyed = [
+      ["view_file", "AbsolutePath"],
+      ["list_dir", "DirectoryPath"],
+      ["grep_search", "SearchPath"],
+      ["find_by_name", "SearchDirectory"],
+      ["write_to_file", "AbsolutePath"],
+    ] as const;
+    for (const [tool, key] of keyed) {
+      const env = await setup("path-permission", {
+        vars: { FAKE_AGY_TOOL: tool, FAKE_AGY_PATH_KEY: key, FAKE_AGY_COMMAND: "/w/secret" },
+      });
+      const result = await runAgent(
+        env,
+        { prompt: "hello", cwd: env.root },
+        { access: { denyPaths: ["/w/secret"] } },
+      );
+      expect(result.result).toBe("done");
+      expect(decisions(env)).toEqual(["deny"]);
+    }
+  });
+
   test("a search permission is judged against denyPaths, not allowed unseen", async () => {
     const env = await setup("path-permission", {
       vars: { FAKE_AGY_TOOL: "grep_search", FAKE_AGY_COMMAND: "/w/secret" },

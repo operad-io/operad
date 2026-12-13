@@ -248,12 +248,14 @@ async function prompted(id: number, params: Record<string, unknown>): Promise<vo
   }
   if (mode === "path-permission") {
     const path = process.env.FAKE_AGY_COMMAND ?? "/w/notes.txt";
+    // Each of Antigravity's own tools names its path under its own key.
+    const key = process.env.FAKE_AGY_PATH_KEY ?? "Path";
     await permission({
       toolCallId: "p1",
       name: process.env.FAKE_AGY_TOOL ?? "view_file",
       kind: "read",
       title: path,
-      rawInput: { Path: path },
+      rawInput: { [key]: path },
     });
   }
   if (mode === "unknown-tool") {

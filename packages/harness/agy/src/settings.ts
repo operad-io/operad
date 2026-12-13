@@ -157,14 +157,18 @@ async function enclosingGitDirs(cwd: string): Promise<string[]> {
 
 /**
  * Every `.git` directory at any depth below `cwd`, not one below a `.git`
- * itself. The walk is bounded: it visits at most `MAX_GIT_WALK_DIRS`
- * directories, and stops when the run was cancelled.
+ * itself. The walk is bounded: it visits at most `maxDirs` directories, and
+ * stops when the run was cancelled.
  */
-async function nestedGitDirs(cwd: string, signal: AbortSignal | undefined): Promise<string[]> {
+async function nestedGitDirs(
+  cwd: string,
+  signal: AbortSignal | undefined,
+  maxDirs: number,
+): Promise<string[]> {
   const found: string[] = [];
   let visited = 0;
   const visit = async (at: string): Promise<void> => {
-    if (visited > MAX_GIT_WALK_DIRS || signal?.aborted === true) return;
+    if (visited > maxDirs || signal?.aborted === true) return;
     visited += 1;
     let entries;
     try {
@@ -198,7 +202,7 @@ async function nestedGitDirs(cwd: string, signal: AbortSignal | undefined): Prom
 export async function agyPermissionRules(
   profile: AccessProfile,
   cwd: string = process.cwd(),
-  options: { readonly signal?: AbortSignal | undefined } = {},
+  options: { readonly signal?: AbortSignal | undefined; readonly maxGitDirs?: number | undefined } = {},
 ): Promise<AgyPermissionRules> {
   const signal = options.signal;
   const deny = new Set<string>();
@@ -221,7 +225,7 @@ export async function agyPermissionRules(
     }
   }
   if (gitParts) {
-    const nested = await nestedGitDirs(cwd, signal);
+    const nested = await nestedGitDirs(cwd, signal, options.maxGitDirs ?? MAX_GIT_WALK_DIRS);
     for (const git of [...(await enclosingGitDirs(cwd)), ...nested]) {
       for (const part of ["config", "hooks"] as const) {
         for (const tool of FILE_TOOLS) deny.add(`${tool}(${join(git, part)})`);
@@ -279,20 +283,36 @@ async function exists(path: string): Promise<boolean> {
   }
 }
 
-/** A link where the platform allows one, else a copy. */
-async function mirror(source: string, target: string): Promise<void> {
+/**
+ * The file in the temporary directory that names the entries mirrored by a copy
+ * rather than a link, so the end of the run does not mistake one for a file the
+ * agent made.
+ */
+const COPY_MANIFEST = ".operad-copies.json";
+
+/** A link where the platform allows one, else a copy whose path is kept in `copies`. */
+async function mirror(source: string, target: string, relative: string, copies: string[]): Promise<void> {
   try {
     const stat = await lstat(source);
     await symlink(source, target, stat.isDirectory() && process.platform === "win32" ? "junction" : undefined);
   } catch {
     await cp(source, target, { recursive: true, force: true });
+    copies.push(relative);
   }
 }
 
+/**
+ * A settings file as JSON, or nothing when it is not: Gemini CLI accepts
+ * comments in the user's own `settings.json`, and a file this step cannot read
+ * leaves the run's rules alone rather than failing the step.
+ */
 async function readSettings(path: string): Promise<unknown> {
   if (!(await exists(path))) return {};
-  const text = await readFile(path, "utf8");
-  return JSON.parse(text) as unknown;
+  try {
+    return JSON.parse(await readFile(path, "utf8")) as unknown;
+  } catch {
+    return {};
+  }
 }
 
 /** What a temporary settings directory needs to read the user's own directory. */
@@ -303,6 +323,8 @@ export interface AgySettingsOptions {
   readonly cwd?: string | undefined;
   /** The run's cancellation, which stops the walk over nested git directories. */
   readonly signal?: AbortSignal | undefined;
+  /** The most directories the nested `.git` walk visits; `MAX_GIT_WALK_DIRS` unless a test names another. */
+  readonly maxGitDirs?: number | undefined;
 }
 
 /**
@@ -318,21 +340,26 @@ export async function createAgySettingsDir(
   try {
     const base = options.geminiDir ?? defaultGeminiDir();
     const app = join(dir, "antigravity-cli");
-    const rules = await agyPermissionRules(profile, options.cwd ?? process.cwd(), { signal: options.signal });
+    const rules = await agyPermissionRules(profile, options.cwd ?? process.cwd(), {
+      signal: options.signal,
+      ...(options.maxGitDirs === undefined ? {} : { maxGitDirs: options.maxGitDirs }),
+    });
+    const copies: string[] = [];
     await mkdir(app, { recursive: true });
     if (await exists(base)) {
       for (const entry of await readdir(base)) {
         if (entry === "settings.json" || entry === "antigravity-cli") continue;
-        await mirror(join(base, entry), join(dir, entry));
+        await mirror(join(base, entry), join(dir, entry), entry, copies);
       }
       const baseApp = join(base, "antigravity-cli");
       if (await exists(baseApp)) {
         for (const entry of await readdir(baseApp)) {
           if (entry === "settings.json") continue;
-          await mirror(join(baseApp, entry), join(app, entry));
+          await mirror(join(baseApp, entry), join(app, entry), `${join("antigravity-cli", entry)}`, copies);
         }
       }
     }
+    await writeFile(join(dir, COPY_MANIFEST), `${JSON.stringify(copies)}\n`);
     // Both settings files carry the run's rules, so a permission the user
     // pre-approved in either one still reaches the profile.
     if (await exists(join(base, "settings.json"))) {
@@ -359,15 +386,36 @@ function ownFile(entry: { readonly name: string; isSymbolicLink(): boolean }, sk
 
 /**
  * Copies back what the agent created inside the temporary directory: a file or
- * a directory that is not one of the links to the user's own entries was made
- * or replaced by the agent, so removing the directory whole would lose it.
+ * a directory that is not one of the links to the user's own entries, and not a
+ * copy the step itself took, was made or replaced by the agent, so removing the
+ * directory whole would lose it.
  */
-async function copyBack(from: string, to: string, skip: readonly string[]): Promise<void> {
+async function copyBack(
+  from: string,
+  to: string,
+  skip: readonly string[],
+  copies: ReadonlySet<string>,
+  at = "",
+): Promise<void> {
   if (!(await exists(from))) return;
   for (const entry of await readdir(from, { withFileTypes: true })) {
+    const relative = at.length === 0 ? entry.name : join(at, entry.name);
     if (!ownFile(entry, skip)) continue;
+    // A copy the step took holds what the user's file held at the start; the
+    // user's own may have changed since, so it stays the one in force.
+    if (copies.has(relative)) continue;
     await mkdir(to, { recursive: true });
     await cp(join(from, entry.name), join(to, entry.name), { recursive: true, force: true });
+  }
+}
+
+/** The entries the step mirrored by a copy rather than a link, as the run recorded them. */
+async function copiesIn(dir: string): Promise<Set<string>> {
+  try {
+    const parsed: unknown = JSON.parse(await readFile(join(dir, COPY_MANIFEST), "utf8"));
+    return new Set(Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : []);
+  } catch {
+    return new Set();
   }
 }
 
@@ -377,10 +425,11 @@ async function copyBack(from: string, to: string, skip: readonly string[]): Prom
  */
 export async function removeAgySettingsDir(dir: string, geminiDir?: string): Promise<void> {
   const base = geminiDir ?? defaultGeminiDir();
+  const copies = await copiesIn(dir);
   try {
-    await copyBack(dir, base, ["antigravity-cli", "settings.json"]);
+    await copyBack(dir, base, ["antigravity-cli", "settings.json", COPY_MANIFEST], copies);
     // The run's own settings file is not the user's: their own is left as it was.
-    await copyBack(join(dir, "antigravity-cli"), join(base, "antigravity-cli"), ["settings.json"]);
+    await copyBack(join(dir, "antigravity-cli"), join(base, "antigravity-cli"), ["settings.json"], copies, "antigravity-cli");
   } catch {
     // The platform may hold a file open; a later temp cleanup takes it.
   }

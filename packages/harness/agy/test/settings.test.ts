@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { cleanupTempRoots, tempRoot } from "../../process/test/support.ts";
-import { createAgySettingsDir, removeAgySettingsDir } from "../src/settings.ts";
+import { createAgySettingsDir, removeAgySettingsDir, agyPermissionRules } from "../src/settings.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -311,6 +311,58 @@ describe("agy's per-run settings", () => {
     expect(readFileSync(join(gemini, "antigravity-cli", "history.json"), "utf8")).toContain("turn");
     // The run's own settings file is not written back over the user's.
     expect(() => readFileSync(join(gemini, "antigravity-cli", "settings.json"), "utf8")).toThrow();
+  });
+
+  test("a settings file the step cannot read costs the run only its own entries", async () => {
+    const root = await tempRoot();
+    const gemini = join(root, "gemini");
+    mkdirSync(join(gemini, "antigravity-cli"), { recursive: true });
+    // Gemini CLI allows comments, and an empty file is valid for a person to leave.
+    writeFileSync(join(gemini, "settings.json"), '{\n  // my colour\n  "colorScheme": "dark"\n}\n');
+    writeFileSync(join(gemini, "antigravity-cli", "settings.json"), "");
+    const file = join(root, ".zshrc");
+    const { dir, app } = await rulesOf({ askPaths: [file] }, { geminiDir: gemini, cwd: root });
+    try {
+      expect(app.permissions?.ask).toContain(`write_file(${file})`);
+    } finally {
+      await removeAgySettingsDir(dir, gemini);
+    }
+  });
+
+  test("a copy the step took is not written over the user's file at the end", async () => {
+    const root = await tempRoot();
+    const gemini = join(root, "gemini");
+    mkdirSync(join(gemini, "antigravity-cli"), { recursive: true });
+    writeFileSync(join(gemini, "antigravity-cli", "history.json"), "start\n");
+    const { dir } = await rulesOf({}, { geminiDir: gemini, cwd: root });
+    // The platform could not link, so the entry is a copy and the run recorded it.
+    rmSync(join(dir, "antigravity-cli", "history.json"));
+    writeFileSync(join(dir, "antigravity-cli", "history.json"), "start\n");
+    writeFileSync(join(dir, ".operad-copies.json"), JSON.stringify([join("antigravity-cli", "history.json")]));
+    // The user's own agy writes to it meanwhile.
+    writeFileSync(join(gemini, "antigravity-cli", "history.json"), "start\nlater\n");
+    await removeAgySettingsDir(dir, gemini);
+    expect(readFileSync(join(gemini, "antigravity-cli", "history.json"), "utf8")).toBe("start\nlater\n");
+  });
+
+  test("the nested git walk stops when the run was cancelled", async () => {
+    const root = await tempRoot();
+    const work = join(root, "work");
+    mkdirSync(join(work, "repo", ".git"), { recursive: true });
+    const controller = new AbortController();
+    controller.abort();
+    const rules = await agyPermissionRules({ denyPaths: [".git/config"] }, work, {
+      signal: controller.signal,
+    });
+    expect(rules.deny).not.toContain(`write_file(${join(work, "repo", ".git", "config")})`);
+  });
+
+  test("the nested git walk is bounded", async () => {
+    const root = await tempRoot();
+    const work = join(root, "work");
+    mkdirSync(join(work, "repo", ".git"), { recursive: true });
+    const rules = await agyPermissionRules({ denyPaths: [".git/config"] }, work, { maxGitDirs: 0 });
+    expect(rules.deny).not.toContain(`write_file(${join(work, "repo", ".git", "config")})`);
   });
 
   test("a profile with no path rules makes no deny or ask rule of its own", async () => {

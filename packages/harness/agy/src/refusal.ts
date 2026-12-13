@@ -17,9 +17,27 @@ function field(args: Record<string, unknown>, ...names: readonly string[]): stri
   return undefined;
 }
 
+/**
+ * The keys Antigravity's own tool schemas put a path under, beside the ones a
+ * bot's MCP tool and an older build use: `view_file` reads `AbsolutePath`,
+ * `list_dir` a `DirectoryPath`, and `grep_search` and `find_by_name` a
+ * `SearchPath` or a `SearchDirectory`.
+ */
+const PATH_KEYS = [
+  "Path",
+  "path",
+  "file_path",
+  "FilePath",
+  "TargetFile",
+  "AbsolutePath",
+  "DirectoryPath",
+  "SearchPath",
+  "SearchDirectory",
+] as const;
+
 /** The path an Antigravity file call names, with the same path under the lower-case key. */
 function pathInput(args: Record<string, unknown>): Record<string, unknown> {
-  const path = field(args, "Path", "path", "file_path", "FilePath", "TargetFile");
+  const path = field(args, ...PATH_KEYS);
   return path === undefined ? args : { ...args, path };
 }
 
