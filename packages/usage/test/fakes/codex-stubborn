@@ -1,0 +1,5 @@
+#!/usr/bin/env bun
+// A stand-in for a `codex app-server` that never answers and ignores TERM:
+// only the group's KILL after the grace may end it.
+process.on("SIGTERM", () => {});
+await Bun.sleep(5_000);

@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { cleanup, memoryStore } from "@operad-io/engine/testing";
 import {
@@ -8,6 +8,7 @@ import {
   USAGE_SECTION,
   USAGE_SETTINGS,
   createUsagePlugin,
+  envOf,
   forgetReadings,
   parseAgyUsage,
   parseCodexRateLimits,
@@ -85,6 +86,28 @@ test("the schema file in the package says what the plugin's settings schema says
   expect(schema).toEqual(strip(USAGE_SETTINGS) as Record<string, unknown>);
 });
 
+test("the settings say which programs, file and OpenCode address are used", () => {
+  const defaults = envOf({});
+  expect({
+    agyCommand: defaults.agyCommand,
+    codexCommand: defaults.codexCommand,
+    opencodeGoUrl: defaults.opencodeGoUrl,
+    timeoutMs: defaults.timeoutMs,
+  }).toEqual({
+    agyCommand: "agy",
+    codexCommand: "codex",
+    opencodeGoUrl: "https://opencode.ai/zen/go/v1/usage",
+    timeoutMs: 20_000,
+  });
+  expect(defaults.piAuthFile).toBe(join(homedir(), ".pi/agent/auth.json"));
+  const given = envOf({ agyCommand: "/opt/agy", codexCommand: "/opt/codex", piAuthFile: "~/keys/auth.json" });
+  expect([given.agyCommand, given.codexCommand, given.piAuthFile]).toEqual([
+    "/opt/agy",
+    "/opt/codex",
+    join(homedir(), "keys/auth.json"),
+  ]);
+});
+
 test("agy usage becomes one window per line, as what is used", async () => {
   const snapshot = await agy.read(envWith());
   expect(snapshot.error).toBeUndefined();
@@ -120,6 +143,14 @@ test("codex app-server's rate limits become the plan and two windows", async () 
       { label: "7d", usedPercent: 33, resetsAt: 1797655112000 },
     ],
   });
+});
+
+test("a codex app-server that ignores TERM is stopped by the group's KILL", async () => {
+  const started = Date.now();
+  const snapshot = await codex.read(envWith({ codexCommand: join(fakes, "codex-stubborn"), timeoutMs: 200 }));
+  const elapsed = Date.now() - started;
+  expect(snapshot.error).toBe("codex app-server took too long");
+  expect(elapsed).toBeLessThan(4_000);
 });
 
 test("a codex window is limited only when codex says the limit is reached", () => {
@@ -293,6 +324,20 @@ test("the row and the page say what is left, and a tick refreshes on its interva
   if (limited === undefined) throw new Error("the page stored the reading");
   expect(views.row(limited).state).toBe("limited");
   expect(logged).toEqual([]);
+});
+
+test("a subscription with no reading is unknown, and says why when it could not be read", async () => {
+  const store = memoryStore();
+  const views = createUsagePlugin().views?.[SUBSCRIPTION_TYPE];
+  if (views === undefined) throw new Error("the plugin declares views");
+  await store.put(SUBSCRIPTION_TYPE, "a", { title: "Fake a", read: false }, "test");
+  const unread = await store.get(SUBSCRIPTION_TYPE, "a");
+  if (unread === undefined) throw new Error("the object was stored");
+  expect(views.row(unread)).toEqual({ id: "a", title: "Fake a", state: "unknown" });
+  await store.put(SUBSCRIPTION_TYPE, "b", { title: "Fake b", read: true, windows: [], error: "not signed in" }, "test");
+  const failed = await store.get(SUBSCRIPTION_TYPE, "b");
+  if (failed === undefined) throw new Error("the object was stored");
+  expect(views.row(failed)).toEqual({ id: "b", title: "Fake b", state: "unknown", note: "not signed in" });
 });
 
 test("a tick starts no second reading while one runs", async () => {
