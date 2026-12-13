@@ -8,7 +8,6 @@ Each package keeps its mutation checks in `MUTATIONS.md`; a row names the broken
 - [cli](packages/cli/MUTATIONS.md)
 - [dev](packages/dev/MUTATIONS.md)
 - [engine](packages/engine/MUTATIONS.md)
-- [harness/agy](packages/harness/agy/MUTATIONS.md)
 - [harness/claude](packages/harness/claude/MUTATIONS.md)
 - [harness/codex](packages/harness/codex/MUTATIONS.md)
 - [harness/pi](packages/harness/pi/MUTATIONS.md)
@@ -321,3 +320,5 @@ passing after it.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0952-M1 | scripts/test/spawn-env.test.ts | the guard accepted any mention of env, including a spread that may leave it out | `spawn-env.test.ts > is given an environment, so it sees PATH as it is now` |
+
+- [harness/agy](packages/harness/agy/MUTATIONS.md)
