@@ -8,7 +8,7 @@
 
 import { cp, lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { isRecord } from "@operad-io/engine";
 import type { AccessProfile } from "@operad-io/access-match";
 
@@ -24,16 +24,40 @@ export interface AgyPermissionRules {
   readonly ask: readonly string[];
 }
 
-/** The path rules of a profile in Antigravity's own `permissions` spelling. */
-export function agyPermissionRules(profile: AccessProfile): AgyPermissionRules {
+/** One profile path as the absolute path Antigravity's settings read. */
+function absolutePath(path: string, cwd: string): string | undefined {
+  if (path.length === 0) return undefined;
+  if (path === "~") return homedir();
+  if (path.startsWith("~/")) return join(homedir(), path.slice(2));
+  return resolve(cwd, path);
+}
+
+/**
+ * The path rules of a profile in Antigravity's own `permissions` spelling.
+ * Antigravity reads absolute paths, so `~/...` and paths relative to the
+ * working directory are resolved first. A path that is in both `denyPaths`
+ * and `readPaths` keeps its write deny but loses the read deny, which is what
+ * the profile means by a read path through a deny.
+ */
+export function agyPermissionRules(profile: AccessProfile, cwd: string = process.cwd()): AgyPermissionRules {
   const deny: string[] = [];
   const ask: string[] = [];
-  for (const path of profile.denyPaths ?? []) {
-    if (path.length === 0) continue;
-    for (const tool of FILE_TOOLS) deny.push(`${tool}(${path})`);
+  const readable = new Set(
+    (profile.readPaths ?? [])
+      .map((path) => absolutePath(path, cwd))
+      .filter((path): path is string => path !== undefined),
+  );
+  for (const written of profile.denyPaths ?? []) {
+    const path = absolutePath(written, cwd);
+    if (path === undefined) continue;
+    for (const tool of FILE_TOOLS) {
+      if (tool === "read_file" && readable.has(path)) continue;
+      deny.push(`${tool}(${path})`);
+    }
   }
-  for (const path of profile.askPaths ?? []) {
-    if (path.length === 0) continue;
+  for (const written of profile.askPaths ?? []) {
+    const path = absolutePath(written, cwd);
+    if (path === undefined) continue;
     for (const tool of WRITE_TOOLS) ask.push(`${tool}(${path})`);
   }
   return { deny: [...new Set(deny)], ask: [...new Set(ask)] };
@@ -92,6 +116,8 @@ async function readSettings(path: string): Promise<unknown> {
 export interface AgySettingsOptions {
   /** The user's Gemini directory; defaults to `defaultGeminiDir()`. A test names its own. */
   readonly geminiDir?: string | undefined;
+  /** The run's working directory, for its relative profile paths. */
+  readonly cwd?: string | undefined;
 }
 
 /**
@@ -125,7 +151,10 @@ export async function createAgySettingsDir(
       }
     }
     const user = await readSettings(join(base, "antigravity-cli", "settings.json"));
-    await writeFile(join(app, "settings.json"), `${JSON.stringify(merged(user, agyPermissionRules(profile)), null, 2)}\n`);
+    await writeFile(
+      join(app, "settings.json"),
+      `${JSON.stringify(merged(user, agyPermissionRules(profile, options.cwd ?? process.cwd())), null, 2)}\n`,
+    );
     return dir;
   } catch (error) {
     await rm(dir, { recursive: true, force: true });

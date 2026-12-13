@@ -68,21 +68,30 @@ Antigravity's file tools do not ask the ACP client, but they do obey the
 `permissions` rules of its own settings file. For each run the step makes a
 temporary Gemini directory, links the user's own entries into it, merges the
 profile's path rules into `antigravity-cli/settings.json`, and starts the agent
-with `--gemini-dir` pointing at it. A `denyPaths` entry becomes
-`read_file(<path>)`, `write_file(<path>)` and `edit_file(<path>)`; an
-`askPaths` entry becomes the write rules. This was observed on 1.5.30: a deny
-rule for a directory refused a file below it with `Matches user-configured deny
-rule`, so the built-in default denies (`~/.ssh`, `.git/config`, `.git/hooks`
-and the others) reach the agent's own file tools too.
+with `--gemini-dir` pointing at it. Path rules are made absolute first, because
+Antigravity's settings read absolute paths: `~/...` becomes the user's home and
+a relative entry such as `.git/config` is resolved against the run's working
+directory.
+
+A `denyPaths` entry becomes `read_file(<path>)`, `write_file(<path>)` and
+`edit_file(<path>)`; an `askPaths` entry becomes the write rules. This was
+observed on 1.5.30: a deny rule for a directory refused a file below it with
+`Matches user-configured deny rule`. The built-in home-relative denies (`~/.ssh`
+and the others) therefore reach the agent's own file tools; the repo-relative
+`.git/config` and `.git/hooks` entries resolve against the top-level working
+directory.
+
+A path in both `denyPaths` and `readPaths` keeps its write deny and loses only
+its read deny, so a bot's skill directory or a read-only wiki can be read but
+not written. A profile with `readOnly` or a level below `full` is refused at its
+start, because those need global asks the settings file cannot express.
+`--sandbox` restricts terminal commands rather than the agent's file tools, so
+the step does not pass it.
 
 The harness therefore carries only the **`full`** access level, which adds no
-ask. It declares the command fields `denyCommands`, `askCommands` and
-`alwaysAllow`; path denies and asks are carried by the temporary settings file
-rather than by the permission bridge. A profile with `readPaths`, `readOnly` or
-a level below `full` is refused at its start, because those need a read
-exception or a write ask the settings file cannot express. `--sandbox` restricts
-terminal commands rather than the agent's file tools, so the step does not pass
-it.
+ask. It declares the path rules (`denyPaths`, `askPaths`) and the command rules
+(`denyCommands`, `askCommands`, `alwaysAllow`); path denies and asks reach the
+agent through the temporary settings file rather than the permission bridge.
 
 MCP tools do ask, as this observation showed: a third-party tool is one
 `session/request_permission` with `name` `call_mcp_tool`, `kind` `execute`, and

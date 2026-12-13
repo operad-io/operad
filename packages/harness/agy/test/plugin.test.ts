@@ -330,15 +330,23 @@ describe("agy/agent over ACP", () => {
     expect(permissions.ask).toContain("write_file(/w/.zshrc)");
   });
 
-  test("a profile with path reads or a lower level is refused at the start", async () => {
+  test("a read path through a deny is accepted and keeps the write deny", async () => {
     const env = await setup("done");
-    const readPaths = await runAgent(
+    const readable = join(env.root, "skills");
+    const result = await runAgent(
       env,
       { prompt: "hello", cwd: env.root },
-      { access: { readPaths: ["~/.ssh"] } },
+      { access: { denyPaths: [readable], readPaths: [readable] } },
     );
-    expect(readPaths.result).toBe("failed");
-    expect(dataOf(readPaths).reason).toBe("access");
+    expect(result.result).toBe("done");
+    const start = sent(env).find((line) => line["type"] === "start");
+    const permissions = start?.["permissions"] as { deny?: string[] };
+    expect(permissions.deny).not.toContain(`read_file(${readable})`);
+    expect(permissions.deny).toContain(`write_file(${readable})`);
+  });
+
+  test("a lower level or a read-only working directory is refused at the start", async () => {
+    const env = await setup("done");
     const level = await runAgent(
       env,
       { prompt: "hello", cwd: env.root },
@@ -346,6 +354,13 @@ describe("agy/agent over ACP", () => {
     );
     expect(level.result).toBe("failed");
     expect(dataOf(level).reason).toBe("access");
+    const readOnly = await runAgent(
+      env,
+      { prompt: "hello", cwd: env.root },
+      { access: { readOnly: true } },
+    );
+    expect(readOnly.result).toBe("failed");
+    expect(dataOf(readOnly).reason).toBe("access");
   });
 
   test("a permission request the profile allows runs without asking a person", async () => {

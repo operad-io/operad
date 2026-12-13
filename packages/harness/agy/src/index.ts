@@ -278,24 +278,20 @@ export function createAgyHarnessPlugin(options: AgyHarnessOptions = {}) {
           const { runAccess, allowAlways, secrets } = access;
           const read = readProfile(runAccess ?? {});
           const profile: AccessProfile = read.ok ? read.profile : {};
-          if (
-            profile.readOnly === true ||
-            (profile.readPaths ?? []).length > 0 ||
-            (profile.level !== undefined && profile.level !== "full")
-          ) {
+          if (profile.readOnly === true || (profile.level !== undefined && profile.level !== "full")) {
             return await values.refuse(
               "access",
-              "agy carries only the full access level and cannot enforce readOnly, readPaths or a lower level",
+              "agy carries only the full access level and cannot enforce readOnly or a lower level",
             );
           }
           const program = command[0] ?? "agy";
           const commandArgs = command.slice(1);
           let settingsDir: string;
           try {
-            settingsDir = await createAgySettingsDir(
-              profile,
-              options.geminiDir === undefined ? {} : { geminiDir: options.geminiDir },
-            );
+            settingsDir = await createAgySettingsDir(profile, {
+              ...(options.geminiDir === undefined ? {} : { geminiDir: options.geminiDir }),
+              cwd,
+            });
           } catch (error) {
             return await values.refuse(
               "access",
