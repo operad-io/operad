@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,6 +15,7 @@ import {
 import { Secret, type ClientApi, type SourceContext, type ViewEvent } from "@operad-io/engine";
 import {
   BotApiError,
+  PHOTO_LIMIT_BYTES,
   ReplySender,
   SENT_STATE_MARGIN_MS,
   TelegramSource,
@@ -22,6 +23,7 @@ import {
   markdownToTelegramHtml,
   readSent,
   splitMarkdown,
+  telegramCaption,
   telegramChunks,
   writeSent,
 } from "../src/index.ts";
@@ -76,6 +78,25 @@ async function failure(w: TelegramWorld, chat: string, text: string): Promise<vo
     object: chatRef(chat),
     data: { runId: "run-failure", kind: "failure", text },
   });
+}
+
+/** One file of a reply, written under the world's root so the reply sender can read it. */
+async function attached(
+  w: TelegramWorld,
+  name: string,
+  data: string | Uint8Array,
+  type: string,
+  caption?: string,
+): Promise<{ path: string; name: string; type: string; size: number; caption?: string }> {
+  const path = join(w.root, name);
+  await writeFile(path, data);
+  return {
+    path,
+    name,
+    type,
+    size: typeof data === "string" ? Buffer.byteLength(data) : data.byteLength,
+    ...(caption === undefined ? {} : { caption }),
+  };
 }
 
 /** The `send_failed` events the plugin recorded, with the summary each carries. */
@@ -484,6 +505,228 @@ describe("sending a reply", () => {
     await w.close();
   });
 
+describe("the files a reply or a delivery carries", () => {
+  test("follow the text in order: an image up to 10 MB as a photo, anything else as a document, the caption plain text cut to 1024", async () => {
+    const { w, chat } = await bound();
+    const api = new FakeApi();
+    const png = await attached(w, "chart.png", new Uint8Array([1, 2, 3]), "image/png", "the **chart**");
+    const jpeg = await attached(w, "photo.jpg", new Uint8Array([4]), "image/jpeg");
+    const webp = await attached(w, "drawing.webp", new Uint8Array([5]), "image/webp");
+    const pdf = await attached(w, "report.pdf", "a report", "application/pdf");
+    const big = await attached(w, "huge.png", new Uint8Array(PHOTO_LIMIT_BYTES + 1), "image/png");
+    const long = "c".repeat(1_100);
+    const captioned = await attached(w, "long.png", new Uint8Array([6]), "image/png", long);
+    await reply(w, chat, "here **they** are", "assistant", {
+      attachments: [png, jpeg, webp, pdf, big, captioned],
+    });
+    await sender(w, api).sweepAll();
+
+    expect(api.sent.map((request) => request.text)).toEqual(["here <b>they</b> are"]);
+    expect(api.sentFiles.map((sent) => [sent.method, sent.request.name])).toEqual([
+      ["sendPhoto", "chart.png"],
+      ["sendPhoto", "photo.jpg"],
+      ["sendPhoto", "drawing.webp"],
+      ["sendDocument", "report.pdf"],
+      ["sendDocument", "huge.png"],
+      ["sendPhoto", "long.png"],
+    ]);
+    expect(api.sentFiles.map((sent) => sent.request.caption)).toEqual([
+      "the **chart**",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      long.slice(0, 1_024),
+    ]);
+    expect(readSent(w.home)?.sent[`${chat}/m-test-${counter}`]?.files).toBe(6);
+
+    // A second sweep sends neither the text nor a file again.
+    await sender(w, api).sweepAll();
+    expect(api.sent).toHaveLength(1);
+    expect(api.sentFiles).toHaveLength(6);
+    await w.close();
+  });
+
+  test("a reply with files and no text sends the files alone", async () => {
+    const { w, chat } = await bound();
+    const api = new FakeApi();
+    const png = await attached(w, "only.png", new Uint8Array([1]), "image/png");
+    await reply(w, chat, "", "assistant", { attachments: [png] });
+    await sender(w, api).sweepAll();
+    expect(api.sent).toHaveLength(0);
+    expect(api.sentFiles.map((sent) => [sent.method, sent.request.name])).toEqual([["sendPhoto", "only.png"]]);
+    await w.close();
+  });
+
+  test("a photo Telegram refuses with a 400 is sent once more as a document; a refusal that cannot change is not", async () => {
+    const { w, chat } = await bound();
+    const api = new FakeApi();
+    const attempts: string[] = [];
+    api.beforeFile = (method) => {
+      attempts.push(method);
+      if (method === "sendPhoto") {
+        throw new BotApiError("Bad Request: PHOTO_INVALID_DIMENSIONS", { retryable: false, status: 400 });
+      }
+    };
+    const png = await attached(w, "odd.png", new Uint8Array([1]), "image/png");
+    await reply(w, chat, "", "assistant", { attachments: [png] });
+    await sender(w, api).sweepAll();
+    expect(attempts).toEqual(["sendPhoto", "sendDocument"]);
+    expect(api.sentFiles.map((sent) => sent.method)).toEqual(["sendDocument"]);
+    // The line is for a refusal, never for the photo that then went as a document.
+    expect(api.sent).toHaveLength(0);
+
+    const blocked = new FakeApi();
+    const refused: string[] = [];
+    blocked.beforeFile = (method) => {
+      refused.push(method);
+      throw new BotApiError("Forbidden: bot was blocked by the user", { retryable: false, status: 403 });
+    };
+    await reply(w, chat, "", "assistant", { attachments: [png] });
+    await sender(w, blocked).sweepAll();
+    expect(refused).toEqual(["sendPhoto"]);
+    expect(blocked.sent.map((request) => request.text)).toEqual(["odd.png could not be sent."]);
+    await w.close();
+  });
+
+  test("a file send that can be retried is tried again after the waits the clock gives, and waits as long as Telegram asked", async () => {
+    const { w, chat } = await bound();
+    const api = new FakeApi();
+    api.beforeFile = (_method, _request, count) => {
+      if (count === 1) throw new BotApiError("busy", { retryable: true, status: 500 });
+      if (count === 2) throw new BotApiError("slow down", { retryable: true, retryAfterSecs: 7 });
+    };
+    const png = await attached(w, "eventually.png", new Uint8Array([1]), "image/png");
+    await reply(w, chat, "", "assistant", { attachments: [png] });
+    const waits: number[] = [];
+    await sender(w, api, async (ms) => {
+      waits.push(ms);
+    }).sweepAll();
+    expect(waits).toEqual([100, 7_000]);
+    expect(api.sentFiles.map((sent) => sent.method)).toEqual(["sendPhoto"]);
+    expect(api.sent).toHaveLength(0);
+    await w.close();
+  });
+
+  test("a file send that gives up gets one line and is not tried again", async () => {
+    const { w, chat } = await bound();
+    const api = new FakeApi();
+    const tried: string[] = [];
+    api.beforeFile = (method) => {
+      tried.push(method);
+      throw new BotApiError("busy", { retryable: true, status: 500 });
+    };
+    const png = await attached(w, "busy.png", new Uint8Array([1]), "image/png");
+    await reply(w, chat, "", "assistant", { attachments: [png] });
+    const waits: number[] = [];
+    await sender(w, api, async (ms) => {
+      waits.push(ms);
+    }).sweepAll();
+    expect(tried).toEqual(["sendPhoto", "sendPhoto", "sendPhoto", "sendPhoto"]);
+    expect(waits).toEqual([100, 200, 400]);
+    expect(api.sent.map((request) => request.text)).toEqual(["busy.png could not be sent."]);
+    const log = readFileSync(join(w.storeRoot, "logs", "telegram", "source.log"), "utf8");
+    expect(log).toContain("could not send the file busy.png; gave up after 4 tries");
+
+    // The file counts as handled, so a later sweep tries nothing again.
+    await sender(w, api).sweepAll();
+    expect(tried).toHaveLength(4);
+    expect(api.sent).toHaveLength(1);
+    await w.close();
+  });
+
+  test("a file Telegram refuses or one no longer on disk gets one line naming its base name only, and the others still go", async () => {
+    const { w, chat } = await bound();
+    const api = new FakeApi();
+    api.beforeFile = (_method, request) => {
+      if (request.name === "bad.txt") {
+        throw new BotApiError("Bad Request: wrong file", { retryable: false, status: 400 });
+      }
+    };
+    const gone = { path: join(w.root, "gone", "missing.txt"), name: "missing.txt", type: "text/plain", size: 3 };
+    const bad = await attached(w, "bad.txt", "no", "text/plain");
+    const ok = await attached(w, "ok.txt", "yes", "text/plain");
+    await reply(w, chat, "three files", "assistant", { attachments: [gone, bad, ok] });
+    await sender(w, api).sweepAll();
+
+    expect(api.sent.map((request) => request.text)).toEqual([
+      "three files",
+      "missing.txt is no longer there; it was not sent.",
+      "bad.txt could not be sent.",
+    ]);
+    expect(api.sentFiles.map((sent) => sent.request.name)).toEqual(["ok.txt"]);
+    const seen = JSON.stringify([api.sent, api.sentFiles.map((sent) => sent.request), w.logs, readSent(w.home)]);
+    expect(seen).not.toContain(w.root);
+    expect(seen).not.toContain("test-token");
+    await w.close();
+  });
+
+  test("a refused file leaves no host path and nothing of the token in a message, fact or log", async () => {
+    const { w, chat } = await bound();
+    const token = "123456:SECRET-TOKEN";
+    const bodies: string[] = [];
+    const api = createBotApi({
+      token: new Secret(token),
+      fetch: async (url, init) => {
+        if (typeof init?.body === "string") bodies.push(init.body);
+        if (url.endsWith("/sendDocument")) {
+          return new Response(JSON.stringify({ ok: false, description: `Bad Request: cannot take ${url}` }), {
+            status: 400,
+          });
+        }
+        return new Response(JSON.stringify({ ok: true, result: { message_id: 5 } }), { status: 200 });
+      },
+    });
+    const bad = await attached(w, "secret.txt", "x", "text/plain");
+    const gone = { path: join(w.home, "attachments", "gone.txt"), name: "gone.txt", type: "text/plain", size: 1 };
+    await reply(w, chat, "two files", "assistant", { attachments: [bad, gone] });
+    await new ReplySender(w.ctx, { api, wait: instant }).sweepAll();
+
+    expect(bodies.map((body) => JSON.parse(body).text)).toEqual([
+      "two files",
+      "secret.txt could not be sent.",
+      "gone.txt is no longer there; it was not sent.",
+    ]);
+    const log = readFileSync(join(w.storeRoot, "logs", "telegram", "source.log"), "utf8");
+    const seen = JSON.stringify([bodies, log, readSent(w.home)]);
+    expect(log).toContain("could not send the file secret.txt");
+    expect(log).toContain("the file gone.txt of a reply is no longer there");
+    expect(seen).not.toContain(token);
+    expect(seen).not.toContain(w.home);
+    expect(seen).not.toContain(w.root);
+    await w.close();
+  });
+
+  test("a delivery's files follow its text under the header", async () => {
+    const { w, chat } = await bound();
+    const api = new FakeApi();
+    const pdf = await attached(w, "summary.pdf", "a summary", "application/pdf", "today");
+    await deliverResult(w.ctx, chat, {
+      routine: "Morning news",
+      runId: "R-0003",
+      summary: "short",
+      text: "Three items today.",
+      attachments: [pdf],
+      from: { via: "bot", id: "Morning news" },
+    });
+    await sender(w, api).sweepAll();
+    expect(api.sent.map((request) => request.text)).toEqual(["<b>Routine · Morning news</b>\n\nThree items today."]);
+    expect(api.sentFiles.map((sent) => [sent.method, sent.request.name, sent.request.caption])).toEqual([
+      ["sendDocument", "summary.pdf", "today"],
+    ]);
+    await w.close();
+  });
+
+  test("a caption is plain text cut to 1024 characters, never inside a surrogate pair", () => {
+    expect(telegramCaption(undefined)).toBeUndefined();
+    expect(telegramCaption("  ")).toBeUndefined();
+    expect(telegramCaption("**bold** stays as written")).toBe("**bold** stays as written");
+    expect(telegramCaption("c".repeat(1_100))).toHaveLength(1_024);
+    const pairs = `${"a".repeat(1_023)}😀tail`;
+    expect(telegramCaption(pairs)).toBe("a".repeat(1_023));
+  });
+});
+
 describe("the sent state file", () => {
   test("keeps an unfinished send and the done records within the margin of since", async () => {
     const { w } = await bound();
@@ -663,6 +906,7 @@ describe("a send that fails", () => {
 });
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/reply.ts", import.meta.url));
+const FILES_FIXTURE = fileURLToPath(new URL("./fixtures/reply-files.ts", import.meta.url));
 
 function child(root: string, sentPath: string, mode: "write" | "send"): Bun.Subprocess {
   return Bun.spawn({
@@ -698,6 +942,23 @@ async function killed(process: Bun.Subprocess): Promise<void> {
   await process.exited;
 }
 
+function filesChild(root: string, sentPath: string, mode: "write" | "send", hold: boolean): Bun.Subprocess {
+  return Bun.spawn({
+    cmd: [process.execPath, FILES_FIXTURE],
+    cwd: root,
+    env: {
+      ...process.env,
+      TELEGRAM_ROOT: root,
+      TELEGRAM_SENT: sentPath,
+      MODE: mode,
+      ...(hold ? { TELEGRAM_HOLD: "1" } : {}),
+    },
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+}
+
 describe("restart", () => {
   test("a reply written before a killed process sends is sent by the next one, once", async () => {
     const root = await mkdtemp(join(tmpdir(), "telegram-replies-restart-"));
@@ -730,6 +991,42 @@ describe("restart", () => {
     const lines = readFileSync(sentPath, "utf8").trim().split("\n");
     expect(lines).toHaveLength(1);
     expect(JSON.parse(lines[0] ?? "")).toMatchObject({ chatId: 555, text: "the answer" });
+  }, 60_000);
+
+  test("between two files, neither repeats a file already sent nor drops one not yet sent", async () => {
+    const root = await mkdtemp(join(tmpdir(), "telegram-reply-files-"));
+    roots.push(root);
+    const sentPath = join(root, "files.jsonl");
+    await Bun.write(sentPath, "");
+
+    const one = filesChild(root, sentPath, "write", false);
+    try {
+      expect(await firstLine(one, "written")).toBe("written");
+    } finally {
+      await killed(one);
+    }
+
+    // The second file's send waits: the first file was sent and written down.
+    const two = filesChild(root, sentPath, "send", true);
+    try {
+      expect(await firstLine(two, "held")).toBe("held");
+    } finally {
+      await killed(two);
+    }
+
+    // The next run sends only the file the killed one left: the log holds two, not three.
+    const three = filesChild(root, sentPath, "send", false);
+    try {
+      expect(await firstLine(three, "files")).toBe("files 2");
+    } finally {
+      await killed(three);
+    }
+
+    const lines = readFileSync(sentPath, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+    expect(lines).toEqual([
+      { method: "sendDocument", name: "first.txt" },
+      { method: "sendPhoto", name: "second.png" },
+    ]);
   }, 60_000);
 });
 
