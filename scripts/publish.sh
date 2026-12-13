@@ -45,6 +45,7 @@ packages=(
   terminal
   chat
   memory
+  usage
   review-grading
   pool
   dev
