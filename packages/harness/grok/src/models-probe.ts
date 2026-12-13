@@ -32,8 +32,11 @@ if (program === undefined) {
   process.exit(2);
 }
 
-const child = spawn(program, [...args.slice(1), "agent", "stdio"], {
+// The probe opens a session and reads its options: no prompt, no memory and no
+// telemetry, as a run of the harness has.
+const child = spawn(program, [...args.slice(1), "--no-memory", "--no-subagents", "agent", "stdio"], {
   stdio: ["pipe", "pipe", "ignore"],
+  env: { ...process.env, DISABLE_TELEMETRY: "1" },
 });
 let buffered = "";
 let finished = false;
