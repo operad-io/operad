@@ -38,6 +38,7 @@ import type {
   GetFileRequest,
   GetUpdatesRequest,
   SendChatActionRequest,
+  SendFileRequest,
   SendMessageRequest,
   SetMessageReactionRequest,
   SetMyCommandsRequest,
@@ -64,6 +65,14 @@ export class FakeApi implements BotApi {
 
   /** Every message sent, in order. */
   readonly sent: SendMessageRequest[] = [];
+
+  /** Every file sent, in order, with the method Telegram took it by. */
+  readonly sentFiles: { readonly method: "sendPhoto" | "sendDocument"; readonly request: SendFileRequest }[] = [];
+  /** Called before each file send; throw to fail it, or return a promise to hold it. */
+  beforeFile:
+    | ((method: "sendPhoto" | "sendDocument", request: SendFileRequest, count: number) => void | Promise<void>)
+    | undefined;
+  private fileAttempts = 0;
 
   async getMe(): Promise<{ readonly username: string }> {
     return { username: "test_bot" };
@@ -108,6 +117,22 @@ export class FakeApi implements BotApi {
     this.sentNow?.();
     this.changed();
     return 9_000 + this.sent.length;
+  }
+
+  async sendPhoto(request: SendFileRequest): Promise<number> {
+    return this.sendFile("sendPhoto", request);
+  }
+
+  async sendDocument(request: SendFileRequest): Promise<number> {
+    return this.sendFile("sendDocument", request);
+  }
+
+  private async sendFile(method: "sendPhoto" | "sendDocument", request: SendFileRequest): Promise<number> {
+    this.fileAttempts += 1;
+    await this.beforeFile?.(method, request, this.fileAttempts);
+    this.sentFiles.push({ method, request });
+    this.changed();
+    return 9_000 + this.sent.length + this.sentFiles.length;
   }
 
   /** Every reaction set, in order. */

@@ -39,6 +39,7 @@ import {
   type GetFileRequest,
   type GetUpdatesRequest,
   type SendChatActionRequest,
+  type SendFileRequest,
   type SendMessageRequest,
   type SetMessageReactionRequest,
   type SetMyCommandsRequest,
@@ -87,6 +88,23 @@ class LongPollApi implements BotApi {
     this.sent.push({ ...request, messageId });
     this.changed();
     return messageId;
+  }
+
+  /** Every file sent, in order. */
+  readonly sentFiles: { readonly method: "sendPhoto" | "sendDocument"; readonly request: SendFileRequest }[] = [];
+
+  async sendPhoto(request: SendFileRequest): Promise<number> {
+    return this.sendFile("sendPhoto", request);
+  }
+
+  async sendDocument(request: SendFileRequest): Promise<number> {
+    return this.sendFile("sendDocument", request);
+  }
+
+  private sendFile(method: "sendPhoto" | "sendDocument", request: SendFileRequest): number {
+    this.sentFiles.push({ method, request });
+    this.changed();
+    return 9_000 + this.sentFiles.length;
   }
 
   readonly reactions: SetMessageReactionRequest[] = [];

@@ -498,6 +498,12 @@ describe("the telegram source", () => {
       async sendMessage(): Promise<number> {
         return 1;
       },
+      async sendPhoto(): Promise<number> {
+        return 1;
+      },
+      async sendDocument(): Promise<number> {
+        return 1;
+      },
       async setMessageReaction(): Promise<void> {},
       async editMessage(): Promise<void> {},
       async deleteMessage(): Promise<void> {},
@@ -538,6 +544,62 @@ describe("the Bot API reaction", () => {
       message_id: 77,
       reaction: [{ type: "emoji", emoji: "👀" }],
     });
+  });
+});
+
+describe("the Bot API file sends", () => {
+  test("sendPhoto and sendDocument post the file, its name and its caption as a multipart body", async () => {
+    const calls: { url: string; init: RequestInit | undefined }[] = [];
+    const api = createBotApi({
+      token: new Secret("1:T"),
+      fetch: async (url, init) => {
+        calls.push({ url, init });
+        return new Response(JSON.stringify({ ok: true, result: { message_id: 7 } }), { status: 200 });
+      },
+    });
+    const id = await api.sendPhoto({
+      chatId: 555,
+      name: "a.png",
+      bytes: new Uint8Array([1, 2]),
+      type: "image/png",
+      caption: "hi",
+    });
+    expect(id).toBe(7);
+    expect(calls[0]?.url.endsWith("/sendPhoto")).toBe(true);
+    const form = calls[0]?.init?.body;
+    if (!(form instanceof FormData)) throw new Error("the body is not multipart");
+    expect(form.get("chat_id")).toBe("555");
+    expect(form.get("caption")).toBe("hi");
+    const photo = form.get("photo");
+    if (!(photo instanceof File)) throw new Error("no photo part");
+    expect(photo.name).toBe("a.png");
+    expect(new Uint8Array(await photo.arrayBuffer())).toEqual(new Uint8Array([1, 2]));
+
+    await api.sendDocument({ chatId: 1, name: "b.txt", bytes: new Uint8Array([3]), type: "text/plain" });
+    expect(calls[1]?.url.endsWith("/sendDocument")).toBe(true);
+    const other = calls[1]?.init?.body;
+    if (!(other instanceof FormData)) throw new Error("the body is not multipart");
+    expect(other.get("caption")).toBeNull();
+    const document = other.get("document");
+    if (!(document instanceof File)) throw new Error("no document part");
+    expect(document.name).toBe("b.txt");
+  });
+
+  test("a refused file send never puts the token into its error, and carries the status", async () => {
+    const token = "999:FILE-SECRET";
+    const api = createBotApi({
+      token: new Secret(token),
+      fetch: async (url) =>
+        new Response(JSON.stringify({ ok: false, description: `no ${url}` }), { status: 400 }),
+    });
+    const error = await api
+      .sendDocument({ chatId: 1, name: "x.txt", bytes: new Uint8Array(), type: "text/plain" })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(BotApiError);
+    if (!(error instanceof BotApiError)) throw error;
+    expect(error.message).not.toContain("FILE-SECRET");
+    expect(error.status).toBe(400);
+    expect(error.retryable).toBe(false);
   });
 });
 
