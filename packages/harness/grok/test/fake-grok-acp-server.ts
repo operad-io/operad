@@ -9,7 +9,7 @@
  * says the person is signed out; `broken`: it answers neither way);
  * `FAKE_GROK_SESSION`, `FAKE_GROK_LOAD_SESSION`, `FAKE_GROK_TEXT`,
  * `FAKE_GROK_PATH`, `FAKE_GROK_COMMAND`, `FAKE_GROK_MCP_SERVER`,
- * `FAKE_GROK_MCP_TOOL`, `FAKE_GROK_CONFIG_ERROR`.
+ * `FAKE_GROK_MCP_TOOL`, `FAKE_GROK_X_TOOL`, `FAKE_GROK_CONFIG_ERROR`.
  *
  * Modes: `done`, `write-permission`, `command-permission`, `x-search`,
  * `mcp-permission`, `unknown-tool`, `tool-detail`, `gated`, `cancel`, `stall`,
@@ -193,6 +193,13 @@ async function permission(toolCall: Record<string, unknown>): Promise<boolean> {
     status: allowed ? "completed" : "failed",
     ...(allowed ? { rawOutput: { output: "ok" } } : { rawOutput: { output: "the user rejected this call" } }),
   });
+  if (!allowed) {
+    // Real Grok cancels its turn when a call is refused.
+    finish(promptId ?? 0, "cancelled", {
+      cancellationCategory: "PermissionRejected",
+      cancellationContext: { tool_name: String(toolCall["name"] ?? "tool"), reason: "User rejected the execution" },
+    });
+  }
   return allowed;
 }
 
@@ -277,7 +284,8 @@ async function prompted(id: number, params: Record<string, unknown>): Promise<vo
   }
   if (mode === "mcp-permission" || mode === "x-search") {
     const server = mode === "x-search" ? "X" : (process.env.FAKE_GROK_MCP_SERVER ?? "notes");
-    const tool = mode === "x-search" ? "search_posts_all" : (process.env.FAKE_GROK_MCP_TOOL ?? "echo");
+    const tool =
+      mode === "x-search" ? (process.env.FAKE_GROK_X_TOOL ?? "search_posts_all") : (process.env.FAKE_GROK_MCP_TOOL ?? "echo");
     await permission(
       toolCall(
         "m1",

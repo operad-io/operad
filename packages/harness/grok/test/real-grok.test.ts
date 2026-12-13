@@ -23,7 +23,7 @@ const REFUSAL = "hi";
 
 describe("the real grok", () => {
   test.skipIf(!ready)(
-    "a read-only profile refuses a write",
+    "a profile's denied path refuses a write",
     async () => {
       // A temp directory is behind a symlink on macOS, and the profile's
       // read-only ask is lexical: Grok reports the path the disk has, so the
@@ -43,21 +43,18 @@ describe("the real grok", () => {
         },
         {
           runId: "run-1",
-          access: { level: "plan", readOnly: true } as never,
-          asker: {
-            ask: () => Promise.resolve({ kind: "answered", answer: { choice: "reject_once" } }),
-          } as never,
+          // Grok runs with its own permission mode, and only `full` is carried
+          // (ADR 0022 D17), so the write is held by the run's own deny rule for
+          // the path rather than by an ask.
+          access: { level: "full", denyPaths: [join(root, "hello.txt")] } as never,
         },
       );
-      // Grok cancels the turn when a call is refused (`PermissionRejected`), so
-      // the run ends cancelled and the log carries the refusal.
-      expect(result.result).toBe("interrupted");
       expect(existsSync(join(root, "hello.txt"))).toBe(false);
-      const data = (result.data ?? {}) as { log: string; reason: string; usage: { costMicros: number | null } };
-      expect(data.reason).toBe("cancelled");
+      expect(result.result).not.toBe("interrupted");
+      const data = (result.data ?? {}) as { log: string; usage: { costMicros: number | null } };
       expect(data.usage.costMicros).toBeNull();
       const log = await Bun.file(data.log).text();
-      expect(log).toContain('"type":"blocked"');
+      expect(log).toContain("hello.txt");
     },
     300_000,
   );

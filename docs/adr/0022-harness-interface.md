@@ -206,16 +206,13 @@ What Grok runs without asking cannot be answered at a request, so the profile's
 deny rules reach it as Grok's own `--deny` rules: a `denyPaths` entry denies
 `Read`, `Edit` and `Grep` of that path and its subtree, which Grok also applies
 to the paths a shell command touches; a git config or git hooks entry also
-denes the `**` form of it at any depth; a `denyCommands` entry that names one of
-Grok's read-only commands becomes a `Bash` deny; and a `readPaths` entry lifts
-the read deny of its own subtree while a write there still asks. `askCommands`
-and `askPaths` need no rule, since every write and every command that is not
-read-only asks and the profile answers it. The one gap is an `askCommands`
-entry naming a command Grok treats as read-only, which runs without a question;
-a deny of that command is covered. A path holding a paren cannot be written as
-a rule, because a paren ends Grok's rule text early. The harness therefore
-carries every access level and declares the level, the path rules, the command
-rules and `alwaysAllow`.
+denes the `**` form of it at any depth; a `denyCommands` entry that names a
+command Grok runs without asking, one of its read-only ones, a `mkdir` or
+`touch`, or a `git branch`, becomes a `Bash` deny; and a `readPaths` entry lifts
+the read deny of its own subtree while a write there still asks. The harness
+therefore carries only `full` and declares the level, the path rules, the
+command rules and `alwaysAllow`. A path holding a paren cannot be written as a
+rule, because a paren ends Grok's rule text early.
 
 Grok did not load skill directories a client gives it, and the ACP client has
 no message into a running turn for it, so the harness declares neither

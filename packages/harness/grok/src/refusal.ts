@@ -100,15 +100,46 @@ function pathInput(args: Record<string, unknown>): Record<string, unknown> {
 }
 
 /**
- * Grok's own web search and fetch, its tool discovery and its X integration are
- * read-only network tools: they name no path, and they are what the owner uses
- * Grok for (ADR 0022 D17). The X server is Grok's own, so a server operad gave
- * the session is never taken for it.
+ * Grok's own web search and fetch, its tool discovery and the read tools of its
+ * X integration are read-only network tools: they name no path, and they are
+ * what the owner uses Grok for (ADR 0022 D17). The X server is Grok's own, so a
+ * server operad gave the session is never taken for it, and of its tools only a
+ * read is let through: the X API it wraps has writing tools too
+ * (`X__create_posts`, `X__delete_posts`), so a name is read only when its verb
+ * is one that reads.
  */
 const NETWORK_TOOLS = new Set(["web_search", "web_fetch", "fetch", "search_tool"]);
 
+/** The verbs an X tool that only reads starts with, such as `search_posts_all` or `get_users_posts`. */
+const READ_VERBS = [
+  "search",
+  "get",
+  "list",
+  "lookup",
+  "fetch",
+  "find",
+  "read",
+  "thread",
+  "keyword",
+  "semantic",
+  "user",
+  "trend",
+] as const;
+
 /** The name of Grok's own X MCP server. */
 export const GROK_X_SERVER = "X";
+
+/** Whether a tool name is one that only reads: `search_posts_all`, `x_keyword_search`, `get_users_posts`. */
+export function readOnlyNetworkName(name: string): boolean {
+  const words = name
+    .toLowerCase()
+    .replace(/^x_/, "")
+    .replace(/^x__/, "")
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word.length > 0);
+  const verb = words[0];
+  return verb !== undefined && READ_VERBS.some((allowed) => verb === allowed);
+}
 
 /** Whether a call is one of Grok's read-only network tools. */
 export function grokNetworkTool(
@@ -118,11 +149,22 @@ export function grokNetworkTool(
 ): boolean {
   const mcp = mcpCallOf(args);
   if (mcp !== undefined) {
-    return mcp.server === GROK_X_SERVER && !ownServers.includes(mcp.server);
+    return mcp.server === GROK_X_SERVER && !ownServers.includes(mcp.server) && readOnlyNetworkName(mcp.tool);
   }
   const lower = toolName.toLowerCase();
   if (NETWORK_TOOLS.has(lower)) return true;
-  return lower.startsWith("x_");
+  return lower.startsWith("x_") && readOnlyNetworkName(lower);
+}
+
+/**
+ * Whether a call is one of operad's own MCP tools, which run outside the
+ * profile (ADR 0023 D7, ADR 0024 D6). The server is named exactly `operad`, as
+ * agy reads it: a bot's own server called `Operad` is another server.
+ */
+function operadMcp(toolName: string, args: Record<string, unknown>): boolean {
+  const mcp = mcpCallOf(args);
+  if (mcp !== undefined) return mcp.server === "operad";
+  return toolName.startsWith("operad__") || toolName.startsWith("mcp__operad__");
 }
 
 /** One Grok tool call as the access-match call it stands for. */
@@ -194,6 +236,8 @@ export function grokVerdict(
   const named = mcp === undefined ? toolName : `${mcp.server}__${mcp.tool}`;
   const mapped = mapGrokCall(named, judged);
   const call: ToolCall = { tool: mapped.mapped, input: mapped.input, cwd };
+  // Operad's own tools run outside the profile, as they do in every harness.
+  if (operadMcp(named, record)) return { call, verdict: { allow: true } };
   if (grokNetworkTool(named, record, options.ownServers ?? [])) return { call, verdict: { allow: true } };
   if (!KNOWN_TOOLS.has(mapped.mapped)) {
     return {

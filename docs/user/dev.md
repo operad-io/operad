@@ -569,7 +569,7 @@ They differ in these ways:
 - `claude`: runs your own `claude` through the Claude Agent SDK, with the login `claude` already has. A step is one foreground turn.
 - `pi`: uses the pi library you installed, found from the `pi` on `PATH`, or the pinned copy operad installs in the home when there is none, and loads it in a child process. It needs a pi of version 1.5.0 or newer.
 - `codex`: starts your `codex app-server` and speaks Codex's own JSON-RPC, with your Codex login. A new home has it on; one made earlier needs `operad plugin enable codex`. Codex's own sandbox stays on and limits writes to the worktree, and Codex is set to ask operad about what leaves it; the access profile answers those command and file-change requests. A subscription login gives no cost, so `costMicros` is `null`.
-- `grok`: speaks the Agent Client Protocol to your own `grok agent stdio` and uses your Grok Build login. A new home leaves it off; turn it on with `operad plugin enable grok`. A chat uses it only when a person names it, as `agy` is. It carries every access level: Grok asks before every write and every command that is not read-only, and the profile answers each one, while what Grok runs without asking is held by its own deny rules taken from the profile. A run turns Grok's memory, subagents and telemetry off. A subscription login gives no cost, so `costMicros` is `null`.
+- `grok`: speaks the Agent Client Protocol to your own `grok agent stdio` and uses your Grok Build login. A new home leaves it off; turn it on with `operad plugin enable grok`. A chat uses it only when a person names it, as `agy` is. It carries only the `full` access level, because Grok runs some calls without asking (its own read-only commands, plus whatever your own allow rules in `~/.claude` or `~/.grok` let through), so a `readOnly` profile or a lower level is refused at the step's start. What Grok runs without asking is held by its own deny rules taken from the profile. A run turns Grok's memory, subagents and telemetry off. A subscription login gives no cost, so `costMicros` is `null`.
 
 The time limits and the per-model limit are in the sections that follow.
 
@@ -716,10 +716,13 @@ would not reach the profile; telemetry has no flag and is turned off by its own
 variable. Grok's hooks stay on: a hook can deny a call before any other check
 but cannot allow one past the profile.
 
-Grok asks before every write and every command that is not one of its read-only
-ones, and the access profile answers each request, so every level applies.
-What Grok runs without asking is held back by the rules the step gives it as
-`--deny`: a `denyPaths` entry becomes `Read`, `Edit` and `Grep` denies of that
+Grok asks before a write and before a command that is not one of its read-only
+ones, and the access profile answers each request; but it also reads your own
+`allow` rules from `~/.claude` and `~/.grok` (and the grants its own interface
+saved) before it asks, and a run cannot turn those off. Only `full`, which adds
+no ask, is therefore carried: a `readOnly` profile or a lower level is refused
+at the step's start, as `agy` refuses one. What Grok runs without asking is held
+back by the rules the step gives it as `--deny`: a `denyPaths` entry becomes `Read`, `Edit` and `Grep` denies of that
 path and below it, Grok applies a `Read` or `Edit` deny to the paths a shell
 command touches, a `.git/config` or `.git/hooks` entry also denies
 `**/.git/config` and `**/.git/hooks` at any depth, a `denyCommands` entry that
@@ -730,15 +733,18 @@ Grok makes. What no rule expresses is an `askCommands` entry that names a
 command Grok treats as read-only, which then runs without a question; a deny of
 the same command is covered.
 
-Grok's web search and fetch, and its own X search, are read-only network tools:
-they are allowed at every level, a read-only profile included, because they
-name no path and searching X is what the owner uses Grok for. The access
+Grok's web search and fetch, and the read tools of its own X search, are
+read-only network tools: they are allowed because they name no path and
+searching X is what the owner uses Grok for, and a tool of that server that
+writes (`X__create_posts`) is judged like any other MCP tool. Operad's own MCP
+tools run without a question, as in every harness. The access
 profile has no network field, so no profile refuses one while the run keeps
 Grok's web tools on.
 
 Grok cancels its turn when a call is refused (`PermissionRejected`), so the
-step ends `interrupted` with the reason `cancelled` and the log carries the
-refusal. Its `command` is a list, as codex's is, so the program and its
+step ends `failed` with the reason `refused` and a message naming the call, and
+the log carries the refusal: a reply that stopped because a call was refused
+says so. Its `command` is a list, as codex's is, so the program and its
 arguments can be replaced without changing `PATH`.
 
 ### The `pi` settings

@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { tempRoot, cleanupTempRoots } from "../../process/test/support.ts";
-import { grokDenyRules, grokGlobalArgs, grokRunEnv } from "../src/settings.ts";
+import { grokDenyRules, grokGlobalArgs, grokRunEnv, grokRunsUnasked } from "../src/settings.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -121,6 +121,21 @@ describe("grok's per-run deny rules", () => {
     expect(rules).toContain("Bash(cat)");
     expect(rules).not.toContain("Bash(make test)");
     expect(rules).not.toContain("Bash(sudo)");
+  });
+
+  test("Grok's own unprompted commands are recognised: mkdir, touch and git branch", async () => {
+    const root = await tempRoot();
+    expect(grokRunsUnasked("mkdir out")).toBe(true);
+    expect(grokRunsUnasked("touch notes.txt")).toBe(true);
+    expect(grokRunsUnasked("git branch -D topic")).toBe(true);
+    expect(grokRunsUnasked("git branch")).toBe(true);
+    expect(grokRunsUnasked("make test")).toBe(false);
+    expect(grokRunsUnasked("git commit -m x")).toBe(false);
+    const rules = await grokDenyRules({ denyCommands: ["touch a", "mkdir out", "git branch -D topic", "make test"] }, root);
+    expect(rules).toContain("Bash(touch a)");
+    expect(rules).toContain("Bash(mkdir out)");
+    expect(rules).toContain("Bash(git branch -D topic)");
+    expect(rules).not.toContain("Bash(make test)");
   });
 
   test("a path a rule cannot spell is not written as one", async () => {

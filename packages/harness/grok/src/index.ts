@@ -186,6 +186,24 @@ function contextOf(
   return { used: Math.round(used), ...(window === undefined ? {} : { window }) };
 }
 
+/**
+ * The call Grok says ended its turn, when it stopped because a permission was
+ * refused. Grok answers the prompt `cancelled` with
+ * `cancellationCategory: "PermissionRejected"` and, when it names one, the
+ * refused tool in `cancellationContext`. A person's own stop (`MidTurnAbort`)
+ * is not a refusal.
+ */
+export function refusedCallOf(end: AcpEnd | undefined): string | undefined {
+  if (end?.kind !== "stopped" || end.stopReason !== "cancelled" || end.meta === null) return undefined;
+  if (end.meta["cancellationCategory"] !== "PermissionRejected") return undefined;
+  const context = end.meta["cancellationContext"];
+  if (isRecord(context)) {
+    const tool = context["tool_name"];
+    if (typeof tool === "string" && tool.length > 0) return tool;
+  }
+  return "";
+}
+
 /** Creates the grok harness plugin. */
 export function createGrokHarnessPlugin(options: GrokHarnessOptions = {}) {
   const clock = options.clock ?? systemClock;
@@ -229,9 +247,13 @@ export function createGrokHarnessPlugin(options: GrokHarnessOptions = {}) {
       }
     },
     efforts: GROK_EFFORTS,
-    // Grok asks before every write and every command that is not read-only; the
-    // profile answers each one, so every level is carried.
-    capabilities: { accessLevels: ["plan", "ask", "edits", "full"] },
+    // Grok asks before a write and before a command that is not one of its own
+    // read-only ones, but it also reads a person's allow rules from
+    // `~/.claude` and `~/.grok` (and their saved grants) before it asks, and
+    // those cannot be turned off for a run. A call a profile would ask about can
+    // therefore run unasked, so only `full`, which adds no ask, is carried
+    // (ADR 0022 D17).
+    capabilities: { accessLevels: ["full"] },
     signedIn: (settings: Readonly<Record<string, unknown>>, ask?: SignInAsk) =>
       signedInCached(settings, ask?.fresh === true),
     // A command the owner set is the check's to judge.
@@ -318,6 +340,17 @@ export function createGrokHarnessPlugin(options: GrokHarnessOptions = {}) {
           const { runAccess, allowAlways, secrets } = access;
           const read = readProfile(runAccess ?? {});
           const profile: AccessProfile = read.ok ? read.profile : {};
+          // Grok's own unprompted commands, and a person's allow rules, can run
+          // a call the profile would ask about. Those asks cannot be enforced,
+          // so a profile that has them is refused at the start (ADR 0025 D2).
+          if (profile.readOnly === true || (profile.level !== undefined && profile.level !== "full")) {
+            return await values.refuse(
+              "access",
+              "grok carries only the full access level: it runs some calls without asking (its own read-only commands, " +
+                "and whatever the person's allow rules in ~/.claude or ~/.grok let through), so readOnly or a lower level " +
+                "cannot be enforced",
+            );
+          }
 
           let deny: readonly string[];
           try {
@@ -522,6 +555,30 @@ export function createGrokHarnessPlugin(options: GrokHarnessOptions = {}) {
             finalMessage: finalText.length > 0 ? finalText : null,
           });
           const worker = ended.worker;
+          const refused = refusedCallOf(end);
+          if (refused !== undefined) {
+            // Grok cancels its turn when a call is refused
+            // (`PermissionRejected`), so the reply would otherwise end as a
+            // plain stop with no line saying why (ADR 0027 D7).
+            return withTimings(
+              failure(
+                who,
+                "failed",
+                { ...outcome, exitCode: 0, signal: null, cancelled: false },
+                worker,
+                ctx.logger.path,
+                timing.totalMs,
+                {
+                  reason: "refused",
+                  message:
+                    refused.length > 0
+                      ? `grok ended the turn because the call ${refused} was refused`
+                      : "grok ended the turn because a call was refused",
+                },
+              ),
+              timing,
+            );
+          }
 
           if (
             resumeSession !== undefined &&

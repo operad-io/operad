@@ -305,7 +305,10 @@ describe("grok/agent over ACP", () => {
       { prompt: "hello", cwd: env.root },
       { access: { denyCommands: ["make test"] } },
     );
-    expect(result.result).toBe("done");
+    // Grok cancels its turn when a call is refused, so the step says why.
+    expect(result.result).toBe("failed");
+    expect(dataOf(result).reason).toBe("refused");
+    expect(String(dataOf(result).message)).toContain("run_terminal_command");
     expect(decisions(env)).toEqual(["reject-once"]);
     const lines = await logLines(result);
     expect(lines.some((line) => line["type"] === "blocked")).toBe(true);
@@ -321,7 +324,8 @@ describe("grok/agent over ACP", () => {
       { prompt: "hello", cwd: env.root },
       { access: { denyPaths: ["/w/secret.txt"] } },
     );
-    expect(result.result).toBe("done");
+    expect(result.result).toBe("failed");
+    expect(dataOf(result).reason).toBe("refused");
     expect(decisions(env)).toEqual(["reject-once"]);
   });
 
@@ -375,7 +379,7 @@ describe("grok/agent over ACP", () => {
       env,
       { prompt: "hello", cwd: env.root },
       {
-        access: { level: "ask" },
+        access: { askCommands: ["make test"] },
         asker: {
           ask: (request) => {
             asked.push(request as unknown as Record<string, unknown>);
@@ -397,18 +401,19 @@ describe("grok/agent over ACP", () => {
       { prompt: "hello", cwd: env.root },
       { access: { denyPaths: ["/w/notes.txt"] } },
     );
-    expect(result.result).toBe("done");
+    expect(result.result).toBe("failed");
+    expect(dataOf(result).reason).toBe("refused");
     expect(decisions(env)).toEqual(["reject-once"]);
   });
 
-  test("an X search is a read-only network tool: no person is asked, even at plan", async () => {
+  test("an X search is a read-only network tool: no person is asked", async () => {
     const env = await setup("x-search");
     let asked = 0;
     const result = await runAgent(
       env,
       { prompt: "what is new on X about bun?", cwd: env.root },
       {
-        access: { level: "plan" },
+        access: { allowMcp: [] },
         asker: {
           ask: () => {
             asked += 1;
@@ -433,7 +438,7 @@ describe("grok/agent over ACP", () => {
         mcpServers: { X: { command: "/bin/x-server", args: [] } },
       },
       {
-        access: { level: "ask", allowMcp: [] },
+        access: { allowMcp: [] },
         asker: {
           ask: () => {
             asked += 1;
@@ -442,7 +447,7 @@ describe("grok/agent over ACP", () => {
         },
       },
     );
-    expect(result.result).toBe("done");
+    expect(result.result).toBe("failed");
     expect(asked).toBe(1);
     expect(decisions(env)).toEqual(["reject-once"]);
   });
@@ -454,7 +459,7 @@ describe("grok/agent over ACP", () => {
       env,
       { prompt: "hello", cwd: env.root },
       {
-        access: { allowMcp: [], level: "ask" },
+        access: { allowMcp: [] },
         asker: {
           ask: (request) => {
             asked.push(request as unknown as Record<string, unknown>);
@@ -476,7 +481,7 @@ describe("grok/agent over ACP", () => {
       env,
       { prompt: "hello", cwd: env.root, operadTools: { home: "/operad/home" } },
       {
-        access: { level: "ask" },
+        access: { allowMcp: [] },
         asker: {
           ask: () => {
             asked += 1;
@@ -505,7 +510,8 @@ describe("grok/agent over ACP", () => {
         },
       },
     );
-    expect(result.result).toBe("done");
+    expect(result.result).toBe("failed");
+    expect(dataOf(result).reason).toBe("refused");
     expect(asked).toBe(0);
     expect(decisions(env)).toEqual(["reject-once"]);
     const lines = await logLines(result);
@@ -529,6 +535,57 @@ describe("grok/agent over ACP", () => {
     expect(methods(env)).toContain("session/cancel");
     await waitUntil(() => !alive(pid));
     expect(alive(pid)).toBe(false);
+  });
+
+  test("a readOnly or lower-level profile is refused at the start", async () => {
+    const env = await setup("done");
+    for (const access of [{ level: "plan" }, { level: "ask" }, { level: "edits" }, { readOnly: true }]) {
+      const result = await runAgent(env, { prompt: "hello", cwd: env.root }, { access });
+      expect({ access, result: result.result, reason: dataOf(result).reason }).toEqual({
+        access,
+        result: "failed",
+        reason: "access",
+      });
+      expect(String(dataOf(result).message)).toContain("carries only the full access level");
+    }
+  });
+
+  test("full access adds no ask, so the profile's own askCommands do not apply", async () => {
+    const env = await setup("command-permission");
+    let asked = 0;
+    const result = await runAgent(
+      env,
+      { prompt: "hello", cwd: env.root },
+      {
+        access: { level: "full", askCommands: ["make test"] },
+        asker: {
+          ask: () => {
+            asked += 1;
+            return Promise.resolve({ kind: "answered", answer: { choice: "reject_once" } });
+          },
+        },
+      },
+    );
+    expect(result.result).toBe("done");
+    expect(asked).toBe(0);
+  });
+
+  test("an X tool that writes is not taken for a read-only network tool", async () => {
+    const env = await setup("x-search", { vars: { FAKE_GROK_X_TOOL: "create_posts" } });
+    const result = await runAgent(
+      env,
+      { prompt: "post it on X", cwd: env.root },
+      {
+        access: { allowMcp: [] },
+        asker: {
+          ask: () => Promise.resolve({ kind: "answered", answer: { choice: "reject_once" } }),
+        },
+      },
+    );
+    expect(result.result).toBe("failed");
+    expect(decisions(env)).toEqual(["reject-once"]);
+    const lines = await logLines(result);
+    expect(lines.some((line) => line["type"] === "blocked")).toBe(true);
   });
 
   test("a config the agent refuses is an invalid_args failure", async () => {
@@ -583,9 +640,9 @@ describe("grok:prompt", () => {
 });
 
 describe("the capabilities grok declares", () => {
-  test("every access level, no skills loading and no mid-run message", () => {
+  test("only full access, no skills loading and no mid-run message", () => {
     const plugin = createGrokHarnessPlugin();
-    expect(plugin.capabilities).toEqual({ accessLevels: ["plan", "ask", "edits", "full"] });
+    expect(plugin.capabilities).toEqual({ accessLevels: ["full"] });
     expect(plugin.efforts).toEqual(GROK_EFFORTS);
     expect(EFFORT_LEVELS).toEqual(["low", "medium", "high", "xhigh"]);
     expect(plugin.steps[0]?.enforces).toEqual([

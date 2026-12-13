@@ -171,12 +171,32 @@ export async function grokDenyRules(
   for (const written of profile.denyCommands ?? []) {
     // Only a command Grok runs without asking needs a rule of its own; every
     // other one reaches the profile as a permission request.
-    if (!isReadOnlyCommand(written)) continue;
+    if (!grokRunsUnasked(written)) continue;
     const pattern = bashRulePattern(written);
     if (pattern === undefined) continue;
     rules.add(`Bash(${pattern})`);
   }
   return [...rules];
+}
+
+/**
+ * The programs Grok's own docs say it runs without a prompt although they
+ * write: `mkdir` and `touch` (it treats a bare one as read-only, except on a
+ * protected target) and `git branch`, which can delete a branch. A deny of one
+ * of them gets a rule of its own, since no request would reach the profile.
+ */
+const GROK_UNASKED = ["mkdir", "touch"] as const;
+
+/** The `git` subcommands Grok runs without asking, which include one that writes. */
+const GROK_UNASKED_GIT = ["branch"] as const;
+
+/** Whether Grok may run this command with no permission request, so only a rule can refuse it. */
+export function grokRunsUnasked(command: string): boolean {
+  if (isReadOnlyCommand(command)) return true;
+  const words = command.trim().split(/\s+/).filter((word) => word.length > 0);
+  const first = words[0] ?? "";
+  if (GROK_UNASKED.some((name) => first === name)) return true;
+  return first === "git" && GROK_UNASKED_GIT.some((name) => words[1] === name);
 }
 
 /** A command rule as a `Bash(...)` pattern, or undefined when it cannot be written as one. */
