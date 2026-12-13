@@ -11,13 +11,9 @@ import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import {
-  findGrant,
-  firstErrorLine,
-  liveAccess,
   personStarted,
   readProfile,
   secretValuesOf,
-  summarizeCall,
   withDefaultAccess,
   type AccessProfile,
 } from "@operad-io/access-match";
@@ -32,6 +28,15 @@ import {
 } from "@operad-io/engine";
 import {
   AcpClient,
+  AcpUpdateLog,
+  acpChosenOption,
+  acpEndedRun,
+  acpIsQuestion,
+  acpMcpServers,
+  acpQuestionOf,
+  acpStageFailure,
+  acpToolNameOf,
+  answerAcpCall,
   ALLOW_ALWAYS,
   accessWithAlwaysAllow,
   agentNotSetUp,
@@ -59,10 +64,8 @@ import {
   deliverLine,
   maskSecrets,
   MAX_WALL_TIME_SECS,
-  modelErrorOf,
   modelLimit,
   mountedServersOf,
-  OPERAD_SERVER,
   operadToolsOf,
   optionalText,
   promptFlowOf,
@@ -86,9 +89,7 @@ import {
   withTimings,
   type AcpEnd,
   type AcpPermissionRequest,
-  type AcpPermissionOption,
   type AgentRunOutcome,
-  type AgentWorkerResult,
   type AskForm,
   type CallAnswer,
   type Clock,
@@ -249,74 +250,6 @@ function finalTextOf(meta: Readonly<Record<string, unknown>> | undefined): strin
   return typeof value === "string" ? value : null;
 }
 
-/** The masked model error a refused turn carries, classified from its text. */
-function modelErrorOfMeta(meta: Readonly<Record<string, unknown>> | undefined): Record<string, unknown> | undefined {
-  const value = meta?.["error"];
-  if (typeof value !== "string" || value.trim().length === 0) return undefined;
-  return modelErrorOf(value);
-}
-
-/** The closing worker result from one ACP prompt, or undefined when it never ended. */
-interface EndedRun {
-  readonly worker: AgentWorkerResult | undefined;
-  readonly context: { readonly used: number; readonly window?: number } | undefined;
-  readonly stopReason: string | undefined;
-}
-
-function workerCost(cost: RawCost | null): AgentWorkerResult["cost"] {
-  return cost === null
-    ? null
-    : {
-        micros: cost.micros,
-        ...(cost.incomplete === true ? { incomplete: true as const } : {}),
-        ...(cost.estimated === true ? { quality: "estimated" as const } : {}),
-      };
-}
-
-function endedRun(
-  end: AcpEnd | undefined,
-  context: { readonly used: number; readonly window?: number } | undefined,
-  model: string | null,
-): EndedRun {
-  if (end === undefined) return { worker: undefined, context, stopReason: undefined };
-  if (end.kind === "error") return { worker: undefined, context, stopReason: undefined };
-  const meta = metaOf(end);
-  const { counts, cost } = usageOf(meta);
-  const finalMessage = finalTextOf(meta);
-  const base = {
-    type: "result" as const,
-    sessionId: end.sessionId.length > 0 ? end.sessionId : null,
-    usage: counts,
-    cost: workerCost(cost),
-    finalMessage,
-    model,
-    ...(context === undefined ? {} : { context }),
-  };
-  if (end.stopReason === "end_turn") {
-    return { worker: { ...base, result: "done" }, context, stopReason: end.stopReason };
-  }
-  if (end.stopReason === "cancelled") {
-    return { worker: { ...base, result: "cancelled" }, context, stopReason: end.stopReason };
-  }
-  const error = modelErrorOfMeta(meta);
-  const message =
-    typeof meta?.["error"] === "string" && meta["error"].length > 0
-      ? meta["error"]
-      : `radian stopped with ${end.stopReason}`;
-  return {
-    worker: {
-      ...base,
-      result: "failed",
-      finalMessage: null,
-      reason: error === undefined ? "stop_reason" : "model_error",
-      message,
-      ...(error === undefined ? {} : { modelError: error as NonNullable<AgentWorkerResult["modelError"]> }),
-    },
-    context,
-    stopReason: end.stopReason,
-  };
-}
-
 /** Whether a failed radian says it does not take `acp` or `--tools core`. */
 function tooOld(stderr: readonly string[]): boolean {
   const text = stderr.join("\n");
@@ -326,72 +259,6 @@ function tooOld(stderr: readonly string[]): boolean {
     /unknown (?:flag|option|argument) ['"]?--tools/i.test(text) ||
     /--tools.*(?:not (?:supported|recognized|recognised)|unknown)/i.test(text)
   );
-}
-
-/** The reason a stage error names for the step. */
-function stageFailure(end: Extract<AcpEnd, { kind: "error" }>, resumeSession: string | undefined) {
-  const message = end.error.message;
-  if (resumeSession !== undefined && end.stage === "session") {
-    return { reason: "session_missing", message: `radian did not continue the session ${resumeSession}: ${message}` };
-  }
-  if (end.stage === "session") return { reason: "protocol", message: `radian failed to open a session: ${message}` };
-  if (end.stage === "initialize") return { reason: "protocol", message: `radian failed to initialize ACP: ${message}` };
-  if (end.stage === "config") {
-    return {
-      reason: "invalid_args",
-      message: `radian refused the setting ${end.configId ?? "it was given"}: ${message}`,
-    };
-  }
-  return { reason: "protocol", message: `radian failed while answering: ${message}` };
-}
-
-/**
- * The name of the tool a permission request is about. radian titles an
- * argument as `<name>: <argument>` and a tool without a main argument by its
- * bare name (`server__tool` for most MCP tools). A title with no name prefix is
- * the name; a request that names no tool is undefined, never a made-up name.
- */
-function toolNameOf(request: AcpPermissionRequest): string | undefined {
-  const title = request.toolCall["title"];
-  if (typeof title === "string") {
-    const trimmed = title.trim();
-    if (trimmed.length > 0) {
-      const colon = trimmed.indexOf(": ");
-      if (colon > 0) {
-        const prefix = trimmed.slice(0, colon).trim();
-        if (prefix.length > 0) return prefix;
-      }
-      return trimmed;
-    }
-  }
-  switch (request.toolCall["kind"]) {
-    case "execute":
-      return "shell";
-    case "edit":
-      return "write";
-    case "read":
-    case "search":
-      return "read";
-    default:
-      return undefined;
-  }
-}
-
-/** The question one `ask_user` permission request carries. */
-function questionOf(request: AcpPermissionRequest): Record<string, unknown> | undefined {
-  const raw = request.toolCall["rawInput"];
-  if (!isRecord(raw)) return undefined;
-  if (typeof raw["prompt"] === "string" && typeof raw["id"] === "string") return raw;
-  const questions = raw["questions"];
-  if (Array.isArray(questions) && isRecord(questions[0])) return questions[0];
-  return undefined;
-}
-
-/** Whether a request is an agent's own question rather than a permission for a call. */
-function isQuestion(request: AcpPermissionRequest): boolean {
-  const raw = request.toolCall["rawInput"];
-  if (!isRecord(raw)) return false;
-  return (typeof raw["prompt"] === "string" && Array.isArray(raw["options"])) || Array.isArray(raw["questions"]);
 }
 
 /** The kernel's form from one radian question. */
@@ -417,29 +284,6 @@ function formOf(question: Record<string, unknown>): AskQuestion[] {
       freeText: true,
     },
   ]);
-}
-
-/** The option a person's answer selects, or the question's refusal option. */
-function chosenOption(
-  request: AcpPermissionRequest,
-  question: Record<string, unknown>,
-  label: string | undefined,
-): AcpPermissionOption | undefined {
-  if (label !== undefined && label.length > 0) {
-    const found = request.options.find((option) => option.name === label);
-    if (found !== undefined) return found;
-  }
-  return (
-    request.options.find((option) => option.kind === "reject_once") ??
-    request.options.find((option) => option.optionId.endsWith(":__decline"))
-  );
-}
-
-/** A line the step writes from an ACP `session/update`, in the shared shapes. */
-function contentText(value: unknown): string {
-  if (!isRecord(value)) return "";
-  const text = value["text"];
-  return typeof text === "string" ? text : "";
 }
 
 function toolEvent(line: string): "tool-start" | "tool-end" | undefined {
@@ -608,21 +452,28 @@ export function createRadianHarnessPlugin(settings: RadianHarnessSettings = {}) 
           const mounted = mountedServersOf(input.mcpServers ?? flow.mcpServers);
           let mcpConfig: string | undefined;
           if (operadTools !== undefined || mounted !== undefined) {
-            const servers: Record<string, unknown> = {};
-            if (operadTools !== undefined) {
-              const server = serverCommand(operadTools);
-              servers[OPERAD_SERVER] = {
-                command: server.command,
-                args: server.args,
-                env: { OPERAD_HOME: operadTools.home },
-              };
-            }
-            for (const [name, server] of Object.entries(mounted ?? {})) {
-              servers[name] = { command: server.command, args: server.args };
-            }
+            const servers = acpMcpServers(
+              operadTools === undefined ? undefined : serverCommand(operadTools),
+              mounted,
+              operadTools?.home,
+            );
             mcpConfig = `${ctx.logger.path}.mcp.json`;
             await mkdir(dirname(mcpConfig), { recursive: true });
-            await writeFile(mcpConfig, JSON.stringify({ mcpServers: servers }));
+            await writeFile(
+              mcpConfig,
+              JSON.stringify({
+                mcpServers: Object.fromEntries(
+                  servers.map((server) => [
+                    server.name,
+                    {
+                      command: server.command,
+                      args: server.args,
+                      ...(server.env === undefined ? {} : { env: server.env }),
+                    },
+                  ]),
+                ),
+              }),
+            );
           }
 
           const argv = ["acp", "--workspace", cwd, "--tools", "core", "--approval", "always", "--profile", "full"];
@@ -646,80 +497,15 @@ export function createRadianHarnessPlugin(settings: RadianHarnessSettings = {}) 
 
           const stopper = new AbortController();
           const endRun = (): void => stopper.abort();
-          const open = new Map<string, { readonly at: number; readonly name: string; denied: boolean }>();
-          let context: { used: number; window?: number } | undefined;
 
-          const log = {
-            update(update: Readonly<Record<string, unknown>>): void {
-              const kind = update["sessionUpdate"];
-              if (kind === "agent_message_chunk") {
-                const text = contentText(update["content"]);
-                if (text.length > 0) write({ type: "text_delta", text: maskSecrets(text, secrets) });
-                return;
-              }
-              if (kind === "agent_thought_chunk") {
-                const text = contentText(update["content"]);
-                if (text.length > 0) write({ type: "thinking_delta", text: maskSecrets(text, secrets) });
-                return;
-              }
-              if (kind === "tool_call") {
-                const id = typeof update["toolCallId"] === "string" ? update["toolCallId"] : "";
-                const name =
-                  toolNameOf({ sessionId: "", toolCall: update, options: [] }) ?? "tool";
-                const raw = update["rawInput"];
-                const mapped = mapRadianCall(name, isRecord(raw) ? raw : {});
-                const summary = summarizeCall(profile, mapped.mapped, mapped.input, cwd, {
-                  secrets,
-                  keepLines: true,
-                });
-                open.set(id, { at: defaults.now(), name, denied: false });
-                write({
-                  type: "tool_execution_start",
-                  toolCallId: id,
-                  toolName: name,
-                  at: defaults.now(),
-                  ...(summary === undefined ? {} : { input: summary }),
-                });
-                return;
-              }
-              if (kind === "tool_call_update") {
-                const id = typeof update["toolCallId"] === "string" ? update["toolCallId"] : "";
-                const begun = open.get(id);
-                open.delete(id);
-                const status = update["status"];
-                const isError = status === "failed" || status === "declined";
-                const rawOutput = isRecord(update["rawOutput"]) ? update["rawOutput"] : undefined;
-                const output = rawOutput?.["text"];
-                const error =
-                  isError && begun?.denied !== true
-                    ? firstErrorLine(typeof output === "string" ? output : undefined, { secrets })
-                    : undefined;
-                const name =
-                  typeof update["title"] === "string" && update["title"].length > 0
-                    ? update["title"]
-                    : (begun?.name ?? "tool");
-                write({
-                  type: "tool_execution_end",
-                  toolCallId: id,
-                  toolName: name,
-                  isError,
-                  durationMs: begun === undefined ? 0 : Math.max(0, defaults.now() - begun.at),
-                  ...(error === undefined ? {} : { error }),
-                });
-                return;
-              }
-              if (kind === "usage_update") {
-                const used = numberOrUndefined(update["used"]);
-                const size = numberOrUndefined(update["size"]);
-                if (used !== undefined) {
-                  context = { used, ...(size !== undefined && size > 0 ? { window: size } : {}) };
-                }
-              }
-            },
-            blocked(name: string, reason: string): void {
-              write({ type: "blocked", toolName: name, reason });
-            },
-          };
+          const log = new AcpUpdateLog({
+            write,
+            now: defaults.now,
+            profile,
+            cwd,
+            secrets,
+            mapCall: mapRadianCall,
+          });
 
           const asker = createCallAsker({
             ask: (request) => ctx.ask(request),
@@ -775,13 +561,13 @@ export function createRadianHarnessPlugin(settings: RadianHarnessSettings = {}) 
           let client: AcpClient | undefined;
           const usedGrants = new Set<string>();
           const answerQuestion = async (request: AcpPermissionRequest): Promise<string | boolean> => {
-            const raw = questionOf(request);
+            const raw = acpQuestionOf(request);
             const form = raw === undefined ? [] : formOf(raw);
             if (raw === undefined || form.length === 0) return false;
             const held = JSON.stringify(raw);
             if (secrets.some((secret) => secret.length > 0 && held.includes(secret))) {
               log.blocked("ask_user", "the question holds a secret value, so nobody is asked about it");
-              const option = chosenOption(request, raw, undefined);
+              const option = acpChosenOption(request, raw, undefined);
               return option?.optionId ?? false;
             }
             const got = await askedForm(asker, ++askId, {
@@ -794,71 +580,38 @@ export function createRadianHarnessPlugin(settings: RadianHarnessSettings = {}) 
                 : {}),
             });
             if (got.decision !== "answered") {
-              const option = chosenOption(request, raw, undefined);
+              const option = acpChosenOption(request, raw, undefined);
               return option?.optionId ?? false;
             }
             const question = form[0];
             if (question === undefined) return false;
             const answer = answerFor(got.answers, question.id);
             const label = isSkipped(answer) ? undefined : answerText(answer);
-            const option = chosenOption(request, raw, label);
+            const option = acpChosenOption(request, raw, label);
             return option?.optionId ?? false;
           };
 
           const answerPermission = async (request: AcpPermissionRequest): Promise<string | boolean> => {
-            if (isQuestion(request)) return await answerQuestion(request);
-            const name = toolNameOf(request);
-            const id = String(request.toolCall["toolCallId"] ?? "");
+            if (acpIsQuestion(request)) return await answerQuestion(request);
+            const name = acpToolNameOf(request.toolCall);
             if (name === undefined) {
-              const begun = open.get(id);
-              if (begun !== undefined) begun.denied = true;
+              log.denied(String(request.toolCall["toolCallId"] ?? ""));
               log.blocked("tool", "radian sent a permission request without a tool name, so the access profile cannot judge it");
               return false;
             }
-            const raw = request.toolCall["rawInput"];
-            const live = liveAccess(profile);
-            const { call, verdict } = radianVerdict(live, name, raw, cwd);
-            if (verdict.allow) return true;
-            if (verdict.ask !== true) {
-              const begun = open.get(id);
-              if (begun !== undefined) begun.denied = true;
-              log.blocked(name, verdict.reason);
-              return false;
-            }
-            const grant = findGrant(live, call);
-            if (grant !== undefined && !usedGrants.has(grant.waitId)) {
-              let used = false;
-              try {
-                used = await ctx.useGrant(grant.waitId);
-              } catch {
-                used = false;
-              }
-              if (used) {
-                usedGrants.add(grant.waitId);
-                return true;
-              }
-            }
-            const shown =
-              summarizeCall(live, call.tool, call.input, cwd, { secrets, forQuestion: true }) ?? verdict.value;
-            if (secrets.some((secret) => secret.length > 0 && (verdict.value.includes(secret) || shown.includes(secret)))) {
-              const begun = open.get(id);
-              if (begun !== undefined) begun.denied = true;
-              log.blocked(name, "the call holds a secret value, so nobody is asked about it");
-              return false;
-            }
-            const got = await askCall({
-              kind: verdict.kind,
-              value: verdict.value,
-              ...(verdict.tool === undefined ? {} : { tool: verdict.tool }),
-              ...(verdict.outward === undefined ? {} : { outward: verdict.outward }),
-              shown,
+            return await answerAcpCall({
+              request,
+              profile,
+              cwd,
+              secrets,
               session: client?.sessionId ?? null,
+              log,
+              verdictOf: radianVerdict,
+              name,
+              usedGrants,
+              useGrant: (waitId) => ctx.useGrant(waitId),
+              askCall,
             });
-            if (got.decision === "allow") return true;
-            const begun = open.get(id);
-            if (begun !== undefined) begun.denied = true;
-            log.blocked(name, got.reason ?? (got.decision === "stop" ? "nobody answered in time" : "a person refused it"));
-            return false;
           };
 
           const inbox = inboxOf(params);
@@ -966,15 +719,24 @@ export function createRadianHarnessPlugin(settings: RadianHarnessSettings = {}) 
           }
 
           if (end?.kind === "error") {
-            const failed = stageFailure(end, resumeSession);
+            const failed = acpStageFailure(end, resumeSession, "radian");
             return withTimings(
               failure(who, "failed", outcome, undefined, ctx.logger.path, timing.totalMs, failed),
               timing,
             );
           }
 
-          const ended = endedRun(end, context, model);
-          let worker = ended.worker;
+          const { counts, cost } = usageOf(meta);
+          const ended = acpEndedRun(end, {
+            harness: "radian",
+            model,
+            context: log.context,
+            counts,
+            cost,
+            finalMessage: finalTextOf(meta),
+            ...(typeof meta?.["error"] === "string" ? { errorText: meta["error"] } : {}),
+          });
+          const worker = ended.worker;
 
           // A resumed run continues the session it was given. Another id means
           // radian started afresh and the earlier conversation is lost.
