@@ -177,8 +177,9 @@ still loads, and `serve` and `operad plugin check` print the line that says why.
 `operad plugin list`, `operad plugin enable`, `operad plugin disable` and
 `operad plugin check` are on [the CLI page](cli.md).
 
-`operad init` turns every shipped plugin on in a new home, with one exception.
-`claude` is on only when its command is found as the home is created; the
+`operad init` turns the shipped plugins on in a new home, with the exceptions
+named here. `agy` and `usage` are offered off, so a new home does not write
+them. `claude` is on only when its command is found as the home is created; the
 home then also gets `@operad-io/harness-claude` and its Agent SDK in
 `~/.operad/plugins`. When `claude` is installed later and `config.json` does not
 name it, a running `operad serve` installs the plugin, turns it on and reloads.
