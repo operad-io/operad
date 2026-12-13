@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cleanup, makeHome, memoryStore } from "@operad-io/engine/testing";
+import { cleanup, cleanupTempRoots, makeHome, memoryStore } from "@operad-io/engine/testing";
 import type { ActionContext, SourceContext, StandingContext, TickContext } from "@operad-io/engine";
 import { createTailscalePlugin, runtimeFor } from "../src/index.ts";
 import type { TailscaleBinding } from "../src/binding.ts";
@@ -24,6 +24,7 @@ const servers: (() => Promise<void> | void)[] = [];
 afterAll(async () => {
   for (const stop of servers.splice(0)) await stop();
   await cleanup();
+  await cleanupTempRoots();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 

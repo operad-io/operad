@@ -4,7 +4,7 @@
  * and close everything when it is turned off or serve stops.
  */
 
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import {
@@ -15,6 +15,7 @@ import {
   type JsonValue,
   type ObjectStore,
 } from "@operad-io/engine";
+import { writeFileAtomicSync } from "@operad-io/engine/platform";
 import type {
   TailscaleBinding,
   TailscaleNodeHandle,
@@ -610,18 +611,14 @@ export class TailscaleRuntime {
       };
       const text = `${JSON.stringify(marker)}\n`;
       // Each tick publishes; an unchanged marker is left alone so a reader in
-      // another process never sees a half-written file or needless churn.
+      // another process never sees needless churn.
       try {
         if (readFileSync(path, "utf8") === text) return;
       } catch {
         // No marker yet, or one that is not readable: write it.
       }
-      mkdirSync(this.options.home, { recursive: true });
-      const temporary = `${path}.${process.pid}.tmp`;
-      writeFileSync(temporary, text);
-      renameSync(temporary, path);
+      writeFileAtomicSync(path, text);
     } catch (error) {
-      rmSync(`${path}.${process.pid}.tmp`, { force: true });
       void this.say(`tailscale: could not record the running source: ${messageOf(error)}`);
     }
   }
