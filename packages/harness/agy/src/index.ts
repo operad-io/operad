@@ -215,7 +215,16 @@ export function createAgyHarnessPlugin(options: AgyHarnessOptions = {}) {
         timeoutSecs: STEP_TIMEOUT_SECS,
         // The path rules reach the agent through its own settings; the command
         // rules are judged for every permission request it sends.
-        enforces: ["denyPaths", "askPaths", "denyCommands", "askCommands", "alwaysAllow"],
+        enforces: [
+          "level",
+          "denyPaths",
+          "denyCommands",
+          "askCommands",
+          "askPaths",
+          "readPaths",
+          "readOnly",
+          "alwaysAllow",
+        ],
         limit: modelLimit(HARNESS, (params, settings) => {
           const fromArgs = isRecord(params) ? flagValue(params.args, "--model") : undefined;
           const model = fromArgs ?? settings.model;

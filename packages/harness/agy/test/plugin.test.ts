@@ -543,10 +543,13 @@ describe("the capabilities agy declares", () => {
     expect(plugin.efforts).toEqual(AGY_EFFORTS);
     expect(EFFORT_LEVELS).toEqual(["low", "medium", "high", "xhigh"]);
     expect(plugin.steps[0]?.enforces).toEqual([
+      "level",
       "denyPaths",
-      "askPaths",
       "denyCommands",
       "askCommands",
+      "askPaths",
+      "readPaths",
+      "readOnly",
       "alwaysAllow",
     ]);
   });
