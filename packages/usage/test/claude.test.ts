@@ -12,6 +12,7 @@ import { findProgram } from "@operad-io/engine/platform";
 import { memoryStore } from "@operad-io/engine/testing";
 import {
   ClaudeAskError,
+  SOURCES,
   SUBSCRIPTION_TYPE,
   createClaudeAsk,
   createClaudeSource,
@@ -66,6 +67,9 @@ const ANSWER = {
 };
 
 describe("the answer becomes the plan and its windows", () => {
+  test("the plugin reads Claude among its subscriptions", () => {
+    expect(SOURCES.find((source) => source.id === "claude")?.title).toBe("Claude");
+  });
   test("the plan and each window, with what is left and when it resets", () => {
     expect(parseClaudeUsage(ANSWER)).toEqual({
       plan: "max",
