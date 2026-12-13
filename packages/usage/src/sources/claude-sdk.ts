@@ -2,8 +2,13 @@
  * The one place the Claude Agent SDK is imported. Its usage control request is
  * experimental, so nothing outside this file names it: the caller sees the
  * answer as an unknown value, and `parseClaudeUsage` says whether it has the
- * shape this plugin knows. The SDK is loaded only when a reading runs, so the
- * CLI that loads this plugin does not carry it at start.
+ * shape this plugin knows.
+ *
+ * The SDK is the one the claude plugin installs in the home (ADR 0042 D2), an
+ * optional peer of this package rather than a dependency, so a CLI install does
+ * not fetch the SDK's claude binary a second time. It is loaded only when a
+ * reading runs, from the home's plugin project or, in a checkout, from this
+ * package's own install.
  *
  * The session is started the way the claude harness starts one: no prompt, the
  * user's own setting sources left out, no tools, and telemetry and background
@@ -11,12 +16,17 @@
  * and closes the session.
  */
 
-import { realpathSync } from "node:fs";
-import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import { installedPackageFile, isRecord } from "@operad-io/engine";
 import { findProgram } from "@operad-io/engine/platform";
+import { realpathSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+
+/** The package whose usage request this plugin reads. */
+export const CLAUDE_SDK_PACKAGE = "@anthropic-ai/claude-agent-sdk";
 
 /** Why an ask gave no usage. The word is the reason the row reports. */
-export type ClaudeAskFailure = "start" | "timeout" | "answer";
+export type ClaudeAskFailure = "start" | "sdk" | "timeout" | "answer";
 
 /** An ask that failed, with the kind of failure; it never holds a credential. */
 export class ClaudeAskError extends Error {
@@ -37,11 +47,33 @@ export interface ClaudeSession {
   close(): void;
 }
 
+/** The file of the SDK that one ask loads, and the claude it starts. */
+export interface ClaudeStart {
+  readonly sdkEntry: string;
+  readonly executable: string;
+}
+
 /** The one call that starts a session; a test replaces it with a fake. */
-export type ClaudeQuery = (executable: string) => Promise<ClaudeSession>;
+export type ClaudeQuery = (start: ClaudeStart) => Promise<ClaudeSession>;
+
+/** The part of the SDK module this file calls; the rest of its types stay in the SDK. */
+interface ClaudeSdk {
+  query(params: ClaudeSdkParams): ClaudeSdkSession;
+}
+
+/** The part of the SDK's session this file calls. */
+interface ClaudeSdkSession {
+  usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET(opts: { skipBehaviors: boolean }): Promise<unknown>;
+  close(): void;
+}
+
+interface ClaudeSdkParams {
+  readonly prompt: AsyncIterable<SDKUserMessage>;
+  readonly options: Readonly<Record<string, unknown>>;
+}
 
 /** Asks Claude for its plan usage once. Testable: a test replaces this whole call. */
-export type ClaudeUsageAsk = (command: string, timeoutMs: number) => Promise<unknown>;
+export type ClaudeUsageAsk = (command: string, timeoutMs: number, home: string | undefined) => Promise<unknown>;
 
 /** A prompt that never comes: the session only has to start. */
 const NO_PROMPT: AsyncIterable<SDKUserMessage> = {
@@ -71,14 +103,34 @@ function executableOf(command: string): string | undefined {
   }
 }
 
+/**
+ * The SDK's entry file: the home's claude plugin install when there is one,
+ * else this package's own install (a checkout). Undefined when neither has it.
+ */
+export function claudeSdkEntry(home: string | undefined): string | undefined {
+  if (home !== undefined) {
+    const installed = installedPackageFile(home, CLAUDE_SDK_PACKAGE);
+    if (installed !== undefined) return installed;
+  }
+  try {
+    return Bun.resolveSync(CLAUDE_SDK_PACKAGE, import.meta.dir);
+  } catch {
+    return undefined;
+  }
+}
+
 /** One ask, with the session start given as a value so a test can fake it. */
 export function createClaudeAsk(start: ClaudeQuery): ClaudeUsageAsk {
-  return async (command, timeoutMs) => {
+  return async (command, timeoutMs, home) => {
     const executable = executableOf(command);
     if (executable === undefined) throw new ClaudeAskError("start", `no \`${command}\` command was found`);
+    const sdkEntry = claudeSdkEntry(home);
+    if (sdkEntry === undefined) {
+      throw new ClaudeAskError("sdk", `no ${CLAUDE_SDK_PACKAGE} was found`);
+    }
     let session: ClaudeSession;
     try {
-      session = await start(executable);
+      session = await start({ sdkEntry, executable });
     } catch {
       throw new ClaudeAskError("start", "claude could not be started");
     }
@@ -101,9 +153,13 @@ export function createClaudeAsk(start: ClaudeQuery): ClaudeUsageAsk {
   };
 }
 
-/** Starts one real session through the Agent SDK. */
-async function startSdkSession(executable: string): Promise<ClaudeSession> {
-  const { query } = await import("@anthropic-ai/claude-agent-sdk");
+/** Starts one real session through the Agent SDK's entry file. */
+async function startSdkSession({ sdkEntry, executable }: ClaudeStart): Promise<ClaudeSession> {
+  const module: unknown = await import(pathToFileURL(sdkEntry).href);
+  if (!isRecord(module) || typeof module.query !== "function") {
+    throw new Error(`${sdkEntry} exports no query`);
+  }
+  const query = module.query as ClaudeSdk["query"];
   const session = query({
     prompt: NO_PROMPT,
     options: {

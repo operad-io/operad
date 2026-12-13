@@ -76,6 +76,7 @@ export function parseClaudeUsage(answer: unknown): Snapshot {
 function reasonOf(error: unknown): string {
   const kind = error instanceof ClaudeAskError ? error.kind : "answer";
   if (kind === "start") return "claude could not be started";
+  if (kind === "sdk") return "claude's usage reader is not installed";
   if (kind === "timeout") return "claude did not answer in time";
   return "claude's usage answer could not be read";
 }
@@ -88,7 +89,7 @@ export function createClaudeSource(ask: ClaudeUsageAsk): Source {
     available: (env) => Promise.resolve(commandExists(env.claudeCommand)),
     read: async (env) => {
       try {
-        return parseClaudeUsage(await ask(env.claudeCommand, env.timeoutMs));
+        return parseClaudeUsage(await ask(env.claudeCommand, env.timeoutMs, env.claudeSdkHome));
       } catch (error) {
         return { windows: [], error: reasonOf(error) };
       }

@@ -41,6 +41,7 @@ function envWith(overrides: Partial<SourceEnv> = {}): SourceEnv {
     agyCommand: join(scratch, "missing"),
     codexCommand: join(scratch, "missing"),
     claudeCommand: fakeClaude,
+    claudeSdkHome: undefined,
     piAuthFile: join(scratch, "auth.json"),
     opencodeGoUrl: "https://example.invalid/usage",
     fetch: (() => Promise.reject(new Error("no network in a test"))) as unknown as typeof fetch,
@@ -159,6 +160,11 @@ describe("a shape this plugin does not know is one unknown row with a reason", (
       throw new ClaudeAskError("start", "missing");
     });
     expect(await missing.read(envWith())).toEqual({ windows: [], error: "claude could not be started" });
+    const noReader = createClaudeSource(() => Promise.reject(new ClaudeAskError("sdk", "missing")));
+    expect(await noReader.read(envWith())).toEqual({
+      windows: [],
+      error: "claude's usage reader is not installed",
+    });
   });
 
   test("a reading whose answer changed under it is unknown, not a failed tick", async () => {
@@ -189,14 +195,14 @@ describe("the session is started once and closed", () => {
   test("one ask, one close, on a good answer", async () => {
     const counts = { asks: 0, closes: 0 };
     const ask = createClaudeAsk(() => Promise.resolve(fakeSession(() => Promise.resolve(ANSWER), counts)));
-    expect(parseClaudeUsage(await ask(fakeClaude, 1_000))).toMatchObject({ plan: "max" });
+    expect(parseClaudeUsage(await ask(fakeClaude, 1_000, undefined))).toMatchObject({ plan: "max" });
     expect(counts).toEqual({ asks: 1, closes: 1 });
   });
 
   test("a session that does not answer is closed and its reading says so", async () => {
     const counts = { asks: 0, closes: 0 };
     const ask = createClaudeAsk(() => Promise.resolve(fakeSession(() => new Promise<never>(() => undefined), counts)));
-    const error = await ask(fakeClaude, 5).catch((failure: unknown) => failure);
+    const error = await ask(fakeClaude, 5, undefined).catch((failure: unknown) => failure);
     expect(error).toBeInstanceOf(ClaudeAskError);
     expect((error as ClaudeAskError).kind).toBe("timeout");
     expect(counts).toEqual({ asks: 1, closes: 1 });
@@ -207,7 +213,7 @@ describe("the session is started once and closed", () => {
     const ask = createClaudeAsk(() =>
       Promise.resolve(fakeSession(() => Promise.reject(new Error("no answer")), counts)),
     );
-    await expect(ask(fakeClaude, 1_000)).rejects.toBeInstanceOf(ClaudeAskError);
+    await expect(ask(fakeClaude, 1_000, undefined)).rejects.toBeInstanceOf(ClaudeAskError);
     expect(counts.closes).toBe(1);
   });
 
@@ -219,7 +225,7 @@ describe("the session is started once and closed", () => {
       starts += 1;
       return fakeSession(() => Promise.resolve(ANSWER), { asks: 0, closes: 0 });
     });
-    await expect(ask(join(scratch, "missing"), 1_000)).rejects.toMatchObject({ kind: "start" });
+    await expect(ask(join(scratch, "missing"), 1_000, undefined)).rejects.toMatchObject({ kind: "start" });
     expect(starts).toBe(0);
   });
 

@@ -32,6 +32,8 @@ export interface SourceEnv {
   readonly agyCommand: string;
   readonly codexCommand: string;
   readonly claudeCommand: string;
+  /** The operad home, where the claude plugin installs the Agent SDK; undefined when it has none. */
+  readonly claudeSdkHome: string | undefined;
   /** pi's credentials file, where the OpenCode Go key lives. */
   readonly piAuthFile: string;
   readonly opencodeGoUrl: string;
