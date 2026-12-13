@@ -184,7 +184,7 @@ describe("forwarding one tailnet connection", () => {
     running.push(() => {
       handle.close();
       io.end();
-      server.stop(true);
+      void server.stop(true);
     });
     try {
       await waitUntil(() => io.writes.join("").includes("served /v1/types"));
@@ -193,7 +193,7 @@ describe("forwarding one tailnet connection", () => {
       handle.close();
       io.end();
       await handle.done;
-      server.stop(true);
+      await server.stop(true);
     }
   });
 
