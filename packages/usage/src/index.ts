@@ -10,10 +10,10 @@
 
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { definePlugin, isRecord, type ActionArgsSchema, type JsonValue, type ObjectStore, type StoredObject } from "@operad-io/engine";
+import { definePlugin, isRecord, messageOf, type ActionArgsSchema, type ActionTypeDefinition, type JsonValue, type ObjectStore, type StoredObject } from "@operad-io/engine";
 import pkg from "../package.json" with { type: "json" };
 import type { Snapshot, Source, SourceEnv, UsageWindow } from "./model.ts";
-import { noteOf, stateOf, usageMarkdown } from "./render.ts";
+import { noteOf, stateOf, usageLine, usageMarkdown } from "./render.ts";
 import { agy } from "./sources/agy.ts";
 import { codex } from "./sources/codex.ts";
 import { opencodeGo } from "./sources/opencode-go.ts";
@@ -21,6 +21,12 @@ import { opencodeGo } from "./sources/opencode-go.ts";
 export const SUBSCRIPTION_TYPE = "subscription";
 export const USAGE_SECTION = "usage";
 export const SOURCES: readonly Source[] = [agy, codex, opencodeGo];
+
+/** The name `/usage` is typed by. */
+export const USAGE_COMMAND = "usage";
+
+/** What `/usage` says when this machine has no subscription at all. */
+export const NO_SUBSCRIPTION = "No model subscription is set up on this machine.";
 
 /** A reading made less than this long ago is shown again instead of read again. */
 const FRESH_MS = 60_000;
@@ -177,6 +183,60 @@ function intervalOf(settings: Readonly<Record<string, JsonValue>>): number {
   return typeof minutes === "number" ? Math.max(0, minutes) * 60_000 : 15 * 60_000;
 }
 
+/**
+ * What `/usage` says: one line per subscription, in the order the Usage section
+ * lists them, each read again when its reading is older than the reuse window.
+ * A source that cannot be read is one `unknown` line and fails no other line.
+ */
+export async function usageReport(
+  store: ObjectStore,
+  env: SourceEnv,
+  now: number,
+  sources: readonly Source[] = SOURCES,
+): Promise<string> {
+  // As opening the list does: find what this machine has before reading it.
+  const present = await syncSubscriptions(store, env, sources);
+  const readings = new Map<string, Snapshot>();
+  await Promise.all(
+    present.map(async (source) => {
+      const snapshot = await refreshSource(store, source, env, now).catch(
+        (error: unknown): Snapshot => ({ windows: [], error: messageOf(error) }),
+      );
+      readings.set(source.id, snapshot);
+    }),
+  );
+  const page = await store.list(SUBSCRIPTION_TYPE);
+  const lines = page.objects.map((object) => {
+    const title = typeof object.data.title === "string" ? object.data.title : object.id;
+    return usageLine(title, readings.get(object.id) ?? snapshotOf(object));
+  });
+  return lines.length === 0 ? NO_SUBSCRIPTION : lines.join("\n");
+}
+
+/**
+ * The `/usage` command, declared on every chat: the clients' input, the TUI,
+ * Telegram's menu and MCP all run it through `chat:send` (ADR 0037 D1 to D4).
+ * It reads no model and leaves the one transcript line `chat:send` writes.
+ */
+function usageAction(
+  sources: readonly Source[],
+  env: (settings: Readonly<Record<string, JsonValue>>) => SourceEnv,
+  now: () => number,
+): ActionTypeDefinition {
+  return {
+    name: USAGE_COMMAND,
+    // The chat plugin's type; this plugin reads its `closed` flag only.
+    on: "chat",
+    command: "Show how much of each model subscription on this machine is left.",
+    when: (state) => state["closed"] !== true,
+    why: (object) =>
+      object.data["closed"] === true ? `${object.id} is closed; it takes no commands` : undefined,
+    async run(ctx) {
+      return usageReport(ctx.store, env(ctx.settings), now(), sources);
+    },
+  };
+}
+
 /** Builds the plugin; a test gives its own sources, machine and clock. */
 export function createUsagePlugin(
   options: {
@@ -196,6 +256,7 @@ export function createUsagePlugin(
     kind: "domain",
     version: pkg.version,
     settings: USAGE_SETTINGS,
+    actions: [usageAction(sources, env, now)],
     objects: [
       {
         name: SUBSCRIPTION_TYPE,

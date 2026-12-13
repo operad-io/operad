@@ -94,7 +94,7 @@ it with a line naming the message.
 
 A line that starts with `/` and names one of the chat's actions runs that action
 instead of going to the agent: `/agent claude`, `/model sonnet`, `/effort high`, `/access edits`, `/stop`, `/new`, `/new <what comes next>` (the new session starts with a short brief of the old one for that goal), `/private` (a bot chat only; see below), `/retry`,
-`/status`, `/close`, `/help`. `chat:withdraw` and `chat:edit` are actions of the
+`/status`, `/usage` (the `usage` plugin's, when it is loaded), `/close`, `/help`. `chat:withdraw` and `chat:edit` are actions of the
 queued message, not chat commands.
 The rest of the line is the action's arguments, in the order its fields are
 declared; one field takes the whole rest, and with more than one the last field

@@ -4,7 +4,9 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { alive, cleanup, memoryStore, waitForGone, waitForPid } from "@operad-io/engine/testing";
 import {
+  NO_SUBSCRIPTION,
   SUBSCRIPTION_TYPE,
+  USAGE_COMMAND,
   USAGE_SECTION,
   USAGE_SETTINGS,
   createUsagePlugin,
@@ -17,6 +19,7 @@ import {
   syncSubscriptions,
   untilText,
   usageMarkdown,
+  usageReport,
   type Snapshot,
   type Source,
   type SourceEnv,
@@ -413,4 +416,114 @@ test("the table names the plan, the reset and how long until it", () => {
   expect(usageMarkdown("Antigravity", undefined, 0)).toBe("No reading of Antigravity yet.");
   expect(untilText(9 * 60_000, 0)).toBe("9m");
   expect(untilText(0, 5)).toBe("");
+});
+
+/** A stored subscription's data, as the plugin writes it. */
+function subscriptionData(title: string, snapshot: Snapshot | undefined, checkedAt?: number): Record<string, unknown> {
+  return snapshot === undefined
+    ? { title, read: false }
+    : { title, read: true, ...snapshot, ...(checkedAt === undefined ? {} : { checkedAt }) };
+}
+
+/** The plugin's `/usage` action. */
+function usageActionOf(plugin: ReturnType<typeof createUsagePlugin>) {
+  const action = plugin.actions?.find((candidate) => candidate.name === USAGE_COMMAND);
+  if (action === undefined) throw new Error("the plugin declares /usage");
+  return action;
+}
+
+test("/usage is a chat command with a one-line description and no argument", () => {
+  const action = usageActionOf(createUsagePlugin({ sources: [] }));
+  expect(action.name).toBe("usage");
+  expect(action.on).toBe("chat");
+  expect(action.command).toBe("Show how much of each model subscription on this machine is left.");
+  expect(action.args).toBeUndefined();
+  // Every open chat takes it; a closed chat takes no command, as with /pending.
+  expect(action.when({}, {} as never)).toBe(true);
+  expect(action.when({ closed: true }, {} as never)).toBe(false);
+  expect(
+    action.why?.({ id: "C-1", type: "chat", data: { closed: true }, version: 1, cause: "test", at: 0 }, {} as never),
+  ).toBe("C-1 is closed; it takes no commands");
+});
+
+test("/usage finds a subscription set up on the machine before its page was opened", async () => {
+  const store = memoryStore();
+  const state = { available: true, snapshot: { windows: [{ label: "5h", usedPercent: 40 }] } as Snapshot, reads: 0 };
+  const plugin = createUsagePlugin({ sources: [fakeSource("a", state)], env: () => envWith(), now: () => 1_000 });
+  const ctx = { store, settings: {} } as never;
+  expect(await usageActionOf(plugin).run(ctx, {})).toBe("Fake a: ok · 5h 60% left");
+  expect(state.reads).toBe(1);
+  expect((await store.get(SUBSCRIPTION_TYPE, "a"))?.data.windows).toEqual([{ label: "5h", usedPercent: 40 }]);
+});
+
+test("/usage says each subscription's state and what is left, reading a stale one first", async () => {
+  const store = memoryStore();
+  const stateA = { available: true, snapshot: { windows: [{ label: "5h", usedPercent: 40 }] } as Snapshot, reads: 0 };
+  const stateB = {
+    available: true,
+    snapshot: { plan: "plus", windows: [{ label: "7d", group: "Gemini Models", usedPercent: 67 }] } as Snapshot,
+    reads: 0,
+  };
+  let now = 1_000_000;
+  const plugin = createUsagePlugin({
+    sources: [fakeSource("a", stateA), fakeSource("b", stateB)],
+    env: () => envWith(),
+    now: () => now,
+  });
+  // Written b then a: the Usage section lists them by id, and so does /usage.
+  await store.put(
+    SUBSCRIPTION_TYPE,
+    "b",
+    subscriptionData("Fake b", { windows: [{ label: "7d", usedPercent: 10 }] }, now - 120_000),
+    "test",
+  );
+  await store.put(
+    SUBSCRIPTION_TYPE,
+    "a",
+    subscriptionData("Fake a", { windows: [{ label: "5h", usedPercent: 10 }] }, now - 120_000),
+    "test",
+  );
+  const action = usageActionOf(plugin);
+  // The action's context has no harness and no runs: answering makes no model call.
+  const ctx = { store, settings: {} } as never;
+  expect(await action.run(ctx, {})).toBe("Fake a: ok · 5h 60% left\nFake b: ok · Gemini Models 7d 33% left");
+  expect([stateA.reads, stateB.reads]).toEqual([1, 1]);
+
+  // A reading younger than the reuse window is shown again, as opening the page does.
+  now += 30_000;
+  expect(await action.run(ctx, {})).toContain("Fake a: ok · 5h 60% left");
+  expect([stateA.reads, stateB.reads]).toEqual([1, 1]);
+
+  // Older than it, each subscription is read again before the answer.
+  now += 31_000;
+  stateA.snapshot = { windows: [{ label: "5h", usedPercent: 100, limited: true }] };
+  expect(await action.run(ctx, {})).toBe("Fake a: limited · 5h 0% left\nFake b: ok · Gemini Models 7d 33% left");
+  expect([stateA.reads, stateB.reads]).toEqual([2, 2]);
+});
+
+test("/usage shows one failed source as unknown with its reason and keeps the others", async () => {
+  const store = memoryStore();
+  await store.put(SUBSCRIPTION_TYPE, "a", subscriptionData("Fake a", { windows: [{ label: "5h", usedPercent: 10 }] }), "test");
+  await store.put(SUBSCRIPTION_TYPE, "b", subscriptionData("Fake b", { windows: [{ label: "5h", usedPercent: 10 }] }), "test");
+  const signedOut: Source = {
+    id: "a",
+    title: "Fake a",
+    available: () => Promise.resolve(true),
+    read: () => Promise.resolve({ windows: [], error: "not signed in" }),
+  };
+  const down: Source = {
+    id: "b",
+    title: "Fake b",
+    available: () => Promise.resolve(true),
+    read: () => Promise.reject(new Error("the provider is down")),
+  };
+  expect(await usageReport(store, envWith(), 0, [signedOut, down])).toBe(
+    "Fake a: unknown · not signed in\nFake b: unknown · the provider is down",
+  );
+});
+
+test("/usage says so in one line when no subscription is set up", async () => {
+  expect(await usageReport(memoryStore(), envWith(), 0, [])).toBe(NO_SUBSCRIPTION);
+  expect(NO_SUBSCRIPTION).toBe("No model subscription is set up on this machine.");
+  expect(NO_SUBSCRIPTION.split("\n")).toHaveLength(1);
 });

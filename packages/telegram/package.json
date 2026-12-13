@@ -25,6 +25,7 @@
   ],
   "devDependencies": {
     "@operad-io/bot": "workspace:*",
-    "@operad-io/dev": "workspace:*"
+    "@operad-io/dev": "workspace:*",
+    "@operad-io/usage": "workspace:*"
   }
 }

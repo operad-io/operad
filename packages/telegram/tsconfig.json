@@ -6,6 +6,7 @@
     { "path": "../bot" },
     { "path": "../chat" },
     { "path": "../dev" },
-    { "path": "../engine" }
+    { "path": "../engine" },
+    { "path": "../usage" }
   ]
 }
