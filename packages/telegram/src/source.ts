@@ -19,7 +19,7 @@ import {
   parseCommand,
   titleFromMessage,
 } from "@operad-io/chat";
-import { attachmentDir, messageOf, type SourceContext, type SourceHandle } from "@operad-io/engine";
+import { Uploads, messageOf, type SourceContext, type SourceHandle } from "@operad-io/engine";
 import type { BotApi, TelegramMessage, TelegramUpdate } from "./api.ts";
 import { stripBotName, PENDING_COMMAND, type CommandResponder } from "./commands.ts";
 import { downloadMedia, failedLine, mediaOf, tooLargeLine } from "./files.ts";
@@ -149,6 +149,7 @@ export class TelegramSource {
   private readonly commands: CommandResponder | undefined;
   private readonly typing: TypingResponder | undefined;
   private readonly afterDownload: ((messageId: number) => void | Promise<void>) | undefined;
+  private readonly uploads: Uploads;
   private readonly users: readonly number[];
   private readonly bot: string;
   /** Chats that changed recently, newest last; dedupe reads only these and the open chat. */
@@ -166,6 +167,7 @@ export class TelegramSource {
     this.commands = options.commands;
     this.typing = options.typing;
     this.afterDownload = options.afterDownload;
+    this.uploads = new Uploads({ home: ctx.home, clock: this.clock });
     const settings = telegramSettings(ctx.settings);
     this.users = settings.users;
     this.bot = settings.bot;
@@ -457,25 +459,22 @@ export class TelegramSource {
     }
 
     const open = bound.find((chat) => !chat.closed);
-    const chatId = open?.id ?? (await this.openBoundChat(channel, caption, from));
-    this.remember(chatId);
-    const dir = attachmentDir(this.ctx.home, CHAT_TYPE, chatId);
-    const paths: string[] = [];
+    const files: string[] = [];
     const lines: string[] = [];
     for (const item of items) {
       for (const media of mediaOf(item.message)) {
         const outcome = await downloadMedia({
           api: this.api,
-          dir,
+          uploads: this.uploads,
           media,
           messageId: item.message.message_id,
           signal: this.controller.signal,
         });
-        if (outcome.ok) paths.push(outcome.path);
+        if (outcome.ok) files.push(outcome.ref);
         else lines.push(outcome.reason === "too-large" ? tooLargeLine(outcome.name) : failedLine(outcome.name));
       }
     }
-    if (paths.length > 0) await this.afterDownload?.(first.message.message_id);
+    if (files.length > 0) await this.afterDownload?.(first.message.message_id);
     for (const line of lines) {
       try {
         await this.api.sendMessage({ chatId: first.message.chat.id, text: line, signal: this.controller.signal });
@@ -483,19 +482,24 @@ export class TelegramSource {
         await this.ctx.logger.write(`could not tell message ${first.message.message_id} about a file: ${messageOf(error)}`);
       }
     }
-    if (caption !== undefined || paths.length > 0) {
-      await this.ctx.client.act("chat:send", `chat:${chatId}`, {
-        args: {
-          note: caption ?? "",
-          ref: String(Math.min(...items.map((item) => item.update.update_id))),
-          attachments: paths,
-        },
-        actor: { via: TELEGRAM_SOURCE, id: String(from) },
-      });
-      // A file message is ordinary, so it is acknowledged as one.
-      this.typing?.received(chatId, first.message.chat.id);
-      for (const item of items) await this.react(item.message);
+    // Nothing made it through and there is no words beside it: no chat is opened.
+    if (caption === undefined && files.length === 0) {
+      for (const item of items) await this.record(String(item.update.update_id), open?.id, summary);
+      return;
     }
+    const chatId = open?.id ?? (await this.openBoundChat(channel, caption, from));
+    this.remember(chatId);
+    await this.ctx.client.act("chat:send", `chat:${chatId}`, {
+      args: {
+        note: caption ?? "",
+        ref: String(Math.min(...items.map((item) => item.update.update_id))),
+        attachments: files,
+      },
+      actor: { via: TELEGRAM_SOURCE, id: String(from) },
+    });
+    // A file message is ordinary, so it is acknowledged as one.
+    this.typing?.received(chatId, first.message.chat.id);
+    for (const item of items) await this.react(item.message);
     for (const item of items) await this.record(String(item.update.update_id), chatId, summary);
     if (open === undefined) await this.commands?.refresh(chatId);
   }

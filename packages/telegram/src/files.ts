@@ -5,9 +5,9 @@
  * line; the Bot API redacts anything it reports about a failed fetch.
  */
 
-import { mkdir, writeFile } from "node:fs/promises";
-import { basename, extname, join } from "node:path";
-import { MAX_UPLOAD_BYTES, isRecord, safeFileName } from "@operad-io/engine";
+import { basename } from "node:path";
+import { mediaTypeOf } from "@operad-io/chat";
+import { MAX_UPLOAD_BYTES, safeFileName, type Uploads } from "@operad-io/engine";
 import type { BotApi, TelegramDocument, TelegramMessage, TelegramPhotoSize } from "./api.ts";
 
 /** The largest file a message may carry, as ADR 0027 D1 says. */
@@ -23,6 +23,8 @@ export interface TelegramMedia {
   readonly name?: string | undefined;
   /** The size Telegram reports, when it does. */
   readonly size?: number | undefined;
+  /** The media type Telegram gives, when it does. */
+  readonly mimeType?: string | undefined;
   /** What it is, used when Telegram gives no name yet. */
   readonly kind: "photo" | "document" | "video" | "audio" | "voice";
 }
@@ -52,6 +54,7 @@ function mediaOfFile(
       fileId: file.file_id,
       ...(file.file_name === undefined ? {} : { name: file.file_name }),
       ...(file.file_size === undefined ? {} : { size: file.file_size }),
+      ...(file.mime_type === undefined ? {} : { mimeType: file.mime_type }),
       kind,
     },
   ];
@@ -87,27 +90,8 @@ export function failedLine(name: string): string {
 
 /** What fetching one file came to. */
 export type MediaOutcome =
-  | { readonly ok: true; readonly path: string; readonly name: string }
+  | { readonly ok: true; readonly ref: string; readonly name: string }
   | { readonly ok: false; readonly reason: "too-large" | "failed"; readonly name: string };
-
-/** A name that is free in `dir`, writing the file under it without replacing another. */
-async function writeNew(dir: string, name: string, bytes: Uint8Array): Promise<string> {
-  const clean = safeFileName(name);
-  const extension = extname(clean);
-  const stem = clean.slice(0, clean.length - extension.length);
-  for (let number = 0; number < 1_000; number += 1) {
-    const candidate = number === 0 ? clean : `${stem}-${number}${extension}`;
-    const path = join(dir, candidate);
-    try {
-      await writeFile(path, bytes, { flag: "wx" });
-      return path;
-    } catch (error) {
-      if (isRecord(error) && error.code === "EEXIST") continue;
-      throw error;
-    }
-  }
-  throw new Error(`no free name for ${clean}`);
-}
 
 /** A name Telegram gave, made safe and with a plain fallback. */
 function nameOf(media: TelegramMedia, path: string | undefined, messageId: number): string {
@@ -115,15 +99,15 @@ function nameOf(media: TelegramMedia, path: string | undefined, messageId: numbe
   return safeFileName(given === undefined || given.length === 0 ? `${media.kind}-${messageId}` : given);
 }
 
-/** Fetches one file into `dir`; a failure keeps the rest of the message. */
+/** Fetches one file into the upload store; a failure keeps the rest of the message. */
 export async function downloadMedia(options: {
   readonly api: BotApi;
-  readonly dir: string;
+  readonly uploads: Uploads;
   readonly media: TelegramMedia;
   readonly messageId: number;
   readonly signal: AbortSignal;
 }): Promise<MediaOutcome> {
-  const { api, dir, media, messageId, signal } = options;
+  const { api, uploads, media, messageId, signal } = options;
   const before = nameOf(media, undefined, messageId);
   if (media.size !== undefined && media.size > FILE_LIMIT_BYTES) {
     return { ok: false, reason: "too-large", name: before };
@@ -149,8 +133,12 @@ export async function downloadMedia(options: {
     return { ok: false, reason: "too-large", name };
   }
   try {
-    await mkdir(dir, { recursive: true });
-    return { ok: true, path: await writeNew(dir, name, bytes), name };
+    const saved = await uploads.save(
+      new Blob([bytes], { type: media.mimeType ?? mediaTypeOf(name) }).stream(),
+      name,
+      media.mimeType ?? mediaTypeOf(name),
+    );
+    return { ok: true, ref: saved.ref, name: saved.name };
   } catch {
     return { ok: false, reason: "failed", name };
   }

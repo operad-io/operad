@@ -23,6 +23,7 @@ import {
   createTelegramPlugin,
   readOffset,
   telegramChannel,
+  type TelegramUpdate,
 } from "../src/index.ts";
 import { FakeApi, createTelegramWorld, update, type TelegramWorld } from "./support.ts";
 
@@ -577,7 +578,7 @@ describe("the telegram settings", () => {
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/serve.ts", import.meta.url));
 
-function startChild(root: string, updatesPath: string): Bun.Subprocess {
+function startChild(root: string, updatesPath: string, extraEnv: Record<string, string> = {}): Bun.Subprocess {
   return Bun.spawn({
     cmd: [process.execPath, FIXTURE],
     cwd: root,
@@ -586,6 +587,7 @@ function startChild(root: string, updatesPath: string): Bun.Subprocess {
       TELEGRAM_ROOT: root,
       TELEGRAM_UPDATES: updatesPath,
       TELEGRAM_USERS: "42",
+      ...extraEnv,
     },
     stdin: "ignore",
     stdout: "pipe",
@@ -593,8 +595,8 @@ function startChild(root: string, updatesPath: string): Bun.Subprocess {
   });
 }
 
-/** Resolves with the first `processed` line, or rejects when the child ends. */
-async function processedLine(child: Bun.Subprocess): Promise<string> {
+/** Resolves with the first line that matches, or rejects when the child ends. */
+async function matchingLine(child: Bun.Subprocess, pattern: RegExp, what: string): Promise<string> {
   const stdout = child.stdout;
   const stderr = child.stderr;
   if (stdout === undefined || stderr === undefined || typeof stdout === "number" || typeof stderr === "number") {
@@ -607,12 +609,16 @@ async function processedLine(child: Bun.Subprocess): Promise<string> {
     const read = await reader.read();
     if (read.done) {
       const err = await new Response(stderr).text();
-      throw new Error(`the child ended without handling the updates: ${seen}\n${err}`);
+      throw new Error(`the child ended without ${what}: ${seen}\n${err}`);
     }
     seen += decoder.decode(read.value, { stream: true });
-    const line = /processed[^\n]*\n/.exec(seen);
+    const line = pattern.exec(seen);
     if (line !== null) return line[0];
   }
+}
+
+function processedLine(child: Bun.Subprocess): Promise<string> {
+  return matchingLine(child, /processed[^\n]*\n/, "handling the updates");
 }
 
 function withDeadline<T>(work: Promise<T>, what: string): Promise<T> {
@@ -668,6 +674,65 @@ describe("restart", () => {
       expect(updateInputs(found, "100")).toHaveLength(1);
       expect(updateInputs(found, "101")).toHaveLength(1);
       expect(readOffset(home)).toBe(102);
+    } finally {
+      await log.close();
+      store.close();
+    }
+  }, 60_000);
+
+  test("a crash between a file's download and its message loses and doubles nothing", async () => {
+    const root = await mkdtemp(join(tmpdir(), "telegram-file-restart-"));
+    roots.push(root);
+    const updatesPath = join(root, "updates.json");
+    const media: TelegramUpdate = {
+      update_id: 100,
+      message: {
+        message_id: 100,
+        date: 1_700_000_000,
+        chat: { id: 555, type: "private" },
+        from: { id: 42 },
+        caption: "the document",
+        document: { file_id: "doc-1", file_name: "notes.txt" },
+      },
+    };
+
+    await writeFile(updatesPath, JSON.stringify([media]));
+    const one = startChild(root, updatesPath, { TELEGRAM_STOP_AFTER_DOWNLOAD: "1" });
+    try {
+      expect(await withDeadline(matchingLine(one, /downloaded [^\n]*\n/, "downloading the file"), "the first process"))
+        .toContain("downloaded 100");
+    } finally {
+      one.kill("SIGKILL");
+      await one.exited;
+    }
+
+    const two = startChild(root, updatesPath);
+    try {
+      expect(await withDeadline(processedLine(two), "the second process")).toContain("processed 100");
+    } finally {
+      two.kill("SIGKILL");
+      await two.exited;
+    }
+
+    const storeRoot = join(root, "store");
+    const home = join(root, "home");
+    const store = new SqlitePluginStore({ root: storeRoot });
+    const log = openLog({ path: join(storeRoot, SQLITE_FILE_NAME), follow: false });
+    try {
+      const chats = await store.list(CHAT_TYPE);
+      expect(chats.objects).toHaveLength(1);
+      const chat = chats.objects[0];
+      if (chat === undefined) throw new Error("no chat was opened");
+      const messages = allMessages(store, chat.id);
+      expect(messages.map((message) => message.source.ref)).toEqual(["100"]);
+      expect(messages[0]?.text).toBe("the document");
+      expect(messages[0]?.attachments).toHaveLength(1);
+      expect(readFileSync(messages[0]?.attachments[0]?.path ?? "", "utf8")).toBe("bytes of doc-1");
+
+      const found: InputRecord[] = [];
+      for await (const input of log.readInputs()) found.push(input);
+      expect(updateInputs(found, "100")).toHaveLength(1);
+      expect(readOffset(home)).toBe(101);
     } finally {
       await log.close();
       store.close();

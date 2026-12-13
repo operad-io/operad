@@ -334,3 +334,18 @@ T-0588 added the `bot-tidy` type, which stores one object per bot under the bot'
 | T-0925-M20 | packages/telegram/src/source.ts | stopping did not wait for the poll loop, so the source.test wait check fails | `stop waits for the read in flight, so no old loop writes its offset after a new source` (`packages/telegram/test/source.test.ts`) |
 | T-0925-M21 | packages/telegram/src/pending.ts | an action that leaves the item pending was settled and its text dropped | `an action that leaves the item pending sends its text and keeps the buttons` |
 | T-0925-M22 | packages/telegram/src/pending.ts | the prompt was dropped whenever it held another question's text as a substring (replaces T-0925-M7, whose named test still passes under this mutation) | `a prompt that only contains another question's text is kept` |
+
+## T-0982 — a photo or file from Telegram reaches the chat
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0982-M1 | packages/telegram/src/source.ts | a file-only message was recorded without its file | `a file in a private message > a resent update with a file is not downloaded or written again` |
+| T-0982-M2 | packages/telegram/src/source.ts | an album was not grouped, so each item became its own message | `a file in a private message > an album is one message with every item in message id order and the caption of the item that has one` |
+| T-0982-M3 | packages/telegram/src/source.ts | a file from someone not listed was downloaded and opened a chat | `a file in a private message > a file from someone not listed is not downloaded` |
+| T-0982-M4 | packages/telegram/src/files.ts | a file whose size Telegram gave as over the limit was still fetched | `a file in a private message > a file over the limit is not downloaded, and a line names it while the caption and other file still go through` |
+| T-0982-M5 | packages/telegram/src/files.ts | a photo took its first size instead of the largest | `a file in a private message > a photo's largest size is downloaded into the chat's attachment directory and its caption is the message` |
+| T-0982-M6 | packages/telegram/src/source.ts | an album kept the order the updates arrived instead of Telegram message id order | `a file in a private message > an album is one message with every item in message id order and the caption of the item that has one` |
+| T-0982-M7 | packages/telegram/src/source.ts | a download that failed sent no line | `a file in a private message > a download that fails gets one line and loses only that file` |
+| T-0982-M8 | packages/telegram/src/api.ts | a failed download put the token into its error | `the Bot API file URL > a failed getFile and a failed download hide the token` |
+| T-0982-M9 | packages/telegram/src/source.ts | a resent update downloaded its file and wrote a second message | `a file in a private message > a resent update with a file is not downloaded or written again` |
+| T-0982-M10 | packages/telegram/src/source.ts | a message whose only file failed still opened a chat | `a file in a private message > a file over the limit with no caption opens no chat` |
