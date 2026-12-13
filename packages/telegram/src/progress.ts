@@ -407,10 +407,18 @@ export class ProgressSender {
   /** Sends the first progress message or edits the one that is there. */
   private async apply(chatId: string, chat: ChatProgress, chunk: TelegramChunk): Promise<void> {
     const target = chat.target;
+    if (this.topics.isGone(target)) {
+      await this.finish(chatId, chat, false);
+      return;
+    }
     chat.nextAt = this.clock() + this.intervalMs;
     let plain = false;
     let creating = chat.messageId === undefined;
     for (let attempt = 1; !this.stopped; ) {
+      if (this.topics.isGone(target)) {
+        await this.finish(chatId, chat, false);
+        return;
+      }
       try {
         if (creating) {
           chat.messageId = await this.api.sendMessage({

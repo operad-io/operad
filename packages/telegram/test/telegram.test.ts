@@ -547,6 +547,126 @@ describe("the Bot API reaction", () => {
   });
 });
 
+describe("the Bot API reads and sends topic ids", () => {
+  test("keeps message_thread_id and the forum topic service fields, and sends the thread on every request that takes one", async () => {
+    const calls: { url: string; init: RequestInit | undefined }[] = [];
+    const updates = [
+      {
+        update_id: 1,
+        message: {
+          message_id: 10,
+          date: 1,
+          chat: { id: 555, type: "private" },
+          from: { id: 42 },
+          text: "hello",
+          message_thread_id: 7,
+          is_topic_message: true,
+          forum_topic_created: { name: "Ideas" },
+        },
+      },
+      {
+        update_id: 2,
+        message: {
+          message_id: 11,
+          date: 1,
+          chat: { id: 555, type: "private" },
+          from: { id: 42 },
+          message_thread_id: 8,
+          is_topic_message: true,
+          forum_topic_edited: { name: "Work" },
+        },
+      },
+      {
+        update_id: 3,
+        message: {
+          message_id: 12,
+          date: 1,
+          chat: { id: 555, type: "private" },
+          from: { id: 42 },
+          message_thread_id: 9,
+          forum_topic_closed: {},
+        },
+      },
+      {
+        update_id: 4,
+        message: {
+          message_id: 13,
+          date: 1,
+          chat: { id: 555, type: "private" },
+          from: { id: 42 },
+          message_thread_id: 10,
+          forum_topic_reopened: {},
+        },
+      },
+      {
+        update_id: 5,
+        callback_query: {
+          id: "cb",
+          from: { id: 42 },
+          message: { message_id: 14, chat: { id: 555, type: "private" }, message_thread_id: 7 },
+          data: "o:0",
+        },
+      },
+    ];
+    const api = createBotApi({
+      token: new Secret("1:T"),
+      fetch: async (url, init) => {
+        calls.push({ url, init });
+        if (url.includes("/getUpdates")) {
+          return new Response(JSON.stringify({ ok: true, result: updates }), { status: 200 });
+        }
+        if (url.includes("/sendChatAction")) {
+          return new Response(JSON.stringify({ ok: true, result: true }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ ok: true, result: { message_id: 20 } }), { status: 200 });
+      },
+    });
+
+    const read = await api.getUpdates({ offset: 0, timeoutSecs: 0 });
+    expect(read[0]?.message).toMatchObject({
+      message_thread_id: 7,
+      is_topic_message: true,
+      forum_topic_created: { name: "Ideas" },
+    });
+    expect(read[1]?.message).toMatchObject({ message_thread_id: 8, forum_topic_edited: { name: "Work" } });
+    expect(read[2]?.message).toMatchObject({ message_thread_id: 9, forum_topic_closed: {} });
+    expect(read[3]?.message).toMatchObject({ message_thread_id: 10, forum_topic_reopened: {} });
+    expect(read[4]?.callback_query?.message?.message_thread_id).toBe(7);
+
+    await api.sendMessage({ chatId: 555, text: "text", messageThreadId: 7 });
+    const message = calls.find((call) => call.url.endsWith("/sendMessage"));
+    expect(JSON.parse(String(message?.init?.body))).toMatchObject({ chat_id: 555, message_thread_id: 7 });
+
+    await api.sendChatAction({ chatId: 555, action: "typing", messageThreadId: 7 });
+    const action = calls.find((call) => call.url.endsWith("/sendChatAction"));
+    expect(JSON.parse(String(action?.init?.body))).toMatchObject({ chat_id: 555, action: "typing", message_thread_id: 7 });
+
+    await api.sendPhoto({
+      chatId: 555,
+      name: "a.png",
+      bytes: new Uint8Array([1]),
+      type: "image/png",
+      messageThreadId: 7,
+    });
+    const photoCall = calls.find((call) => call.url.endsWith("/sendPhoto"));
+    const photoForm = photoCall?.init?.body;
+    if (!(photoForm instanceof FormData)) throw new Error("the photo body is not multipart");
+    expect(photoForm.get("message_thread_id")).toBe("7");
+
+    await api.sendDocument({
+      chatId: 555,
+      name: "a.txt",
+      bytes: new Uint8Array([1]),
+      type: "text/plain",
+      messageThreadId: 7,
+    });
+    const documentCall = calls.find((call) => call.url.endsWith("/sendDocument"));
+    const documentForm = documentCall?.init?.body;
+    if (!(documentForm instanceof FormData)) throw new Error("the document body is not multipart");
+    expect(documentForm.get("message_thread_id")).toBe("7");
+  });
+});
+
 describe("the Bot API file sends", () => {
   test("sendPhoto and sendDocument post the file, its name and its caption as a multipart body", async () => {
     const calls: { url: string; init: RequestInit | undefined }[] = [];

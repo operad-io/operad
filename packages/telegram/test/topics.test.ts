@@ -85,6 +85,20 @@ describe("a private chat with topics", () => {
     await w.close();
   });
 
+  test("a topic service message with words still opens no chat and starts no reply", async () => {
+    const w = await world();
+    const api = new FakeApi();
+    const created = topicService(100, 42, 555, 7, "created", "Ideas");
+    if (created.message === undefined) throw new Error("the service update has no message");
+    api.updates = [{ ...created, message: { ...created.message, text: "a service line" } }];
+    await (await source(w, api)).poll();
+
+    expect((await w.store.list(CHAT_TYPE)).objects).toHaveLength(0);
+    expect(await w.log.runs()).toHaveLength(0);
+    expect(api.reactions).toHaveLength(0);
+    await w.close();
+  });
+
   test("a closed topic chat is replaced on the next message of that topic, and only that topic", async () => {
     const w = await world();
     const api = new FakeApi();

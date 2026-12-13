@@ -239,6 +239,33 @@ describe("the progress message of a reply", () => {
     await f.stop();
   });
 
+  test("a topic reported gone is not sent to again, even before a progress message exists", async () => {
+    const f = await setup(undefined, 7);
+    let attempts = 0;
+    f.api.beforeSend = (request) => {
+      if (request.messageThreadId !== 7) return;
+      attempts += 1;
+      throw new BotApiError("Bad Request: message thread not found", { retryable: false, status: 400 });
+    };
+    f.client.tail = "first";
+    await f.progress.syncChat(f.chat);
+    expect(attempts).toBe(1);
+
+    for (let index = 0; index < 5; index += 1) {
+      f.client.announceEvent({
+        id: f.chat,
+        type: "chat",
+        section: "transcript",
+        tail: `tail ${index}`,
+        status: { text: "Running", since: 0 },
+      });
+    }
+    await nextTurn();
+    await f.progress.settled();
+    expect(attempts).toBe(1);
+    await f.stop();
+  });
+
   test("nothing is sent before the first text, and an unfinished code fence is closed", async () => {
     const f = await setup();
     await f.progress.syncChat(f.chat);

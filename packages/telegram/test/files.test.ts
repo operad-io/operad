@@ -9,12 +9,13 @@ import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CHAT_TYPE, allMessages } from "@operad-io/chat";
+import { CHAT_TYPE, allMessages, chatData } from "@operad-io/chat";
 import { MAX_UPLOAD_BYTES, Secret, type Uploads } from "@operad-io/engine";
 import {
   ALBUM_QUIET_MS,
   TelegramSource,
   createBotApi,
+  telegramChannel,
   downloadMedia,
   readOffset,
   type CommandResponder,
@@ -152,6 +153,41 @@ describe("a file in a private message", () => {
     expect(message.attachments.map((file) => readFileSync(file.path, "utf8"))).toEqual(["first", "second"]);
     expect(api.reactions.map((reaction) => reaction.messageId)).toEqual([100, 101]);
     expect(readFileSync(join(w.home, "telegram", "state.json"), "utf8")).toContain("102");
+    await w.close();
+  });
+
+  test("two topics keep albums with the same media group apart", async () => {
+    const w = await world();
+    const api = new FakeApi();
+    api.updates = [
+      messageUpdate(100, {
+        media_group_id: "same-group",
+        message_thread_id: 7,
+        document: document("ideas", "ideas.pdf"),
+      }),
+      messageUpdate(101, {
+        media_group_id: "same-group",
+        message_thread_id: 8,
+        document: document("work", "work.pdf"),
+      }),
+    ];
+    store(api, "ideas", "documents/ideas.pdf", "ideas");
+    store(api, "work", "documents/work.pdf", "work");
+    await source(w, api, async () => undefined).poll();
+
+    const chats = (await w.store.list(CHAT_TYPE)).objects;
+    expect(chats).toHaveLength(2);
+    expect(chats.map((chat) => chatData(chat.data).channels[0]).sort()).toEqual([
+      telegramChannel(555, 7),
+      telegramChannel(555, 8),
+    ]);
+    for (const chat of chats) {
+      const messages = allMessages(w.store, chat.id);
+      expect(messages).toHaveLength(1);
+      expect(messages[0]?.attachments.map((file) => file.name)).toEqual([
+        chatData(chat.data).channels[0] === telegramChannel(555, 7) ? "ideas.pdf" : "work.pdf",
+      ]);
+    }
     await w.close();
   });
 

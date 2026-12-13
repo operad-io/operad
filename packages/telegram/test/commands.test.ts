@@ -317,6 +317,44 @@ describe("a command in a Telegram chat", () => {
     await w.close();
   });
 
+  test("a keyboard in one topic does not take a tap for the same message id in another", async () => {
+    const w = await world();
+    const api = new FakeApi();
+    const chat = await boundOnly(w, api);
+    writeCommands(w.home, {
+      "555:7/9001": {
+        chatId: chat,
+        target: 555,
+        threadId: 7,
+        messageId: 9001,
+        text: "topic seven",
+        name: "model",
+        choices: ["test-model"],
+        labels: ["Test"],
+        page: 0,
+      },
+      "555:8/9001": {
+        chatId: chat,
+        target: 555,
+        threadId: 8,
+        messageId: 9001,
+        text: "topic eight",
+        name: "model",
+        choices: ["test-model"],
+        labels: ["Test"],
+        page: 0,
+      },
+    });
+    const commands = new CommandSender(w.ctx, { api });
+    const source = new TelegramSource(w.ctx, { api, commands });
+
+    api.updates = [tap(201, 42, 555, 9001, "c:0", 8)];
+    await source.poll();
+    expect(api.edits.at(-1)?.text).toContain("topic eight");
+    expect(api.edits.at(-1)?.text).toEndWith("chosen: Test");
+    await w.close();
+  });
+
   test("a command gets no reaction", async () => {
     const w = await world({ users: [42] });
     const api = new FakeApi();
