@@ -105,6 +105,8 @@ A keyword that is not in the table is refused: `<path>: unknown keyword "<k>"`. 
 | `info` | record, id to a [model description](harness.md#models-and-efforts) | On a string argument that holds a model id: what the harness knows about each choice, such as `name`, `provider`, `window` and `capabilities`. A client draws its picker from it; a client that reads only `enum` keeps working | `<path>.info.<id>.capabilities: must name vision, reasoning, tools or web` |
 | `editable`, `confirm` | boolean | Meaningful in a settings schema only: see [Settings](settings.md#editing-a-setting) | `<path>.<key>: must be a boolean` |
 
+A plugin that has a file's bytes itself, such as a source that downloads one, puts it in the same upload store with `new Uploads({ home }).save(stream, name, type)` and passes the returned `ref` as the action's file argument. The action takes it then, so the file lands in the target object's attachment directory. `Uploads` is exported by `@operad-io/engine`.
+
 `validateActionArgs(schema, args, label)` returns `args` itself when it fits and throws `ActionArgsError`; `normalizeActionArgs(value, label)` is the load-time check; `noteProperty(schema)` finds the note field and `fileProperties(schema)` the file fields. A value that is `undefined` is treated as `{}`; one that is not an object is refused: `action "<a>": args: must be an object`.
 
 ### Per-agent choices with `if` and `then`

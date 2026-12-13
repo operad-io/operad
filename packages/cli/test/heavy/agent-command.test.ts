@@ -120,6 +120,7 @@ describe("the commands open to an agent", () => {
       { home: root, cwd: root, store, storeRoot: store.root },
     );
     const open = [
+      "chat attach",
       "dev repo list",
       "dev plan add",
       "dev task add",

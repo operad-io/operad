@@ -934,17 +934,21 @@ export class PendingSender implements PendingResponder {
 
   async handleReply(message: TelegramMessage): Promise<boolean | "withheld"> {
     const to = message.reply_to_message?.message_id;
+    if (to === undefined) return false;
     const text = (message.text ?? message.caption ?? "").trim();
-    if (to === undefined || text.length === 0) return false;
     return this.exclusive(async () => {
       const found = this.find(message.chat.id, to);
       if (found === undefined || !this.listed(message.from?.id)) return false;
       const { key, sent } = found;
-      // Open or closed, what answers a secret question goes nowhere else.
+      // Open or closed, what answers a secret question goes nowhere else. A
+      // file's caption holds the secret, and an uncaptioned file is still sent
+      // to the question, so the secret question is checked before the words.
       if (sent.secret === true) {
         await this.say(message.chat.id, SECRET_DROPPED);
         return "withheld";
       }
+      // A file with no caption, or any empty reply, is an ordinary message.
+      if (text.length === 0) return false;
       const noted = sent.options.filter((option) => option.note !== undefined);
       // A reply to an item with nothing to say in a reply is an ordinary message.
       if (noted.length === 0 && sent.question?.freeText !== true) return false;

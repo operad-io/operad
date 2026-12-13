@@ -268,6 +268,8 @@ describe("the assistant description (ADR 0030 D17)", () => {
     await w.settle();
     const first = w.script.prompts[0] ?? "";
     expect(first).toContain("call the operad `read` tool with `operad-docs:<page>`");
+    // The chat plugin names its own attach command in the first session (ADR 0027 D10).
+    expect(first).toContain("plugin `chat`, verb `attach`");
     expect(first).toContain("Before you guess a command or a setting, or search files for how operad works, read the page");
     for (const entry of [
       "routines and schedules `chats-and-bots.md#routines`",

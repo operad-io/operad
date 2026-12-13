@@ -34,12 +34,15 @@ import {
   type BotApi,
   type BotCommand,
   type DeleteMessageRequest,
+  type DownloadFileRequest,
   type EditMessageRequest,
+  type GetFileRequest,
   type GetUpdatesRequest,
   type SendChatActionRequest,
   type SendMessageRequest,
   type SetMessageReactionRequest,
   type SetMyCommandsRequest,
+  type TelegramFile,
   type TelegramUpdate,
 } from "../src/index.ts";
 import { createTelegramWorld, replyUpdate, tap, update, type TelegramWorld } from "./support.ts";
@@ -90,6 +93,14 @@ class LongPollApi implements BotApi {
 
   async getMe(): Promise<{ readonly username: string }> {
     return { username: "test_bot" };
+  }
+
+  async getFile(request: GetFileRequest): Promise<TelegramFile> {
+    return { filePath: `files/${request.fileId}` };
+  }
+
+  async downloadFile(request: DownloadFileRequest): Promise<Uint8Array> {
+    return new TextEncoder().encode(request.filePath);
   }
 
   async setMessageReaction(request: SetMessageReactionRequest): Promise<void> {

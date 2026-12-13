@@ -16,7 +16,7 @@
  */
 
 import { messageOf } from "@operad-io/engine";
-import { CHAT_TYPE, attemptEndedOfFact, chatData, latestRunOf, readChat, sendMessage, stopOfFact, type ChatRead } from "@operad-io/chat";
+import { CHAT_TYPE, attemptEndedOfFact, chatData, latestRunOf, readChat, sendMessage, stopOfFact, type Attachment, type ChatRead } from "@operad-io/chat";
 import { deliverToMainChat } from "./delivery.ts";
 import { ChatWatches } from "./chat-watch.ts";
 import {
@@ -570,6 +570,8 @@ export interface ScheduleNotice {
   readonly failed: boolean;
   /** The bot whose main chat gets it. */
   readonly bot: string;
+  /** The files the run's reply attached; they ride on the delivery message (ADR 0027 D10). */
+  readonly attachments?: readonly Attachment[] | undefined;
 }
 
 /**
@@ -578,13 +580,23 @@ export interface ScheduleNotice {
  * nothing and the result stays in the routine's history.
  */
 export function mainChatDelivery(
-  ctx: { readonly store: ObjectStore; readonly facts?: SourceContext["facts"] | undefined; readonly logger: { write(text: string): Promise<string> } },
+  ctx: {
+    readonly store: ObjectStore;
+    readonly facts?: SourceContext["facts"] | undefined;
+    readonly logger: { write(text: string): Promise<string> };
+    /** The operad home; a delivery copies its files into the main chat's directory with it. */
+    readonly home?: string | undefined;
+  },
 ): (notice: ScheduleNotice) => Promise<void> {
   return async (notice) => {
     const bot = notice.bot;
     const { facts } = ctx;
     if (facts === undefined) return;
-    const delivered = await deliverToMainChat({ store: ctx.store, facts }, bot, notice);
+    const delivered = await deliverToMainChat(
+      { store: ctx.store, facts, ...(ctx.home === undefined ? {} : { home: ctx.home }) },
+      bot,
+      notice,
+    );
     if (!delivered) await ctx.logger.write(`routine "${notice.title}" of bot ${bot}: the bot has no open chat; the result stays in the routine's history\n`);
   };
 }
@@ -1007,6 +1019,8 @@ interface RoutineRunEnd {
   readonly failed: boolean;
   readonly stopped: boolean;
   readonly text: string;
+  /** The files the run's reply attached, which ride on its delivery message (ADR 0026 D19). */
+  readonly attachments?: readonly Attachment[] | undefined;
 }
 
 interface ScheduledSource {
@@ -1465,7 +1479,8 @@ export class BotScheduleSource {
           : replySummary(reply.text);
     if (result === undefined) return undefined;
     const text = reply !== undefined && !failedAfter ? reply.text : result;
-    return { result, quiet, failed, stopped: false, text };
+    const attachments = reply !== undefined && !failedAfter && reply.attachments.length > 0 ? reply.attachments : undefined;
+    return { result, quiet, failed, stopped: false, text, ...(attachments === undefined ? {} : { attachments }) };
   }
 
   /**
@@ -1534,7 +1549,7 @@ export class BotScheduleSource {
 
   /** Records one watched run's end on the routine, once. */
   private async finishRun(bot: string, name: string, plannedAt: number, runId: string, end: RoutineRunEnd): Promise<void> {
-    const { result, quiet, failed, stopped, text } = end;
+    const { result, quiet, failed, stopped, text, attachments } = end;
     const now = this.ctx.clock();
     const status: RoutineRunStatus = stopped ? "stopped" : quiet ? "quiet" : failed ? "failed" : "done";
     const dropped: string[] = [];
@@ -1584,7 +1599,7 @@ export class BotScheduleSource {
     if (quiet || stopped) return;
     try {
       const routine = await findRoutine(this.ctx.store, bot, name);
-      await this.notify({ routineId: routine?.id ?? "", runId, title: name, summary: result, text, failed, bot });
+      await this.notify({ routineId: routine?.id ?? "", runId, title: name, summary: result, text, failed, bot, ...(attachments === undefined ? {} : { attachments }) });
     } catch (error) {
       await this.chatWatches.log(
         `routine "${name}" of bot ${bot}: notify: ${messageOf(error)}`,

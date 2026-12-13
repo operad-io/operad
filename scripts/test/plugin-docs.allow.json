@@ -180,7 +180,6 @@
   "@operad-io/engine:TreeListOptions": "the presentation view the host builds for clients: a plugin declares views and never calls it",
   "@operad-io/engine:TriggerStore": "the kernel or the runner, driven by `serve`: a plugin returns results and never calls it",
   "@operad-io/engine:UploadInfo": "the presentation view the host builds for clients: a plugin declares views and never calls it",
-  "@operad-io/engine:Uploads": "the presentation view the host builds for clients (lists, history lines, settings, markdown for a terminal); a plugin declares `views` and never calls these",
   "@operad-io/engine:UploadsOptions": "the presentation view the host builds for clients: a plugin declares views and never calls it",
   "@operad-io/engine:ViewActionRun": "the presentation view the host builds for clients: a plugin declares views and never calls it",
   "@operad-io/engine:ViewErrorKind": "the presentation view the host builds for clients: a plugin declares views and never calls it",

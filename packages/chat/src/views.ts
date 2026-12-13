@@ -104,14 +104,18 @@ function destination(path: string, home: string | undefined): string {
 /** One attachment as a line: an image is shown as an image, another file as a link. */
 function attachmentMarkdown(file: Attachment, home: string | undefined): string {
   const target = destination(file.path, home);
-  if ((IMAGE_TYPES as readonly string[]).includes(file.type)) return `![${file.name}](${target})`;
-  return `Attachment: [${file.name}](${target})`;
+  const caption = file.caption === undefined ? "" : ` — ${file.caption}`;
+  if ((IMAGE_TYPES as readonly string[]).includes(file.type)) return `![${file.name}](${target})${caption}`;
+  return `Attachment: [${file.name}](${target})${caption}`;
 }
 
 /** One message as Markdown: who, when and where from, then the text. */
 export function messageMarkdown(message: Message, speaker: string = DEFAULT_SPEAKER, home?: string): string {
   if (message.delivery !== undefined) {
-    return [`**${deliveryHeader(message.delivery)}** · ${minute(message.at)}`, message.text].filter((part) => part.length > 0).join("\n\n");
+    const body = [message.text, ...message.attachments.map((file) => attachmentMarkdown(file, home))].filter(
+      (part) => part.length > 0,
+    );
+    return [`**${deliveryHeader(message.delivery)}** · ${minute(message.at)}`, ...body].join("\n\n");
   }
   if (message.role === "recap") return [`**Recap** · ${minute(message.at)}`, message.text].join("\n\n");
   const who = message.role === "assistant" ? speaker : "you";
@@ -256,6 +260,8 @@ export interface ReplyMessage {
   readonly text: string;
   /** When it was recorded, in milliseconds since the epoch. */
   readonly at: number;
+  /** The files the message carries, the same records its fact holds (ADR 0027 D10). */
+  readonly attachments?: readonly Attachment[] | undefined;
   /** `true` when the text was shortened to fit the size cap; read the page with `full=true` for it whole. */
   readonly cut?: true | undefined;
 }
@@ -496,7 +502,12 @@ function processOfItems(items: readonly ReplyItem[]): readonly ReplyProcess[] {
 }
 
 function replyMessage(message: Message): ReplyMessage {
-  return { id: message.id, text: message.text, at: message.at };
+  return {
+    id: message.id,
+    text: message.text,
+    at: message.at,
+    ...(message.attachments.length === 0 ? {} : { attachments: message.attachments }),
+  };
 }
 
 function messagesInTime(messages: readonly Message[]): readonly ReplyMessage[] {
