@@ -320,6 +320,7 @@ function realClaude(): string | undefined {
     stdin: "ignore",
     stdout: "pipe",
     stderr: "ignore",
+    timeout: 20_000,
   });
   try {
     const parsed: unknown = JSON.parse(status.stdout.toString());
