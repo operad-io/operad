@@ -1,0 +1,22 @@
+{
+  "name": "@operad-io/tailscale-darwin-arm64",
+  "version": "0.6.2",
+  "description": "the libtailscale shared library for the tailscale plugin on macOS arm64",
+  "os": ["darwin"],
+  "cpu": ["arm64"],
+  "exports": {
+    "./package.json": "./package.json"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/operad-io/operad.git",
+    "directory": "packages/tailscale-darwin-arm64"
+  },
+  "license": "MIT",
+  "files": [
+    "libtailscale.dylib",
+    "build.json",
+    "README.md",
+    "LICENSE"
+  ]
+}

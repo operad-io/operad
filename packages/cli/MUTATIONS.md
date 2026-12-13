@@ -969,3 +969,6 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0993-M9 | packages/cli/src/defaults.ts | `usage` was left out of `PLUGIN_NEEDS`, so enabling it no longer turned on `chat` first | `usage needs chat, and a new home has chat ready for it` (`packages/cli/test/plugin-resolve.test.ts`) |
+| T-0995-M10 | packages/cli/src/main.ts | `pair` kept the LAN address instead of the running tailnet node's URL | `a running tailnet node's URL comes beside the LAN address, and the code carries it` (`packages/cli/test/pair.test.ts`) |
+| T-0995-M11 | packages/cli/src/main.ts | `pair` no longer printed the LAN address beside a tailnet URL | `a running tailnet node's URL comes beside the LAN address, and the code carries it` (`packages/cli/test/pair.test.ts`) |
+| T-0995-M12 | packages/cli/src/main.ts | `pair` used a tailnet node's plain `http` URL, which the app cannot use, and left out the LAN address | `a tailnet node with HTTPS off leaves the LAN address in the code` (`packages/cli/test/pair.test.ts`) |

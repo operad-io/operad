@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 # Build the libtailscale shared library the tailscale plugin loads.
 #
-# It clones the pinned libtailscale commit, builds it for this host and puts it
-# under packages/tailscale/native/<os>-<arch>/ with the commit and Go version it
-# used. It also builds the test control library the real-library test needs. The
-# libraries are not committed.
+# It clones the pinned libtailscale commit and builds one platform package for
+# each target, or this host when no target is given, putting the library and the
+# commit and Go version it used into packages/tailscale-<os>-<arch>/. It also
+# builds the test control library the real-library test needs. The libraries are
+# not committed.
 #
-#   bash scripts/build-libtailscale.sh
+#   bash scripts/build-libtailscale.sh [darwin-arm64|darwin-x64|linux-x64|linux-arm64]...
+#
+# A target other than this host needs CC naming a C compiler for that platform,
+# such as `CC='zig cc -target x86_64-linux-gnu'`.
 #
 # Set OPERAD_TAILSCALE_LIB to load a library from another path instead.
 set -euo pipefail
@@ -15,6 +19,13 @@ cd "$(dirname "$0")/.."
 # The libtailscale commit this operad release was checked against.
 commit="6e39932dde8ba75d13a79281cb0792d78e74e79f"
 source_url="https://github.com/tailscale/libtailscale.git"
+supported=(darwin-arm64 darwin-x64 linux-x64 linux-arm64)
+
+usage() {
+  echo "usage: build-libtailscale.sh [darwin-arm64|darwin-x64|linux-x64|linux-arm64]..." >&2
+  echo "       with no target, it builds for this host" >&2
+  exit 2
+}
 
 for program in git go; do
   if ! command -v "$program" >/dev/null 2>&1; then
@@ -23,25 +34,21 @@ for program in git go; do
   fi
 done
 
-goos=$(go env GOOS)
-goarch=$(go env GOARCH)
-case "$goos" in
-  darwin)
-    library="libtailscale.dylib"
-    control_library="libtstestcontrol.dylib"
-    ;;
-  linux)
-    library="libtailscale.so"
-    control_library="libtstestcontrol.so"
-    ;;
-  *)
-    echo "build-libtailscale: $goos is not supported yet; only macOS and Linux build the library here" >&2
-    exit 1
-    ;;
+host_goarch=$(go env GOARCH)
+case "$host_goarch" in
+  amd64) host_arch=x64 ;;
+  *) host_arch=$host_goarch ;;
 esac
+host="$(go env GOOS)-$host_arch"
+targets=("$@")
+if [ ${#targets[@]} -eq 0 ]; then targets=("$host"); fi
+for target in "${targets[@]}"; do
+  case " ${supported[*]} " in
+    *" $target "*) ;;
+    *) usage ;;
+  esac
+done
 
-destination="packages/tailscale/native/${goos}-${goarch}"
-mkdir -p "$destination"
 temporary=$(mktemp -d)
 trap 'rm -rf "$temporary"' EXIT
 
@@ -52,47 +59,71 @@ git -C "$temporary/source" fetch --quiet --depth 1 origin "$commit"
 git -C "$temporary/source" checkout --quiet FETCH_HEAD
 # tsnet's user log is separate from Logf; send both to the file, never stderr.
 git -C "$temporary/source" apply --quiet "$PWD/scripts/libtailscale-userlog.patch"
+go_version=$(go version | awk '{print $3}')
 
-echo "build-libtailscale: building $library for $goos/$goarch"
-build=(
-  go build
-  -buildmode=c-shared
-  -trimpath
-  -o "$temporary/$library"
-  .
-)
-if [ "$goos" = "darwin" ]; then
+for target in "${targets[@]}"; do
+  goos=${target%-*}
+  goarch=${target#*-}
+  case "$goarch" in
+    x64) goarch_go=amd64 ;;
+    *) goarch_go=$goarch ;;
+  esac
+  destination="packages/tailscale-${target}"
+  if [ ! -f "$destination/package.json" ]; then
+    echo "build-libtailscale: $destination/package.json is missing" >&2
+    exit 1
+  fi
+  case "$goos" in
+    darwin)
+      library="libtailscale.dylib"
+      control_library="libtstestcontrol.dylib"
+      ;;
+    linux)
+      library="libtailscale.so"
+      control_library="libtstestcontrol.so"
+      ;;
+    *)
+      echo "build-libtailscale: $goos is not supported" >&2
+      exit 1
+      ;;
+  esac
+  if [ "$target" != "$host" ] && [ -z "${CC:-}" ]; then
+    echo "build-libtailscale: cross-building $target needs CC, a C compiler for $goos/$goarch_go" >&2
+    exit 1
+  fi
+
+  build_env=(CGO_ENABLED=1 GOOS="$goos" GOARCH="$goarch_go")
+  if [ -n "${CC:-}" ]; then build_env+=(CC="$CC"); fi
+  cflags=${CGO_CFLAGS:-}
+  ldflags=${CGO_LDFLAGS:-}
+  if [ "$goos" = "darwin" ]; then
+    deployment="${MACOSX_DEPLOYMENT_TARGET:-13.0}"
+    build_env+=(MACOSX_DEPLOYMENT_TARGET="$deployment")
+    cflags="$cflags -mmacos-version-min=$deployment"
+    ldflags="$ldflags -mmacos-version-min=$deployment"
+    case "$goarch" in
+      arm64) cflags="$cflags -arch arm64"; ldflags="$ldflags -arch arm64" ;;
+      x64) cflags="$cflags -arch x86_64"; ldflags="$ldflags -arch x86_64" ;;
+    esac
+  fi
+  if [ -n "${cflags// /}" ]; then build_env+=(CGO_CFLAGS="$cflags"); fi
+  if [ -n "${ldflags// /}" ]; then build_env+=(CGO_LDFLAGS="$ldflags"); fi
+
+  echo "build-libtailscale: building $library for $goos/$goarch_go"
   (
     cd "$temporary/source"
-    MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-15.0}" \
-      CGO_ENABLED=1 \
-      CGO_CFLAGS="${CGO_CFLAGS:-} -mmacos-version-min=${MACOSX_DEPLOYMENT_TARGET:-15.0}" \
-      CGO_LDFLAGS="${CGO_LDFLAGS:-} -mmacos-version-min=${MACOSX_DEPLOYMENT_TARGET:-15.0}" \
-      "${build[@]}"
+    env "${build_env[@]}" go build -buildmode=c-shared -trimpath -o "$temporary/$library" .
   ) >&2
-else
-  (cd "$temporary/source" && CGO_ENABLED=1 "${build[@]}") >&2
-fi
+  mv "$temporary/$library" "$destination/$library"
 
-mv "$temporary/$library" "$destination/$library"
-
-echo "build-libtailscale: building $control_library for the real-library test"
-if [ "$goos" = "darwin" ]; then
+  echo "build-libtailscale: building $control_library for the real-library test"
   (
     cd "$temporary/source/tstestcontrol"
-    MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-15.0}" \
-      CGO_ENABLED=1 \
-      CGO_CFLAGS="${CGO_CFLAGS:-} -mmacos-version-min=${MACOSX_DEPLOYMENT_TARGET:-15.0}" \
-      CGO_LDFLAGS="${CGO_LDFLAGS:-} -mmacos-version-min=${MACOSX_DEPLOYMENT_TARGET:-15.0}" \
-      go build -buildmode=c-shared -trimpath -o "$temporary/$control_library" .
+    env "${build_env[@]}" go build -buildmode=c-shared -trimpath -o "$temporary/$control_library" .
   ) >&2
-else
-  (cd "$temporary/source/tstestcontrol" && CGO_ENABLED=1 go build -buildmode=c-shared -trimpath -o "$temporary/$control_library" .) >&2
-fi
-mv "$temporary/$control_library" "$destination/$control_library"
+  mv "$temporary/$control_library" "$destination/$control_library"
 
-go_version=$(go version | awk '{print $3}')
-cat >"$destination/build.json" <<JSON
+  cat >"$destination/build.json" <<JSON
 {
   "commit": "$commit",
   "go": "$go_version",
@@ -104,4 +135,5 @@ cat >"$destination/build.json" <<JSON
 }
 JSON
 
-echo "build-libtailscale: wrote $destination/$library"
+  echo "build-libtailscale: wrote $destination/$library"
+done

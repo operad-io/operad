@@ -8,6 +8,12 @@
   "dependencies": {
     "@operad-io/engine": "workspace:*"
   },
+  "optionalDependencies": {
+    "@operad-io/tailscale-darwin-arm64": "workspace:*",
+    "@operad-io/tailscale-darwin-x64": "workspace:*",
+    "@operad-io/tailscale-linux-x64": "workspace:*",
+    "@operad-io/tailscale-linux-arm64": "workspace:*"
+  },
   "description": "an embedded tailnet node that forwards to this home's serve",
   "repository": {
     "type": "git",

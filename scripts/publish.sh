@@ -2,7 +2,7 @@
 # Publish the packages `bun publish` would publish. With no flag it only packs
 # each package as a dry run. With --publish it packs and publishes each in
 # dependency order, skipping a version that is already on the registry. It
-# never changes a version.
+# never changes a version, and refuses a platform package with no built library.
 #
 #   bash scripts/publish.sh [--publish] [--otp <one-time password>]
 set -euo pipefail
@@ -47,6 +47,10 @@ packages=(
   chat
   memory
   usage
+  tailscale-darwin-arm64
+  tailscale-darwin-x64
+  tailscale-linux-x64
+  tailscale-linux-arm64
   tailscale
   review-grading
   pool
@@ -81,6 +85,15 @@ for package in "${packages[@]}"; do
   if bun pm view "${name}@${version}" version >/dev/null 2>&1; then
     echo "publish: ${name}@${version} is already on the registry; skipped"
     continue
+  fi
+  case "$package" in
+    tailscale-darwin-arm64 | tailscale-darwin-x64) platform_library=libtailscale.dylib ;;
+    tailscale-linux-x64 | tailscale-linux-arm64) platform_library=libtailscale.so ;;
+    *) platform_library= ;;
+  esac
+  if [ -n "$platform_library" ] && [ ! -f "${directory}/${platform_library}" ]; then
+    echo "publish: ${name}@${version} has no ${platform_library}; run bash scripts/build-libtailscale.sh ${package#tailscale-} first" >&2
+    exit 1
   fi
   echo "publish: packing ${name}@${version}"
   file=$(cd "$directory" && bun pm pack --destination "$tarballs" --quiet | tail -n 1)

@@ -70,10 +70,12 @@ account @userinfobot; it answers with your numeric id:
 
 ## Topics in a private chat
 
-Telegram can split a private chat with a bot into topics. In BotFather, open
-`/mybots`, choose the bot, open **Bot Settings** and turn on **Threaded Mode**
-(Telegram may show the setting as **Topics**). Then each topic in the private
-chat is a chat of its own in operad:
+Telegram can split a private chat with a bot into topics. Open BotFather's mini
+app (the button beside the message field in the chat with BotFather; the
+`/mybots` menu does not have this setting), choose the bot, open **Bot
+Settings** and turn on **Threaded Mode** (Telegram may show the setting as
+**Topics**). Then each topic in the private chat is a chat of its own in
+operad:
 
 - The first message in a topic opens a chat on the bot. Its title is the topic's
   name when Telegram gave one. Later messages of that topic go to the same chat;

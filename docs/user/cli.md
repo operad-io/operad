@@ -74,7 +74,7 @@ output saved to a file first, then `< file`.
 | `operad settings` | `--repo <name>`, `--json` | Lists every setting: scope, name, value, default, `editable` or `read-only`, whether it asks to confirm, its title and its description. |
 | `operad settings set <name> <value>` | `--repo <name>`, `--yes` | Changes one setting. The value is JSON when it parses, otherwise a plain string. A setting that asks to confirm needs `--yes`. Prints `<name> = <value>`. For a setting that holds a map, such as `bot.bots`, the name may go deeper (`bot.bots.<name>` or `bot.bots.<name>.<field>`) to change one entry and keep the others; the same rules apply, and `null` removes the entry. |
 | `operad http token rotate` | none | Replaces the bearer token at once. Prints `http token rotated`. |
-| `operad pair` | `--url <url>`, `--show-token` | Shows the address and token for the app as a QR code; see [Pairing](app.md#pairing-the-app). |
+| `operad pair` | `--url <url>`, `--show-token` | Shows the address and token for the app as a QR code; with the `tailscale` plugin's device running and its URL an `https` one, the code carries the device's tailnet name and the LAN address is printed as `lan`. See [Pairing](app.md#pairing-the-app). |
 | `operad tui` | `--url <url>`, `--token <token>`, `--no-start`, `--theme <name>` | Opens the terminal client and starts `serve` when none answers; see [the terminal client](tui.md). |
 | `operad mcp` | `--claude-channel`, `--types <t,…>`, `--repos <r,…>` | Runs the MCP server on stdio for a lead agent; see [the MCP page](mcp.md). |
 | `operad trigger <source> <key>` | `--type <type>`, `--object <id>`, `--summary <text>`, `--data <file>` | Sends one event through the rules. Prints `started <run>`, `waiting <pending id>`, `recorded in <run>`, `observed <flow> on <object>`, `not started: <reason>` or `recorded <id>`. |
@@ -154,7 +154,7 @@ A client of `serve` does the same over HTTP with `GET /v1/plugins` and `POST /v1
 | `--types <t,…>` | `mcp` | Limits the channel to these object types, separated by commas. |
 | `--repos <r,…>` | `mcp` | Limits the channel to these repositories, separated by commas, overriding `mcp.channel.repos`. Objects with no repository still send. |
 | `--url <url>` | `pair`, `tui` | The address to name. For `pair` it must be `http` or `https`, without credentials, query or fragment. |
-| `--show-token` | `pair` | Prints `url`, `token` and `link` as plain lines, with no QR code, even when the output is not a terminal. |
+| `--show-token` | `pair` | Prints `url`, `token` and `link` as plain lines, with no QR code, even when the output is not a terminal. A `lan` line joins them when the code carries a tailnet address. |
 | `--token <token>` | `tui` | The bearer token of the running `serve`. |
 | `--no-start` | `tui` | Never starts `operad serve`. |
 | `--theme <name>` | `tui` | The theme for this session; beats `tui.json`. |
