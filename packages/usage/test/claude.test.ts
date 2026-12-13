@@ -373,7 +373,7 @@ const realCommand = realClaude();
 
 test.skipIf(realCommand === undefined)("a real claude answers its usage and leaves no claude behind", async () => {
   const command = realCommand ?? "claude";
-  const snapshot = await claude.read(envWith({ claudeCommand: command, timeoutMs: 60_000 }));
+  const snapshot = await claude.read(envWith({ claudeCommand: command, timeoutMs: 20_000 }));
   expect(snapshot.error).toBeUndefined();
   expect(snapshot.plan).toBeDefined();
   expect(snapshot.windows.length).toBeGreaterThan(0);
