@@ -363,3 +363,18 @@ T-0588 added the `bot-tidy` type, which stores one object per bot under the bot'
 | T-0982-M22 | packages/telegram/src/source.ts | a stop skipped the offset of every update handled before its album, so a slash command in that batch ran again | `a file in a private message > a stop after a command before its album confirms the command, so it is not run again` |
 | T-0982-M23 | packages/telegram/src/source.ts | an album's later items confirmed the offset past an update between them that was not handled, so that update was lost | `a file in a private message > an update between an album's items survives a stop, and the album is not written again` |
 | T-0982-M24 | packages/telegram/src/source.ts | an album's ref was its lowest item, so a partial read after the lower items were confirmed wrote the album again | `a file in a private message > an update between an album's items survives a stop, and the album is not written again` |
+
+## T-0984 — a reply's and a delivery's files reach Telegram
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0984-M1 | packages/telegram/src/replies.ts | the files of a reply were not looked at, so only its text was sent | `the files a reply or a delivery carries > follow the text in order: an image up to 10 MB as a photo, anything else as a document, the caption plain text cut to 1024` |
+| T-0984-M2 | packages/telegram/src/replies.ts | every file was sent as a document, never as a photo | `the files a reply or a delivery carries > follow the text in order: an image up to 10 MB as a photo, anything else as a document, the caption plain text cut to 1024` |
+| T-0984-M3 | packages/telegram/src/attachments.ts | a caption longer than Telegram's limit was not cut | `the files a reply or a delivery carries > a caption is plain text cut to 1024 characters, never inside a surrogate pair` |
+| T-0984-M4 | packages/telegram/src/replies.ts | a photo Telegram refused with a 400 was not tried again as a document | `the files a reply or a delivery carries > a photo Telegram refuses with a 400 is sent once more as a document; any other refusal is not` |
+| T-0984-M5 | packages/telegram/src/replies.ts | a file that was no longer on disk got no line | `the files a reply or a delivery carries > a file Telegram refuses or one no longer on disk gets one line naming its base name only, and the others still go` |
+| T-0984-M6 | packages/telegram/src/replies.ts | how many files were handled was not written down, so a restart sent the files again | `restart > between two files, neither repeats a file already sent nor drops one not yet sent` |
+| T-0984-M7 | packages/telegram/src/replies.ts | a delivery's files were left out, so only its text was sent | `the files a reply or a delivery carries > a delivery's files follow its text under the header` |
+| T-0984-M8 | packages/telegram/src/api.ts | a refused file send did not record the HTTP status, so a photo's 400 was not known | `the Bot API file sends > a refused file send never puts the token into its error, and carries the status` |
+| T-0984-M9 | packages/telegram/src/replies.ts | a reply with no text was marked sent before its files were sent | `the files a reply or a delivery carries > a reply with files and no text sends the files alone` |
+| T-0984-M10 | packages/telegram/src/api.ts | a document was put in the photo part of the multipart body | `the Bot API file sends > sendPhoto and sendDocument post the file, its name and its caption as a multipart body` |
