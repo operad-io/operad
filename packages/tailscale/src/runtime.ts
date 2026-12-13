@@ -4,6 +4,7 @@
  * and close everything when it is turned off or serve stops.
  */
 
+import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { basename, join } from "node:path";
@@ -134,7 +135,9 @@ export function runtimeMarkerPath(home: string): string {
 /** Leaves an action for the running source, without an old answer beside it. */
 export function writeControlRequest(home: string, action: "logout"): void {
   rmSync(controlReplyPath(home), { force: true });
-  writeFileAtomicSync(controlRequestPath(home), `${JSON.stringify({ action })}\n`);
+  // The id tells the source that this is a new ask: it starts the wait over
+  // instead of sitting out the delay an earlier ask's failures built up.
+  writeControlFile(controlRequestPath(home), { action, id: randomUUID() });
 }
 
 /** Removes a request and its answer, so turning the node on cancels it. */
@@ -145,7 +148,16 @@ export function clearControl(home: string): void {
 
 /** Writes the running source's answer for the action that asked. */
 function writeControlReply(home: string, reply: ControlReply): void {
-  writeFileAtomicSync(controlReplyPath(home), `${JSON.stringify(reply)}\n`);
+  writeControlFile(controlReplyPath(home), reply);
+}
+
+/**
+ * Writes one control file whole, so a reader in either process sees the old
+ * file or the new one. A half-written file would read as unreadable, and the
+ * other side would drop the ask or its answer.
+ */
+function writeControlFile(path: string, value: unknown): void {
+  writeFileAtomicSync(path, `${JSON.stringify(value)}\n`);
 }
 
 /** Reads the answer to one action, if the running source wrote one. */
@@ -369,6 +381,8 @@ export class TailscaleRuntime {
   /** How many logout attempts in a row failed, and when the next one may run. */
   private logoutFailures = 0;
   private logoutRetryAt: number | undefined;
+  /** The id of the request those failures belong to. */
+  private logoutRequestId: string | undefined;
   private serial: Promise<unknown> = Promise.resolve();
   private syncSoonRun: Promise<void> | undefined;
   private syncSoonSettings: Promise<TailscaleSettings> | undefined;
@@ -414,7 +428,10 @@ export class TailscaleRuntime {
         // The first state is the constructor's when the store cannot be read.
       }
       await this.publish(this.status);
-      if (this.settings.enabled) await this.startNode();
+      if (this.settings.enabled) {
+        await this.dropControlWhenOn();
+        await this.startNode();
+      }
     });
   }
 
@@ -428,25 +445,18 @@ export class TailscaleRuntime {
       // An answer no action is waiting for any more goes on any pass, whether
       // the node is on or off.
       this.dropStaleControlReply();
-      // Turning the node on again cancels a logout that is still being tried,
-      // also when the setting was edited rather than changed by the action.
-      // A source that did not know the node was off is not turning it on, and
-      // the settings may have been read before the logout wrote
-      // `enabled: false` (or before config.json could be read at all), so the
-      // file itself has the last word before the request goes.
-      if (
-        settings.enabled &&
-        !this.settings.enabled &&
-        (await configSaysEnabled(this.options.home))
-      ) {
-        clearControl(this.options.home);
-      }
+      // Turning the node on cancels a logout that is still being tried, also
+      // when the setting was edited rather than changed by the action, and
+      // also when the source only ever saw it on: a request left over must not
+      // run on a later `off`.
+      if (settings.enabled) await this.dropControlWhenOn();
       const previous = this.settings;
       this.settings = settings;
       // An action a person ran asks again even after a start failed, while a
       // tick that saw the same failure does not retry it on every pass.
       if (options.retry === true) {
         this.failedKey = undefined;
+        this.logoutFailures = 0;
         this.logoutRetryAt = undefined;
       }
       if (!settings.enabled) {
@@ -559,10 +569,8 @@ export class TailscaleRuntime {
         return message;
       } catch (error) {
         // A logout that failed in the serve process is retried on a later pass
-        // just like one another process asked for, and a person's new ask is
-        // not held back by an earlier try's delay.
-        this.logoutFailures = 0;
-        this.logoutRetryAt = undefined;
+        // just like one another process asked for; the request it leaves has a
+        // new id, so that pass starts the wait over.
         writeControlRequest(this.options.home, "logout");
         throw error;
       }
@@ -622,6 +630,17 @@ export class TailscaleRuntime {
       hostname: this.settings.hostname,
       ...(this.settings.controlUrl === undefined ? {} : { controlUrl: this.settings.controlUrl }),
     });
+  }
+
+  /**
+   * Cancels a logout a later pass would still try, while config.json says the
+   * node is on. The settings a pass read may be older than the logout that
+   * wrote it off, or older than a file that cannot be read at all, so the file
+   * itself has the last word.
+   */
+  private async dropControlWhenOn(): Promise<void> {
+    if (!existsSync(controlRequestPath(this.options.home))) return;
+    if (await configSaysEnabled(this.options.home)) clearControl(this.options.home);
   }
 
   private queue<T>(work: () => Promise<T>): Promise<T> {
@@ -843,11 +862,20 @@ export class TailscaleRuntime {
       rmSync(controlRequestPath(this.options.home), { force: true });
       return;
     }
+    // A new ask starts over: it is not held back by the wait an earlier ask's
+    // failures built up, so a person who asks again gets an answer at once.
+    const id = typeof raw.id === "string" ? raw.id : undefined;
+    if (id !== undefined && id !== this.logoutRequestId) {
+      this.logoutRequestId = id;
+      this.logoutFailures = 0;
+      this.logoutRetryAt = undefined;
+    }
     // A logout that keeps failing waits longer before each new try, so a tick
     // every second does not open the stored node and log the same line again.
     if (this.logoutRetryAt !== undefined && this.clock() < this.logoutRetryAt) return;
     try {
       const message = await this.logoutNow();
+      this.logoutRequestId = undefined;
       this.logoutFailures = 0;
       this.logoutRetryAt = undefined;
       try {

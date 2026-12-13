@@ -123,6 +123,11 @@ later change removed. Their behaviour is guarded by the current row named:
 | T-1002-M3 | packages/tailscale/src/runtime.ts | a failing logout was tried again on every pass, with no wait between tries | `a logout that keeps failing waits longer before each new try` (also `a logout failure reaches the CLI and is tried again on a later pass`) |
 | T-1002-M4 | packages/tailscale/src/runtime.ts | any settings that said on cleared the control request, including a read from before the logout wrote it off | `settings that still say on do not cancel a logout request` |
 | T-1002-M5 | packages/tailscale/src/runtime.ts | a pending logout was cancelled without asking config.json whether the setting still says on | `turning the node on by its setting cancels a pending logout` |
+| T-1002-M6 | packages/tailscale/src/runtime.ts | a pending logout was cancelled only on an off-to-on change, so a source that saw the setting on let it survive a later `off` | `a pending logout is cancelled while the setting stays on` |
+| T-1002-M7 | packages/tailscale/src/runtime.ts | a new ask kept the wait an earlier ask's failures built up | `a new logout request is not held back by the earlier wait` |
+| T-1002-M8 | packages/tailscale/src/runtime.ts | a control file was truncated in place instead of written whole and renamed | `a control file is replaced whole, so a reader keeps the old one` |
+| T-1002-M9 | packages/tailscale/src/runtime.ts | a person's `off` did not start the logout wait over | `a person's off retries a logout the earlier wait held back` |
+| T-1002-M10 | packages/tailscale/src/runtime.ts | a source that started with the node on left a leftover logout request for a later pass | `a source that starts with the node on cancels a leftover logout request` |
 
 ## T-1000 rows restated, because a blank line in the base ended their table
 
