@@ -14,6 +14,7 @@ interface Manifest {
   readonly description?: string;
   readonly license?: string;
   readonly files?: readonly string[];
+  readonly libc?: readonly string[];
   readonly repository?: { readonly type?: string; readonly url?: string; readonly directory?: string };
   readonly dependencies?: Readonly<Record<string, string>>;
   readonly devDependencies?: Readonly<Record<string, string>>;
@@ -142,6 +143,34 @@ describe("the packages a publish needs", () => {
     expect(manifest.dependencies?.[PI_CODING_AGENT_PACKAGE]).toBeUndefined();
     expect(manifest.peerDependencies?.[PI_CODING_AGENT_PACKAGE]).toBe(PI_CODING_AGENT_VERSION);
     expect(manifest.peerDependenciesMeta?.[PI_CODING_AGENT_PACKAGE]?.optional).toBe(true);
+  });
+
+  test("the platform packages carry the library's third-party notices", () => {
+    for (const directory of [
+      "tailscale-darwin-arm64",
+      "tailscale-darwin-x64",
+      "tailscale-linux-x64",
+      "tailscale-linux-arm64",
+    ]) {
+      const manifest = manifestOf(directory);
+      expect({ directory, notices: manifest.files ?? [] }).toEqual({
+        directory,
+        notices: expect.arrayContaining(["THIRD-PARTY-NOTICES"]),
+      });
+      expect({
+        directory,
+        file: existsSync(join(root, "packages", directory, "THIRD-PARTY-NOTICES")),
+      }).toEqual({ directory, file: true });
+    }
+  });
+
+  test("the Linux platform packages declare glibc so a musl host installs none", () => {
+    for (const directory of ["tailscale-linux-x64", "tailscale-linux-arm64"]) {
+      expect({ directory, libc: manifestOf(directory).libc }).toEqual({ directory, libc: ["glibc"] });
+    }
+    for (const directory of ["tailscale-darwin-arm64", "tailscale-darwin-x64"]) {
+      expect({ directory, libc: manifestOf(directory).libc }).toEqual({ directory, libc: undefined });
+    }
   });
 
   test("the CLI tarball's files list leaves tests and fixtures out", () => {

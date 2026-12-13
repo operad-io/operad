@@ -51,3 +51,43 @@ that catches it. The rows are appended, never rewritten.
 
 | T-0996-M7 | packages/tailscale/src/ffi.ts | the platform package was never searched, so an npm install found no library | `the library comes from the matching platform package` |
 | T-0996-M8 | packages/tailscale/src/ffi.ts | the platform package was searched before the local `native/` build, so a development build was ignored | `a local build and an explicit path win over the platform package` |
+
+## T-0999 — follow-ups from the tailscale tasks
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0999-M1 | packages/tailscale/src/runtime.ts | `start()` published its fresh state instead of the identity the store kept, so a stopped node forgot its name | `a source that starts keeps the node identity an earlier one stored` |
+| T-0999-M2 | packages/tailscale/src/runtime.ts | `writeMarker` wrote nothing, so a running source looked dead to an action and `pair` | `a killed child leaves no proxy listener or running source behind` (also replaces T-0994-M29, which broke the test helper) |
+| T-0999-M3 | packages/tailscale/src/index.ts | `onTick` awaited the node's sync, so the serve loop waited on a slow LocalAPI | `a tick does not wait on the node's LocalAPI` |
+| T-0999-M4 | packages/tailscale/src/runtime.ts | every publish rewrote the marker even when its content was the same | `an unchanged sync leaves the running marker and its state directory alone` |
+| T-0999-M5 | packages/tailscale/src/index.ts | `on` reported "Tailscale is on." even when the node had not started | `on says the node did not start when its start failed` |
+| T-0999-M6 | packages/tailscale/src/runtime.ts | `sync` ignored a person's retry request, so a failed start was never tried again | `a failed start is tried again only when a person asks` |
+| T-0999-M7 | packages/tailscale/src/index.ts | `logout` removed the state without logging the node out of the control server | `login shows the link again and logout forgets the node's state` |
+| T-0999-M8 | packages/tailscale/src/ffi.ts | a local build under `native/` won over the platform package whatever its age | `a stale local build does not shadow a newer platform package` |
+| T-0999-M9 | packages/tailscale/src/ffi.ts | the missing-library line said "reinstall operad" for a platform with no package at all | `a platform with no shipped library says it is not available there yet` |
+| T-0999-M10 | packages/tailscale/src/ffi.ts | the installed platform package was never resolved, so an npm install found no library | `the installed platform package is found without an injected package root` |
+| T-0999-M13 | packages/tailscale/src/index.ts | `check` called an installed library "built" and prefixed a missing one with "not built:" | `check calls an installed library installed and a missing one not built` |
+| T-0999-M14 | packages/tailscale/src/proxy.ts | the proxy buffered the whole response before answering, so one slow reader held the stream | `a slow reader does not hold another request` |
+| T-0999-M15 | packages/tailscale/src/runtime.ts | the node's own user id no longer reached `whoisAllowed`, so the owner's tagged device got 403 | `only the owner, listed users and listed tags pass the proxy` (replaces T-0994-M1, which T-0995-M2 had moved to a unit test) |
+| T-0999-M16 | packages/tailscale/src/runtime.ts | a publish wrote the running marker even with no node, creating `<home>/tailscale/` at every start | `a source at start with the node off leaves no state directory` |
+
+Rows are appended, never rewritten, so the earlier rows below still name code a
+later change removed. Their behaviour is guarded by the current row named:
+
+| old row | current row |
+|---|---|
+| T-0994-M2 | T-0995-M3 |
+| T-0994-M3 | T-0995-M4 |
+| T-0994-M4 | T-0995-M5 |
+| T-0994-M8 | T-0995-M6 |
+| T-0994-M10 | T-0995-M7 |
+| T-0994-M29 | T-0999-M2 |
+
+## T-0996 rows restated, because a blank line in the base ended their table
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0996-M1 | packages/tailscale/src/ffi.ts | the platform package name ignored the host architecture and asked for arm64 everywhere | `the plugin asks for the platform package that matches this host` |
+| T-0996-M2 | packages/tailscale/src/ffi.ts | a platform with no package still loaded a library from `OPERAD_TAILSCALE_LIB`, so Windows looked supported | `a platform with no shipped library says it is not available there yet` |
+| T-0996-M7 | packages/tailscale/src/ffi.ts | the platform package was never searched, so an npm install found no library | `the library comes from the matching platform package` |
+| T-0996-M8 | packages/tailscale/src/ffi.ts | the platform package was searched before the local `native/` build, so a development build was ignored | `a local build and an explicit path win over the platform package` |

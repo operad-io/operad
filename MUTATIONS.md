@@ -18,7 +18,6 @@ Each package keeps its mutation checks in `MUTATIONS.md`; a row names the broken
 - [review-grading](packages/review-grading/MUTATIONS.md)
 - [shell](packages/shell/MUTATIONS.md)
 - [source-cron](packages/source-cron/MUTATIONS.md)
-- [tailscale](packages/tailscale/MUTATIONS.md)
 - [telegram](packages/telegram/MUTATIONS.md)
 - [tui](packages/tui/MUTATIONS.md)
 - [terminal](packages/terminal/MUTATIONS.md)
@@ -337,3 +336,10 @@ passing after it.
 | T-0996-M5 | scripts/publish.sh | `--publish` packed a platform package whose shared library was not built, so it would publish an empty platform package | `publish.sh > --publish refuses a platform package whose library was not built` (`scripts/test/publish.test.ts`) |
 | T-0996-M6 | scripts/build-libtailscale.sh | a cross target without `CC` started a native build instead of stopping before it | `scripts/build-libtailscale.sh > a cross target without CC is refused before it builds anything` (`scripts/test/build-libtailscale.test.ts`) |
 | T-0996-M9 | scripts/build-libtailscale.sh | the macOS deployment floor went back to 15.0, so a macOS 13 or 14 user could not load the published library | `scripts/build-libtailscale.sh > a macOS package is built for macOS 13, not only the newest macOS` (`scripts/test/build-libtailscale.test.ts`) |
+
+## T-0999 — the tailscale publish and build checks
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0999-M11 | scripts/publish.sh | the platform package's `build.json` was not checked, so a stale library was published | `--publish refuses a library with no build.json before it publishes anything` |
+| T-0999-M12 | scripts/build-libtailscale.sh | the Linux library's glibc floor was not checked | `a Linux library above the glibc floor is refused` |
