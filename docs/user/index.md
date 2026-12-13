@@ -20,7 +20,7 @@ Orchestrating agents here means composing the flow a task follows, not handing o
 - [tui](tui.md): the terminal client, its themes and its keys.
 - [app](app.md): pairing and the phone app.
 - [http](http.md): the `/v1` endpoints, events and errors.
-- [tailscale](tailscale.md): reaching `serve` over a Tailscale network, and the HTTPS name the phone app needs.
+- [tailscale](tailscale.md): the embedded tailnet connection, reaching `serve` over a Tailscale network, and the HTTPS name the phone app needs.
 - [mcp](mcp.md): the MCP server for a lead agent.
 - [chats-and-bots](chats-and-bots.md): chats with an agent, and bots.
 - [terminal](terminal.md): terminals that `serve` keeps, in any folder.

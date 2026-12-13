@@ -12,7 +12,7 @@ A person reaches `operad serve` from another device over a Tailscale network. To
 
 The `tailscale` plugin owns the node. It is off unless its `enabled` setting is true. Turning it on starts one userspace tailnet node in the `serve` process, with its state under `<home>/tailscale/` and its own log in that directory, never on standard output.
 
-The plugin declares one object, `node`, with one row, a `status` section and the actions `on`, `off`, `login` and `logout`. The kernel gains no word and no code for a tailnet.
+The plugin declares one object, `tailscale`, with one row, a `status` section and the actions `on`, `off`, `login` and `logout`. The kernel gains no word and no code for a tailnet.
 
 The node object stores the last status the running node published, so a client in another process reads the state, the tailnet name, this node's tailnet address and name, the URL a client uses and a waiting login link from the object. A source that is not running shows the stopped state.
 

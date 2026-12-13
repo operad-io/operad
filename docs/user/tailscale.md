@@ -1,5 +1,5 @@
 ---
-description: Reaching operad over a Tailscale network: the embedded tailnet node, the HTTPS name, pairing the phone app, and what does not work.
+description: Reaching operad over a Tailscale network: the embedded tailnet device, the HTTPS name, pairing the phone app, and what does not work.
 ---
 
 # Tailscale
@@ -8,44 +8,44 @@ description: Reaching operad over a Tailscale network: the embedded tailnet node
 a tailnet. This page is about reaching `operad serve` over that network from the
 phone app or another computer.
 
-There are two ways: the `tailscale` plugin can run a small tailnet node inside
+There are two ways: the `tailscale` plugin can run a small tailnet device inside
 `operad serve`, or the Tailscale client on the machine can proxy to `serve`.
-The embedded node is enough for a terminal client and any client that accepts
+The embedded device is enough for a terminal client and any client that accepts
 plain HTTP. The phone app needs an HTTPS name, which the Tailscale client on the
 machine gives with `tailscale serve`.
 
-## The embedded node
+## The embedded device
 
 The plugin is off in a new home. Turn it on with `operad plugin enable tailscale`,
-then turn the node on from its page or with `operad tailscale:on`. The node
+then turn the device on from its page or with `operad tailscale:on`. The device
 starts with `serve` and stays off when `serve` is not running.
 
-The node keeps its state in `<home>/tailscale/`, logs to
+The device keeps its state in `<home>/tailscale/`, logs to
 `<home>/tailscale/tailscale.log`, and joins the tailnet with the hostname from
 the `hostname` setting. It listens on tailnet port 80 and forwards every
 connection to the HTTP listener `serve` runs. The bearer token is still
 required: the tailnet adds reach, not trust.
 
-The node object has these actions:
+The plugin's page has these actions:
 
 | Action | What it does |
 |---|---|
-| `on` | Turns the node on and starts it in the running `serve`. |
-| `off` | Turns the node off and closes its listener and connections. |
-| `login` | Shows the login link again while the node needs a login. |
-| `logout` | Logs the node out and removes its state, so the next start is a new node. |
+| `on` | Turns the device on and starts it in the running `serve`. |
+| `off` | Turns the device off and closes its listener and connections. |
+| `login` | Shows the login link again while the device needs a login. |
+| `logout` | Logs the device out and removes its state, so the next start is a new device. |
 
 The status section shows the state (`stopped`, `needs login` or `running`), the
-tailnet name, this node's tailnet name and address, and the URL a client uses.
+tailnet name, this device's tailnet name and address, and the URL a client uses.
 
-The URL is this node's MagicDNS name on port 80, such as
+The URL is this device's MagicDNS name on port 80, such as
 `http://operad-mac.tail1234.ts.net`. Use it with the bearer token:
 
 ```sh
 operad tui --url http://operad-mac.tail1234.ts.net --token <token>
 ```
 
-A person who is not the node's owner may reach it when `allowUsers` names their
+A person who is not the device's owner may reach it when `allowUsers` names their
 tailnet login or user id. Every other connection is closed and one line is
 logged.
 
@@ -53,10 +53,10 @@ logged.
 
 | Setting | Type | Default | Meaning |
 |---|---|---|---|
-| `enabled` | boolean | `false` | Whether the node runs while `serve` runs. `on` and `off` change it. |
-| `hostname` | string | `operad-<machine name>` | The name this node asks the tailnet for. |
-| `controlUrl` | string | empty | A Headscale control server. Empty uses Tailscale's own control server. |
-| `allowUsers` | array of strings | `[]` | Other tailnet users, by login name or user id, whose devices may reach `serve` besides the owner's own. |
+| `tailscale.enabled` | boolean | `false` | Whether the device runs while `serve` runs. `on` and `off` change it. |
+| `tailscale.hostname` | string | `operad-<machine name>` | The name this device asks the tailnet for. |
+| `tailscale.controlUrl` | string | empty | A Headscale control server. Empty uses Tailscale's own control server. |
+| `tailscale.allowUsers` | array of strings | `[]` | Other tailnet users, by login name or user id, whose devices may reach `serve` besides the owner's own. |
 
 The auth key is a secret, not a setting. Set it with:
 
@@ -64,13 +64,13 @@ The auth key is a secret, not a setting. Set it with:
 operad secret set tailscale authKey
 ```
 
-It is used once by the node when it starts and never appears in a log, a fact or
-an error. A node without an auth key waits for a login; the login link is a
+It is used once by the device when it starts and never appears in a log, a record or
+an error. A device without an auth key waits for a login; the login link is a
 pending item and the `login` action shows it again.
 
 ### The library
 
-The node is the `libtailscale` shared library. Build it for this machine:
+The device runs on the `libtailscale` shared library. Build it for this machine:
 
 ```sh
 bash scripts/build-libtailscale.sh
@@ -147,7 +147,7 @@ operad tui --url http://100.x.y.z:<port> --token <token>
 no restriction like the app's, so this path is expected to work, but it was not
 tested. See [the terminal client](tui.md) for `--url`, `--token` and the rest.
 
-With the embedded node the address is its MagicDNS name instead of the
+With the embedded device the address is its MagicDNS name instead of the
 machine's own Tailscale address.
 
 ## What was checked
@@ -157,8 +157,8 @@ with the `https://<machine>.<tailnet>.ts.net` name, and scanning the code in the
 app. Also checked: the app fails on a plain `http://100.x.y.z:<port>` address
 while Safari on the same phone reaches it.
 
-The embedded node was checked on macOS arm64 with Bun 1.4.3, Go 1.26.1 and
-libtailscale `6e39932`: the library builds, `bun:ffi` loads it, a node starts
+The embedded device was checked on macOS arm64 with Bun 1.4.3, Go 1.26.1 and
+libtailscale `6e39932`: the library builds, `bun:ffi` loads it, a device starts
 and reaches the LocalAPI status. A connection from another device over
 WireGuard, Linux and Windows builds, and stopping a Worker blocked in accept
 were not checked before this page was written.
