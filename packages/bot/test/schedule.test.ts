@@ -1969,6 +1969,128 @@ describe("a routine's check", () => {
       views.close();
     }
   });
+
+  test("run now during a check is dropped rather than starting a second check", async () => {
+    const r = await rig();
+    const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });
+    const notices: ScheduleNotice[] = [];
+    const clock = { value: Date.parse("2026-01-01T00:00:30Z") };
+    const source = sourceFor(r, views as unknown as ClientApi, clock, notices);
+    const cwd = await botCwd(r);
+    const marker = join(cwd, "run-now-check-started");
+    const release = join(cwd, "run-now-check-go");
+    const path = scriptIn(
+      cwd,
+      "run-now-during-check.sh",
+      `touch '${marker}'; while [ ! -e '${release}' ]; do sleep 0.01; done; printf 'checked once'`,
+    );
+    try {
+      await add(r, {
+        name: "Morning",
+        schedule: "* * * * *",
+        prompt: "Collect the news.",
+        check: { command: [path], timeoutSecs: 5 },
+      });
+      await source.begin();
+      clock.value = Date.parse("2026-01-01T00:01:10Z");
+      await source.poll();
+      await waitForFile(marker);
+      await r.act("bot", "default", "bot/schedule-run-now", { name: "Morning" });
+      await source.poll();
+      writeFileSync(release, "");
+      await source.settled();
+
+      expect(await chats(r)).toHaveLength(1);
+      const entry = (await routinesOf(r.store, "default")).find((item) => item.name === "Morning");
+      expect(entry?.runNow).toBeUndefined();
+      expect(entry?.runs).toHaveLength(1);
+    } finally {
+      writeFileSync(release, "");
+      await source.settled();
+      views.close();
+    }
+  });
+
+  test("a check that ends after its routine was removed starts no run", async () => {
+    const r = await rig();
+    const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });
+    const notices: ScheduleNotice[] = [];
+    const clock = { value: Date.parse("2026-01-01T00:00:30Z") };
+    const source = sourceFor(r, views as unknown as ClientApi, clock, notices);
+    const cwd = await botCwd(r);
+    const marker = join(cwd, "removed-check-started");
+    const release = join(cwd, "removed-check-go");
+    const path = scriptIn(
+      cwd,
+      "removed-during-check.sh",
+      `touch '${marker}'; while [ ! -e '${release}' ]; do sleep 0.01; done; printf 'late output'`,
+    );
+    try {
+      await add(r, {
+        name: "Morning",
+        schedule: "* * * * *",
+        prompt: "Collect the news.",
+        check: { command: [path], timeoutSecs: 5 },
+      });
+      await source.begin();
+      clock.value = Date.parse("2026-01-01T00:01:10Z");
+      await source.poll();
+      await waitForFile(marker);
+      await r.act("bot", "default", "bot/schedule-remove", { name: "Morning" });
+      writeFileSync(release, "");
+      await source.settled();
+
+      expect(await chats(r)).toHaveLength(0);
+      expect(await routinesOf(r.store, "default")).toEqual([]);
+    } finally {
+      writeFileSync(release, "");
+      await source.settled();
+      views.close();
+    }
+  });
+
+  test("stop waits for a running check to end", async () => {
+    const r = await rig();
+    const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });
+    const notices: ScheduleNotice[] = [];
+    const clock = { value: Date.parse("2026-01-01T00:00:30Z") };
+    const source = sourceFor(r, views as unknown as ClientApi, clock, notices);
+    const cwd = await botCwd(r);
+    const marker = join(cwd, "stop-check-started");
+    const release = join(cwd, "stop-check-go");
+    const path = scriptIn(
+      cwd,
+      "stop-during-check.sh",
+      `touch '${marker}'; while [ ! -e '${release}' ]; do sleep 0.01; done; printf 'stopped'`,
+    );
+    try {
+      await add(r, {
+        name: "Morning",
+        schedule: "* * * * *",
+        prompt: "Collect the news.",
+        check: { command: [path], timeoutSecs: 5 },
+      });
+      await source.begin();
+      clock.value = Date.parse("2026-01-01T00:01:10Z");
+      await source.poll();
+      await waitForFile(marker);
+      const handle = source.start();
+      let stopped = false;
+      const stopping = Promise.resolve(handle.stop()).then(() => {
+        stopped = true;
+      });
+      await Promise.resolve();
+      expect(stopped).toBe(false);
+      writeFileSync(release, "");
+      await stopping;
+      expect(stopped).toBe(true);
+      await source.settled();
+    } finally {
+      writeFileSync(release, "");
+      await source.settled();
+      views.close();
+    }
+  });
 });
 
 describe("schedules a chat proposes", () => {
