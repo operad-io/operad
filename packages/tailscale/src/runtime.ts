@@ -301,6 +301,23 @@ export async function settingsFromConfig(
   }
 }
 
+/**
+ * Whether config.json says the node is on right now. A settings value a tick
+ * read earlier may have been overtaken by a logout that wrote it off, so this
+ * reads the file again before a pending logout is cancelled.
+ */
+async function configSaysEnabled(home: string): Promise<boolean> {
+  try {
+    const config = await readConfig(home);
+    const entry = config.plugins.find((plugin) => plugin.name === "tailscale");
+    const section = prepareSettings(TAILSCALE_SETTINGS, entry?.settings ?? {}, "tailscale");
+    return section.enabled === true;
+  } catch {
+    // A file that cannot be read is not a person turning the node on.
+    return false;
+  }
+}
+
 /** The local listener serve runs, or why there is none. */
 export async function serveTarget(
   home: string,
@@ -408,12 +425,22 @@ export class TailscaleRuntime {
   ): Promise<void> {
     await this.queue(async () => {
       if (this.closing) return;
+      // An answer no action is waiting for any more goes on any pass, whether
+      // the node is on or off.
+      this.dropStaleControlReply();
       // Turning the node on again cancels a logout that is still being tried,
       // also when the setting was edited rather than changed by the action.
-      // Only a source that knew the node was off treats this as turning it on:
-      // settings read before the logout wrote `enabled: false` (or the boot
-      // fallback when config.json cannot be read) must not delete its request.
-      if (settings.enabled && !this.settings.enabled) clearControl(this.options.home);
+      // A source that did not know the node was off is not turning it on, and
+      // the settings may have been read before the logout wrote
+      // `enabled: false` (or before config.json could be read at all), so the
+      // file itself has the last word before the request goes.
+      if (
+        settings.enabled &&
+        !this.settings.enabled &&
+        (await configSaysEnabled(this.options.home))
+      ) {
+        clearControl(this.options.home);
+      }
       const previous = this.settings;
       this.settings = settings;
       // An action a person ran asks again even after a start failed, while a
@@ -805,7 +832,6 @@ export class TailscaleRuntime {
 
   /** Performs a request another process left; a failure keeps it for a later pass. */
   private async takeControl(): Promise<void> {
-    this.dropStaleControlReply();
     let raw: unknown;
     try {
       raw = JSON.parse(readFileSync(controlRequestPath(this.options.home), "utf8"));

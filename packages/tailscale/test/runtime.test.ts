@@ -47,6 +47,14 @@ function settings(overrides: Partial<TailscaleSettings> = {}): TailscaleSettings
   };
 }
 
+/** Writes the `tailscale` section the way a person editing config.json would. */
+function writeTailscaleConfig(home: string, values: Partial<TailscaleSettings>): void {
+  writeFileSync(
+    join(home, "config.json"),
+    `${JSON.stringify({ plugins: { tailscale: { settings: values } } })}\n`,
+  );
+}
+
 interface Rig {
   readonly home: string;
   readonly runtime: TailscaleRuntime;
@@ -430,6 +438,8 @@ test("turning the node on by its setting cancels a pending logout", async () => 
   const { rig: r, started } = rig({ values: { enabled: false } });
   await started;
   writeControlRequest(r.home, "logout");
+  // The person edited the setting in config.json, and the tick read it.
+  writeTailscaleConfig(r.home, { enabled: true });
   await r.runtime.sync(
     settings({ enabled: true, hostname: "operad-new", allowUsers: ["other@example.com"] }),
   );
@@ -518,9 +528,11 @@ test("an answer that no action waited for is removed after the wait", async () =
 test("settings that still say on do not cancel a logout request", async () => {
   const { rig: r, started } = rig();
   await started;
+  // The logout wrote `enabled: false` into config.json ...
+  writeTailscaleConfig(r.home, { enabled: false });
   writeControlRequest(r.home, "logout");
-  // These settings were read before the logout wrote `enabled: false`, so they
-  // are not a person turning the node back on.
+  // ... and these settings were read before it did, so they are not a person
+  // turning the node back on.
   await r.runtime.sync(settings({ enabled: true }));
   expect(existsSync(controlRequestPath(r.home))).toBe(true);
   expect(r.node.logoutCount).toBe(0);

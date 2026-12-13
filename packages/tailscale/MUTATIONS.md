@@ -126,3 +126,4 @@ later change removed. Their behaviour is guarded by the current row named:
 | T-1002-M2 | packages/tailscale/src/runtime.ts | an answer no action waited for was never removed, so it stayed in the home | `an answer that no action waited for is removed after the wait` |
 | T-1002-M3 | packages/tailscale/src/runtime.ts | a failing logout was tried again on every pass, with no wait between tries | `a logout that keeps failing waits longer before each new try` (also `a logout failure reaches the CLI and is tried again on a later pass`) |
 | T-1002-M4 | packages/tailscale/src/runtime.ts | any settings that said on cleared the control request, including a read from before the logout wrote it off | `settings that still say on do not cancel a logout request` |
+| T-1002-M5 | packages/tailscale/src/runtime.ts | a pending logout was cancelled without asking config.json whether the setting still says on | `turning the node on by its setting cancels a pending logout` |
