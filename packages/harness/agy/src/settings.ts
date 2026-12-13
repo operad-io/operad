@@ -38,39 +38,42 @@ function within(path: string, parent: string): boolean {
 
 /**
  * The read denies for one denied path. A read path equal to it lifts the read
- * deny for the whole subtree. One below it lifts it only there: every sibling
- * on the way to that path stays denied, so the rest of the denied directory is
- * still unreadable.
+ * deny for the whole subtree. Ones below it lift it only there: on the way to
+ * every read path, each entry that is not one of those paths or an ancestor of
+ * one stays denied, so the rest of the denied directory is still unreadable
+ * while several read paths beside each other all stay readable.
  */
 async function readDeniesFor(path: string, readable: readonly string[]): Promise<string[]> {
   if (readable.includes(path)) return [];
   const below = readable.filter((entry) => entry !== path && within(entry, path));
   if (below.length === 0) return [`read_file(${path})`];
-  const denies = new Set<string>();
+  if (below.some((target) => target.includes("*"))) {
+    // A glob is not a directory to walk; keep the whole deny rather than
+    // lifting one for a target this reader cannot name.
+    return [`read_file(${path})`];
+  }
+  const keep = new Map<string, Set<string>>();
   for (const target of below) {
-    if (target.includes("*")) {
-      // A glob is not a directory to walk; keep the whole deny rather than
-      // lifting one for a target this reader cannot name.
-      denies.add(`read_file(${path})`);
-      continue;
-    }
     const parts = relative(path, target).split(sep).filter((part) => part.length > 0);
     let at = path;
-    let walked = true;
     for (const part of parts) {
-      let entries;
-      try {
-        entries = await readdir(at, { withFileTypes: true });
-      } catch {
-        walked = false;
-        break;
-      }
-      for (const entry of entries) {
-        if (entry.name !== part) denies.add(`read_file(${join(at, entry.name)})`);
-      }
+      const next = keep.get(at) ?? new Set<string>();
+      next.add(part);
+      keep.set(at, next);
       at = join(at, part);
     }
-    if (!walked) denies.add(`read_file(${path})`);
+  }
+  const denies = new Set<string>();
+  for (const [at, names] of keep) {
+    let entries;
+    try {
+      entries = await readdir(at, { withFileTypes: true });
+    } catch {
+      return [`read_file(${path})`];
+    }
+    for (const entry of entries) {
+      if (!names.has(entry.name)) denies.add(`read_file(${join(at, entry.name)})`);
+    }
   }
   return [...denies];
 }

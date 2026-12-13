@@ -101,6 +101,55 @@ describe("agy's per-run settings", () => {
     }
   });
 
+  test("two read paths below one denied directory do not deny each other", async () => {
+    const root = await tempRoot();
+    const skills = join(root, "skills");
+    const first = join(skills, "a");
+    const second = join(skills, "b");
+    const third = join(skills, "c");
+    for (const dir of [first, second, third]) mkdirSync(dir, { recursive: true });
+    const dir = await createAgySettingsDir(
+      { denyPaths: [skills], readPaths: [first, second] },
+      { geminiDir: join(root, "absent"), cwd: root },
+    );
+    try {
+      const settings = JSON.parse(readFileSync(join(dir, "antigravity-cli", "settings.json"), "utf8")) as {
+        permissions?: { deny?: string[] };
+      };
+      const deny = settings.permissions?.deny ?? [];
+      expect(deny).not.toContain(`read_file(${first})`);
+      expect(deny).not.toContain(`read_file(${second})`);
+      expect(deny).toContain(`read_file(${third})`);
+      expect(deny).toContain(`write_file(${skills})`);
+    } finally {
+      await removeAgySettingsDir(dir);
+    }
+  });
+
+  test("a read path inside another read path stays readable", async () => {
+    const root = await tempRoot();
+    const skills = join(root, "skills");
+    const outer = join(skills, "a");
+    const inner = join(outer, "b");
+    const beside = join(outer, "c");
+    for (const dir of [inner, beside]) mkdirSync(dir, { recursive: true });
+    const dir = await createAgySettingsDir(
+      { denyPaths: [skills], readPaths: [outer, inner] },
+      { geminiDir: join(root, "absent"), cwd: root },
+    );
+    try {
+      const settings = JSON.parse(readFileSync(join(dir, "antigravity-cli", "settings.json"), "utf8")) as {
+        permissions?: { deny?: string[] };
+      };
+      const deny = settings.permissions?.deny ?? [];
+      expect(deny).not.toContain(`read_file(${outer})`);
+      expect(deny).not.toContain(`read_file(${inner})`);
+      expect(deny).toContain(`read_file(${beside})`);
+    } finally {
+      await removeAgySettingsDir(dir);
+    }
+  });
+
   test("a read path through a deny keeps the write deny but not the read deny", async () => {
     const root = await tempRoot();
     const dir = await createAgySettingsDir(

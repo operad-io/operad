@@ -84,8 +84,10 @@ an any-depth path.
 
 A read path lifts only the read deny, and only for its own subtree, so a bot's
 skill directory, a chat attachment below a denied attachments directory, or a
-read-only wiki can be read while its siblings stay read-denied and the path
-stays write-denied. A profile with `readOnly` or a level below `full` is refused
+read-only wiki can be read while the entries beside it stay read-denied and the
+path stays write-denied. Several read paths under one denied directory are all
+lifted together and never deny one another, so two skills kept under the same
+denied home entry are both readable. A profile with `readOnly` or a level below `full` is refused
 at its start, because those need global asks the settings file cannot express.
 `--sandbox` restricts terminal commands rather than the agent's file tools, so
 the step does not pass it.
