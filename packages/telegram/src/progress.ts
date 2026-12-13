@@ -407,11 +407,11 @@ export class ProgressSender {
   /** Sends the first progress message or edits the one that is there. */
   private async apply(chatId: string, chat: ChatProgress, chunk: TelegramChunk): Promise<void> {
     const target = chat.target;
+    chat.nextAt = this.clock() + this.intervalMs;
     if (this.topics.isGone(target)) {
       await this.finish(chatId, chat, false);
       return;
     }
-    chat.nextAt = this.clock() + this.intervalMs;
     let plain = false;
     let creating = chat.messageId === undefined;
     for (let attempt = 1; !this.stopped; ) {
@@ -487,6 +487,13 @@ export class ProgressSender {
     } catch (error) {
       if (this.stopped) return;
       await this.log(`could not delete the progress message of chat ${chatId}: ${messageOf(error)}`);
+      // A topic that is gone will not take the delete either. Forget the
+      // message id after this one try, so a live tail cannot ask again.
+      if (this.topics.isGone(target)) {
+        chat.messageId = undefined;
+        chat.text = undefined;
+        this.forget(chatId);
+      }
       return;
     }
     chat.messageId = undefined;

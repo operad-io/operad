@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CHAT_TYPE, ENTRY_FACT, MESSAGE_FACT, chatRef, pendingMarkdown, withPending } from "@operad-io/chat";
+import { CHAT_TYPE, ENTRY_FACT, MESSAGE_FACT, chatData, chatRef, pendingMarkdown, withPending } from "@operad-io/chat";
 import { Secret, type ClientApi, type JsonValue, type SectionOptions, type SourceContext, type ViewEvent } from "@operad-io/engine";
 import { fakeClock, type FakeClock } from "@operad-io/engine/testing";
 import {
@@ -11,8 +11,10 @@ import {
   ProgressSender,
   ReplySender,
   TelegramSource,
+  TopicBindings,
   createBotApi,
   telegramProgress,
+  telegramTargetsOf,
 } from "../src/index.ts";
 import { FakeApi, createTelegramWorld, update, type TelegramWorld } from "./support.ts";
 
@@ -133,6 +135,7 @@ interface Fixture {
   readonly clock: FakeClock;
   readonly replies: ReplySender;
   readonly progress: ProgressSender;
+  readonly topics: TopicBindings;
   stopProgress(): Promise<void>;
   stop(): Promise<void>;
 }
@@ -154,10 +157,12 @@ async function setup(
   const ctx: SourceContext = { ...w.ctx, client };
   const clock = fakeClock();
   const wait = makeWait?.(clock) ?? clockWait(clock);
-  const replies = new ReplySender(ctx, { api, wait: clockWait(clock) });
+  const topics = new TopicBindings(w.ctx);
+  const replies = new ReplySender(ctx, { api, wait: clockWait(clock), topics });
   const progress = new ProgressSender(ctx, {
     api,
     replies,
+    topics,
     clock: () => clock.now(),
     wait,
   });
@@ -171,6 +176,7 @@ async function setup(
     clock,
     replies,
     progress,
+    topics,
     stopProgress: () => handle.stop(),
     async stop() {
       await handle.stop();
@@ -263,6 +269,39 @@ describe("the progress message of a reply", () => {
     await nextTurn();
     await f.progress.settled();
     expect(attempts).toBe(1);
+    await f.stop();
+  });
+
+  test("a progress message in a gone topic is deleted at most once", async () => {
+    const f = await setup(undefined, 7);
+    f.client.tail = "partial";
+    await f.progress.syncChat(f.chat);
+    await f.api.until(() => f.api.sent.length >= 1);
+    const stored = await f.w.store.get(CHAT_TYPE, f.chat);
+    const target = telegramTargetsOf(chatData(stored?.data ?? {}).channels)[0];
+    if (target === undefined) throw new Error("the chat has no target");
+    await f.topics.drop(target);
+    f.clock.advance(PROGRESS_INTERVAL_MS);
+
+    let deletes = 0;
+    f.api.beforeDelete = () => {
+      deletes += 1;
+      throw new BotApiError("Bad Request: message to delete not found", { retryable: false, status: 400 });
+    };
+    for (let index = 0; index < 5; index += 1) {
+      f.client.announceEvent({
+        id: f.chat,
+        type: "chat",
+        section: "transcript",
+        tail: `tail ${index}`,
+        status: { text: "Running", since: 0 },
+      });
+    }
+    await nextTurn();
+    await f.progress.settled();
+    expect(deletes).toBe(1);
+    const log = await Bun.file(f.w.ctx.logger.path).text();
+    expect(log.match(/could not delete the progress message/g)).toHaveLength(1);
     await f.stop();
   });
 
