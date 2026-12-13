@@ -93,7 +93,11 @@ run's working directory. What the agent creates or replaces inside the
 temporary directory is copied back into the user's own before the directory is
 removed, because the entries there are links and a file made or renamed into
 place would otherwise be lost; the two settings files are the run's own and are
-not copied back.
+not copied back, and neither is an entry the step had to copy instead of link
+(on a platform that does not allow the link), which holds what the user's file
+held when the run started. A settings file the step cannot read, such as a
+`~/.gemini/settings.json` Gemini CLI allows comments in, is written as the
+run's rules alone instead of failing the step.
 
 A `denyPaths` entry becomes `read_file(<path>)`, `write_file(<path>)` and
 `edit_file(<path>)`; an `askPaths` entry becomes the write rules below `full`,
