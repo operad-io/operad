@@ -57,7 +57,7 @@ export const DEFAULT_SKILLS: readonly string[] = [".agents/skills"];
 export const DEFAULT_WORKER_USE = "pi/agent";
 
 /** The harness order a repository with no worker settings chooses from. */
-export const DEFAULT_HARNESS_ORDER: readonly string[] = ["claude", "pi", "codex"];
+export const DEFAULT_HARNESS_ORDER: readonly string[] = ["claude", "pi", "codex", "agy"];
 
 /** The harness a plugin entry names, whether by its key or by its package. */
 function harnessPlugin(name: string | undefined, module: unknown): string | undefined {

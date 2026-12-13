@@ -119,6 +119,22 @@ describe("a bot that names no agent", () => {
   });
 
   test.each([
+    { harnesses: ["agy", "claude"], agent: "claude" },
+    { harnesses: ["agy", "pi"], agent: "pi" },
+    { harnesses: ["agy", "codex"], agent: "codex" },
+  ])("never chooses agy ahead of $agent", async ({ harnesses, agent }) => {
+    const choice = await newChatAgent({
+      harnesses,
+      level: "edits",
+      capabilities: () => ({ accessLevels: LEVELS }),
+      models: (name) => ({ list: [`${name}/model`], default: `${name}/model` }),
+      efforts: (name) => ({ list: [`${name}-effort`], default: null }),
+      signedIn: () => true,
+    });
+    expect(choice).toBe(agent);
+  });
+
+  test.each([
     { signedIn: true, agent: "claude" },
     { signedIn: false, agent: "pi" },
   ])("the form for a new bot offers $agent when claude's sign-in answers $signedIn", async ({ signedIn, agent }) => {
