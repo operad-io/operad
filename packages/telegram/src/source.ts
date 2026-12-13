@@ -487,7 +487,8 @@ export class TelegramSource {
     const from = message.from?.id;
     if (from === undefined || !this.users.includes(from)) return undefined;
     if (mediaOf(message).length === 0) return undefined;
-    return `${message.chat.id}:${message.message_thread_id ?? ""}:${from}:${message.media_group_id}`;
+    const group = `${message.chat.id}:${from}:${message.media_group_id}`;
+    return message.message_thread_id === undefined ? group : `${message.chat.id}:${message.message_thread_id}:${from}:${message.media_group_id}`;
   }
 
   /**

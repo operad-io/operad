@@ -40,7 +40,7 @@ const ACT_REJECT = { plugin: "dev", action: "reject" };
 const ACT_MERGE = { plugin: "dev", action: "merge" };
 
 /** A file and its caption as a reply to a pending item's card. */
-function fileReply(updateId: number, card: number, caption: string): TelegramUpdate {
+function fileReply(updateId: number, card: number, caption: string, threadId?: number): TelegramUpdate {
   return {
     update_id: updateId,
     message: {
@@ -51,6 +51,7 @@ function fileReply(updateId: number, card: number, caption: string): TelegramUpd
       caption,
       document: { file_id: `file-${updateId}`, file_name: "log.txt" },
       reply_to_message: { message_id: card },
+      ...(threadId === undefined ? {} : { message_thread_id: threadId, is_topic_message: true as const }),
     },
   };
 }
@@ -1015,6 +1016,48 @@ describe("pending items go to Telegram", () => {
     ]);
     expect(api.getFileCalls).toHaveLength(0);
     expect(api.sent.at(-1)?.text).toBe("The caption was taken as your answer; the file was not passed on.");
+    await w.close();
+  });
+
+  test("the file-not-passed line of a topic stays in that topic", async () => {
+    const { w, api, client, sender, source } = await setup();
+    api.updates = [
+      topicService(101, 42, 555, 7, "created", "Ideas"),
+      update(102, 42, 555, "hello topic", "private", 7),
+    ];
+    await source.poll();
+    api.sent.length = 0;
+    const topic = (await w.store.list(CHAT_TYPE)).objects.find((object) =>
+      chatData(object.data).channels.includes(telegramChannel(555, 7)),
+    );
+    if (topic === undefined) throw new Error("no topic chat was opened");
+    client.items = [
+      item({
+        runId: "r1",
+        waitId: "w1",
+        flow: "chat",
+        prompt: "Send it back?",
+        choices: ["merge", "rework"],
+        object: `chat:${topic.id}`,
+        choiceInfo: {
+          merge: { label: "Merge" },
+          rework: { label: "Rework", hint: "Send the task back to the agent.", note: "required" },
+        },
+      }),
+    ];
+    await sender.sync();
+    const card = 9_000 + api.sent.length;
+    api.updates = [fileReply(302, card, "the tests fail", 7)];
+    await source.poll();
+
+    expect(client.answers).toEqual([
+      { runId: "r1", waitId: "w1", choice: "rework", note: "the tests fail", actor: { via: "telegram", id: "42" } },
+    ]);
+    expect(api.sent.at(-1)).toMatchObject({
+      chatId: 555,
+      messageThreadId: 7,
+      text: "The caption was taken as your answer; the file was not passed on.",
+    });
     await w.close();
   });
 

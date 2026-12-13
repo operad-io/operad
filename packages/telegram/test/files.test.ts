@@ -17,6 +17,7 @@ import {
   createBotApi,
   telegramChannel,
   downloadMedia,
+  readAlbums,
   readOffset,
   type CommandResponder,
   type PendingResponder,
@@ -153,6 +154,8 @@ describe("a file in a private message", () => {
     expect(message.attachments.map((file) => readFileSync(file.path, "utf8"))).toEqual(["first", "second"]);
     expect(api.reactions.map((reaction) => reaction.messageId)).toEqual([100, 101]);
     expect(readFileSync(join(w.home, "telegram", "state.json"), "utf8")).toContain("102");
+    // Without a thread the album keeps the key shape it had before topics.
+    expect(readAlbums(w.home)["555:42:album-1"]?.max).toBe(101);
     await w.close();
   });
 
@@ -578,6 +581,24 @@ describe("a file in a private message", () => {
     if (message === undefined) throw new Error("no message was recorded");
     expect(message.text).toBe("one fits");
     expect(message.attachments.map((file) => file.name)).toEqual(["small.txt"]);
+    await w.close();
+  });
+
+  test("a topic's file-failure line stays in its topic", async () => {
+    const w = await world();
+    const api = new FakeApi();
+    api.updates = [
+      messageUpdate(100, {
+        caption: "one fits",
+        message_thread_id: 7,
+        document: document("big", "huge.zip", MAX_UPLOAD_BYTES + 1),
+      }),
+    ];
+
+    await source(w, api).poll();
+
+    const line = api.sent.find((sent) => sent.text.includes("huge.zip"));
+    expect(line).toMatchObject({ chatId: 555, messageThreadId: 7 });
     await w.close();
   });
 
