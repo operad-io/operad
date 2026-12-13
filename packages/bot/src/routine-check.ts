@@ -10,11 +10,13 @@ import { homedir, tmpdir } from "node:os";
 import { isAbsolute, resolve } from "node:path";
 import { isRecord, messageOf, type ActionArgSchema } from "@operad-io/engine";
 import {
+  DRAIN_GRACE_MS,
   killProcessGroup,
   startWindowsProgram,
   systemClock,
-  trackRoot,
   type Clock,
+  type WindowsProgramOptions,
+  type WindowsTree,
 } from "@operad-io/engine/platform";
 import { BotError } from "./bot.ts";
 
@@ -34,7 +36,7 @@ export const CHECK_ARG_SCHEMA: ActionArgSchema = {
   type: "object",
   title: "Check first",
   description:
-    "先检查. A command to run before the agent at every firing. Exit 0 with no output starts no agent; exit 0 with output gives it to the agent as data; any other exit, a timeout or a missing program is a failed run. An empty object clears the check.",
+    "A command to run before the agent at every firing. Exit 0 with no output starts no agent; exit 0 with output gives it to the agent as data; any other exit, a timeout or a missing program is a failed run. An empty object clears the check.",
   oneOf: [
     {
       type: "object",
@@ -73,11 +75,12 @@ export interface RoutineCheck {
   readonly timeoutSecs: number;
 }
 
-/** How a check ended: quietly, with output for the agent, or as a failure. */
+/** How a check ended: quietly, with output for the agent, as a failure, or stopped with the source. */
 export type CheckOutcome =
   | { readonly status: "quiet" }
   | { readonly status: "output"; readonly output: string }
-  | { readonly status: "failed"; readonly result: string };
+  | { readonly status: "failed"; readonly result: string }
+  | { readonly status: "stopped" };
 
 /** How a stored check is read; undefined when absent or unusable. */
 export function routineCheckOf(value: unknown): RoutineCheck | undefined {
@@ -187,6 +190,8 @@ interface CheckRunOptions {
   readonly clock?: Clock | undefined;
   /** Test seam: the system the run happens on. */
   readonly platform?: NodeJS.Platform | undefined;
+  /** Test seam: the Windows starter, so a test can give the check its stdin pipe. */
+  readonly startWindows?: ((options: WindowsProgramOptions) => WindowsTree) | undefined;
 }
 
 function firstLine(text: string): string | undefined {
@@ -214,21 +219,25 @@ function appendCapped(current: Buffer, chunk: Buffer): Buffer {
 
 /**
  * Runs a routine's check once. The command is started directly, in the bot's
- * working directory, so neither a shell nor `PATH` reads it. A timeout stops
- * its process group; the clock is injected by a test.
+ * working directory, so neither a shell nor `PATH` reads it. A timeout or an
+ * aborted source stops its process group; the clock is injected by a test.
+ * The result is taken when the program exits, not when its pipes close, so a
+ * child it left behind cannot turn a finished check into a timeout.
  */
 export async function runRoutineCheck(options: CheckRunOptions): Promise<CheckOutcome> {
   const clock = options.clock ?? systemClock;
   const platform = options.platform ?? process.platform;
   const [program, ...args] = options.check.command;
   if (program === undefined) return { status: "failed", result: "The check has no program." };
+  if (options.signal?.aborted === true) return { status: "stopped" };
   const resolved = isAbsolute(program) ? program : resolve(options.cwd, program);
   const env = checkEnvironment({ routine: options.routine, plannedAt: options.plannedAt });
+  const startWindows = options.startWindows ?? startWindowsProgram;
   let child;
   try {
     child =
       platform === "win32"
-        ? startWindowsProgram({ program: resolved, args, cwd: options.cwd, env }).child
+        ? startWindows({ program: resolved, args, cwd: options.cwd, env }).child
         : spawn(resolved, args, {
             cwd: options.cwd,
             env,
@@ -238,7 +247,8 @@ export async function runRoutineCheck(options: CheckRunOptions): Promise<CheckOu
   } catch (error) {
     return { status: "failed", result: `The check could not start: ${messageOf(error)}` };
   }
-  trackRoot(child.pid);
+  // The Windows launcher owns a stdin pipe; a check reads no stdin, so close it.
+  child.stdin?.end();
   let stdout: Buffer = Buffer.alloc(0);
   let stderr: Buffer = Buffer.alloc(0);
   child.stdout?.on("data", (chunk: Buffer) => {
@@ -250,35 +260,32 @@ export async function runRoutineCheck(options: CheckRunOptions): Promise<CheckOu
   return await new Promise<CheckOutcome>((settle) => {
     let done = false;
     let timedOut = false;
-    let spawnError: string | undefined;
+    let aborted = false;
+    let exited = false;
+    let exitCode: number | null = null;
+    let exitSignal: NodeJS.Signals | null = null;
+    let drainTimer: unknown;
     const finish = (result: CheckOutcome): void => {
       if (done) return;
       done = true;
       clock.clearTimeout(timer);
+      if (drainTimer !== undefined) clock.clearTimeout(drainTimer);
       options.signal?.removeEventListener("abort", onAbort);
       settle(result);
     };
-    const stop = (): void => {
+    const terminate = (): void => {
       if (child.pid !== undefined) killProcessGroup(child.pid, "SIGKILL");
-      // The group normally ends it; the direct kill covers a group that was
-      // not established yet, and the destroyed pipes let `close` fire even
-      // when a child the kill missed still holds them.
       child.kill("SIGKILL");
+    };
+    const stop = (): void => {
+      terminate();
+      // Destroying the pipes lets the promise end even when a child the kill
+      // missed still holds them.
       child.stdout?.destroy();
       child.stderr?.destroy();
     };
-    const timer = clock.setTimeout(() => {
-      timedOut = true;
-      stop();
-    }, options.check.timeoutSecs * 1_000);
-    const onAbort = (): void => {
-      stop();
-    };
-    options.signal?.addEventListener("abort", onAbort, { once: true });
-    child.once("error", (error) => {
-      spawnError = messageOf(error);
-    });
-    child.once("close", (code, signal) => {
+    const complete = (): void => {
+      if (!exited) return;
       if (timedOut) {
         finish({
           status: "failed",
@@ -286,19 +293,62 @@ export async function runRoutineCheck(options: CheckRunOptions): Promise<CheckOu
         });
         return;
       }
-      if (spawnError !== undefined) {
-        finish({ status: "failed", result: `The check could not start: ${spawnError}` });
+      if (aborted) {
+        finish({ status: "stopped" });
         return;
       }
-      if (code === 0) {
+      if (exitCode === 0) {
         const output = stdout.toString("utf8").trim();
         finish(output.length === 0 ? { status: "quiet" } : { status: "output", output });
         return;
       }
       finish({
         status: "failed",
-        result: failureResult(code, signal, stderr.toString("utf8")),
+        result: failureResult(exitCode, exitSignal, stderr.toString("utf8")),
       });
+    };
+    const timer = clock.setTimeout(() => {
+      timedOut = true;
+      stop();
+      finish({
+        status: "failed",
+        result: `The check timed out after ${String(options.check.timeoutSecs)}s.`,
+      });
+    }, options.check.timeoutSecs * 1_000);
+    const onAbort = (): void => {
+      aborted = true;
+      stop();
+      finish({ status: "stopped" });
+    };
+    options.signal?.addEventListener("abort", onAbort, { once: true });
+    child.once("error", (error) => {
+      finish({ status: "failed", result: `The check could not start: ${messageOf(error)}` });
+    });
+    child.once("exit", (code, signal) => {
+      exited = true;
+      exitCode = code;
+      exitSignal = signal;
+      // The program has ended; any child it left in its group is not part of
+      // its result. End that group now, still keeping the pipes for its output.
+      terminate();
+      const stdoutEnded = child.stdout === null || child.stdout.readableEnded;
+      const stderrEnded = child.stderr === null || child.stderr.readableEnded;
+      if (stdoutEnded && stderrEnded) {
+        complete();
+        return;
+      }
+      drainTimer = clock.setTimeout(() => {
+        stop();
+        complete();
+      }, DRAIN_GRACE_MS);
+    });
+    child.once("close", (code, signal) => {
+      if (!exited) {
+        exited = true;
+        exitCode = code;
+        exitSignal = signal;
+      }
+      complete();
     });
   });
 }

@@ -892,3 +892,21 @@ The blank lines and the two T-0895-M10 rows above are part of this file at the c
 | T-0985-M27 | packages/bot/src/schedule.ts | run now during a check started a second check and agent run | `a routine's check > run now during a check is dropped rather than starting a second check` (`packages/bot/test/schedule.test.ts`) |
 | T-0985-M28 | packages/bot/src/schedule.ts | a check that ended after its routine was removed still started an agent run | `a routine's check > a check that ends after its routine was removed starts no run` (`packages/bot/test/schedule.test.ts`) |
 | T-0985-M29 | packages/bot/src/schedule.ts | stop did not wait for a running check, so its in-memory mark outlived the source | `a routine's check > stop waits for a running check to end` (`packages/bot/test/schedule.test.ts`) |
+
+## T-0991 — routine check follow-ups
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0991-M1 | packages/bot/src/routine-check.ts | a check's result was taken on `close` again, so a child holding its stdout made a finished check time out | `a routine's check > a check that exits with a child still holding its output is not a timeout` (`packages/bot/test/schedule.test.ts`) |
+| T-0991-M2 | packages/bot/src/schedule.ts | the source's stop no longer aborted a running check, so it waited for the check instead of ending it | `a routine's check > stop waits for a running check to end` (`packages/bot/test/schedule.test.ts`) |
+| T-0991-M3 | packages/bot/src/schedule.ts | run now during a check was accepted again instead of refused | `a routine's check > run now during a check is dropped rather than starting a second check` (`packages/bot/test/schedule.test.ts`) |
+| T-0991-M4 | packages/bot/src/schedule.ts | a quiet check that ended after its routine was removed wrote the routine back | `a routine's check > a quiet check that ends after its routine was removed records nothing` (`packages/bot/test/schedule.test.ts`) |
+| T-0991-M5 | packages/bot/src/schedule.ts | a failing check that ended after its routine was removed was recorded and delivered | `a routine's check > a failing check that ends after its routine was removed delivers nothing` (`packages/bot/test/schedule.test.ts`) |
+| T-0991-M6 | packages/bot/src/schedule.ts | a check that ended after another firing superseded it still started its run | `a routine's check > a check that ends after another firing superseded it starts no run` (`packages/bot/test/schedule.test.ts`) |
+| T-0991-M7 | packages/bot/src/schedule.ts | a timed check that ended after its routine was paused still started its agent | `a routine's check > a pause during a check keeps its planned time and starts no run` (`packages/bot/test/schedule.test.ts`) |
+| T-0991-M8 | packages/bot/src/routine-check.ts | a check no longer stopped the child it left running when the program exited | `a routine's check > a check's background helper is stopped when the check exits` (`packages/bot/test/schedule.test.ts`) |
+| T-0991-M9 | packages/bot/src/routine-check.ts | a Windows check's stdin pipe was left open, so a check reading stdin waited for its timeout | `a routine's check > a Windows check's stdin is closed` (`packages/bot/test/schedule.test.ts`) |
+| T-0991-M10 | packages/bot/src/schedule.ts | a check that ended without a run or result left its firing behind, so run now kept refusing it | `a routine's check > a pause during a check keeps its planned time and starts no run` (`packages/bot/test/schedule.test.ts`) |
+| T-0991-M11 | packages/bot/src/schedule.ts | a check interrupted by a restart was not cleared, so run now kept refusing it | `a routine's check > a check interrupted by a restart no longer blocks run now` (`packages/bot/test/schedule.test.ts`) |
+| T-0991-M12 | packages/bot/src/schedule.ts | isCheckingFiring matched any firing with no run or result again, so a routine without a check was refused with 'still running its check' | `a routine's check > run now after a no-check firing that started no run is accepted` (`packages/bot/test/schedule.test.ts`) |
+| T-0991-M13 | packages/bot/src/schedule.ts | stop no longer awaited the settle handler, so it returned before the check's clear write ended | `a routine's check > stop waits for the check's clear write to end` (`packages/bot/test/schedule.test.ts`) |
