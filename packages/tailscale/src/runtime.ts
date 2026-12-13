@@ -89,9 +89,9 @@ export function controlRequestPath(home: string): string {
   return join(home, CONTROL_FILE);
 }
 
-/** The file a source writes so a CLI action can tell it is running. */
+/** The file a source writes so a CLI action can tell it is running. It sits in the home, not in the node's state, so a logout can remove the state without hiding the running source. */
 export function runtimeMarkerPath(home: string): string {
-  return join(stateDirectory(home), RUNTIME_FILE);
+  return join(home, RUNTIME_FILE);
 }
 
 /** Leaves an action for the running source. */
@@ -572,10 +572,7 @@ export class TailscaleRuntime {
     this.status = data;
     // The marker follows the status, so an action or `pair` in another process
     // reads the state and the tailnet URL of the node that is really running.
-    // With no node there is nothing in this source to reach, and no marker or
-    // state directory is left behind.
-    if (this.node === undefined) this.clearMarker();
-    else this.writeMarker();
+    this.writeMarker();
     let previous: NodeData | undefined;
     try {
       const stored = await this.options.store.get(NODE_TYPE, NODE_ID);
@@ -619,7 +616,7 @@ export class TailscaleRuntime {
       } catch {
         // No marker yet, or one that is not readable: write it.
       }
-      mkdirSync(stateDirectory(this.options.home), { recursive: true });
+      mkdirSync(this.options.home, { recursive: true });
       const temporary = `${path}.${process.pid}.tmp`;
       writeFileSync(temporary, text);
       renameSync(temporary, path);

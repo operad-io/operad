@@ -320,9 +320,11 @@ test("turning the setting off clears the config and closes the node", async () =
 test("a source at start with the node off leaves no state directory", async () => {
   const { rig: r, started } = rig({ values: { enabled: false } });
   await started;
-  expect(runtimeIsLive(r.home)).toBe(false);
+  expect(runtimeIsLive(r.home)).toBe(true);
+  expect(existsSync(runtimeMarkerPath(r.home))).toBe(true);
   expect(existsSync(join(r.home, "tailscale"))).toBe(false);
   await r.runtime.stop();
+  expect(runtimeIsLive(r.home)).toBe(false);
 });
 
 test("a failed start is tried again only when a person asks", async () => {
@@ -393,6 +395,8 @@ test("a login publishes the link, a pending item and the login action's line", a
   expect(await r.runtime.logout()).toBe("Tailscale forgot this node.");
   expect(r.node.logoutCount).toBe(1);
   expect(r.node.closeCount).toBe(1);
+  // The source is still here; only the node's state went.
+  expect(runtimeIsLive(r.home)).toBe(true);
   expect(nodeDataOf((await r.store.get(NODE_TYPE, NODE_ID))?.data)).toMatchObject({
     state: "stopped",
     enabled: false,

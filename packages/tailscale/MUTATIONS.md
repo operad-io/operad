@@ -91,3 +91,5 @@ later change removed. Their behaviour is guarded by the current row named:
 | T-0996-M2 | packages/tailscale/src/ffi.ts | a platform with no package still loaded a library from `OPERAD_TAILSCALE_LIB`, so Windows looked supported | `a platform with no shipped library says it is not available there yet` |
 | T-0996-M7 | packages/tailscale/src/ffi.ts | the platform package was never searched, so an npm install found no library | `the library comes from the matching platform package` |
 | T-0996-M8 | packages/tailscale/src/ffi.ts | the platform package was searched before the local `native/` build, so a development build was ignored | `a local build and an explicit path win over the platform package` |
+| T-0999-M17 | packages/tailscale/src/runtime.ts | the running marker went back under `<home>/tailscale/`, so starting with the node off made the state directory | `a source at start with the node off leaves no state directory` |
+| T-0999-M18 | packages/tailscale/src/runtime.ts | `logout` cleared the running marker after removing the node's state, so the live source looked gone | `a login publishes the link, a pending item and the login action's line` |
