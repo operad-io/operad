@@ -122,6 +122,7 @@ operad 还在开发中，会有毛边，也会有变动。
 | [`chat`](packages/chat), [`bot`](packages/bot) | 和 agent 的对话；目录、agent 和 skill |
 | [`pool`](packages/pool) | 在多次运行之间共用的 worker |
 | [`telegram`](packages/telegram) | 在 Telegram 里聊天、处理 pending |
+| [`usage`](packages/usage) | 这台机器上每个模型订阅还剩多少 |
 | [`tui`](packages/tui), [`mcp`](packages/mcp) | 终端客户端；MCP server |
 | [`harness/claude`](packages/harness/claude), [`harness/codex`](packages/harness/codex), [`harness/pi`](packages/harness/pi), [`harness/agy`](packages/harness/agy) | operad 能跑的 agent |
 | [`harness/process`](packages/harness/process) | 各 harness 共用的辅助代码 |

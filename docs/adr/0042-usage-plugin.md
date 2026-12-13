@@ -61,6 +61,7 @@ owner's decision and not made by this ADR.
 
 A command the plugin runs is started and stopped through
 `@operad-io/engine/platform`: the one-shot `agy usage` through `runLine`, and
-`codex app-server` with the platform's program lookup and hidden-window start
-options. The plugin starts no process of its own and signals only what it
-started.
+`codex app-server` on a pseudo terminal through `spawnPty`, after the platform's
+program lookup. Both give the command a process group of its own on this
+machine, and the stop signals that group with TERM, then KILL. The plugin starts
+no process of its own and signals only what it started.
