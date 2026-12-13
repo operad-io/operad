@@ -91,7 +91,7 @@ async function readDeniesFor(
       // A directory that is not there holds nothing to deny, and one deny for
       // the whole subtree would deny every other read path below it. Any other
       // failure keeps the whole deny: what cannot be listed cannot be judged.
-      if (isMissing(error)) continue;
+      if (pathIsMissing(error)) continue;
       return [`read_file(${path})`];
     }
     for (const entry of entries) {
@@ -103,7 +103,7 @@ async function readDeniesFor(
 }
 
 /** Whether a failed file call is one saying the path is not there. */
-function isMissing(error: unknown): boolean {
+function pathIsMissing(error: unknown): boolean {
   return typeof error === "object" && error !== null && Reflect.get(error, "code") === "ENOENT";
 }
 
