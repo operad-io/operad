@@ -95,8 +95,9 @@ A user whose id is in `telegram.users`, writing in a private chat with the bot:
   arrive as one message with every file. A file larger than 20 MB is not
   downloaded, and the bot answers with a line naming it and the limit; a file
   that cannot be downloaded gets a line too. Either way the rest of the message,
-  its text and its other files, still goes through. Files from someone not
-  listed are not downloaded.
+  its text and its other files, still goes through. A file sent as a reply to a
+  question carries its caption as the answer; a reply to a secret question is
+  dropped like any other. Files from someone not listed are not downloaded.
 - Answers a question by tapping a button. A tap counts as your answer, given as
   your Telegram user id, and as the confirmation when the action asks to confirm.
   A question that carries a command for you to run, such as pi's login, shows it
