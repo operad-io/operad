@@ -1,0 +1,212 @@
+/**
+ * The flags and the environment one Grok run is started with.
+ *
+ * Grok runs its read-only tools and read-only shell commands without asking the
+ * ACP client, so the profile's deny rules reach it as Grok's own `--deny`
+ * rules: `Read`/`Edit`/`Grep` for a denied path (Grok applies them to the file
+ * tools and to shell commands that touch those paths) and `Bash` for a denied
+ * command that Grok would run without asking. Everything that asks is answered
+ * by the run's access profile in `index.ts`.
+ *
+ * The three things a run must not do are turned off here: `--no-memory`, so it
+ * writes none of Grok's own memory notes; `--no-subagents`, so it starts no
+ * child agent whose calls would not reach the profile; and `DISABLE_TELEMETRY`
+ * in its environment, which is the only switch Grok has for telemetry.
+ * `--permission-mode default` is passed so a person's own
+ * `[ui] permission_mode` cannot turn always-approve on for the run, and
+ * `--no-leader` keeps the run in its own agent, where those rules apply.
+ */
+
+import { readdir } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join, resolve, sep } from "node:path";
+import { isReadOnlyCommand, type AccessProfile } from "@operad-io/access-match";
+
+/** The most directories a read-path walk visits below one denied directory. */
+export const MAX_WALK_DIRS = 20_000;
+
+/** The flags the run's environment carries, beside the ones its `args` take. */
+export interface GrokRunSettings {
+  /** The rules the run's own deny list is given, in Grok's spelling. */
+  readonly deny: readonly string[];
+  /** The variables the run's process gets on top of the person's own. */
+  readonly env: Readonly<Record<string, string>>;
+}
+
+/** One profile path as the absolute path Grok's rules read. */
+function absolutePath(path: string, cwd: string): string | undefined {
+  if (path.length === 0) return undefined;
+  if (path === "~") return homedir();
+  if (path.startsWith("~/")) return join(homedir(), path.slice(2));
+  return resolve(cwd, path);
+}
+
+function within(path: string, parent: string): boolean {
+  return path === parent || path.startsWith(`${parent}${sep}`);
+}
+
+/** A path written as Grok's rule text reads it: a paren would end the rule early. */
+function rulePath(path: string): string | undefined {
+  return path.includes("(") || path.includes(")") ? undefined : path;
+}
+
+/** The entries beside a read path, at each level below the denied directory. */
+async function siblingsOnTheWay(
+  denied: string,
+  readable: readonly string[],
+  signal: AbortSignal | undefined,
+  maxDirs: number,
+): Promise<string[] | undefined> {
+  const below = readable.filter(
+    (entry) =>
+      entry !== denied &&
+      within(entry, denied) &&
+      // A read path inside another one is readable through it already.
+      !readable.some((other) => other !== entry && within(entry, other)),
+  );
+  if (below.length === 0) return undefined;
+  if (below.some((target) => target.includes("*"))) return undefined;
+  const keep = new Map<string, Set<string>>();
+  for (const target of below) {
+    const parts = target.slice(denied.length + 1).split(sep).filter((part) => part.length > 0);
+    let at = denied;
+    for (const part of parts) {
+      const names = keep.get(at) ?? new Set<string>();
+      names.add(part);
+      keep.set(at, names);
+      at = join(at, part);
+    }
+  }
+  const deniedEntries = new Set<string>();
+  let visited = 0;
+  for (const [at, names] of keep) {
+    if (visited >= maxDirs || signal?.aborted === true) return undefined;
+    visited += 1;
+    let entries;
+    try {
+      entries = await readdir(at, { withFileTypes: true });
+    } catch (error) {
+      // A directory that is not there holds nothing to deny; any other failure
+      // means what cannot be listed cannot be judged, so the whole deny stays.
+      if (pathIsMissing(error)) continue;
+      return undefined;
+    }
+    for (const entry of entries) {
+      if (!names.has(entry.name)) deniedEntries.add(join(at, entry.name));
+    }
+  }
+  return [...deniedEntries].sort();
+}
+
+/** Whether a failed file call is one saying the path is not there. */
+function pathIsMissing(error: unknown): boolean {
+  return typeof error === "object" && error !== null && Reflect.get(error, "code") === "ENOENT";
+}
+
+/**
+ * The read and grep denies of one denied path. A read path below it lifts the
+ * read deny for its own subtree and nothing else: the entries beside it are
+ * denied one at a time as they exist when the run starts, and anything below a
+ * denied entry is denied whole.
+ */
+async function readDeniesFor(
+  denied: string,
+  readable: readonly string[],
+  signal: AbortSignal | undefined,
+  maxDirs: number,
+): Promise<string[]> {
+  const path = rulePath(denied);
+  if (path === undefined) return [];
+  if (readable.includes(denied)) return [];
+  const whole = [`Read(${path})`, `Read(${path}/**)`, `Grep(${path})`, `Grep(${path}/**)`];
+  const siblings = await siblingsOnTheWay(denied, readable, signal, maxDirs);
+  if (siblings === undefined) return whole;
+  const rules: string[] = [];
+  for (const sibling of siblings) {
+    const kept = rulePath(sibling);
+    if (kept === undefined) return whole;
+    rules.push(`Read(${kept})`, `Read(${kept}/**)`, `Grep(${kept})`, `Grep(${kept}/**)`);
+  }
+  return rules;
+}
+
+/** The parts of a path that name a command git can be made to run. */
+const GIT_DENIED_PARTS = [".git/config", ".git/hooks"] as const;
+
+/** Whether a deny entry is one of the git parts, written from the working directory. */
+function gitDeniedPart(written: string): boolean {
+  return GIT_DENIED_PARTS.some((part) => written === part || written === `./${part}`);
+}
+
+/**
+ * The deny rules one profile puts on a run. A denied path denies a write and a
+ * read, the read lifted only where a `readPath` names it; a `.git/config` or
+ * `.git/hooks` entry counts at any depth, as the shared matcher reads it; and a
+ * denied command that Grok would run without asking is refused by a `Bash`
+ * rule. A command Grok asks about anyway is answered by the profile, so no rule
+ * is written for it.
+ */
+export async function grokDenyRules(
+  profile: AccessProfile,
+  cwd: string = process.cwd(),
+  options: { readonly signal?: AbortSignal | undefined; readonly maxDirs?: number | undefined } = {},
+): Promise<string[]> {
+  const maxDirs = options.maxDirs ?? MAX_WALK_DIRS;
+  const readable = (profile.readPaths ?? [])
+    .map((path) => absolutePath(path, cwd))
+    .filter((path): path is string => path !== undefined);
+  const rules = new Set<string>();
+  for (const written of profile.denyPaths ?? []) {
+    const path = absolutePath(written, cwd);
+    if (path === undefined) continue;
+    const kept = rulePath(path);
+    if (kept !== undefined) {
+      rules.add(`Edit(${kept})`);
+      rules.add(`Edit(${kept}/**)`);
+    }
+    for (const rule of await readDeniesFor(path, readable, options.signal, maxDirs)) rules.add(rule);
+    if (gitDeniedPart(written) && kept !== undefined) {
+      // Grok folds a rule from the working directory; the any-depth one covers
+      // every repository below it, node_modules included.
+      for (const tool of ["Read", "Edit", "Grep"] as const) {
+        rules.add(`${tool}(**/.git/config)`);
+        rules.add(`${tool}(**/.git/config/**)`);
+        rules.add(`${tool}(**/.git/hooks)`);
+        rules.add(`${tool}(**/.git/hooks/**)`);
+      }
+    }
+  }
+  for (const written of profile.denyCommands ?? []) {
+    // Only a command Grok runs without asking needs a rule of its own; every
+    // other one reaches the profile as a permission request.
+    if (!isReadOnlyCommand(written)) continue;
+    const pattern = bashRulePattern(written);
+    if (pattern === undefined) continue;
+    rules.add(`Bash(${pattern})`);
+  }
+  return [...rules];
+}
+
+/** A command rule as a `Bash(...)` pattern, or undefined when it cannot be written as one. */
+function bashRulePattern(written: string): string | undefined {
+  if (written.length === 0) return undefined;
+  if (/[()\[\]]/.test(written)) return undefined;
+  return written;
+}
+
+/** The flags before `agent`: the run's mode and its own three switches, then its deny rules. */
+export function grokGlobalArgs(deny: readonly string[]): string[] {
+  const args = ["--permission-mode", "default", "--no-memory", "--no-subagents"];
+  for (const rule of deny) args.push("--deny", rule);
+  return args;
+}
+
+/** The run's environment: telemetry off, which Grok has no flag for. */
+export function grokRunEnv(): Record<string, string> {
+  return { DISABLE_TELEMETRY: "1" };
+}
+
+/** Everything one run needs to be started. */
+export function grokRunSettings(deny: readonly string[]): GrokRunSettings {
+  return { deny, env: grokRunEnv() };
+}

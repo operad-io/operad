@@ -135,6 +135,15 @@
         "@operad-io/harness-process": "workspace:*",
       },
     },
+    "packages/harness/grok": {
+      "name": "@operad-io/harness-grok",
+      "version": "0.6.2",
+      "dependencies": {
+        "@operad-io/access-match": "workspace:*",
+        "@operad-io/engine": "workspace:*",
+        "@operad-io/harness-process": "workspace:*",
+      },
+    },
     "packages/harness/pi": {
       "name": "@operad-io/harness-pi",
       "version": "0.6.2",
@@ -399,6 +408,8 @@
     "@operad-io/harness-claude": ["@operad-io/harness-claude@workspace:packages/harness/claude"],
 
     "@operad-io/harness-codex": ["@operad-io/harness-codex@workspace:packages/harness/codex"],
+
+    "@operad-io/harness-grok": ["@operad-io/harness-grok@workspace:packages/harness/grok"],
 
     "@operad-io/harness-pi": ["@operad-io/harness-pi@workspace:packages/harness/pi"],
 

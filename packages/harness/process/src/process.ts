@@ -187,6 +187,12 @@ export interface AgentRunOptions {
   readonly inbox?: MessageInbox | undefined;
   /** Set by a chat reply: keep this worker after a done reply and reuse it next time. */
   readonly keep?: KeptRunOptions | undefined;
+  /**
+   * Variables the run's program gets on top of this process's own, such as a
+   * switch the agent reads only from its environment. A variable named here
+   * wins over the same name in this process.
+   */
+  readonly env?: Readonly<Record<string, string>> | undefined;
   readonly wallMs: number;
   readonly stallMs: number;
   readonly signal: AbortSignal;
@@ -604,7 +610,7 @@ export async function runAgent(
         ],
         {
           cwd: options.cwd,
-          env: { ...process.env, ...markerEnv() },
+          env: { ...process.env, ...options.env, ...markerEnv() },
           detached: true,
           stdio: ["pipe", "pipe", "pipe"],
         },
@@ -615,7 +621,7 @@ export async function runAgent(
         args: [...programArgs, ...options.args],
         errorPath,
         cwd: options.cwd,
-        env: { ...process.env, ...markerEnv() },
+        env: { ...process.env, ...options.env, ...markerEnv() },
         kernel: options.jobKernel,
         launcherPath: options.launcherPath,
         warn,
@@ -1025,7 +1031,7 @@ async function runKeptFresh(
   const program = found?.argv[0];
   if (found === undefined || program === undefined) return emptyOutcome({ missing: true });
   const slot = newKeptWorkerSlot(keep.home, keep.name);
-  const env: NodeJS.ProcessEnv = { ...process.env };
+  const env: NodeJS.ProcessEnv = { ...process.env, ...options.env };
   // A kept worker is not a left-over of the run that started it: no run marker.
   delete env["OPERAD_RUN"];
   delete env["OPERAD_RUN_HOME"];
