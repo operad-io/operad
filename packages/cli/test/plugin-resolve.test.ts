@@ -11,6 +11,7 @@ import {
   defaultPluginModule,
   defaultPluginsFor,
   distributionConfig,
+  pluginOffer,
   standInPlugins,
 } from "../src/defaults.ts";
 
@@ -48,8 +49,11 @@ test("radian is not shipped: the CLI does not depend on it, and a home that name
 });
 
 describe("the distribution's defaults", () => {
-  // Every shipped plugin; `claude` joins only a home whose machine has it.
-  const shipped = [...new Set([...OPTIONAL_PLUGINS, "chat"])].filter((name) => name !== "claude");
+  // Every shipped plugin a new home names; `claude` joins only a home whose
+  // machine has it, and `agy` is offered off for a person to turn on.
+  const shipped = [...new Set([...OPTIONAL_PLUGINS, "chat"])].filter(
+    (name) => name !== "claude" && name !== "agy",
+  );
   const fixed = ["chat", "bot", "memory", "cron", "shell", "pool", "dev", "telegram", "terminal"];
 
   test("a fresh home turns every shipped plugin on, and lists the lead actions explicitly", () => {
@@ -72,6 +76,12 @@ describe("the distribution's defaults", () => {
   test("a fresh home puts the agents it finds first among the harnesses", () => {
     expect(defaultPluginsFor(["claude", "pi"])).toEqual([...fixed, "claude", "pi", "codex"]);
     expect(defaultPluginsFor(["codex"])).toEqual([...fixed, "codex", "pi"]);
+  });
+
+  test("a new home leaves agy off, and plugin enable offers it", () => {
+    expect(defaultPluginsFor([])).not.toContain("agy");
+    expect(distributionConfig("/h").plugins.map((entry) => entry.name)).not.toContain("agy");
+    expect(pluginOffer("/h").optional["agy"]).toBe("@operad-io/harness-agy");
   });
 
   test("every plugin a plugin of a fresh home needs is on and listed before it", () => {

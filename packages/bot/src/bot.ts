@@ -1002,7 +1002,10 @@ export interface NewChatChoice {
  * another agent that is signed in and can take the chat comes before it.
  */
 export async function newChatAgent(choice: NewChatChoice): Promise<string | undefined> {
-  const { harnesses, level, model, effort, capabilities } = choice;
+  const { level, model, effort, capabilities } = choice;
+  // agy is used only when a person names it, so no fallback here may choose it
+  // (ADR 0030 D20, ADR 0022 D15).
+  const harnesses = choice.harnesses.filter((name) => name !== "agy");
   const carries = (name: string): boolean =>
     capabilities === undefined || (capabilities(name)?.accessLevels ?? []).includes(level);
   const first = harnesses.find(carries) ?? harnesses[0];

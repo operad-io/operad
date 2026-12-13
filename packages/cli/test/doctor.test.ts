@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { acquireLock, serveLockPath } from "@operad-io/engine";
@@ -234,6 +234,15 @@ describe("operad doctor", () => {
     );
   });
 
+  test("agy's own sign-in command is named for an agent its check does not mark as not ready", async () => {
+    const report = await runDoctor(
+      healthy({ agents: async () => [{ name: "agy", version: "1.5.30", signedIn: false }] }),
+    );
+    expect(formatDoctor(report)).toContain(
+      "problem  agent agy 1.5.30 is not signed in -> agy login",
+    );
+  });
+
   test("an agent with a command line of its own signs in with it", async () => {
     const report = await runDoctor(
       healthy({ agents: async () => [{ name: "pi", signedIn: false, command: "/opt/bun /home/pi/cli.js" }] }),
@@ -311,6 +320,52 @@ describe("operad doctor", () => {
       expect(json.checks.find((check) => check.id === "agent:pi")?.next).toBe(
         `${process.execPath} --no-env-file --config=/dev/null ${join(dir, "cli.js")} auth login <provider>`,
       );
+    } finally {
+      process.env.PATH = path;
+    }
+  });
+
+  test("a real home with agy on and no agy on PATH reports how to set it up", async () => {
+    const root = await tempRoot("doctor-agy-");
+    const home = join(root, "home");
+    const bin = join(root, "bin");
+    mkdirSync(home, { recursive: true });
+    mkdirSync(bin, { recursive: true });
+    const shell = join(bin, "claude-script");
+    writeFileSync(
+      shell,
+      [
+        "#!/bin/sh",
+        'if [ "$1" = "--version" ]; then echo "2.1.319 (Claude Code)"; exit 0; fi',
+        'if [ "$1" = "auth" ]; then printf \'{"loggedIn":true,"authMethod":"claude.ai","subscriptionType":"max"}\\n\'; exit 0; fi',
+        "exit 1",
+        "",
+      ].join("\n"),
+    );
+    chmodSync(shell, 0o755);
+    const claude = join(bin, "claude");
+    writeFileSync(claude, "#!/bin/sh\nexec \"$0-script\" \"$@\"\n");
+    chmodSync(claude, 0o755);
+    writeFileSync(
+      join(home, "config.json"),
+      JSON.stringify({
+        plugins: {
+          claude: { module: "@operad-io/harness-claude", enabled: true },
+          agy: { module: "@operad-io/harness-agy", enabled: true },
+        },
+      }),
+    );
+    const path = process.env.PATH;
+    process.env.PATH = bin;
+    try {
+      const out = capture();
+      await main(["doctor", "--json"], { io: out.io, home });
+      const json = JSON.parse(out.text()) as { checks: { id: string; ok: boolean; message: string }[] };
+      expect(json.checks.find((check) => check.id === "agent:agy")).toEqual({
+        id: "agent:agy",
+        ok: true,
+        message: "agent agy is not set up: agy is not on PATH; install Google Antigravity, then run `agy login`",
+      });
     } finally {
       process.env.PATH = path;
     }
