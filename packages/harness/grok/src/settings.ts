@@ -25,14 +25,6 @@ import { isReadOnlyCommand, type AccessProfile } from "@operad-io/access-match";
 /** The most directories a read-path walk visits below one denied directory. */
 export const MAX_WALK_DIRS = 20_000;
 
-/** The flags the run's environment carries, beside the ones its `args` take. */
-export interface GrokRunSettings {
-  /** The rules the run's own deny list is given, in Grok's spelling. */
-  readonly deny: readonly string[];
-  /** The variables the run's process gets on top of the person's own. */
-  readonly env: Readonly<Record<string, string>>;
-}
-
 /** One profile path as the absolute path Grok's rules read. */
 function absolutePath(path: string, cwd: string): string | undefined {
   if (path.length === 0) return undefined;
@@ -204,9 +196,4 @@ export function grokGlobalArgs(deny: readonly string[]): string[] {
 /** The run's environment: telemetry off, which Grok has no flag for. */
 export function grokRunEnv(): Record<string, string> {
   return { DISABLE_TELEMETRY: "1" };
-}
-
-/** Everything one run needs to be started. */
-export function grokRunSettings(deny: readonly string[]): GrokRunSettings {
-  return { deny, env: grokRunEnv() };
 }
