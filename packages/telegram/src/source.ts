@@ -342,9 +342,9 @@ export class TelegramSource {
     if (this.pending !== undefined && message.reply_to_message !== undefined) {
       const handled = await this.pending.handleReply(message);
       if (handled !== false) {
-        // A caption can answer the item; the file it came with is then not a
+        // The caption can answer the item; the file it came with is then not a
         // message of the chat, and the person is told so rather than nothing.
-        if (handled === true && media.length > 0) await this.fileNotPassed(message.chat.id);
+        if (handled === "answered" && media.length > 0) await this.fileNotPassed(message.chat.id);
         await this.record(key, undefined, handled === "withheld" ? undefined : summary);
         return;
       }
@@ -485,9 +485,9 @@ export class TelegramSource {
         reply_to_message: replyTo,
       });
       if (handled !== false) {
-        // A caption can answer the item; the files it came with are then not a
+        // The caption can answer the item; the files it came with are then not a
         // message of the chat, and the person is told so rather than nothing.
-        if (handled === true) await this.fileNotPassed(first.message.chat.id);
+        if (handled === "answered") await this.fileNotPassed(first.message.chat.id);
         for (const item of items) {
           await this.record(
             String(item.update.update_id),

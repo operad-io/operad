@@ -47,12 +47,6 @@ export interface ReplySenderOptions {
   readonly retry?: RetryPolicy | undefined;
 }
 
-/** What a sweep asks of the sender: a hook that runs once the text of a message has gone. */
-export interface SweepOptions {
-  /** Runs after the text of each message, before its files: a progress message can go away first. */
-  readonly afterText?: (() => void | Promise<void>) | undefined;
-}
-
 /** One thing to send: a reply, or the line that says a reply failed. */
 interface Outgoing {
   readonly id: string;
@@ -171,13 +165,13 @@ export class ReplySender {
   }
 
   /** Sends the unsent replies and failure lines of one chat; at most one sweep waits per chat. */
-  sweepChat(chatId: string, options?: SweepOptions): Promise<void> {
+  sweepChat(chatId: string): Promise<void> {
     const queued = this.queuedSweeps.get(chatId);
     if (queued !== undefined) return queued;
     const previous = this.queues.get(chatId) ?? Promise.resolve();
     const run = previous.then(() => {
       if (this.queuedSweeps.get(chatId) === run) this.queuedSweeps.delete(chatId);
-      return this.sweep(chatId, options);
+      return this.sweep(chatId);
     });
     const settled = run.catch(() => undefined);
     this.queuedSweeps.set(chatId, run);
@@ -188,7 +182,7 @@ export class ReplySender {
     return run;
   }
 
-  private async sweep(chatId: string, options?: SweepOptions): Promise<void> {
+  private async sweep(chatId: string): Promise<void> {
     if (this.stopping) return;
     const stored = await this.ctx.store.get(CHAT_TYPE, chatId);
     if (stored === undefined) return;
@@ -238,7 +232,7 @@ export class ReplySender {
       const key = `${chatId}/${item.id}`;
       const record = this.state.sent[key];
       if (record?.done === true) continue;
-      await this.send(chatId, key, item, target, record, options);
+      await this.send(chatId, key, item, target, record);
     }
   }
 
@@ -248,7 +242,6 @@ export class ReplySender {
     message: Outgoing,
     target: number,
     record: SentRecord | undefined,
-    options?: SweepOptions,
   ): Promise<void> {
     const chunks = telegramChunks(message.text);
     let sent = record?.chunks ?? 0;
@@ -290,8 +283,6 @@ export class ReplySender {
         at: message.at,
       });
     }
-    // The progress message can go now, before the file uploads hold the sweep open.
-    if (options?.afterText !== undefined) await options.afterText();
     // The files follow the text, in order; a reply with no text sends them alone.
     while (files < message.attachments.length) {
       if (this.stopping) return;

@@ -25,6 +25,7 @@ import {
   type PendingResponder,
   type PendingState,
   type SentItem,
+  type TelegramUpdate,
 } from "../src/index.ts";
 import { FakeApi, createTelegramWorld, replyUpdate, tap, update, type TelegramWorld } from "./support.ts";
 
@@ -36,6 +37,22 @@ afterAll(async () => {
 
 const ACT_REJECT = { plugin: "dev", action: "reject" };
 const ACT_MERGE = { plugin: "dev", action: "merge" };
+
+/** A file and its caption as a reply to a pending item's card. */
+function fileReply(updateId: number, card: number, caption: string): TelegramUpdate {
+  return {
+    update_id: updateId,
+    message: {
+      message_id: updateId,
+      date: 1_700_000_000,
+      chat: { id: 555, type: "private" },
+      from: { id: 42 },
+      caption,
+      document: { file_id: `file-${updateId}`, file_name: "log.txt" },
+      reply_to_message: { message_id: card },
+    },
+  };
+}
 
 function actionInfo(plugin: string, action: string, noteRequired: boolean): ViewAction {
   return { plugin, action, on: "task", name: `${plugin}:${action}`, noteRequired, confirm: false };
@@ -997,6 +1014,64 @@ describe("pending items go to Telegram", () => {
     ]);
     expect(api.getFileCalls).toHaveLength(0);
     expect(api.sent.at(-1)?.text).toBe("The caption was taken as your answer; the file was not passed on.");
+    await w.close();
+  });
+
+  test("a caption the item did not take is not called its answer", async () => {
+    const { w, api, chat, client, sender, source } = await setup();
+    client.items = [
+      item({
+        runId: "r1",
+        waitId: "w1",
+        flow: "chat",
+        prompt: "Send it back?",
+        choices: ["merge", "rework"],
+        object: `chat:${chat}`,
+        choiceInfo: {
+          merge: { label: "Merge", note: "required" },
+          rework: { label: "Rework", note: "required" },
+        },
+      }),
+    ];
+    await sender.sync();
+    const card = 9_000 + api.sent.length;
+
+    // Two note choices and no label: the bot says how to start, not that it took the caption.
+    api.updates = [fileReply(303, card, "the tests fail")];
+    await source.poll();
+    expect(api.sent.at(-1)?.text).toBe('Start your reply with "Merge:" or "Rework:", then your note.');
+    expect(api.sent.some((request) => request.text.includes("caption was taken"))).toBe(false);
+    expect(api.getFileCalls).toHaveLength(0);
+    expect(client.answers).toEqual([]);
+    await w.close();
+  });
+
+  test("a caption to a question that was refused or too long is not called its answer", async () => {
+    const { w, api, chat, client, sender, source } = await setup();
+    client.items = [
+      item({
+        runId: "r-question",
+        waitId: "w-question",
+        flow: "chat",
+        prompt: "What should it say?",
+        object: `chat:${chat}`,
+        questions: [{ id: "text", text: "What should it say?", freeText: true }],
+      }),
+    ];
+    await sender.sync();
+    const card = 9_000 + api.sent.length;
+
+    api.updates = [fileReply(304, card, "x".repeat(4_001))];
+    await source.poll();
+    expect(api.sent.at(-1)?.text).toBe("An answer holds at most 4000 characters.");
+    expect(api.sent.some((request) => request.text.includes("caption was taken"))).toBe(false);
+
+    client.refuse = true;
+    api.updates = [fileReply(305, card, "my answer")];
+    await source.poll();
+    expect(api.sent.at(-1)?.text).toBe("already answered");
+    expect(api.sent.some((request) => request.text.includes("caption was taken"))).toBe(false);
+    expect(api.getFileCalls).toHaveLength(0);
     await w.close();
   });
 
