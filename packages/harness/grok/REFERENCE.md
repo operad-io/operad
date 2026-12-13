@@ -113,14 +113,18 @@ server and tool. The path is read from `file_path`, `target_file` or `path`. A
 path tool whose request names no path is refused, not allowed, and a name that
 maps to neither is refused, as claude's unmapped tools are.
 
-Grok's web search and fetch, its tool discovery and its built-in X tools
-(`x_search`, `x_keyword_search`, `x_semantic_search`, `x_user_search`,
-`x_thread_fetch`) are read-only network tools: they name no path and the owner
-uses Grok to search X, so they are allowed at every level, a read-only profile
-included. Only those built-in names are: every MCP tool is judged by the
-profile, a person's own server called `X` included, so an X tool that writes
-(`X__create_posts`, `X__delete_posts`) asks below `full` and is refused by a
-profile that denies it. Operad's own server is named exactly `operad` and its
+Grok's web search and fetch, its tool discovery and its X connector's read
+tools are read-only network tools: they name no path and the owner uses Grok to
+search X, so they are allowed at every level, a read-only profile included. The
+connector arrives two ways: as the built-in `x_*` tools (`x_search`,
+`x_keyword_search`, `x_semantic_search`, `x_user_search`, `x_thread_fetch`), and
+as the tools of an MCP server called `X` (`X__search_posts_all`,
+`X__get_users_posts`), which is Grok's own connector and not a server operad gave
+the session. A tool of that server is let through only when its verb reads
+(`search`, `get`, `list`, `lookup`, `fetch`, `find`, `read`, `thread`, `keyword`,
+`semantic`, `user`, `trend`): its writing tools (`X__create_posts`,
+`X__delete_posts`) and every other MCP tool are judged by the profile, so they
+ask below `full` and are refused by a profile that denies them. Operad's own server is named exactly `operad` and its
 tools are let through without a question, as in `agy`; a bot's server called
 `Operad` is another server and is judged. What the profile cannot do is deny the
 network: it has no field for it (ADR 0025 D14), so nothing in a profile refuses
@@ -168,10 +172,18 @@ becomes a `--deny` rule of its own (ADR 0022 D17):
   git hooks entry denies the `**` form at any depth;
 - every denied command is a `Bash` deny, not only one Grok would run without
   asking, so a person's allow rule cannot run `sudo`, `git push --force`,
-  `launchctl` or `pkill`;
+  `launchctl` or `pkill`. Grok's rule is a character-for-character prefix
+  without a `*` and a whole-command glob with one, and its prefix has no word
+  boundary (`Bash(su)` matches `supabase`), so a program is written
+  `Bash(su *)` and a rule's other words as anywhere-globs
+  (`Bash(git *push*--force*)`, which catches `git push origin main --force`);
 - a level that forbids a write in the working directory (`plan`, and
   `readOnly`) denies `Edit(<cwd>)` and `Edit(<cwd>/**)`, so the read-only run
   refuses that write even against a person's own allow rule;
+- below `full`, a write Grok runs without asking is refused by a rule when the
+  profile would ask about it: `Bash(mkdir *)`, `Bash(touch *)` and
+  `Bash(git *branch*)`, so `git branch -D topic` cannot delete a branch
+  unasked at `plan`, `ask` or `edits`;
 - an MCP server the session is given, whose tools an `allowMcp` list does not
   name at all, is denied by `MCPTool(<server>__*)` below `full`, where the
   profile would ask.
@@ -180,9 +192,12 @@ Every access level is carried: Grok asks at each request and the profile
 answers it. Three things a rule cannot hold:
 
 - A rule text that Grok cannot read as one is left out: a paren, a brace, a `$`,
-  a backtick or a `|` would end or change it. The default's `curl … | sh` and
-  its shell-loop entry therefore have no rule, and neither does a path holding a
-  paren; the request path still refuses or asks about them where it can.
+  a backtick or a `|` would end or change it, and a word that must equal a whole
+  path (`rm -rf /`, `rm -rf ~`) has no glob form. The default's `curl … | sh`,
+  its shell-loop entry and its two whole-path removes therefore have no rule,
+  and neither does a path holding a paren; the request path still refuses them
+  where it can, which means only where a person's own allow rule does not
+  cover the command.
 - A server whose `allowMcp` list names some of its tools has no "all but these"
   in Grok's rules, so its other tools are not denied by a rule.
 - A person's own `allow` rule, and a grant Grok's own interface saved, can let

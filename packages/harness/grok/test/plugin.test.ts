@@ -348,12 +348,10 @@ describe("grok/agent over ACP", () => {
     expect(rules).toContain("Read(/w/secret.txt/**)");
     expect(rules).toContain("Edit(/w/secret.txt)");
     // A denied command is a rule of its own, whether Grok would ask about it or not.
-    expect(rules).toContain("Bash(cat)");
-    expect(rules).toContain("Bash(make test)");
+    expect(rules).toContain("Bash(cat *)");
+    expect(rules).toContain("Bash(make *test*)");
     // The default's `.git` denies count at any depth.
     expect(rules).toContain("Read(**/.git/config)");
-    // A denied command a person's allow rule covers is still a rule.
-    expect(rules).toContain("Bash(make test)");
     // A given MCP server whose tools the profile does not list is denied too.
     expect(rules).toContain("MCPTool(notes__*)");
   });
@@ -432,6 +430,44 @@ describe("grok/agent over ACP", () => {
     expect(result.result).toBe("done");
     expect(asked).toBe(0);
     expect(decisions(env)).toEqual(["allow-once"]);
+  });
+
+  test("Grok's own X connector reads are allowed, a write tool of it is judged", async () => {
+    const env = await setup("mcp-permission", {
+      vars: { FAKE_GROK_MCP_SERVER: "X", FAKE_GROK_MCP_TOOL: "search_posts_all" },
+    });
+    let asked = 0;
+    const read = await runAgent(
+      env,
+      { prompt: "what is new on X about bun?", cwd: env.root },
+      {
+        access: { level: "plan" },
+        asker: {
+          // A read tool must not need a person: a rejection would cancel the turn.
+          ask: () => {
+            asked += 1;
+            return Promise.resolve({ kind: "answered", answer: { choice: "reject_once" } });
+          },
+        },
+      },
+    );
+    expect(read.result).toBe("done");
+    expect(asked).toBe(0);
+    expect(decisions(env)).toEqual(["allow-once"]);
+    // Its write tools are judged like any MCP tool.
+    setEnv("FAKE_GROK_MCP_TOOL", "create_posts");
+    const write = await runAgent(
+      env,
+      { prompt: "post it on X", cwd: env.root },
+      {
+        access: { allowMcp: [] },
+        asker: {
+          ask: () => Promise.resolve({ kind: "answered", answer: { choice: "reject_once" } }),
+        },
+      },
+    );
+    expect(write.result).toBe("failed");
+    expect(dataOf(write).reason).toBe("refused");
   });
 
   test("an MCP tool of a person's server called X is judged, not taken for Grok's", async () => {

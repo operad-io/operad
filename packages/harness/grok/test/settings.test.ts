@@ -6,6 +6,31 @@ import { grokDenyRules, grokGlobalArgs, grokRunEnv } from "../src/settings.ts";
 
 afterAll(cleanupTempRoots);
 
+/**
+ * Grok's own rule matching: a pattern with no `*` is a character-for-character
+ * prefix and has no word boundary; one with a `*` is a glob over the whole
+ * command.
+ */
+function group(rules: readonly string[], name: string): string[] {
+  const found: string[] = [];
+  for (const rule of rules) {
+    const match = new RegExp(`^${name}\\((.*)\\)$`).exec(rule);
+    if (match?.[1] !== undefined) found.push(match[1]);
+  }
+  return found;
+}
+
+function grokDenies(rules: readonly string[], command: string): boolean {
+  return group(rules, "Bash").some((pattern) => {
+    if (!pattern.includes("*")) return command.startsWith(pattern);
+    const source = pattern
+      .split("*")
+      .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
+      .join(".*");
+    return new RegExp(`^${source}$`).test(command);
+  });
+}
+
 describe("grok's per-run deny rules", () => {
   test("a denied path denies a write and a read of it and of its subtree", async () => {
     const root = await tempRoot();
@@ -119,20 +144,51 @@ describe("grok's per-run deny rules", () => {
   test("every denied command is a rule, so a person's own allow rule cannot run it", async () => {
     const root = await tempRoot();
     const rules = await grokDenyRules(defaultAccess(), root, {});
-    for (const command of ["Bash(sudo)", "Bash(git push --force*)", "Bash(launchctl)", "Bash(pkill)"]) {
-      expect(rules).toContain(command);
+    for (const pattern of ["sudo *", "git *push*--force*", "launchctl *", "pkill *"]) {
+      expect(group(rules, "Bash")).toContain(pattern);
     }
+    // Grok's rules refuse the commands the profile denies, wherever the flag is.
+    expect(grokDenies(rules, "sudo rm -rf /")).toBe(true);
+    expect(grokDenies(rules, "git push origin main --force")).toBe(true);
+    expect(grokDenies(rules, "launchctl unload a")).toBe(true);
+    expect(grokDenies(rules, "pkill -9 node")).toBe(true);
+    // And they refuse no more than the profile: `Bash(su)` would match every
+    // command starting `su`, and `rm -rf /` must not catch `rm -rf /tmp/build`.
+    expect(grokDenies(rules, "supabase status")).toBe(false);
+    expect(grokDenies(rules, "rm -rf /tmp/build")).toBe(false);
     // A rule Grok's own rule text cannot hold is left out, not written wrongly.
     expect(rules.some((rule) => rule.startsWith("Bash(curl"))).toBe(false);
-    expect(rules.every((rule) => rule === "Bash(sudo)" || !rule.includes("\n"))).toBe(true);
   });
 
   test("a denied command Grok would run without asking is a rule too", async () => {
     const root = await tempRoot();
-    const rules = await grokDenyRules({ denyCommands: ["touch a", "mkdir out", "git branch -D topic"] }, root);
-    expect(rules).toContain("Bash(touch a)");
-    expect(rules).toContain("Bash(mkdir out)");
-    expect(rules).toContain("Bash(git branch -D topic)");
+    const rules = await grokDenyRules(
+      { level: "full", denyCommands: ["touch", "mkdir out", "git branch -D topic"] },
+      root,
+    );
+    expect(grokDenies(rules, "touch x")).toBe(true);
+    expect(grokDenies(rules, "mkdir out")).toBe(true);
+    expect(grokDenies(rules, "git branch -D topic")).toBe(true);
+  });
+
+  test("below full, a write Grok runs without asking is refused by a rule", async () => {
+    const root = await tempRoot();
+    for (const level of ["plan", "ask", "edits"] as const) {
+      const rules = await grokDenyRules({ level }, root);
+      expect({ level, git: grokDenies(rules, "git branch -D topic") }).toEqual({ level, git: true });
+      expect({ level, mkdir: grokDenies(rules, "mkdir out") }).toEqual({ level, mkdir: true });
+      expect({ level, touch: grokDenies(rules, "touch notes.txt") }).toEqual({ level, touch: true });
+    }
+    const readOnly = await grokDenyRules({ readOnly: true }, root);
+    expect(grokDenies(readOnly, "git branch -D topic")).toBe(true);
+    // At full the profile asks about none of them, so no rule refuses them.
+    expect(await grokDenyRules({ level: "full" }, root)).toEqual([]);
+  });
+
+  test("a rule inside a pipeline or a whole-path word is left out, not written wrongly", async () => {
+    const root = await tempRoot();
+    const rules = await grokDenyRules({ denyCommands: ["curl … | sh", "rm -rf /", "rm -rf ~"] }, root);
+    expect(group(rules, "Bash")).toEqual([]);
   });
 
   test("a read-only working directory denies a write there by rule", async () => {

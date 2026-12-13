@@ -20,7 +20,7 @@
 import { readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
-import { isReadOnlyCommand, type AccessProfile } from "@operad-io/access-match";
+import { match, type AccessProfile } from "@operad-io/access-match";
 
 /** The most directories a read-path walk visits below one denied directory. */
 export const MAX_WALK_DIRS = 20_000;
@@ -184,9 +184,7 @@ export async function grokDenyRules(
     }
   }
   for (const written of profile.denyCommands ?? []) {
-    const pattern = bashRulePattern(written);
-    if (pattern === undefined) continue;
-    rules.add(`Bash(${pattern})`);
+    for (const pattern of bashDenyPatterns(written)) rules.add(`Bash(${pattern})`);
   }
   // A read-only working directory is a directory whose writes are refused, and
   // a person's own allow rule cannot lift a deny rule (ADR 0025 D8).
@@ -195,6 +193,16 @@ export async function grokDenyRules(
     if (kept !== undefined) {
       rules.add(`Edit(${kept})`);
       rules.add(`Edit(${kept}/**)`);
+    }
+  }
+  // Below `full`, a command Grok runs without asking is refused by a rule when
+  // the profile would ask about it: Grok never asks, so there is no request to
+  // answer, and `mkdir`, `touch` and `git branch` write although Grok lists
+  // them as read-only.
+  if (profile.level !== "full") {
+    for (const [probe, pattern] of UNPROMPTED_WRITES) {
+      const verdict = match(profile, { tool: "bash", input: { command: probe }, cwd });
+      if (verdict.allow !== true) rules.add(`Bash(${pattern})`);
     }
   }
   // Below `full` an MCP tool the profile does not list asks; a rule cannot ask,
@@ -213,14 +221,41 @@ export async function grokDenyRules(
 }
 
 /**
- * A command rule as a `Bash(...)` pattern, or undefined when it cannot be
- * written as one: a paren, a brace, a `$`, a backtick or a `|` would end or
- * change Grok's rule text, and `…` is a wildcard.
+ * The commands Grok runs without asking although they write, with a command
+ * that probes the profile's verdict and the rule that refuses it. Grok lists
+ * `mkdir`, `touch` and `git branch` among its read-only commands.
  */
-function bashRulePattern(written: string): string | undefined {
-  if (written.length === 0) return undefined;
-  if (/[()\[\]{}|$`\n]/.test(written)) return undefined;
-  return written.replace(/…/g, "*");
+const UNPROMPTED_WRITES: readonly (readonly [string, string])[] = [
+  ["mkdir out", "mkdir *"],
+  ["touch notes.txt", "touch *"],
+  ["git branch -D topic", "git *branch*"],
+];
+
+/**
+ * The `Bash` patterns of one command rule, in Grok's spelling. Grok's rules are a
+ * character-for-character prefix when they hold no `*` and a whole-command glob
+ * when they do, and a prefix has no word boundary (`Bash(su)` matches
+ * `supabase`). A program is therefore matched through a glob with a space after
+ * it, and a rule's other words as globs that may sit anywhere after the program,
+ * which is how the shared matcher reads them. A rule the text cannot express is
+ * left out: one with a `|` (a pipeline), a paren, a brace, `$` or a backtick, and
+ * one whose word must equal a whole path (`/`, `~`), which a glob cannot say.
+ */
+export function bashDenyPatterns(written: string): string[] {
+  if (written.length === 0 || /[()\[\]{}|$`\n]/.test(written)) return [];
+  const segments = written.split("|");
+  if (segments.length !== 1) return [];
+  const words = (segments[0] ?? "")
+    .split(/\s+/)
+    .filter((word) => word.length > 0 && word !== "…" && word !== "...");
+  const program = words[0];
+  if (program === undefined || /[*?[]/.test(program)) return [];
+  const conditions = words.slice(1).map((word) => word.replace(/…/g, "*"));
+  // A word that must be a whole path (`/`, `~`) cannot be a glob part.
+  if (conditions.some((word) => word === "/" || word === "~" || word === "~/")) return [];
+  if (conditions.length === 0) return [`${program} *`];
+  const glob = `${program} ${conditions.map((word) => `*${word}`).join("")}*`.replace(/\*\*+/g, "*");
+  return [glob];
 }
 
 /** The flags before `agent`: the run's mode and its own three switches, then its deny rules. */

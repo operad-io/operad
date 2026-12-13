@@ -425,7 +425,7 @@ export function createGrokHarnessPlugin(options: GrokHarnessOptions = {}) {
               secrets,
               session: client?.sessionId ?? null,
               log,
-              verdictOf: (live, tool, raw, where) => grokVerdict(live, tool, raw, where),
+              verdictOf: (live, tool, raw, where) => grokVerdict(live, tool, raw, where, { ownServers }),
               name,
               usedGrants,
               useGrant: (waitId) => ctx.useGrant(waitId),
