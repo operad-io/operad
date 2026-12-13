@@ -1619,7 +1619,7 @@ describe("a routine's check", () => {
     });
   });
 
-  test("a person's edit clears a check with an empty object or empty text", async () => {
+  test("a person's edit clears a check with an empty object", async () => {
     const r = await rig();
     await add(r, {
       name: "Morning",
@@ -1628,11 +1628,6 @@ describe("a routine's check", () => {
       check: { command: ["scripts/check.sh"], timeoutSecs: 12 },
     });
     await r.act("bot-routine", "RT-0001", "bot/edit", { check: {} });
-    expect((await routinesOf(r.store, "default"))[0]?.check).toBeUndefined();
-    await r.act("bot-routine", "RT-0001", "bot/edit", {
-      check: { command: ["scripts/check.sh"], timeoutSecs: 12 },
-    });
-    await r.act("bot-routine", "RT-0001", "bot/edit", { check: "" });
     expect((await routinesOf(r.store, "default"))[0]?.check).toBeUndefined();
   });
 
@@ -1810,6 +1805,169 @@ describe("a routine's check", () => {
       views.close();
     }
     expect(await chats(r)).toHaveLength(2);
+  });
+
+  test("a stored checking mark from an interrupted check does not block the routine", async () => {
+    const r = await rig();
+    const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });
+    const notices: ScheduleNotice[] = [];
+    const clock = { value: Date.parse("2026-01-01T00:00:30Z") };
+    const source = sourceFor(r, views as unknown as ClientApi, clock, notices);
+    try {
+      await add(r, { name: "Morning", schedule: "* * * * *", prompt: "Collect the news." });
+      const object = await findRoutine(r.store, "default", "Morning");
+      if (object === undefined) throw new Error("no routine");
+      await r.store.put(
+        ROUTINE_TYPE,
+        object.id,
+        {
+          ...object.data,
+          last: {
+            plannedAt: Date.parse("2026-01-01T00:00:00Z"),
+            firedAt: Date.parse("2026-01-01T00:00:01Z"),
+            schedule: "* * * * *",
+            checking: true,
+          },
+        },
+        "test",
+      );
+      await source.begin();
+      clock.value = Date.parse("2026-01-01T00:01:10Z");
+      await source.poll();
+
+      expect(await chats(r)).toHaveLength(1);
+    } finally {
+      views.close();
+    }
+  });
+
+  test("a throwing check record write leaves the routine free to fire again", async () => {
+    const r = await rig();
+    const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });
+    const notices: ScheduleNotice[] = [];
+    const clock = { value: Date.parse("2026-01-01T00:00:30Z") };
+    const source = sourceFor(r, views as unknown as ClientApi, clock, notices);
+    const cwd = await botCwd(r);
+    const marker = join(cwd, "throwing-check-started");
+    const release = join(cwd, "throwing-check-go");
+    const path = scriptIn(
+      cwd,
+      "throwing-check.sh",
+      `touch '${marker}'; while [ ! -e '${release}' ]; do sleep 0.01; done; exit 0`,
+    );
+    const originalPut = r.store.put.bind(r.store);
+    let fail = false;
+    r.store.put = (async (...args: Parameters<typeof r.store.put>) => {
+      if (fail) throw new Error("store write failed");
+      return originalPut(args[0], args[1], args[2], args[3]);
+    }) as typeof r.store.put;
+    try {
+      await add(r, {
+        name: "Morning",
+        schedule: "* * * * *",
+        prompt: "Collect the news.",
+        check: { command: [path], timeoutSecs: 5 },
+      });
+      await source.begin();
+      clock.value = Date.parse("2026-01-01T00:01:10Z");
+      await source.poll();
+      await waitForFile(marker);
+      fail = true;
+      writeFileSync(release, "");
+      await source.settled();
+      fail = false;
+
+      clock.value = Date.parse("2026-01-01T00:02:10Z");
+      await source.poll();
+      await source.settled();
+      const entry = (await routinesOf(r.store, "default")).find((item) => item.name === "Morning");
+      expect(entry?.runs?.at(-1)).toMatchObject({ status: "quiet", check: "quiet" });
+    } finally {
+      fail = false;
+      r.store.put = originalPut;
+      writeFileSync(release, "");
+      await source.settled();
+      views.close();
+    }
+  });
+
+  test("a pause during a check keeps its planned time and its run", async () => {
+    const r = await rig();
+    const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });
+    const notices: ScheduleNotice[] = [];
+    const clock = { value: Date.parse("2026-01-01T00:00:30Z") };
+    const source = sourceFor(r, views as unknown as ClientApi, clock, notices);
+    const cwd = await botCwd(r);
+    const marker = join(cwd, "paused-check-started");
+    const release = join(cwd, "paused-check-go");
+    const path = scriptIn(
+      cwd,
+      "paused-check.sh",
+      `touch '${marker}'; while [ ! -e '${release}' ]; do sleep 0.01; done; printf 'after pause'`,
+    );
+    try {
+      await add(r, {
+        name: "Morning",
+        schedule: "* * * * *",
+        prompt: "Collect the news.",
+        check: { command: [path], timeoutSecs: 5 },
+      });
+      await source.begin();
+      clock.value = Date.parse("2026-01-01T00:01:10Z");
+      await source.poll();
+      await waitForFile(marker);
+      await r.act("bot", "default", "bot/schedule-pause", { name: "Morning" });
+      clock.value = Date.parse("2026-01-01T00:02:10Z");
+      await source.poll();
+      writeFileSync(release, "");
+      await source.settled();
+
+      const id = (await chats(r))[0];
+      if (id === undefined) throw new Error("no run after the paused check");
+      const entry = (await routinesOf(r.store, "default")).find((item) => item.name === "Morning");
+      expect(entry?.paused).toBe(true);
+      expect(entry?.last?.plannedAt).toBe(Date.parse("2026-01-01T00:01:00Z"));
+      expect(entry?.runs?.[0]).toMatchObject({ id, status: "running", check: "output" });
+
+      await r.reply(id);
+      await source.settled();
+      const done = (await routinesOf(r.store, "default")).find((item) => item.name === "Morning");
+      expect(done?.runs?.at(-1)).toMatchObject({ id, status: "done", check: "output" });
+    } finally {
+      writeFileSync(release, "");
+      await source.settled();
+      views.close();
+    }
+  });
+
+  test("run now on a paused routine runs its check and starts the run", async () => {
+    const r = await rig();
+    const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });
+    const notices: ScheduleNotice[] = [];
+    const clock = { value: Date.parse("2026-01-01T00:00:30Z") };
+    const source = sourceFor(r, views as unknown as ClientApi, clock, notices);
+    try {
+      const path = scriptIn(await botCwd(r), "paused-run-now-check.sh", "printf 'paused run'");
+      await add(r, {
+        name: "Morning",
+        schedule: "0 8 * * *",
+        prompt: "Collect the news.",
+        check: { command: [path] },
+      });
+      await source.begin();
+      await r.act("bot", "default", "bot/schedule-pause", { name: "Morning" });
+      await r.act("bot", "default", "bot/schedule-run-now", { name: "Morning" });
+      await source.poll();
+      await source.settled();
+
+      const id = (await chats(r))[0];
+      if (id === undefined) throw new Error("no run now on the paused routine");
+      const entry = (await routinesOf(r.store, "default")).find((item) => item.name === "Morning");
+      expect(entry?.paused).toBe(true);
+      expect(entry?.runs?.[0]).toMatchObject({ id, status: "running", check: "output" });
+    } finally {
+      views.close();
+    }
   });
 });
 

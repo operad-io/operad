@@ -31,9 +31,10 @@ export const CHECK_PLANNED_ENV = "OPERAD_ROUTINE_PLANNED_AT";
 
 /** The argument a client shows for a routine's check. */
 export const CHECK_ARG_SCHEMA: ActionArgSchema = {
+  type: "object",
   title: "Check first",
   description:
-    "先检查. A command to run before the agent at every firing. Exit 0 with no output starts no agent; exit 0 with output gives it to the agent as data; any other exit, a timeout or a missing program is a failed run. An empty object or empty text clears the check.",
+    "先检查. A command to run before the agent at every firing. Exit 0 with no output starts no agent; exit 0 with output gives it to the agent as data; any other exit, a timeout or a missing program is a failed run. An empty object clears the check.",
   oneOf: [
     {
       type: "object",
@@ -60,11 +61,6 @@ export const CHECK_ARG_SCHEMA: ActionArgSchema = {
       description: "An empty object clears the check.",
       properties: {},
       additionalProperties: false,
-    },
-    {
-      type: "string",
-      maxLength: 0,
-      description: "Empty text clears the check.",
     },
   ],
 };
