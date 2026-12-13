@@ -104,8 +104,9 @@ nothing in this manual prints a secret.
 plugins on: `chat`, `bot`, `memory`, `cron`, `shell`, `pool`, `dev`,
 `telegram`, `terminal`, then the harnesses. Those of `claude` and `pi` whose
 command is on `PATH` come first, followed by the rest of `pi` and `codex`;
-`claude` is written only when it is found. `agy` is not written: it is offered
-off, and a person turns it on with `operad plugin enable agy`. When no `pi` is on
+`claude` is written only when it is found. `agy` and `usage` are not written:
+they are offered off, and a person turns one on with
+`operad plugin enable agy` or `operad plugin enable usage`. When no `pi` is on
 `PATH`, operad installs its own pinned pi in the home (this needs the network
 once): `operad init` at once when no `claude` is found either, and otherwise
 `operad serve` once it is serving. A download that fails is tried again at the
@@ -325,6 +326,19 @@ A bot chat uses its bot's `speaker` instead. See [Chats and bots](chats-and-bots
 
 The `memory` plugin is optional; its `wikiDir` setting is on
 [the memory page](memory.md).
+
+### `usage`
+
+The `usage` plugin is optional; a new home leaves it off. The subscriptions it
+reads, when it reads them and how a row looks are on
+[the usage page](usage.md).
+
+| Key | Type | Default | Allowed values | When it takes effect | Wrong value |
+|---|---|---|---|---|---|
+| `usage.refreshMinutes` | integer | `15` | `0` or more | The next look while `serve` runs | Refused by the schema; `0` reads only when a subscription's page is opened |
+| `usage.agyCommand` | string | `agy` | a non-empty program name or path | The next reading of Antigravity | Refused by the schema |
+| `usage.codexCommand` | string | `codex` | a non-empty program name or path | The next reading of Codex | Refused by the schema |
+| `usage.piAuthFile` | string | `~/.pi/agent/auth.json` | a non-empty file; `~` is your home directory | Every OpenCode Go request; the key is read for that request and kept nowhere else | Refused by the schema |
 
 ### `telegram`
 

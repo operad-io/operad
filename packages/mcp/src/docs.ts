@@ -37,6 +37,7 @@ const PLUGIN_PAGES: Readonly<Record<string, string>> = {
   pool: "dev.md#sharing-agents-between-flows-the-pool-plugin",
   telegram: "telegram.md",
   terminal: "terminal.md",
+  usage: "usage.md",
 };
 
 /** The address of the page about a plugin; the index when it has none. */

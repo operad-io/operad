@@ -13,7 +13,7 @@ import { join } from "node:path";
  * new home may leave off (`claude`, with no `claude` on `PATH`) and those a
  * home made before the current defaults may still need.
  */
-export const OPTIONAL_PLUGINS: readonly string[] = ["shell", "cron", "pi", "claude", "codex", "agy", "pool", "bot", "telegram", "memory", "dev", "terminal"];
+export const OPTIONAL_PLUGINS: readonly string[] = ["shell", "cron", "pi", "claude", "codex", "agy", "pool", "bot", "telegram", "memory", "dev", "terminal", "usage"];
 
 /** The shipped plugins a plugin needs; enabling it enables these first (ADR 0012 D2). */
 export const PLUGIN_NEEDS: Readonly<Record<string, readonly string[]>> = {

@@ -1,0 +1,24 @@
+{
+  "name": "@operad-io/usage",
+  "version": "0.6.2",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@operad-io/engine": "workspace:*"
+  },
+  "description": "how much of each model subscription on this machine is left",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/operad-io/operad.git",
+    "directory": "packages/usage"
+  },
+  "license": "MIT",
+  "files": [
+    "src",
+    "usage.schema.json",
+    "README.md",
+    "LICENSE"
+  ]
+}

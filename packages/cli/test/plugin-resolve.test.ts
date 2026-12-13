@@ -50,9 +50,9 @@ test("radian is not shipped: the CLI does not depend on it, and a home that name
 
 describe("the distribution's defaults", () => {
   // Every shipped plugin a new home names; `claude` joins only a home whose
-  // machine has it, and `agy` is offered off for a person to turn on.
+  // machine has it, and `agy` and `usage` are offered off for a person to turn on.
   const shipped = [...new Set([...OPTIONAL_PLUGINS, "chat"])].filter(
-    (name) => name !== "claude" && name !== "agy",
+    (name) => name !== "claude" && name !== "agy" && name !== "usage",
   );
   const fixed = ["chat", "bot", "memory", "cron", "shell", "pool", "dev", "telegram", "terminal"];
 
@@ -82,6 +82,12 @@ describe("the distribution's defaults", () => {
     expect(defaultPluginsFor([])).not.toContain("agy");
     expect(distributionConfig("/h").plugins.map((entry) => entry.name)).not.toContain("agy");
     expect(pluginOffer("/h").optional["agy"]).toBe("@operad-io/harness-agy");
+  });
+
+  test("a new home leaves usage off, and plugin enable offers it", () => {
+    expect(defaultPluginsFor([])).not.toContain("usage");
+    expect(distributionConfig("/h").plugins.map((entry) => entry.name)).not.toContain("usage");
+    expect(pluginOffer("/h").optional["usage"]).toBe("@operad-io/usage");
   });
 
   test("every plugin a plugin of a fresh home needs is on and listed before it", () => {

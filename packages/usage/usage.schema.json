@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://operad.io/schemas/usage.schema.json",
+  "title": "usage",
+  "description": "The usage plugin's settings: how often subscriptions are read, and the programs and file each reading uses.",
+  "type": "object",
+  "properties": {
+    "refreshMinutes": {
+      "type": "integer",
+      "title": "Refresh every (minutes)",
+      "minimum": 0,
+      "default": 15,
+      "description": "How often the list is brought up to date while operad runs. 0 reads only when a subscription's page is opened."
+    },
+    "agyCommand": {
+      "type": "string",
+      "title": "agy command",
+      "minLength": 1,
+      "default": "agy",
+      "personOnly": true
+    },
+    "codexCommand": {
+      "type": "string",
+      "title": "codex command",
+      "minLength": 1,
+      "default": "codex",
+      "personOnly": true
+    },
+    "piAuthFile": {
+      "type": "string",
+      "title": "pi credentials file",
+      "minLength": 1,
+      "default": "~/.pi/agent/auth.json",
+      "personOnly": true,
+      "description": "Where pi keeps its provider keys; the OpenCode Go key is read from it for each request and kept nowhere else."
+    }
+  },
+  "additionalProperties": false
+}

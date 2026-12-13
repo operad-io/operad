@@ -1,0 +1,3 @@
+#!/bin/sh
+echo "not signed in; run agy login" >&2
+exit 1
