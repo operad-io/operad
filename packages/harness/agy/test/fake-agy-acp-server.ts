@@ -14,7 +14,7 @@
  * `gated`, `cancel`, `stall`, `wall`, `no-load`, `signed-out`, `config-error`.
  */
 
-import { appendFileSync, existsSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 const argv = process.argv.slice(2);
@@ -48,7 +48,21 @@ function record(value: Record<string, unknown>): void {
   if (recordPath !== undefined) appendFileSync(recordPath, `${JSON.stringify(value)}\n`);
 }
 
-record({ type: "start", argv, cwd: process.cwd() });
+function after(name: string): string | undefined {
+  const at = argv.indexOf(name);
+  return at >= 0 ? argv[at + 1] : undefined;
+}
+const geminiDir = after("--gemini-dir");
+let permissions: unknown;
+if (geminiDir !== undefined) {
+  try {
+    const settings = JSON.parse(readFileSync(`${geminiDir}/antigravity-cli/settings.json`, "utf8")) as Record<string, unknown>;
+    permissions = settings["permissions"];
+  } catch {
+    // The step did not make a settings file.
+  }
+}
+record({ type: "start", argv, cwd: process.cwd(), geminiDir: geminiDir ?? null, permissions: permissions ?? null });
 
 let nextId = 1;
 const pending = new Map<number, (message: Record<string, unknown>) => void>();
@@ -237,6 +251,17 @@ async function prompted(id: number, params: Record<string, unknown>): Promise<vo
       kind: "other",
       title: "mystery",
       rawInput: {},
+    });
+  }
+  if (mode === "mcp-permission") {
+    const server = process.env.FAKE_AGY_MCP_SERVER ?? "notes";
+    const tool = process.env.FAKE_AGY_MCP_TOOL ?? "echo";
+    await permission({
+      toolCallId: "mcp-1",
+      name: "call_mcp_tool",
+      kind: "execute",
+      title: `MCP Tool ${tool}`,
+      rawInput: { ServerName: server, ToolName: tool, Arguments: { text: "hello" } },
     });
   }
   if (mode === "tool-detail") {

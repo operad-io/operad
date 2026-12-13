@@ -23,6 +23,11 @@ import { modelErrorOf, type AgentWorkerResult } from "./step.ts";
 import { maskSecrets } from "./lines.ts";
 import type { RawCost, RawCounts } from "./usage.ts";
 
+/** Whether a tool update's status says the call has ended. */
+function toolEnded(status: unknown): boolean {
+  return status === "completed" || status === "failed" || status === "declined" || status === "cancelled";
+}
+
 /** Classifies one ACP stdout line for the stall timer: a tool call and its end. */
 export function acpToolEvent(line: string): "tool-start" | "tool-end" | undefined {
   let value: unknown;
@@ -35,9 +40,10 @@ export function acpToolEvent(line: string): "tool-start" | "tool-end" | undefine
   if (value["method"] !== "session/update") return undefined;
   const params = value["params"];
   if (!isRecord(params) || !isRecord(params["update"])) return undefined;
-  const kind = params["update"]["sessionUpdate"];
+  const update = params["update"];
+  const kind = update["sessionUpdate"];
   if (kind === "tool_call") return "tool-start";
-  if (kind === "tool_call_update") return "tool-end";
+  if (kind === "tool_call_update") return toolEnded(update["status"]) ? "tool-end" : undefined;
   return undefined;
 }
 
@@ -181,10 +187,13 @@ export class AcpUpdateLog {
       return;
     }
     if (kind === "tool_call_update") {
+      const status = update["status"];
+      // A pending or in-progress update is not the end: the call is still
+      // waiting for a permission or running, and its stall is not a stall.
+      if (!toolEnded(status)) return;
       const id = typeof update["toolCallId"] === "string" ? update["toolCallId"] : "";
       const begun = this.open.get(id);
       this.open.delete(id);
-      const status = update["status"];
       const isError = status === "failed" || status === "declined";
       const rawOutput = update["rawOutput"];
       const output =

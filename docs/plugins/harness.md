@@ -80,7 +80,7 @@ An action, a `standing` hook and a source may ask `signedIn(<plugin>)`; a `stand
 
 A source reads `capabilities.backgroundModel` through `ctx.harnessCapabilities`, beside `ctx.harnesses`; a bot's memory tidy uses it when the bot sets no `backgroundModel` of its own. `claude` declares `haiku`; `pi` and `codex` leave it unset.
 
-A chat reads `capabilities.accessLevels` the same way. `claude` and `pi` list `plan`, `ask`, `edits` and `full`; `codex` lists none, so a chat at any level refuses the reply at its start with a message naming the level. `agy` lists only `full`: Antigravity ran its own file tools and subagent without a permission request on 1.5.30, so a lower level's asks cannot be enforced there; its `REFERENCE.md` names the limit.
+A chat reads `capabilities.accessLevels` the same way. `claude` and `pi` list `plan`, `ask`, `edits` and `full`; `codex` lists none, so a chat at any level refuses the reply at its start with a message naming the level. `agy` lists only `full`: its file tools and subagent do not ask the ACP client, so path denies and asks reach the agent through its own settings while `readOnly`, `readPaths` and lower levels are refused at the start; its `REFERENCE.md` names the limit.
 
 ## When the agent is missing
 

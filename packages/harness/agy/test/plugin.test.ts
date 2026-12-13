@@ -79,6 +79,7 @@ async function setup(
   const plugin = createAgyHarnessPlugin({
     clock,
     now: options.now ?? (() => 1000),
+    geminiDir: join(root, "gemini-home"),
   });
   const registry = new PluginRegistry([plugin], {
     home: root,
@@ -193,8 +194,10 @@ describe("agy/agent over ACP", () => {
     expect(data.context).toEqual({ used: 18, window: 1048576 });
 
     const start = sent(env).find((line) => line["type"] === "start");
-    expect(start?.["argv"]).toEqual(["acp", "--disable-telemetry"]);
-    expect(String(start?.["argv"]).includes("--dangerously-skip-permissions")).toBe(false);
+    const argv = start?.["argv"] as string[];
+    expect(argv.slice(0, 2)).toEqual(["acp", "--disable-telemetry"]);
+    expect(argv).toContain("--gemini-dir");
+    expect(argv).not.toContain("--dangerously-skip-permissions");
     expect(methodParams(env, "session/set_config_option")).toEqual([
       { sessionId: "fake-agy-session", configId: "model", value: "claude-sonnet-5-5" },
       { sessionId: "fake-agy-session", configId: "thought_level", value: "low" },
@@ -307,6 +310,42 @@ describe("agy/agent over ACP", () => {
     expect(decisions(env)).toEqual(["deny"]);
     const lines = await logLines(result);
     expect(lines.some((line) => line["type"] === "blocked")).toBe(true);
+    const ends = lines.filter((line) => line["type"] === "tool_execution_end");
+    expect(ends).toHaveLength(1);
+    expect(ends[0]).toMatchObject({ toolName: "run_command", isError: true });
+  });
+
+  test("the run's settings carry the profile's path denies and asks", async () => {
+    const env = await setup("done");
+    const result = await runAgent(
+      env,
+      { prompt: "hello", cwd: env.root },
+      { access: { denyPaths: ["/w/secret.txt"], askPaths: ["/w/.zshrc"] } },
+    );
+    expect(result.result).toBe("done");
+    const start = sent(env).find((line) => line["type"] === "start");
+    const permissions = start?.["permissions"] as { deny?: string[]; ask?: string[] };
+    expect(permissions.deny).toContain("read_file(/w/secret.txt)");
+    expect(permissions.deny).toContain("write_file(/w/secret.txt)");
+    expect(permissions.ask).toContain("write_file(/w/.zshrc)");
+  });
+
+  test("a profile with path reads or a lower level is refused at the start", async () => {
+    const env = await setup("done");
+    const readPaths = await runAgent(
+      env,
+      { prompt: "hello", cwd: env.root },
+      { access: { readPaths: ["~/.ssh"] } },
+    );
+    expect(readPaths.result).toBe("failed");
+    expect(dataOf(readPaths).reason).toBe("access");
+    const level = await runAgent(
+      env,
+      { prompt: "hello", cwd: env.root },
+      { access: { level: "edits" } },
+    );
+    expect(level.result).toBe("failed");
+    expect(dataOf(level).reason).toBe("access");
   });
 
   test("a permission request the profile allows runs without asking a person", async () => {
@@ -361,6 +400,49 @@ describe("agy/agent over ACP", () => {
     );
     expect(result.result).toBe("done");
     expect(decisions(env)).toEqual(["deny"]);
+  });
+
+  test("an MCP permission is judged by its server and tool", async () => {
+    const env = await setup("mcp-permission");
+    const asked: Record<string, unknown>[] = [];
+    const result = await runAgent(
+      env,
+      { prompt: "hello", cwd: env.root },
+      {
+        access: { allowMcp: [] },
+        asker: {
+          ask: (request) => {
+            asked.push(request as unknown as Record<string, unknown>);
+            return Promise.resolve({ kind: "answered", answer: { choice: "allow_once" } });
+          },
+        },
+      },
+    );
+    expect(result.result).toBe("done");
+    expect(asked).toHaveLength(1);
+    expect(String(asked[0]?.["prompt"])).toContain("mcp notes.echo");
+    expect(decisions(env)).toEqual(["allow"]);
+  });
+
+  test("operad's own MCP tools run without a question", async () => {
+    const env = await setup("mcp-permission", { vars: { FAKE_AGY_MCP_SERVER: "operad" } });
+    let asked = 0;
+    const result = await runAgent(
+      env,
+      { prompt: "hello", cwd: env.root },
+      {
+        access: { allowMcp: [] },
+        asker: {
+          ask: () => {
+            asked += 1;
+            return Promise.resolve({ kind: "answered", answer: { choice: "reject_once" } });
+          },
+        },
+      },
+    );
+    expect(result.result).toBe("done");
+    expect(asked).toBe(0);
+    expect(decisions(env)).toEqual(["allow"]);
   });
 
   test("an unknown tool is refused, not allowed", async () => {
@@ -460,7 +542,13 @@ describe("the capabilities agy declares", () => {
     expect(plugin.capabilities).toEqual({ accessLevels: ["full"] });
     expect(plugin.efforts).toEqual(AGY_EFFORTS);
     expect(EFFORT_LEVELS).toEqual(["low", "medium", "high", "xhigh"]);
-    expect(plugin.steps[0]?.enforces).toEqual(["denyCommands", "askCommands", "alwaysAllow"]);
+    expect(plugin.steps[0]?.enforces).toEqual([
+      "denyPaths",
+      "askPaths",
+      "denyCommands",
+      "askCommands",
+      "alwaysAllow",
+    ]);
   });
 });
 

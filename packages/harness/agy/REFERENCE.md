@@ -7,12 +7,13 @@ Antigravity CLI as an ACP server and reads its prompt answer, and the
 The step starts:
 
 ```sh
-agy acp --disable-telemetry
+agy acp --disable-telemetry --gemini-dir <temporary>
 ```
 
-in the step's `cwd`. The setting `command` is a list that replaces the program
-and its arguments, as codex's is; it is not passed any extra words. The step
-never passes `--dangerously-skip-permissions`.
+in the step's `cwd`. The temporary Gemini directory carries the run's
+permission settings (see below). The setting `command` is a list that replaces
+the program and its arguments, as codex's is; it is not passed any extra words.
+The step never passes `--dangerously-skip-permissions`.
 
 ## One process per run
 
@@ -63,14 +64,32 @@ What was observed on agy 1.5.30 in `default` mode:
   `name`, `kind`, `title`, `args` and `rawInput`; a shell command additionally
   produced a permission request.
 
+Antigravity's file tools do not ask the ACP client, but they do obey the
+`permissions` rules of its own settings file. For each run the step makes a
+temporary Gemini directory, links the user's own entries into it, merges the
+profile's path rules into `antigravity-cli/settings.json`, and starts the agent
+with `--gemini-dir` pointing at it. A `denyPaths` entry becomes
+`read_file(<path>)`, `write_file(<path>)` and `edit_file(<path>)`; an
+`askPaths` entry becomes the write rules. This was observed on 1.5.30: a deny
+rule for a directory refused a file below it with `Matches user-configured deny
+rule`, so the built-in default denies (`~/.ssh`, `.git/config`, `.git/hooks`
+and the others) reach the agent's own file tools too.
+
 The harness therefore carries only the **`full`** access level, which adds no
 ask. It declares the command fields `denyCommands`, `askCommands` and
-`alwaysAllow`, and does not claim `denyPaths`, `askPaths`, `readPaths`,
-`readOnly` or `level` for its file tools. A path rule cannot be enforced for
-Antigravity's own file tools because the agent runs them without a permission
-request; `--sandbox` restricts terminal commands rather than those tools, so
-the step does not pass it and does not claim it. A flow whose access profile
-names a field the step does not declare is refused at its start (ADR 0025 D2).
+`alwaysAllow`; path denies and asks are carried by the temporary settings file
+rather than by the permission bridge. A profile with `readPaths`, `readOnly` or
+a level below `full` is refused at its start, because those need a read
+exception or a write ask the settings file cannot express. `--sandbox` restricts
+terminal commands rather than the agent's file tools, so the step does not pass
+it.
+
+MCP tools do ask, as this observation showed: a third-party tool is one
+`session/request_permission` with `name` `call_mcp_tool`, `kind` `execute`, and
+`rawInput` `{ ServerName, ToolName, Arguments }`. Operad's own server is named
+`operad` in `ServerName`; its tools are let through without a question, as
+radian and claude do. Other MCP servers are judged by server and tool through
+the profile's `allowMcp` and the background outward rule.
 
 ## Log and result
 
@@ -81,10 +100,13 @@ The ACP `session/update` stream becomes the shared log lines:
 - `tool_call` becomes `tool_execution_start` with the call id, Antigravity's
   tool name and a summary of its main argument. `run_command` is summarised by
   `CommandLine`, the file tools by `Path`; secrets are masked.
-- `tool_call_update` becomes `tool_execution_end`, with the duration and the
-  first line of an error when the call failed. Tool output is not written
-  whole.
-- A refusal is a `blocked` line. The denied call's own error is not logged.
+- `tool_call_update` becomes `tool_execution_end` only when its status is
+  `completed`, `failed`, `declined` or `cancelled`; a `pending` or
+  `in_progress` update changes nothing and keeps the call open for the stall
+  timer. The end line carries the duration and the first line of an error when
+  the call failed. Tool output is not written whole.
+- A refusal is a `blocked` line. A call refused at a permission request does
+  not also log its rejection error.
 - The final assistant text is written as `message_end` and is also the result's
   `finalMessage`.
 

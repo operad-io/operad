@@ -75,6 +75,7 @@ import {
 } from "./install.ts";
 import { agyModels, refreshAgyModels } from "./models.ts";
 import { agyVerdict, mapAgyCall } from "./refusal.ts";
+import { createAgySettingsDir, removeAgySettingsDir } from "./settings.ts";
 
 /** The name the plugin goes by in usage and limit keys. */
 const HARNESS = "agy";
@@ -131,6 +132,8 @@ export interface AgyHarnessOptions {
   readonly now?: (() => number) | undefined;
   /** The command the sign-in and check hooks ask; defaults to the settings command or the `agy` of PATH. */
   readonly command?: readonly string[] | undefined;
+  /** The user's Gemini directory to mirror for a run's permission settings; a test names its own. */
+  readonly geminiDir?: string | undefined;
 }
 
 /** The token counts of an Antigravity prompt response. */
@@ -210,8 +213,9 @@ export function createAgyHarnessPlugin(options: AgyHarnessOptions = {}) {
         // `waiting`: a question about a call was not answered within the grace.
         results: ["done", "failed", "interrupted", "waiting"],
         timeoutSecs: STEP_TIMEOUT_SECS,
-        // The command rules are judged for every permission request agy sends.
-        enforces: ["denyCommands", "askCommands", "alwaysAllow"],
+        // The path rules reach the agent through its own settings; the command
+        // rules are judged for every permission request it sends.
+        enforces: ["denyPaths", "askPaths", "denyCommands", "askCommands", "alwaysAllow"],
         limit: modelLimit(HARNESS, (params, settings) => {
           const fromArgs = isRecord(params) ? flagValue(params.args, "--model") : undefined;
           const model = fromArgs ?? settings.model;
@@ -265,9 +269,32 @@ export function createAgyHarnessPlugin(options: AgyHarnessOptions = {}) {
           const { runAccess, allowAlways, secrets } = access;
           const read = readProfile(runAccess ?? {});
           const profile: AccessProfile = read.ok ? read.profile : {};
+          if (
+            profile.readOnly === true ||
+            (profile.readPaths ?? []).length > 0 ||
+            (profile.level !== undefined && profile.level !== "full")
+          ) {
+            return await values.refuse(
+              "access",
+              "agy carries only the full access level and cannot enforce readOnly, readPaths or a lower level",
+            );
+          }
           const program = command[0] ?? "agy";
           const commandArgs = command.slice(1);
+          let settingsDir: string;
+          try {
+            settingsDir = await createAgySettingsDir(
+              profile,
+              options.geminiDir === undefined ? {} : { geminiDir: options.geminiDir },
+            );
+          } catch (error) {
+            return await values.refuse(
+              "access",
+              `agy's permission settings could not be prepared: ${messageOf(error)}`,
+            );
+          }
 
+          try {
           const jsonl = new JsonlLog(ctx.logger, clock, now);
           const stopper = new AbortController();
           const endRun = (): void => stopper.abort();
@@ -384,7 +411,7 @@ export function createAgyHarnessPlugin(options: AgyHarnessOptions = {}) {
 
           const outcome = await runAgent({
             command: program,
-            args: [...commandArgs, "acp", "--disable-telemetry"],
+            args: [...commandArgs, "acp", "--disable-telemetry", "--gemini-dir", settingsDir],
             cwd,
             stdin: client.first,
             interactive: true,
@@ -467,6 +494,9 @@ export function createAgyHarnessPlugin(options: AgyHarnessOptions = {}) {
             program,
           );
           return withTimings(stepResult, timing);
+          } finally {
+            await removeAgySettingsDir(settingsDir);
+          }
         },
       },
     ],

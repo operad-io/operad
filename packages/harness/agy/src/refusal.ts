@@ -32,6 +32,16 @@ function commandInput(args: Record<string, unknown>): Record<string, unknown> {
 /** The tools Antigravity runs without asking; a permission request for them is still judged. */
 const SAFE_TOOLS = new Set(["invoke_subagent", "list_directory", "list_dir", "search_files", "grep_search"]);
 
+/** Whether a call is one of operad's own MCP tools, which run outside the profile. */
+function operadMcp(toolName: string, args: Record<string, unknown>): boolean {
+  const lower = toolName.toLowerCase();
+  if (lower === "call_mcp_tool") {
+    const server = field(args, "ServerName", "server", "serverName");
+    if (server !== undefined && server.toLowerCase() === "operad") return true;
+  }
+  return lower.startsWith("operad__") || lower.startsWith("mcp__operad__");
+}
+
 /** One Antigravity tool call as the access-match call it stands for. */
 export function mapAgyCall(
   toolName: string,
@@ -96,6 +106,7 @@ export function agyVerdict(
   const record = isRecord(args) ? args : {};
   const mapped = mapAgyCall(toolName, record);
   const call: ToolCall = { tool: mapped.mapped, input: mapped.input, cwd };
+  if (operadMcp(toolName, record)) return { call, verdict: { allow: true } };
   if (SAFE_TOOLS.has(lower)) return { call, verdict: { allow: true } };
   if (
     mapped.mapped !== "bash" &&
