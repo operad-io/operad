@@ -248,12 +248,10 @@ export function createGrokHarnessPlugin(options: GrokHarnessOptions = {}) {
     },
     efforts: GROK_EFFORTS,
     // Grok asks before a write and before a command that is not one of its own
-    // read-only ones, but it also reads a person's allow rules from
-    // `~/.claude` and `~/.grok` (and their saved grants) before it asks, and
-    // those cannot be turned off for a run. A call a profile would ask about can
-    // therefore run unasked, so only `full`, which adds no ask, is carried
+    // read-only ones, so the profile answers every level; the profile's denies
+    // reach Grok as its own `--deny` rules, which beat a person's allow rules
     // (ADR 0022 D17).
-    capabilities: { accessLevels: ["full"] },
+    capabilities: { accessLevels: ["plan", "ask", "edits", "full"] },
     signedIn: (settings: Readonly<Record<string, unknown>>, ask?: SignInAsk) =>
       signedInCached(settings, ask?.fresh === true),
     // A command the owner set is the check's to judge.
@@ -340,21 +338,13 @@ export function createGrokHarnessPlugin(options: GrokHarnessOptions = {}) {
           const { runAccess, allowAlways, secrets } = access;
           const read = readProfile(runAccess ?? {});
           const profile: AccessProfile = read.ok ? read.profile : {};
-          // Grok's own unprompted commands, and a person's allow rules, can run
-          // a call the profile would ask about. Those asks cannot be enforced,
-          // so a profile that has them is refused at the start (ADR 0025 D2).
-          if (profile.readOnly === true || (profile.level !== undefined && profile.level !== "full")) {
-            return await values.refuse(
-              "access",
-              "grok carries only the full access level: it runs some calls without asking (its own read-only commands, " +
-                "and whatever the person's allow rules in ~/.claude or ~/.grok let through), so readOnly or a lower level " +
-                "cannot be enforced",
-            );
-          }
 
           let deny: readonly string[];
           try {
-            deny = await grokDenyRules(profile, cwd, { signal: ctx.signal });
+            deny = await grokDenyRules(profile, cwd, {
+              signal: ctx.signal,
+              mcpServers: ownServers.filter((server) => server !== "operad"),
+            });
           } catch (error) {
             return await values.refuse(
               "access",
@@ -435,7 +425,7 @@ export function createGrokHarnessPlugin(options: GrokHarnessOptions = {}) {
               secrets,
               session: client?.sessionId ?? null,
               log,
-              verdictOf: (live, tool, raw, where) => grokVerdict(live, tool, raw, where, { ownServers }),
+              verdictOf: (live, tool, raw, where) => grokVerdict(live, tool, raw, where),
               name,
               usedGrants,
               useGrant: (waitId) => ctx.useGrant(waitId),

@@ -17,6 +17,7 @@ import {
   syncBots,
 } from "../src/index.ts";
 import { noAgent, noAgentChosen } from "../src/no-agent.ts";
+import { createGrokHarnessPlugin } from "@operad-io/harness-grok";
 import { cleanupRoots, rig, writeBotConfig } from "./support.ts";
 
 afterAll(cleanupRoots);
@@ -981,5 +982,21 @@ describe("a harness a person has to name", () => {
     const id = await r.open("named");
     const chat = await r.store.get("chat", id);
     expect(JSON.stringify(chat?.data ?? {})).toContain('"harness":"grok"');
+  });
+
+  test("a chat opens on grok at the bot's default level with grok's real capabilities", async () => {
+    // The plugin's own declaration, not a stand-in: the level a bot chat starts
+    // at must be one grok carries.
+    const grok = createGrokHarnessPlugin({ command: [process.execPath] });
+    expect(grok.capabilities?.accessLevels).toContain("edits");
+    const r = await rig({ named: { harness: "grok" } }, [], undefined, [grok]);
+    const id = await r.open("named");
+    const chat = await r.store.get("chat", id);
+    expect(chat?.data?.["harness"]).toBe("grok");
+    expect(chat?.data?.["accessLevel"]).toBe("edits");
+    // The same call a routine makes, naming the agent explicitly.
+    const explicit = await r.open("named", { agent: "grok" });
+    const named = await r.store.get("chat", explicit);
+    expect(named?.data?.["harness"]).toBe("grok");
   });
 });

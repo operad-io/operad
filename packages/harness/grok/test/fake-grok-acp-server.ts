@@ -9,9 +9,9 @@
  * says the person is signed out; `broken`: it answers neither way);
  * `FAKE_GROK_SESSION`, `FAKE_GROK_LOAD_SESSION`, `FAKE_GROK_TEXT`,
  * `FAKE_GROK_PATH`, `FAKE_GROK_COMMAND`, `FAKE_GROK_MCP_SERVER`,
- * `FAKE_GROK_MCP_TOOL`, `FAKE_GROK_X_TOOL`, `FAKE_GROK_CONFIG_ERROR`.
+ * `FAKE_GROK_MCP_TOOL`, `FAKE_GROK_CONFIG_ERROR`.
  *
- * Modes: `done`, `write-permission`, `command-permission`, `x-search`,
+ * Modes: `done`, `write-permission`, `command-permission`, `x-read`,
  * `mcp-permission`, `unknown-tool`, `tool-detail`, `gated`, `cancel`, `stall`,
  * `wall`, `no-load`, `signed-out`, `config-error`.
  */
@@ -282,10 +282,14 @@ async function prompted(id: number, params: Record<string, unknown>): Promise<vo
           });
     await permission(call);
   }
-  if (mode === "mcp-permission" || mode === "x-search") {
-    const server = mode === "x-search" ? "X" : (process.env.FAKE_GROK_MCP_SERVER ?? "notes");
-    const tool =
-      mode === "x-search" ? (process.env.FAKE_GROK_X_TOOL ?? "search_posts_all") : (process.env.FAKE_GROK_MCP_TOOL ?? "echo");
+  if (mode === "x-read") {
+    // Grok's own built-in X tool: it names no path and is a read-only network
+    // tool, so the profile lets it run without a person.
+    await permission(toolCall("x1", "x_search", "other", "x_search", { query: "bun" }));
+  }
+  if (mode === "mcp-permission") {
+    const server = process.env.FAKE_GROK_MCP_SERVER ?? "notes";
+    const tool = process.env.FAKE_GROK_MCP_TOOL ?? "echo";
     await permission(
       toolCall(
         "m1",

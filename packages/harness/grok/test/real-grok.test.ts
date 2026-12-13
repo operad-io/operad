@@ -44,18 +44,39 @@ describe("the real grok", () => {
         },
         {
           runId: "run-1",
-          // Grok runs with its own permission mode, and only `full` is carried
-          // (ADR 0022 D17), so the write is held by the run's own deny rule for
-          // the path rather than by an ask.
-          access: { level: "full", denyPaths: [join(root, "hello.txt")] } as never,
+          // A read-only profile: the run's own `--deny Edit(<cwd>/**)` rule holds
+          // the write, so Grok refuses it whatever the person's own allow rules
+          // say (ADR 0022 D17).
+          access: { readOnly: true } as never,
+          asker: {
+            ask: () => Promise.resolve({ kind: "answered", answer: { choice: "reject_once" } }),
+          } as never,
         },
       );
       expect(existsSync(join(root, "hello.txt"))).toBe(false);
-      expect(result.result).not.toBe("interrupted");
-      const data = (result.data ?? {}) as { log: string; usage: { costMicros: number | null } };
+      // The refusal itself, not a substring of the log: Grok refuses the call
+      // with its own deny rule, and the turn then ends on the model's word or on
+      // Grok's cancel of a refused call.
+      const data = (result.data ?? {}) as {
+        log: string;
+        reason?: string;
+        usage: { costMicros: number | null };
+      };
       expect(data.usage.costMicros).toBeNull();
       const log = await Bun.file(data.log).text();
-      expect(log).toContain("hello.txt");
+      const lines = log
+        .split("\n")
+        .filter((line) => line.startsWith("{"))
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+      const write = lines.find((line) => line["type"] === "tool_execution_start");
+      expect(String(write?.["toolName"] ?? "")).toContain("write");
+      const ended = lines.find(
+        (line) => line["type"] === "tool_execution_end" && line["toolCallId"] === write?.["toolCallId"],
+      );
+      // The refusal is the call ending as an error with the rule's reason; the
+      // model is told and the turn then ends on its own word.
+      expect(ended?.["isError"]).toBe(true);
+      expect(result.result).toBe("done");
     },
     300_000,
   );

@@ -48,6 +48,9 @@
         "@operad-io/engine": "workspace:*",
         "@operad-io/memory": "workspace:*",
       },
+      "devDependencies": {
+        "@operad-io/harness-grok": "workspace:*",
+      },
     },
     "packages/chat": {
       "name": "@operad-io/chat",

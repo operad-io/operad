@@ -1,7 +1,8 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { tempRoot, cleanupTempRoots } from "../../process/test/support.ts";
-import { grokDenyRules, grokGlobalArgs, grokRunEnv, grokRunsUnasked } from "../src/settings.ts";
+import { defaultAccess } from "@operad-io/access-match";
+import { grokDenyRules, grokGlobalArgs, grokRunEnv } from "../src/settings.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -115,27 +116,50 @@ describe("grok's per-run deny rules", () => {
     expect(rules).toContain(`Edit(${join(root, ".git/config")})`);
   });
 
-  test("a denied command Grok runs without asking becomes a rule, and one it asks about does not", async () => {
+  test("every denied command is a rule, so a person's own allow rule cannot run it", async () => {
     const root = await tempRoot();
-    const rules = await grokDenyRules({ denyCommands: ["cat", "make test", "sudo"] }, root);
-    expect(rules).toContain("Bash(cat)");
-    expect(rules).not.toContain("Bash(make test)");
-    expect(rules).not.toContain("Bash(sudo)");
+    const rules = await grokDenyRules(defaultAccess(), root, {});
+    for (const command of ["Bash(sudo)", "Bash(git push --force*)", "Bash(launchctl)", "Bash(pkill)"]) {
+      expect(rules).toContain(command);
+    }
+    // A rule Grok's own rule text cannot hold is left out, not written wrongly.
+    expect(rules.some((rule) => rule.startsWith("Bash(curl"))).toBe(false);
+    expect(rules.every((rule) => rule === "Bash(sudo)" || !rule.includes("\n"))).toBe(true);
   });
 
-  test("Grok's own unprompted commands are recognised: mkdir, touch and git branch", async () => {
+  test("a denied command Grok would run without asking is a rule too", async () => {
     const root = await tempRoot();
-    expect(grokRunsUnasked("mkdir out")).toBe(true);
-    expect(grokRunsUnasked("touch notes.txt")).toBe(true);
-    expect(grokRunsUnasked("git branch -D topic")).toBe(true);
-    expect(grokRunsUnasked("git branch")).toBe(true);
-    expect(grokRunsUnasked("make test")).toBe(false);
-    expect(grokRunsUnasked("git commit -m x")).toBe(false);
-    const rules = await grokDenyRules({ denyCommands: ["touch a", "mkdir out", "git branch -D topic", "make test"] }, root);
+    const rules = await grokDenyRules({ denyCommands: ["touch a", "mkdir out", "git branch -D topic"] }, root);
     expect(rules).toContain("Bash(touch a)");
     expect(rules).toContain("Bash(mkdir out)");
     expect(rules).toContain("Bash(git branch -D topic)");
-    expect(rules).not.toContain("Bash(make test)");
+  });
+
+  test("a read-only working directory denies a write there by rule", async () => {
+    const root = await tempRoot();
+    const rules = await grokDenyRules({ readOnly: true }, root);
+    expect(rules).toContain(`Edit(${root})`);
+    expect(rules).toContain(`Edit(${root}/**)`);
+    const plan = await grokDenyRules({ level: "plan", readOnly: true }, root);
+    expect(plan).toContain(`Edit(${root}/**)`);
+    // At a level that lets a write in the working directory pass, nothing denies it.
+    expect(await grokDenyRules({ level: "edits" }, root)).not.toContain(`Edit(${root}/**)`);
+  });
+
+  test("an MCP server the profile does not list is denied by rule below full", async () => {
+    const root = await tempRoot();
+    const rules = await grokDenyRules({ level: "edits", allowMcp: [] }, root, { mcpServers: ["notes", "operad"] });
+    expect(rules).toContain("MCPTool(notes__*)");
+    // Operad's own server runs outside the profile.
+    expect(rules).not.toContain("MCPTool(operad__*)");
+    // At full an unlisted MCP tool does not ask, so nothing is denied.
+    expect(await grokDenyRules({ level: "full", allowMcp: [] }, root, { mcpServers: ["notes"] })).not.toContain(
+      "MCPTool(notes__*)",
+    );
+    // A server whose list names one of its tools cannot be expressed, so no rule.
+    expect(
+      await grokDenyRules({ level: "edits", allowMcp: ["notes.echo"] }, root, { mcpServers: ["notes"] }),
+    ).not.toContain("MCPTool(notes__*)");
   });
 
   test("a path a rule cannot spell is not written as one", async () => {

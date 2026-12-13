@@ -131,17 +131,32 @@ function gitDeniedPart(written: string): boolean {
 }
 
 /**
- * The deny rules one profile puts on a run. A denied path denies a write and a
- * read, the read lifted only where a `readPath` names it; a `.git/config` or
- * `.git/hooks` entry counts at any depth, as the shared matcher reads it; and a
- * denied command that Grok would run without asking is refused by a `Bash`
- * rule. A command Grok asks about anyway is answered by the profile, so no rule
- * is written for it.
+ * The deny rules one profile puts on a run. Grok reads the person's own `allow`
+ * rules before it asks, and its docs put `deny` above every `allow` whatever the
+ * source, so every deny the profile has becomes a rule of its own (ADR 0022
+ * D17):
+ *
+ * - a denied path denies a write and a read of it and its subtree, the read
+ *   lifted only where a `readPath` names it, and a git part at any depth;
+ * - every denied command is a `Bash` deny, not only one Grok would run without
+ *   asking, so a person's allow rule cannot run it;
+ * - a level that forbids writes in the working directory denies them there;
+ * - a given MCP server whose tools an `allowMcp` list does not name is denied
+ *   below `full`, where the profile would ask.
+ *
+ * A rule that cannot be written as Grok's rule text is left out, so a deny that
+ * holds a paren, a brace, a `$`, a backtick or a `|` is not enforced by a rule;
+ * `REFERENCE.md` names that limit.
  */
 export async function grokDenyRules(
   profile: AccessProfile,
   cwd: string = process.cwd(),
-  options: { readonly signal?: AbortSignal | undefined; readonly maxDirs?: number | undefined } = {},
+  options: {
+    readonly signal?: AbortSignal | undefined;
+    readonly maxDirs?: number | undefined;
+    /** The MCP servers the session is given, other than operad's own. */
+    readonly mcpServers?: readonly string[] | undefined;
+  } = {},
 ): Promise<string[]> {
   const maxDirs = options.maxDirs ?? MAX_WALK_DIRS;
   const readable = (profile.readPaths ?? [])
@@ -169,41 +184,43 @@ export async function grokDenyRules(
     }
   }
   for (const written of profile.denyCommands ?? []) {
-    // Only a command Grok runs without asking needs a rule of its own; every
-    // other one reaches the profile as a permission request.
-    if (!grokRunsUnasked(written)) continue;
     const pattern = bashRulePattern(written);
     if (pattern === undefined) continue;
     rules.add(`Bash(${pattern})`);
+  }
+  // A read-only working directory is a directory whose writes are refused, and
+  // a person's own allow rule cannot lift a deny rule (ADR 0025 D8).
+  if (profile.readOnly === true || profile.level === "plan") {
+    const kept = rulePath(resolve(cwd));
+    if (kept !== undefined) {
+      rules.add(`Edit(${kept})`);
+      rules.add(`Edit(${kept}/**)`);
+    }
+  }
+  // Below `full` an MCP tool the profile does not list asks; a rule cannot ask,
+  // so a server whose tools the list does not name at all is refused instead.
+  if (profile.level !== "full") {
+    for (const server of options.mcpServers ?? []) {
+      if (server === "operad") continue;
+      const listed = (profile.allowMcp ?? []).some((entry) => entry === server || entry.startsWith(`${server}.`));
+      if (listed) continue;
+      const kept = rulePath(server);
+      if (kept === undefined || /[()\[\]{}]/.test(kept)) continue;
+      rules.add(`MCPTool(${kept}__*)`);
+    }
   }
   return [...rules];
 }
 
 /**
- * The programs Grok's own docs say it runs without a prompt although they
- * write: `mkdir` and `touch` (it treats a bare one as read-only, except on a
- * protected target) and `git branch`, which can delete a branch. A deny of one
- * of them gets a rule of its own, since no request would reach the profile.
+ * A command rule as a `Bash(...)` pattern, or undefined when it cannot be
+ * written as one: a paren, a brace, a `$`, a backtick or a `|` would end or
+ * change Grok's rule text, and `…` is a wildcard.
  */
-const GROK_UNASKED = ["mkdir", "touch"] as const;
-
-/** The `git` subcommands Grok runs without asking, which include one that writes. */
-const GROK_UNASKED_GIT = ["branch"] as const;
-
-/** Whether Grok may run this command with no permission request, so only a rule can refuse it. */
-export function grokRunsUnasked(command: string): boolean {
-  if (isReadOnlyCommand(command)) return true;
-  const words = command.trim().split(/\s+/).filter((word) => word.length > 0);
-  const first = words[0] ?? "";
-  if (GROK_UNASKED.some((name) => first === name)) return true;
-  return first === "git" && GROK_UNASKED_GIT.some((name) => words[1] === name);
-}
-
-/** A command rule as a `Bash(...)` pattern, or undefined when it cannot be written as one. */
 function bashRulePattern(written: string): string | undefined {
   if (written.length === 0) return undefined;
-  if (/[()\[\]]/.test(written)) return undefined;
-  return written;
+  if (/[()\[\]{}|$`\n]/.test(written)) return undefined;
+  return written.replace(/…/g, "*");
 }
 
 /** The flags before `agent`: the run's mode and its own three switches, then its deny rules. */

@@ -343,10 +343,9 @@ describe("grok/agent over ACP", () => {
     expect(rules).toContain("Read(/w/secret.txt)");
     expect(rules).toContain("Read(/w/secret.txt/**)");
     expect(rules).toContain("Edit(/w/secret.txt)");
-    // Grok runs `cat` without asking, so a deny of it needs a rule of its own.
+    // A denied command is a rule of its own, whether Grok would ask about it or not.
     expect(rules).toContain("Bash(cat)");
-    // `make test` asks, and the profile refuses it then.
-    expect(rules).not.toContain("Bash(make test)");
+    expect(rules).toContain("Bash(make test)");
     // The default's `.git` denies count at any depth.
     expect(rules).toContain("Read(**/.git/config)");
   });
@@ -406,14 +405,14 @@ describe("grok/agent over ACP", () => {
     expect(decisions(env)).toEqual(["reject-once"]);
   });
 
-  test("an X search is a read-only network tool: no person is asked", async () => {
-    const env = await setup("x-search");
+  test("an X search is a read-only network tool: no person is asked, read-only included", async () => {
+    const env = await setup("x-read");
     let asked = 0;
     const result = await runAgent(
       env,
       { prompt: "what is new on X about bun?", cwd: env.root },
       {
-        access: { allowMcp: [] },
+        access: { readOnly: true },
         asker: {
           ask: () => {
             asked += 1;
@@ -537,17 +536,46 @@ describe("grok/agent over ACP", () => {
     expect(alive(pid)).toBe(false);
   });
 
-  test("a readOnly or lower-level profile is refused at the start", async () => {
-    const env = await setup("done");
-    for (const access of [{ level: "plan" }, { level: "ask" }, { level: "edits" }, { readOnly: true }]) {
-      const result = await runAgent(env, { prompt: "hello", cwd: env.root }, { access });
-      expect({ access, result: result.result, reason: dataOf(result).reason }).toEqual({
-        access,
-        result: "failed",
-        reason: "access",
-      });
-      expect(String(dataOf(result).message)).toContain("carries only the full access level");
-    }
+  test("a lower level asks at each request, as the profile says", async () => {
+    const env = await setup("write-permission", { vars: { FAKE_GROK_PATH: "/w/notes.txt" } });
+    let asked = 0;
+    const result = await runAgent(
+      env,
+      { prompt: "hello", cwd: env.root },
+      {
+        access: { level: "ask" },
+        asker: {
+          ask: () => {
+            asked += 1;
+            return Promise.resolve({ kind: "answered", answer: { choice: "allow_once" } });
+          },
+        },
+      },
+    );
+    expect(result.result).toBe("done");
+    expect(asked).toBe(1);
+    expect(decisions(env)).toEqual(["allow-once"]);
+  });
+
+  test("a read-only working directory asks about a write there", async () => {
+    const env = await setup("write-permission");
+    setEnv("FAKE_GROK_PATH", join(env.root, "notes.txt"));
+    let asked = 0;
+    const result = await runAgent(
+      env,
+      { prompt: "hello", cwd: env.root },
+      {
+        access: { readOnly: true },
+        asker: {
+          ask: () => {
+            asked += 1;
+            return Promise.resolve({ kind: "answered", answer: { choice: "allow_once" } });
+          },
+        },
+      },
+    );
+    expect(result.result).toBe("done");
+    expect(asked).toBe(1);
   });
 
   test("full access adds no ask, so the profile's own askCommands do not apply", async () => {
@@ -570,8 +598,10 @@ describe("grok/agent over ACP", () => {
     expect(asked).toBe(0);
   });
 
-  test("an X tool that writes is not taken for a read-only network tool", async () => {
-    const env = await setup("x-search", { vars: { FAKE_GROK_X_TOOL: "create_posts" } });
+  test("an X tool of an MCP server that writes is judged, not let through as a read", async () => {
+    const env = await setup("mcp-permission", {
+      vars: { FAKE_GROK_MCP_SERVER: "X", FAKE_GROK_MCP_TOOL: "create_posts" },
+    });
     const result = await runAgent(
       env,
       { prompt: "post it on X", cwd: env.root },
@@ -640,9 +670,9 @@ describe("grok:prompt", () => {
 });
 
 describe("the capabilities grok declares", () => {
-  test("only full access, no skills loading and no mid-run message", () => {
+  test("every access level, no skills loading and no mid-run message", () => {
     const plugin = createGrokHarnessPlugin();
-    expect(plugin.capabilities).toEqual({ accessLevels: ["full"] });
+    expect(plugin.capabilities).toEqual({ accessLevels: ["plan", "ask", "edits", "full"] });
     expect(plugin.efforts).toEqual(GROK_EFFORTS);
     expect(EFFORT_LEVELS).toEqual(["low", "medium", "high", "xhigh"]);
     expect(plugin.steps[0]?.enforces).toEqual([
