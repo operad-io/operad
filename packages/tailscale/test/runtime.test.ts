@@ -103,6 +103,9 @@ test("an enabled node publishes its status and points Tailscale at the loopback 
     url: "http://operad-test.example.ts.net",
   });
   expect(statusMarkdown(data)).toContain("- URL: http://operad-test.example.ts.net");
+  expect(statusMarkdown(data)).toContain(
+    "- HTTPS: off in this tailnet; turn on HTTPS certificates in the Tailscale admin console under DNS for an https address",
+  );
   const proxy = r.runtime.proxyUrl();
   expect(proxy).toStartWith("http://127.0.0.1:");
   expect(r.node.serveConfigs.at(-1)).toEqual({
@@ -128,6 +131,7 @@ test("HTTPS certificates make the node serve :443 and show an https URL", async 
   await started;
   const data = nodeDataOf((await r.store.get(NODE_TYPE, NODE_ID))?.data);
   expect(data.url).toBe("https://operad-test.example.ts.net");
+  expect(statusMarkdown(data)).not.toContain("- HTTPS:");
   expect(r.node.serveConfigs.at(-1)).toEqual({
     TCP: { "443": { HTTPS: true } },
     Web: {

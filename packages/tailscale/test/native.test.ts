@@ -177,7 +177,13 @@ test.skipIf(findLibraryPath() === undefined)("the built library proxies a tailne
     expect(status.backend).toBe("Running");
     const mode = serveModeOf(status);
     if (mode === undefined) throw new Error("the node has no tailnet name");
+    // The test control server issues no certificates, so this is the HTTPS-off
+    // case with the real library: Tailscale serves the node on plain HTTP :80.
+    expect(status.certDomains).toBeUndefined();
+    expect(mode).toMatchObject({ https: false, port: 80 });
+    expect(mode.url).toBe(`http://${mode.fqdn}`);
     const config = serveConfigFor(mode, `http://127.0.0.1:${app.port ?? 0}`);
+    expect(config.TCP).toEqual({ "80": { HTTP: true } });
     const set = await localApi(server.loopback, "/localapi/v0/serve-config", {
       method: "POST",
       headers: { "content-type": "application/json" },
