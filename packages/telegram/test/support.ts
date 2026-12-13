@@ -33,28 +33,60 @@ import type {
   BotApi,
   BotCommand,
   DeleteMessageRequest,
+  DownloadFileRequest,
   EditMessageRequest,
+  GetFileRequest,
   GetUpdatesRequest,
   SendChatActionRequest,
   SendMessageRequest,
   SetMessageReactionRequest,
   SetMyCommandsRequest,
+  TelegramFile,
   TelegramUpdate,
 } from "../src/api.ts";
 import { TELEGRAM_SETTINGS } from "../src/settings.ts";
 
-/** A fake Bot API: a list of updates, and every request it was given. */
+/** A fake Bot API: a list of updates, files, and every request it was given. */
 export class FakeApi implements BotApi {
   updates: readonly TelegramUpdate[] = [];
   readonly calls: GetUpdatesRequest[] = [];
   /** Return every update whatever the offset, as a resent update does. */
   ignoreOffset = true;
+  /** What `getFile` and `downloadFile` answer, by file id. */
+  readonly files = new Map<string, { readonly path: string; readonly bytes: Uint8Array; readonly size?: number }>();
+  readonly getFileCalls: GetFileRequest[] = [];
+  readonly downloadCalls: DownloadFileRequest[] = [];
+  /** Called before each `getFile` or `downloadFile`; throw to fail it. */
+  beforeGetFile: ((request: GetFileRequest, count: number) => void) | undefined;
+  beforeDownload: ((request: DownloadFileRequest, count: number) => void) | undefined;
+  private getFileAttempts = 0;
+  private downloadAttempts = 0;
 
   /** Every message sent, in order. */
   readonly sent: SendMessageRequest[] = [];
 
   async getMe(): Promise<{ readonly username: string }> {
     return { username: "test_bot" };
+  }
+  async getFile(request: GetFileRequest): Promise<TelegramFile> {
+    this.getFileAttempts += 1;
+    this.getFileCalls.push(request);
+    this.beforeGetFile?.(request, this.getFileAttempts);
+    const found = this.files.get(request.fileId);
+    if (found === undefined) throw new Error("Telegram has no such file");
+    return {
+      filePath: found.path,
+      ...(found.size === undefined ? {} : { fileSize: found.size }),
+    };
+  }
+  async downloadFile(request: DownloadFileRequest): Promise<Uint8Array> {
+    this.downloadAttempts += 1;
+    this.downloadCalls.push(request);
+    this.beforeDownload?.(request, this.downloadAttempts);
+    for (const file of this.files.values()) {
+      if (file.path === request.filePath) return file.bytes;
+    }
+    throw new Error("Telegram did not send the file");
   }
   /** Called before each send; throw to fail it. */
   beforeSend: ((request: SendMessageRequest, count: number) => void) | undefined;

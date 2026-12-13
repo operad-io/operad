@@ -19,9 +19,10 @@ import {
   parseCommand,
   titleFromMessage,
 } from "@operad-io/chat";
-import { messageOf, type SourceContext, type SourceHandle } from "@operad-io/engine";
+import { attachmentDir, messageOf, type SourceContext, type SourceHandle } from "@operad-io/engine";
 import type { BotApi, TelegramMessage, TelegramUpdate } from "./api.ts";
 import { stripBotName, PENDING_COMMAND, type CommandResponder } from "./commands.ts";
+import { downloadMedia, failedLine, mediaOf, tooLargeLine } from "./files.ts";
 import type { PendingResponder } from "./pending.ts";
 import { recordSender } from "./senders.ts";
 import { telegramSettings } from "./settings.ts";
@@ -41,6 +42,9 @@ const SUMMARY_MAX = 300;
 
 /** How many recently changed chats the source keeps for a resent message. */
 export const RECENT_CHATS_MAX = 8;
+
+/** How long an album waits for the next item before it becomes one message. */
+export const ALBUM_QUIET_MS = 300;
 
 /** A delay that ends early when the signal is aborted. */
 export function delay(ms: number, signal: AbortSignal): Promise<void> {
@@ -81,6 +85,8 @@ export interface TelegramSourceOptions {
   readonly commands?: CommandResponder | undefined;
   /** Shows typing as soon as an ordinary message is accepted. */
   readonly typing?: TypingResponder | undefined;
+  /** Called after files are written and before their message is recorded; a test stops here. */
+  readonly afterDownload?: ((messageId: number) => void | Promise<void>) | undefined;
 }
 
 /** One bound chat and whether it still takes messages. */
@@ -142,6 +148,7 @@ export class TelegramSource {
   private readonly pending: PendingResponder | undefined;
   private readonly commands: CommandResponder | undefined;
   private readonly typing: TypingResponder | undefined;
+  private readonly afterDownload: ((messageId: number) => void | Promise<void>) | undefined;
   private readonly users: readonly number[];
   private readonly bot: string;
   /** Chats that changed recently, newest last; dedupe reads only these and the open chat. */
@@ -158,6 +165,7 @@ export class TelegramSource {
     this.pending = options.pending;
     this.commands = options.commands;
     this.typing = options.typing;
+    this.afterDownload = options.afterDownload;
     const settings = telegramSettings(ctx.settings);
     this.users = settings.users;
     this.bot = settings.bot;
@@ -173,15 +181,38 @@ export class TelegramSource {
       timeoutSecs: this.longPollSecs,
       signal: this.controller.signal,
     });
+    const albums = new Map<string, TelegramUpdate[]>();
+    for (const update of updates) {
+      const key = this.albumKeyOf(update);
+      if (key === undefined) continue;
+      const group = albums.get(key) ?? [];
+      group.push(update);
+      albums.set(key, group);
+    }
     // One update that cannot be handled is logged and does not stop the ones
     // after it. The offset confirms only the updates before the first failure,
     // so the failed one is read again; the event key keeps the rest one.
     let confirmed = offset;
     let blocked = false;
+    const seenAlbums = new Set<string>();
     for (const update of updates) {
+      const key = this.albumKeyOf(update);
       try {
-        await this.handle(update);
-        if (!blocked) confirmed = update.update_id + 1;
+        if (key === undefined) {
+          await this.handle(update);
+          if (!blocked) confirmed = update.update_id + 1;
+        } else if (seenAlbums.has(key)) {
+          // This item went with the album at its first update.
+          if (!blocked) confirmed = update.update_id + 1;
+        } else {
+          seenAlbums.add(key);
+          await this.wait(ALBUM_QUIET_MS, this.controller.signal);
+          const group = albums.get(key) ?? [update];
+          await this.handleMedia(group);
+          // The album's later items are handled with this one; they are
+          // confirmed as the loop reaches them, so a failure stays retried.
+          if (!blocked) confirmed = update.update_id + 1;
+        }
       } catch (error) {
         blocked = true;
         await this.ctx.logger.write(`update ${update.update_id}: ${messageOf(error)}`);
@@ -257,14 +288,24 @@ export class TelegramSource {
     const from = message.from?.id;
     const listed = from !== undefined && this.users.includes(from);
     const raw = messageText(message);
-    // A group, a channel, an unlisted sender or a message with no text is
-    // recorded and stops there: no chat, no reply, nothing started. A command
-    // from anyone else is dropped the same way, without a reply.
-    if (message.chat.type !== "private" || !listed || raw === undefined) {
+    const media = mediaOf(message);
+    // A group, a channel, an unlisted sender or a message with no text and no
+    // file is recorded and stops there: no chat, no reply, nothing started. A
+    // command from anyone else is dropped the same way, without a reply.
+    if (message.chat.type !== "private" || !listed || (raw === undefined && media.length === 0)) {
       // While nobody is listed, who wrote is kept for the setup to confirm (ADR 0033 D9).
       if (message.chat.type === "private" && this.users.length === 0 && message.from !== undefined) {
         await recordSender(this.ctx.store, message.from, this.clock());
       }
+      await this.record(key, undefined, summary);
+      return;
+    }
+    // A file is an ordinary message, never a command or an answer to an item.
+    if (media.length > 0) {
+      await this.handleMedia([update]);
+      return;
+    }
+    if (raw === undefined) {
       await this.record(key, undefined, summary);
       return;
     }
@@ -360,6 +401,103 @@ export class TelegramSource {
     }
     await this.record(key, chatId, summary);
     if (command !== undefined || open === undefined) await this.commands?.refresh(chatId);
+  }
+
+  /** The album key of an accepted file update, or undefined when it is not one. */
+  private albumKeyOf(update: TelegramUpdate): string | undefined {
+    const message = update.message;
+    if (message === undefined || message.media_group_id === undefined) return undefined;
+    if (message.chat.type !== "private") return undefined;
+    const from = message.from?.id;
+    if (from === undefined || !this.users.includes(from)) return undefined;
+    if (mediaOf(message).length === 0) return undefined;
+    return `${message.chat.id}:${from}:${message.media_group_id}`;
+  }
+
+  /**
+   * One chat message from one update or one album: every file is fetched into
+   * the bound chat's attachment directory, the caption is its text, and a
+   * file that is too large or cannot be fetched gets one line and keeps the rest.
+   */
+  private async handleMedia(updates: readonly TelegramUpdate[]): Promise<void> {
+    const items: { readonly update: TelegramUpdate; readonly message: TelegramMessage }[] = [];
+    for (const update of updates) {
+      if (update.message !== undefined) items.push({ update, message: update.message });
+    }
+    items.sort((left, right) => left.message.message_id - right.message.message_id);
+    const first = items[0];
+    if (first === undefined) return;
+    const from = first.message.from?.id;
+    if (from === undefined) return;
+    const channel = telegramChannel(first.message.chat.id);
+    const keys = items.map((item) => String(item.update.update_id));
+    const said = items.find((item) => messageText(item.message) !== undefined);
+    const caption = said === undefined ? undefined : messageText(said.message);
+    const summary = said === undefined ? undefined : summaryOf(said.message);
+    const bound = await this.boundChats(channel);
+    for (const chat of bound) {
+      if (chat.closed && !this.recent.has(chat.id)) continue;
+      const previous = keys
+        .map((key) => this.messageFrom(chat.id, key))
+        .find((message) => message !== undefined);
+      if (previous === undefined) continue;
+      // The message is already written; recording its event again finishes a
+      // reply whose event was lost and starts nothing twice.
+      if (!chat.closed) {
+        await this.ctx.emit({
+          source: TELEGRAM_SOURCE,
+          type: MESSAGE_EVENT,
+          key: previous.id,
+          object: `chat:${previous.chatId}`,
+        });
+      }
+      this.remember(previous.chatId);
+      for (const key of keys) await this.record(key, previous.chatId, summary);
+      return;
+    }
+
+    const open = bound.find((chat) => !chat.closed);
+    const chatId = open?.id ?? (await this.openBoundChat(channel, caption, from));
+    this.remember(chatId);
+    const dir = attachmentDir(this.ctx.home, CHAT_TYPE, chatId);
+    const paths: string[] = [];
+    const lines: string[] = [];
+    for (const item of items) {
+      for (const media of mediaOf(item.message)) {
+        const outcome = await downloadMedia({
+          api: this.api,
+          dir,
+          media,
+          messageId: item.message.message_id,
+          signal: this.controller.signal,
+        });
+        if (outcome.ok) paths.push(outcome.path);
+        else lines.push(outcome.reason === "too-large" ? tooLargeLine(outcome.name) : failedLine(outcome.name));
+      }
+    }
+    if (paths.length > 0) await this.afterDownload?.(first.message.message_id);
+    for (const line of lines) {
+      try {
+        await this.api.sendMessage({ chatId: first.message.chat.id, text: line, signal: this.controller.signal });
+      } catch (error) {
+        await this.ctx.logger.write(`could not tell message ${first.message.message_id} about a file: ${messageOf(error)}`);
+      }
+    }
+    if (caption !== undefined || paths.length > 0) {
+      await this.ctx.client.act("chat:send", `chat:${chatId}`, {
+        args: {
+          note: caption ?? "",
+          ref: String(Math.min(...items.map((item) => item.update.update_id))),
+          attachments: paths,
+        },
+        actor: { via: TELEGRAM_SOURCE, id: String(from) },
+      });
+      // A file message is ordinary, so it is acknowledged as one.
+      this.typing?.received(chatId, first.message.chat.id);
+      for (const item of items) await this.react(item.message);
+    }
+    for (const item of items) await this.record(String(item.update.update_id), chatId, summary);
+    if (open === undefined) await this.commands?.refresh(chatId);
   }
 
   /** Marks an accepted message as received; a refusal is logged once and changes nothing else. */

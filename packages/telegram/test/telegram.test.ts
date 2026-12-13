@@ -488,6 +488,12 @@ describe("the telegram source", () => {
         announce?.();
         return [];
       },
+      async getFile(): Promise<{ readonly filePath: string }> {
+        return { filePath: "files/one" };
+      },
+      async downloadFile(): Promise<Uint8Array> {
+        return new Uint8Array();
+      },
       async sendMessage(): Promise<number> {
         return 1;
       },
