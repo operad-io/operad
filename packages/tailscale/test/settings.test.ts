@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { defaultHostname, machineName, tailscaleSettings, TAILSCALE_SETTINGS } from "../src/settings.ts";
-import { parseTailscaleStatus, parseTailscaleWhois, stateOfStatus, statusMarkdown } from "../src/status.ts";
+import { parseTailscaleStatus, parseTailscaleWhois, serveModeOf, stateOfStatus, statusMarkdown } from "../src/status.ts";
 
 test("the hostname setting defaults to operad and the machine name", () => {
   expect(machineName("Mac-mini.local")).toBe("mac-mini");
@@ -10,6 +10,7 @@ test("the hostname setting defaults to operad and the machine name", () => {
   expect(machineName("")).toBe("machine");
   expect(defaultHostname("Mac-mini.local")).toBe("operad-mac-mini");
   expect(tailscaleSettings({}, "Mac-mini.local").hostname).toBe("operad-mac-mini");
+  expect(tailscaleSettings({}).enabled).toBe(false);
 });
 
 test("the settings take the defaults and drop empty users", () => {
@@ -79,6 +80,7 @@ test("the LocalAPI status becomes the fields the node object shows", () => {
     selfDnsName: "operad-test.example.ts.net",
     selfAddresses: ["100.64.0.7", "fd7a::7"],
     selfUserId: 7,
+    selfLogin: "owner@example.com",
     users: [{ id: 7, loginName: "owner@example.com", displayName: "Owner" }],
   });
   expect(stateOfStatus(status)).toBe("running");
@@ -86,10 +88,10 @@ test("the LocalAPI status becomes the fields the node object shows", () => {
   expect(stateOfStatus({ backend: "Stopped" })).toBe("stopped");
 });
 
-test("whois names the user and the node", () => {
+test("whois names the user, the device and its tags", () => {
   expect(
     parseTailscaleWhois({
-      Node: { Name: "phone.example.ts.net.", User: 7 },
+      Node: { Name: "phone.example.ts.net.", User: 7, Tags: ["tag:ci"] },
       UserProfile: { ID: 7, LoginName: "owner@example.com", DisplayName: "Owner" },
     }),
   ).toEqual({
@@ -97,8 +99,37 @@ test("whois names the user and the node", () => {
     loginName: "owner@example.com",
     displayName: "Owner",
     nodeName: "phone.example.ts.net",
+    tags: ["tag:ci"],
   });
   expect(parseTailscaleWhois({})).toBeUndefined();
+});
+
+test("the serve mode is HTTPS on 443 with certificates, else HTTP on 80", () => {
+  expect(
+    serveModeOf({
+      backend: "Running",
+      selfDnsName: "operad-test.example.ts.net",
+      dnsSuffix: "example.ts.net",
+      certDomains: ["operad-test.example.ts.net"],
+    }),
+  ).toEqual({
+    https: true,
+    port: 443,
+    fqdn: "operad-test.example.ts.net",
+    url: "https://operad-test.example.ts.net",
+  });
+  expect(
+    serveModeOf({
+      backend: "Running",
+      selfDnsName: "probe-serve",
+      dnsSuffix: "probe-serve",
+    }),
+  ).toEqual({
+    https: false,
+    port: 80,
+    fqdn: "probe-serve.probe-serve",
+    url: "http://probe-serve.probe-serve",
+  });
 });
 
 test("the status section names the state, tailnet, node, URL and login link", () => {

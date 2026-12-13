@@ -1,34 +1,177 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { closeSync, existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { write as writeFile } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { dlopen, FFIType, ptr } from "bun:ffi";
+import { findLibraryPath, openNativeFfi } from "../src/ffi.ts";
 import { createNativeBinding } from "../src/native.ts";
-import { findLibraryPath } from "../src/ffi.ts";
+import { serveConfigFor } from "../src/runtime.ts";
+import { parseTailscaleStatus, serveModeOf } from "../src/status.ts";
 
 const roots: string[] = [];
 afterAll(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-test.skipIf(findLibraryPath() === undefined)("the built library starts a node and reaches status", async () => {
-  const home = mkdtempSync(join(tmpdir(), "tailscale-native-"));
-  roots.push(home);
-  const binding = createNativeBinding();
-  const node = await binding.openNode({
-    stateDir: join(home, "tailscale"),
-    hostname: "operad-native-test",
-    logPath: join(home, "tailscale", "tailscale.log"),
-  });
-  try {
-    const status = await node.status();
-    expect(typeof status.backend).toBe("string");
-    expect(status.backend.length).toBeGreaterThan(0);
+function controlName(): string {
+  return process.platform === "darwin" ? "libtstestcontrol.dylib" : "libtstestcontrol.so";
+}
 
-    // The accept Worker ends when the listener is closed, without a hang.
-    const loop = node.openListener(80);
-    await loop.ready();
-    await loop.stop();
+interface Loopback {
+  readonly base: string;
+  readonly credential: string;
+}
+
+async function localApi(
+  loopback: Loopback,
+  path: string,
+  init: RequestInit = {},
+): Promise<Response> {
+  const authorization = Buffer.from(`:${loopback.credential}`).toString("base64");
+  return await fetch(`${loopback.base}${path}`, {
+    ...init,
+    headers: {
+      ...(init.headers as Record<string, string> | undefined),
+      "sec-tailscale": "localapi",
+      authorization: `Basic ${authorization}`,
+    },
+  });
+}
+
+async function startNode(
+  ffi: ReturnType<typeof openNativeFfi>,
+  controlUrl: string,
+  root: string,
+  hostname: string,
+): Promise<{ readonly sd: number; readonly loopback: Loopback }> {
+  const sd = ffi.newServer();
+  try {
+    ffi.setControlUrl(sd, controlUrl);
+    ffi.setDir(sd, join(root, hostname));
+    ffi.setHostname(sd, hostname);
+    ffi.setLogFd(sd, -1);
+    ffi.up(sd);
+    const loopback = ffi.loopback(sd);
+    return { sd, loopback: { base: `http://${loopback.address}`, credential: loopback.localApiCredential } };
+  } catch (error) {
+    try {
+      ffi.close(sd);
+    } catch {
+      // The start failure is the one to report.
+    }
+    throw error;
+  }
+}
+
+test("a library that cannot load leaves no log fd behind", async () => {
+  const root = mkdtempSync(join(tmpdir(), "tailscale-bad-library-"));
+  roots.push(root);
+  const before = readdirSync(process.platform === "linux" ? "/proc/self/fd" : "/dev/fd").length;
+  const previous = process.env.OPERAD_TAILSCALE_LIB;
+  process.env.OPERAD_TAILSCALE_LIB = join(root, "missing-library");
+  try {
+    const binding = createNativeBinding();
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await expect(
+        binding.openNode({
+          stateDir: join(root, "tailscale"),
+          hostname: "operad-bad-library",
+          logPath: join(root, "tailscale", "tailscale.log"),
+        }),
+      ).rejects.toThrow();
+    }
   } finally {
-    await node.close();
+    if (previous === undefined) delete process.env.OPERAD_TAILSCALE_LIB;
+    else process.env.OPERAD_TAILSCALE_LIB = previous;
+  }
+  const after = readdirSync(process.platform === "linux" ? "/proc/self/fd" : "/dev/fd").length;
+  expect(after).toBe(before);
+});
+
+test.skipIf(findLibraryPath() === undefined)("the built library proxies a tailnet request through a serve config", async () => {
+  const library = findLibraryPath();
+  if (library === undefined) throw new Error("the library is built");
+  const controlPath = join(dirname(library), controlName());
+  expect(existsSync(controlPath)).toBe(true);
+
+  const controlLibrary = dlopen(controlPath, {
+    run_control: { args: [FFIType.pointer, FFIType.uint64_t], returns: FFIType.i32 },
+    stop_control: { args: [], returns: FFIType.void },
+  }).symbols;
+  const controlBuffer = Buffer.alloc(512);
+  const controlCode = controlLibrary.run_control(ptr(controlBuffer), controlBuffer.length);
+  expect(controlCode).toBe(0);
+  const end = controlBuffer.indexOf(0);
+  const controlUrl = controlBuffer.subarray(0, end < 0 ? controlBuffer.length : end).toString();
+
+  const root = mkdtempSync(join(tmpdir(), "tailscale-native-"));
+  roots.push(root);
+  const ffi = openNativeFfi(library);
+  const app = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      return Response.json({
+        path: new URL(request.url).pathname,
+        login: request.headers.get("tailscale-user-login"),
+        forwarded: request.headers.get("x-forwarded-for"),
+      });
+    },
+  });
+  const server = await startNode(ffi, controlUrl, root, "operad-native-test");
+  const client = await startNode(ffi, controlUrl, root, "operad-native-client");
+  try {
+    const statusResponse = await localApi(server.loopback, "/localapi/v0/status");
+    const status = parseTailscaleStatus(await statusResponse.json());
+    expect(status.backend).toBe("Running");
+    const mode = serveModeOf(status);
+    if (mode === undefined) throw new Error("the node has no tailnet name");
+    const config = serveConfigFor(mode, `http://127.0.0.1:${app.port ?? 0}`);
+    const set = await localApi(server.loopback, "/localapi/v0/serve-config", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(config),
+    });
+    expect(set.status).toBe(200);
+
+    const address = status.selfAddresses?.[0];
+    if (address === undefined) throw new Error("the node has no tailnet address");
+    const connection = ffi.dial(client.sd, "tcp", `${address}:${mode.port}`);
+    try {
+      await new Promise<void>((resolve, reject) => {
+        writeFile(
+          connection,
+          `GET /probe?x=1 HTTP/1.1\r\nHost: ${mode.fqdn}\r\nConnection: close\r\n\r\n`,
+          (error) => {
+            if (error === null) resolve();
+            else reject(error);
+          },
+        );
+      });
+      let response = "";
+      for await (const chunk of Bun.file(connection).stream()) response += Buffer.from(chunk).toString();
+      expect(response).toContain("HTTP/1.1 200");
+      const body = response.slice(response.indexOf("\r\n\r\n") + 4);
+      const seen: unknown = JSON.parse(body);
+      expect(seen).toMatchObject({ path: "/probe" });
+      expect(typeof (seen as { login?: unknown }).login).toBe("string");
+      expect((seen as { forwarded?: unknown }).forwarded).not.toBeUndefined();
+    } finally {
+      closeSync(connection);
+    }
+  } finally {
+    try {
+      ffi.close(server.sd);
+    } catch {
+      // The test's own failure is the one to report.
+    }
+    try {
+      ffi.close(client.sd);
+    } catch {
+      // The test's own failure is the one to report.
+    }
+    await app.stop(true);
+    controlLibrary.stop_control();
   }
 });

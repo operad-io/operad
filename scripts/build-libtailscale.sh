@@ -3,7 +3,8 @@
 #
 # It clones the pinned libtailscale commit, builds it for this host and puts it
 # under packages/tailscale/native/<os>-<arch>/ with the commit and Go version it
-# used. The library is not committed.
+# used. It also builds the test control library the real-library test needs. The
+# libraries are not committed.
 #
 #   bash scripts/build-libtailscale.sh
 #
@@ -25,8 +26,14 @@ done
 goos=$(go env GOOS)
 goarch=$(go env GOARCH)
 case "$goos" in
-  darwin) library="libtailscale.dylib" ;;
-  linux) library="libtailscale.so" ;;
+  darwin)
+    library="libtailscale.dylib"
+    control_library="libtstestcontrol.dylib"
+    ;;
+  linux)
+    library="libtailscale.so"
+    control_library="libtstestcontrol.so"
+    ;;
   *)
     echo "build-libtailscale: $goos is not supported yet; only macOS and Linux build the library here" >&2
     exit 1
@@ -68,6 +75,22 @@ else
 fi
 
 mv "$temporary/$library" "$destination/$library"
+
+echo "build-libtailscale: building $control_library for the real-library test"
+if [ "$goos" = "darwin" ]; then
+  (
+    cd "$temporary/source/tstestcontrol"
+    MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-15.0}" \
+      CGO_ENABLED=1 \
+      CGO_CFLAGS="${CGO_CFLAGS:-} -mmacos-version-min=${MACOSX_DEPLOYMENT_TARGET:-15.0}" \
+      CGO_LDFLAGS="${CGO_LDFLAGS:-} -mmacos-version-min=${MACOSX_DEPLOYMENT_TARGET:-15.0}" \
+      go build -buildmode=c-shared -trimpath -o "$temporary/$control_library" .
+  ) >&2
+else
+  (cd "$temporary/source/tstestcontrol" && CGO_ENABLED=1 go build -buildmode=c-shared -trimpath -o "$temporary/$control_library" .) >&2
+fi
+mv "$temporary/$control_library" "$destination/$control_library"
+
 go_version=$(go version | awk '{print $3}')
 cat >"$destination/build.json" <<JSON
 {
@@ -76,6 +99,7 @@ cat >"$destination/build.json" <<JSON
   "os": "$goos",
   "arch": "$goarch",
   "library": "$library",
+  "controlLibrary": "$control_library",
   "patches": ["libtailscale-userlog.patch"]
 }
 JSON

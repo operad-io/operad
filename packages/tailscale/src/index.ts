@@ -17,12 +17,14 @@ import {
 } from "@operad-io/engine";
 import type { TailscaleBinding } from "./binding.ts";
 import { findLibraryPath, libraryMissingMessage } from "./ffi.ts";
-import type { ConnectionForwarder, RuntimeOptions } from "./runtime.ts";
+import type { RuntimeOptions } from "./runtime.ts";
 import {
+  runtimeIsLive,
   serveTarget,
   settingsFromConfig,
   stateDirectory,
   TailscaleRuntime,
+  writeControlRequest,
 } from "./runtime.ts";
 import { AUTH_KEY_SECRET, defaultHostname, tailscaleSettings, TAILSCALE_SETTINGS } from "./settings.ts";
 import {
@@ -47,7 +49,6 @@ export interface TailscalePluginOptions {
   readonly binding?: TailscaleBinding | undefined;
   readonly clock?: (() => number) | undefined;
   readonly machine?: string | undefined;
-  readonly forward?: ConnectionForwarder | undefined;
   readonly target?: RuntimeOptions["target"] | undefined;
 }
 
@@ -121,8 +122,17 @@ function logoutAction(machine: string | undefined): ActionTypeDefinition {
     rank: () => 20,
     when: (state) => state.state !== "stopped" || typeof state.selfName === "string",
     async run(ctx) {
+      const before = ctx.settings.enabled === true;
+      if (before) {
+        if (ctx.changes === undefined) throw new Error("this host cannot change a setting");
+        await ctx.changes.applySetting("tailscale", "enabled", { before, after: false });
+      }
       const runtime = runtimes.get(ctx.home);
       if (runtime !== undefined) return await runtime.logout();
+      if (runtimeIsLive(ctx.home)) {
+        writeControlRequest(ctx.home, "logout");
+        return "Tailscale forgot this node.";
+      }
       try {
         rmSync(stateDirectory(ctx.home), { recursive: true, force: true });
       } catch (error) {
@@ -134,7 +144,7 @@ function logoutAction(machine: string | undefined): ActionTypeDefinition {
         NODE_ID,
         {
           state: "stopped",
-          enabled: data.enabled,
+          enabled: false,
           hostname: data.hostname ?? defaultHostname(machine),
           checkedAt: Date.now(),
         },
@@ -235,7 +245,6 @@ export function createTailscalePlugin(options: TailscalePluginOptions = {}) {
           logger: ctx.logger,
           ...(options.clock === undefined ? {} : { clock: options.clock }),
           ...(options.binding === undefined ? {} : { binding: options.binding }),
-          ...(options.forward === undefined ? {} : { forward: options.forward }),
           target: options.target ?? (() => serveTarget(ctx.home)),
           readAuthKey: async () => (await ctx.secrets.get(AUTH_KEY_SECRET))?.reveal(),
         },
@@ -261,8 +270,8 @@ export default createTailscalePlugin();
 
 export * from "./binding.ts";
 export * from "./ffi.ts";
-export * from "./forward.ts";
 export * from "./native.ts";
+export * from "./proxy.ts";
 export * from "./runtime.ts";
 export * from "./settings.ts";
 export * from "./status.ts";

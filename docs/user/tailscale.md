@@ -1,5 +1,5 @@
 ---
-description: Reaching operad over a Tailscale network: the embedded tailnet device, the HTTPS name, pairing the phone app, and what does not work.
+description: Reaching operad over a Tailscale network: the embedded tailnet device, its HTTPS name, pairing the phone app, and what does not work.
 ---
 
 # Tailscale
@@ -8,46 +8,54 @@ description: Reaching operad over a Tailscale network: the embedded tailnet devi
 a tailnet. This page is about reaching `operad serve` over that network from the
 phone app or another computer.
 
-There are two ways: the `tailscale` plugin can run a small tailnet device inside
-`operad serve`, or the Tailscale client on the machine can proxy to `serve`.
-The embedded device is enough for a terminal client and any client that accepts
-plain HTTP. The phone app needs an HTTPS name, which the Tailscale client on the
-machine gives with `tailscale serve`.
+The `tailscale` plugin can run a small tailnet device inside `operad serve` and
+let Tailscale serve its tailnet address. The bearer token is still required:
+the tailnet adds reach, not trust.
 
 ## The embedded device
 
 The plugin is off in a new home. Turn it on with `operad plugin enable tailscale`,
-then turn the device on from its page or with `operad tailscale:on`. The device
-starts with `serve` and stays off when `serve` is not running.
+then turn the device on from its page or with:
 
-The device keeps its state in `<home>/tailscale/`, logs to
+```sh
+operad tailscale:on tailscale
+```
+
+The device starts with `serve` and stays off when `serve` is not running. It
+keeps its state in `<home>/tailscale/`, logs to
 `<home>/tailscale/tailscale.log`, and joins the tailnet with the hostname from
-the `hostname` setting. It listens on tailnet port 80 and forwards every
-connection to the HTTP listener `serve` runs. The bearer token is still
-required: the tailnet adds reach, not trust.
+the `hostname` setting.
+
+Tailscale serves the device's tailnet address itself: on `:443` with the
+device's ts.net certificate when the tailnet has HTTPS, or on `:80` when it does
+not. It sends the request to a small loopback proxy that forwards it to the HTTP
+listener `serve` runs. Tailscale owns accepting connections, TLS, streaming and
+closing them.
 
 The plugin's page has these actions:
 
 | Action | What it does |
 |---|---|
 | `on` | Turns the device on and starts it in the running `serve`. |
-| `off` | Turns the device off and closes its listener and connections. |
+| `off` | Turns the device off and closes its listener and proxy. |
 | `login` | Shows the login link again while the device needs a login. |
-| `logout` | Logs the device out and removes its state, so the next start is a new device. |
+| `logout` | Turns the device off, logs it out and removes its state, so the next start is a new device. |
 
 The status section shows the state (`stopped`, `needs login` or `running`), the
 tailnet name, this device's tailnet name and address, and the URL a client uses.
 
-The URL is this device's MagicDNS name on port 80, such as
-`http://operad-mac.tail1234.ts.net`. Use it with the bearer token:
+The URL is this device's MagicDNS name, such as
+`https://operad-mac.tail1234.ts.net` when the tailnet has HTTPS certificates,
+else `http://operad-mac.tail1234.ts.net`. Use it with the bearer token:
 
 ```sh
-operad tui --url http://operad-mac.tail1234.ts.net --token <token>
+operad tui --url https://operad-mac.tail1234.ts.net --token <token>
 ```
 
-A person who is not the device's owner may reach it when `allowUsers` names their
-tailnet login or user id. Every other connection is closed and one line is
-logged.
+Tailscale tells the plugin who called. The device owner may reach `serve`, and
+so may a tailnet login or tag that `allowUsers` names. A tagged device is
+accepted only when one of its tags is listed. Every other caller gets `403`, and
+one line is logged.
 
 ### Settings
 
@@ -56,7 +64,7 @@ logged.
 | `tailscale.enabled` | boolean | `false` | Whether the device runs while `serve` runs. `on` and `off` change it. |
 | `tailscale.hostname` | string | `operad-<machine name>` | The name this device asks the tailnet for. |
 | `tailscale.controlUrl` | string | empty | A Headscale control server. Empty uses Tailscale's own control server. |
-| `tailscale.allowUsers` | array of strings | `[]` | Other tailnet users, by login name or user id, whose devices may reach `serve` besides the owner's own. |
+| `tailscale.allowUsers` | array of strings | `[]` | Other tailnet users, by login name or user id, and tags whose devices may reach `serve`. |
 
 The auth key is a secret, not a setting. Set it with:
 
@@ -79,90 +87,69 @@ bash scripts/build-libtailscale.sh
 The script clones a pinned commit, builds `packages/tailscale/native/<os>-<arch>/`,
 and records the commit and Go version there. The library is not committed. The
 plugin also reads a library path from `OPERAD_TAILSCALE_LIB`. When there is no
-library it says how to build one and stays off; `serve` does not fail.
+library it says how to build one and stays off; `serve` does not fail, and the
+message is not repeated on every pass.
 
-## The app needs the HTTPS name
+## Pairing the phone app
 
-The iOS app does not reach a plain `http://100.x.y.z:<port>` Tailscale address,
-even when that address is in `http.listen` and `serve` listens on it. The app
-says `the server cannot be reached at http://100.x.y.z:<port>`. Safari on the
-same phone reached that address and got the `401` JSON, so the network was
-fine: the app refuses plain HTTP to that address. iOS likely does not count
-`100.64.0.0/10` as a local network. Use the
-`https://<machine>.<tailnet>.ts.net` name that `tailscale serve` gives, set up
-in the next section.
+The iOS app needs an HTTPS address. Enable HTTPS certificates for the tailnet in
+the Tailscale admin console, under DNS. This is a one-time step. Before it is
+on, `tailscale status --json` shows `"CertDomains": null`; after it, the list
+holds the machine's name. Turn the device off and on again, or wait for its
+status to refresh, so the URL in the status section switches to `https`.
 
-## Serve HTTPS on the tailnet
+Pair with that URL:
 
-Run these steps on the machine that runs `operad serve`.
+```sh
+operad pair --url https://operad-mac.tail1234.ts.net
+```
 
-1. Enable HTTPS certificates for the tailnet in the Tailscale admin console,
-   under DNS. This is a one-time step. Before it is on, `tailscale status
-   --json` shows `"CertDomains": null`; after it, the list holds the machine's
-   name.
-2. Serve the port that `serve` listens on:
+Scan the code in the app. Pairing details are on
+[the app page](app.md#pairing-the-app); it needs `http.enabled` true. Without
+HTTPS on the tailnet the app cannot use the embedded device's plain `http`
+address.
 
-   ```sh
-   tailscale serve --bg 8765
-   ```
+## Without the plugin
 
-   `8765` is the default; use `http.port` from `config.json` when you set one.
-   `--bg` keeps the proxy running after the command returns. It prints the
-   HTTPS name and the address it proxies to:
+The Tailscale client on the machine can proxy to `serve` instead. Serve the port
+that `serve` listens on:
 
-   ```text
-   https://mac.tail1234.ts.net/
-   |-- proxy http://127.0.0.1:8765
-   ```
+```sh
+tailscale serve --bg 8765
+```
 
-   `http.listen` needs no change: Tailscale proxies to `127.0.0.1`, which the
-   default listens on.
-3. Pair the app with that name:
+`8765` is the default; use `http.port` from `config.json` when you set one.
+`http.listen` needs no change: Tailscale proxies to `127.0.0.1`, which the
+default listens on. Then pair with the HTTPS name it prints:
 
-   ```sh
-   operad pair --url https://mac.tail1234.ts.net
-   ```
+```sh
+operad pair --url https://mac.tail1234.ts.net
+```
 
-   Scan the code in the app. Pairing details are on
-   [the app page](app.md#pairing-the-app); it needs `http.enabled` true.
-4. To stop serving HTTPS, run `tailscale serve --https=443 off`.
-
-## Always pass `--url` to pair
-
-`operad pair` with no `--url` prints the first non-loopback entry of
-`http.listen` that this machine has, which is the LAN address when it is listed first, so a Tailscale
-address listed after it never shows. Pass `--url` with the
-`https://<machine>.<tailnet>.ts.net` name every time you pair over Tailscale.
+To stop serving, run `tailscale serve --https=443 off`.
 
 ## The terminal client
 
-The terminal client on another computer can use a Tailscale address directly:
-put it in `http.listen` and pass it with the token.
+The terminal client on another computer can use the device's URL directly:
 
 ```sh
-operad tui --url http://100.x.y.z:<port> --token <token>
+operad tui --url https://operad-mac.tail1234.ts.net --token <token>
 ```
 
-`operad pair --show-token` prints the URL and the token to copy. Plain HTTP has
-no restriction like the app's, so this path is expected to work, but it was not
-tested. See [the terminal client](tui.md) for `--url`, `--token` and the rest.
-
-With the embedded device the address is its MagicDNS name instead of the
-machine's own Tailscale address.
+`operad pair --show-token` prints the URL and the token to copy. See
+[the terminal client](tui.md) for `--url`, `--token` and the rest. A machine
+that runs its own Tailscale client can also use the machine's Tailscale address
+as before.
 
 ## What was checked
 
-Checked on 2026-11-15 on macOS with the iOS app: the HTTPS steps above, pairing
-with the `https://<machine>.<tailnet>.ts.net` name, and scanning the code in the
-app. Also checked: the app fails on a plain `http://100.x.y.z:<port>` address
-while Safari on the same phone reaches it.
+Checked on 2026-11-15 on macOS with the iOS app: the manual `tailscale serve`
+steps, pairing with the `https://<machine>.<tailnet>.ts.net` name, and scanning
+the code in the app. Also checked: the app fails on a plain
+`http://100.x.y.z:<port>` address while Safari on the same phone reaches it.
 
 The embedded device was checked on macOS arm64 with Bun 1.4.3, Go 1.26.1 and
-libtailscale `6e39932`: the library builds, `bun:ffi` loads it, a device starts
-and reaches the LocalAPI status. A connection from another device over
-WireGuard, Linux and Windows builds, and stopping a Worker blocked in accept
-were not checked before this page was written.
-
-Not checked: `operad tui --url http://100.x.y.z:<port> --token <token>` from
-another computer, which is expected to work as the section above says; and
-Linux or Windows as the machine that runs `serve`. This page describes macOS.
+libtailscale `6e39932`: the library builds, `bun:ffi` loads it, a device reaches
+the LocalAPI status, and a Tailscale serve config proxies an HTTP request from a
+second device over the test control server. A connection from another real
+device over WireGuard and Linux or Windows builds were not checked.

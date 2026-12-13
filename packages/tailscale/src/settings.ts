@@ -40,7 +40,7 @@ export const TAILSCALE_SETTINGS: ActionArgsSchema = {
       default: [],
       editable: true,
       personOnly: true,
-      description: "Tailnet users, by login name or user id, whose devices may reach serve besides the owner's own.",
+      description: "Tailnet users, by login name or user id, and tags whose devices may reach serve besides the owner's own.",
     },
   },
   additionalProperties: false,

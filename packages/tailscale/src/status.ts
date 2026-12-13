@@ -25,9 +25,18 @@ export interface NodeData extends Readonly<Record<string, unknown>> {
   readonly selfName?: string | undefined;
   readonly selfAddress?: string | undefined;
   readonly selfUserId?: number | undefined;
+  readonly selfLogin?: string | undefined;
   readonly url?: string | undefined;
   readonly note?: string | undefined;
   readonly checkedAt?: number | undefined;
+}
+
+/** How the node is reachable on the tailnet. */
+export interface ServeMode {
+  readonly https: boolean;
+  readonly port: 80 | 443;
+  readonly fqdn: string;
+  readonly url: string;
 }
 
 function text(value: unknown): string | undefined {
@@ -76,17 +85,25 @@ export function parseTailscaleStatus(raw: unknown): TailscaleStatus {
   const dnsName = dnsNameOf(text(self.DNSName));
   const authUrl = text(raw.AuthURL);
   const tailnetName = text(tailnet.Name) ?? text(raw.MagicDNSSuffix);
+  const dnsSuffix = dnsNameOf(text(tailnet.MagicDNSSuffix) ?? text(raw.MagicDNSSuffix));
+  const certDomains = strings(raw.CertDomains);
   const selfName = text(self.HostName);
   const addresses = strings(self.TailscaleIPs);
   const selfUserId = number(self.UserID);
+  const selfLogin =
+    users.find((user) => user.id !== undefined && user.id === selfUserId)?.loginName ??
+    text(self.LoginName);
   return {
     backend: text(raw.BackendState) ?? "Stopped",
     ...(authUrl === undefined ? {} : { authUrl }),
     ...(tailnetName === undefined ? {} : { tailnetName }),
+    ...(dnsSuffix === undefined ? {} : { dnsSuffix }),
+    ...(certDomains.length === 0 ? {} : { certDomains }),
     ...(selfName === undefined ? {} : { selfName }),
     ...(dnsName === undefined ? {} : { selfDnsName: dnsName }),
     ...(addresses.length === 0 ? {} : { selfAddresses: addresses }),
     ...(selfUserId === undefined ? {} : { selfUserId }),
+    ...(selfLogin === undefined ? {} : { selfLogin }),
     ...(users.length === 0 ? {} : { users }),
   };
 }
@@ -100,7 +117,14 @@ export function parseTailscaleWhois(raw: unknown): TailscaleWhois | undefined {
   const loginName = text(profile.LoginName);
   const displayName = text(profile.DisplayName);
   const nodeName = dnsNameOf(text(node.Name));
-  if (userId === undefined && loginName === undefined && displayName === undefined && nodeName === undefined) {
+  const tags = strings(node.Tags);
+  if (
+    userId === undefined &&
+    loginName === undefined &&
+    displayName === undefined &&
+    nodeName === undefined &&
+    tags.length === 0
+  ) {
     return undefined;
   }
   return {
@@ -108,6 +132,7 @@ export function parseTailscaleWhois(raw: unknown): TailscaleWhois | undefined {
     ...(loginName === undefined ? {} : { loginName }),
     ...(displayName === undefined ? {} : { displayName }),
     ...(nodeName === undefined ? {} : { nodeName }),
+    ...(tags.length === 0 ? {} : { tags }),
   };
 }
 
@@ -128,18 +153,45 @@ function stateOf(value: unknown): NodeState {
 /** The node data of a stored object, with every missing field defaulted. */
 export function nodeDataOf(raw: unknown): NodeData {
   const data = isRecord(raw) ? raw : {};
+  const hostname = text(data.hostname);
+  const authUrl = text(data.authUrl);
+  const tailnetName = text(data.tailnetName);
+  const selfName = text(data.selfName);
+  const selfAddress = text(data.selfAddress);
+  const selfUserId = number(data.selfUserId);
+  const selfLogin = text(data.selfLogin);
+  const url = text(data.url);
+  const note = text(data.note);
+  const checkedAt = number(data.checkedAt);
   return {
     state: stateOf(data.state),
     enabled: data.enabled === true,
-    ...(text(data.hostname) === undefined ? {} : { hostname: text(data.hostname) }),
-    ...(text(data.authUrl) === undefined ? {} : { authUrl: text(data.authUrl) }),
-    ...(text(data.tailnetName) === undefined ? {} : { tailnetName: text(data.tailnetName) }),
-    ...(text(data.selfName) === undefined ? {} : { selfName: text(data.selfName) }),
-    ...(text(data.selfAddress) === undefined ? {} : { selfAddress: text(data.selfAddress) }),
-    ...(number(data.selfUserId) === undefined ? {} : { selfUserId: number(data.selfUserId) }),
-    ...(text(data.url) === undefined ? {} : { url: text(data.url) }),
-    ...(text(data.note) === undefined ? {} : { note: text(data.note) }),
-    ...(number(data.checkedAt) === undefined ? {} : { checkedAt: number(data.checkedAt) }),
+    ...(hostname === undefined ? {} : { hostname }),
+    ...(authUrl === undefined ? {} : { authUrl }),
+    ...(tailnetName === undefined ? {} : { tailnetName }),
+    ...(selfName === undefined ? {} : { selfName }),
+    ...(selfAddress === undefined ? {} : { selfAddress }),
+    ...(selfUserId === undefined ? {} : { selfUserId }),
+    ...(selfLogin === undefined ? {} : { selfLogin }),
+    ...(url === undefined ? {} : { url }),
+    ...(note === undefined ? {} : { note }),
+    ...(checkedAt === undefined ? {} : { checkedAt }),
+  };
+}
+
+/** How a node on the tailnet is reached: HTTPS on 443 when it has certificates, else HTTP on 80. */
+export function serveModeOf(status: TailscaleStatus): ServeMode | undefined {
+  const dnsName = dnsNameOf(status.selfDnsName);
+  if (dnsName === undefined) return undefined;
+  const suffix = dnsNameOf(status.dnsSuffix);
+  const fqdn =
+    suffix !== undefined && !dnsName.endsWith(`.${suffix}`) ? `${dnsName}.${suffix}` : dnsName;
+  const https = (status.certDomains?.length ?? 0) > 0;
+  return {
+    https,
+    port: https ? 443 : 80,
+    fqdn,
+    url: `${https ? "https" : "http"}://${fqdn}`,
   };
 }
 
@@ -152,18 +204,19 @@ export function dataOfStatus(
     readonly checkedAt: number;
   },
 ): NodeData {
-  const selfDnsName = status.selfDnsName;
-  const url = selfDnsName === undefined ? undefined : `http://${selfDnsName}`;
+  const mode = serveModeOf(status);
+  const selfUserId = status.selfUserId === undefined || status.selfUserId <= 0 ? undefined : status.selfUserId;
   return {
     state: stateOfStatus(status),
     enabled: options.enabled,
     hostname: options.hostname,
     ...(status.authUrl === undefined ? {} : { authUrl: status.authUrl }),
     ...(status.tailnetName === undefined ? {} : { tailnetName: status.tailnetName }),
-    ...(status.selfDnsName === undefined ? {} : { selfName: status.selfDnsName }),
+    ...(mode === undefined ? {} : { selfName: mode.fqdn }),
     ...(status.selfAddresses?.[0] === undefined ? {} : { selfAddress: status.selfAddresses[0] }),
-    ...(status.selfUserId === undefined || status.selfUserId <= 0 ? {} : { selfUserId: status.selfUserId }),
-    ...(url === undefined ? {} : { url }),
+    ...(selfUserId === undefined ? {} : { selfUserId }),
+    ...(status.selfLogin === undefined ? {} : { selfLogin: status.selfLogin }),
+    ...(mode === undefined ? {} : { url: mode.url }),
     checkedAt: options.checkedAt,
   };
 }
@@ -186,6 +239,7 @@ export function stoppedData(
     ...(previous.selfName === undefined ? {} : { selfName: previous.selfName }),
     ...(previous.selfAddress === undefined ? {} : { selfAddress: previous.selfAddress }),
     ...(previous.selfUserId === undefined ? {} : { selfUserId: previous.selfUserId }),
+    ...(previous.selfLogin === undefined ? {} : { selfLogin: previous.selfLogin }),
     ...(previous.url === undefined ? {} : { url: previous.url }),
     ...(options.note === undefined ? {} : { note: options.note }),
     checkedAt: options.checkedAt,

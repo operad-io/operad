@@ -13,15 +13,14 @@ const { i32, cstring, pointer, uint64_t } = FFIType;
 interface Symbols {
   readonly tailscale_new: () => number;
   readonly tailscale_start: (sd: number) => number;
+  readonly tailscale_up: (sd: number) => number;
   readonly tailscale_close: (sd: number) => number;
   readonly tailscale_set_dir: (sd: number, dir: unknown) => number;
   readonly tailscale_set_hostname: (sd: number, hostname: unknown) => number;
   readonly tailscale_set_authkey: (sd: number, authKey: unknown) => number;
   readonly tailscale_set_control_url: (sd: number, url: unknown) => number;
   readonly tailscale_set_logfd: (sd: number, fd: number) => number;
-  readonly tailscale_listen: (sd: number, network: unknown, address: unknown, out: unknown) => number;
-  readonly tailscale_accept: (listener: number, out: unknown) => number;
-  readonly tailscale_getremoteaddr: (listener: number, conn: number, buf: unknown, len: number) => number;
+  readonly tailscale_dial: (sd: number, network: unknown, address: unknown, out: unknown) => number;
   readonly tailscale_loopback: (
     sd: number,
     address: unknown,
@@ -36,15 +35,14 @@ interface Symbols {
 export interface NativeFfi {
   newServer(): number;
   start(sd: number): void;
+  up(sd: number): void;
+  dial(sd: number, network: string, address: string): number;
   close(sd: number): void;
   setDir(sd: number, dir: string): void;
   setHostname(sd: number, hostname: string): void;
   setAuthKey(sd: number, authKey: string): void;
   setControlUrl(sd: number, url: string): void;
   setLogFd(sd: number, fd: number): void;
-  listen(sd: number, network: string, address: string): number;
-  accept(listener: number, sd: number): number;
-  remoteAddress(listener: number, connection: number): string;
   loopback(sd: number): { readonly address: string; readonly proxyCredential: string; readonly localApiCredential: string };
   errorMessage(sd: number): string;
 }
@@ -109,15 +107,14 @@ export function openNativeFfi(path: string = findLibraryPath() ?? ""): NativeFfi
     library = dlopen(path, {
       tailscale_new: { args: [], returns: i32 },
       tailscale_start: { args: [i32], returns: i32 },
+      tailscale_up: { args: [i32], returns: i32 },
       tailscale_close: { args: [i32], returns: i32 },
       tailscale_set_dir: { args: [i32, cstring], returns: i32 },
       tailscale_set_hostname: { args: [i32, cstring], returns: i32 },
       tailscale_set_authkey: { args: [i32, cstring], returns: i32 },
       tailscale_set_control_url: { args: [i32, cstring], returns: i32 },
       tailscale_set_logfd: { args: [i32, i32], returns: i32 },
-      tailscale_listen: { args: [i32, cstring, cstring, pointer], returns: i32 },
-      tailscale_accept: { args: [i32, pointer], returns: i32 },
-      tailscale_getremoteaddr: { args: [i32, i32, pointer, uint64_t], returns: i32 },
+      tailscale_dial: { args: [i32, cstring, cstring, pointer], returns: i32 },
       tailscale_loopback: { args: [i32, pointer, uint64_t, pointer, pointer], returns: i32 },
       tailscale_errmsg: { args: [i32, pointer, uint64_t], returns: i32 },
     });
@@ -131,6 +128,19 @@ export function openNativeFfi(path: string = findLibraryPath() ?? ""): NativeFfi
   const api: NativeFfi = {
     newServer: () => symbols.tailscale_new(),
     start: (sd) => check(symbols, sd, symbols.tailscale_start(sd), "tailscale start"),
+    up: (sd) => check(symbols, sd, symbols.tailscale_up(sd), "tailscale up"),
+    dial: (sd, network, address) => {
+      const out = new Int32Array(1);
+      const networkValue = cstr(network);
+      const addressValue = cstr(address);
+      check(
+        symbols,
+        sd,
+        symbols.tailscale_dial(sd, ptr(networkValue), ptr(addressValue), ptr(out)),
+        "tailscale dial",
+      );
+      return out[0] ?? -1;
+    },
     close: (sd) => {
       const code = symbols.tailscale_close(sd);
       if (code !== 0 && code !== -1) check(symbols, sd, code, "tailscale close");
@@ -152,33 +162,6 @@ export function openNativeFfi(path: string = findLibraryPath() ?? ""): NativeFfi
       check(symbols, sd, symbols.tailscale_set_control_url(sd, ptr(value)), "tailscale set_control_url");
     },
     setLogFd: (sd, fd) => check(symbols, sd, symbols.tailscale_set_logfd(sd, fd), "tailscale set_logfd"),
-    listen: (sd, network, address) => {
-      const out = new Int32Array(1);
-      const networkValue = cstr(network);
-      const addressValue = cstr(address);
-      check(
-        symbols,
-        sd,
-        symbols.tailscale_listen(sd, ptr(networkValue), ptr(addressValue), ptr(out)),
-        "tailscale listen",
-      );
-      return out[0] ?? -1;
-    },
-    accept: (listener, sd) => {
-      const out = new Int32Array(1);
-      check(symbols, sd, symbols.tailscale_accept(listener, ptr(out)), "tailscale accept");
-      return out[0] ?? -1;
-    },
-    remoteAddress: (listener, connection) => {
-      const buffer = Buffer.alloc(128);
-      check(
-        symbols,
-        0,
-        symbols.tailscale_getremoteaddr(listener, connection, ptr(buffer), buffer.length),
-        "tailscale getremoteaddr",
-      );
-      return fromC(buffer);
-    },
     loopback: (sd) => {
       const address = Buffer.alloc(128);
       const proxy = Buffer.alloc(33);

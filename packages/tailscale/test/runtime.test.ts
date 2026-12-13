@@ -2,17 +2,24 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cleanup, memoryStore, waitUntil } from "@operad-io/engine/testing";
+import { cleanup, memoryStore } from "@operad-io/engine/testing";
 import type { StandingContext } from "@operad-io/engine";
 import { createTailscalePlugin } from "../src/index.ts";
-import { TailscaleRuntime, type RuntimeOptions } from "../src/runtime.ts";
+import {
+  runtimeIsLive,
+  TailscaleRuntime,
+  writeControlRequest,
+  type RuntimeOptions,
+} from "../src/runtime.ts";
 import type { TailscaleSettings } from "../src/settings.ts";
 import { createTailscalePlugin as pluginWith } from "../src/index.ts";
 import { NODE_ID, NODE_TYPE, nodeDataOf, statusMarkdown } from "../src/status.ts";
 import { FakeBinding, type FakeNode } from "./support.ts";
 
 const roots: string[] = [];
+const servers: (() => Promise<void> | void)[] = [];
 afterAll(async () => {
+  for (const stop of servers.splice(0)) await stop();
   await cleanup();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
@@ -47,12 +54,13 @@ function rig(
     readonly binding?: FakeBinding | undefined;
     readonly values?: Partial<TailscaleSettings> | undefined;
     readonly target?: RuntimeOptions["target"] | undefined;
-    readonly forward?: RuntimeOptions["forward"] | undefined;
+    readonly authKey?: string | undefined;
+    readonly store?: ReturnType<typeof memoryStore> | undefined;
   } = {},
 ): { readonly rig: Rig; readonly started: Promise<void> } {
   const home = scratch();
   const binding = options.binding ?? new FakeBinding();
-  const store = memoryStore();
+  const store = options.store ?? memoryStore();
   const logs: string[] = [];
   const runtime = new TailscaleRuntime(
     {
@@ -67,9 +75,8 @@ function rig(
       binding,
       clock: () => 1_000,
       target: options.target ?? (async () => ({ target: { host: "127.0.0.1", port: 8765 } })),
-      readAuthKey: async () => undefined,
+      readAuthKey: async () => options.authKey,
       onLog: (line) => logs.push(line),
-      ...(options.forward === undefined ? {} : { forward: options.forward }),
     },
     settings(options.values),
   );
@@ -79,13 +86,12 @@ function rig(
   };
 }
 
-test("an enabled node listens on tailnet port 80 and publishes its status", async () => {
+test("an enabled node publishes its status and points Tailscale at the loopback proxy", async () => {
   const { rig: r, started } = rig();
   await started;
   expect(r.binding.options[0]?.stateDir).toBe(join(r.home, "tailscale"));
   expect(r.binding.options[0]?.logPath).toBe(join(r.home, "tailscale", "tailscale.log"));
   expect(r.binding.options[0]?.hostname).toBe("operad-test");
-  expect(r.node.listenedPorts).toEqual([80]);
   const stored = await r.store.get(NODE_TYPE, NODE_ID);
   const data = nodeDataOf(stored?.data);
   expect(data).toMatchObject({
@@ -96,48 +102,94 @@ test("an enabled node listens on tailnet port 80 and publishes its status", asyn
     selfAddress: "100.64.0.7",
     url: "http://operad-test.example.ts.net",
   });
-  expect(statusMarkdown(data)).toContain("- State: running");
   expect(statusMarkdown(data)).toContain("- URL: http://operad-test.example.ts.net");
+  const proxy = r.runtime.proxyUrl();
+  expect(proxy).toStartWith("http://127.0.0.1:");
+  expect(r.node.serveConfigs.at(-1)).toEqual({
+    TCP: { "80": { HTTP: true } },
+    Web: {
+      "operad-test.example.ts.net:80": { Handlers: { "/": { Proxy: proxy } } },
+    },
+  });
+  expect(runtimeIsLive(r.home)).toBe(true);
   await r.runtime.stop();
-  expect(r.node.loop().stopCount).toBe(1);
   expect(r.node.closeCount).toBe(1);
+  expect(r.node.serveConfigs.at(-1)).toEqual({});
+  expect(runtimeIsLive(r.home)).toBe(false);
   expect(nodeDataOf((await r.store.get(NODE_TYPE, NODE_ID))?.data).state).toBe("stopped");
 });
 
-test("only the owner's devices and the listed tailnet users are forwarded", async () => {
-  const forwarded: number[] = [];
-  const closed: number[] = [];
-  const { rig: r, started } = rig({
-    values: { allowUsers: ["other@example.com"] },
-    forward: (connection) => {
-      forwarded.push(connection.fd);
-      return {
-        close: () => closed.push(connection.fd),
-        done: new Promise<void>(() => undefined),
-      };
+test("HTTPS certificates make the node serve :443 and show an https URL", async () => {
+  const { rig: r, started } = rig({ binding: new FakeBinding() });
+  r.node.currentStatus = {
+    ...r.node.currentStatus,
+    certDomains: ["operad-test.example.ts.net"],
+  };
+  await started;
+  const data = nodeDataOf((await r.store.get(NODE_TYPE, NODE_ID))?.data);
+  expect(data.url).toBe("https://operad-test.example.ts.net");
+  expect(r.node.serveConfigs.at(-1)).toEqual({
+    TCP: { "443": { HTTPS: true } },
+    Web: {
+      "operad-test.example.ts.net:443": {
+        Handlers: { "/": { Proxy: r.runtime.proxyUrl() } },
+      },
     },
   });
-  r.node.whoisAnswers.set("100.64.0.1", { userId: 7, loginName: "owner@example.com" });
-  r.node.whoisAnswers.set("100.64.0.2", { userId: 8, loginName: "other@example.com" });
-  r.node.whoisAnswers.set("100.64.0.3", { userId: 9, loginName: "stranger@example.com" });
-  await started;
-  const loop = r.node.loop();
-  loop.push(1, "100.64.0.1");
-  loop.push(2, "100.64.0.2");
-  loop.push(3, "100.64.0.3");
-  loop.push(4, "100.64.0.4");
-  await waitUntil(() => forwarded.length === 2 && r.binding.closedFds.length === 2);
-  expect([...forwarded].sort()).toEqual([1, 2]);
-  expect([...r.binding.closedFds].sort()).toEqual([3, 4]);
-  expect(r.logs.some((line) => line.includes("refused a connection from stranger@example.com"))).toBe(true);
   await r.runtime.stop();
-  expect([...closed].sort()).toEqual([1, 2]);
 });
 
-test("a missing library logs how to build it and leaves the node stopped", async () => {
+test("the auth key and control server reach the node and the key is never logged", async () => {
+  const key = "tskey-secret-do-not-log";
+  const { rig: r, started } = rig({
+    values: { controlUrl: "https://headscale.example" },
+    authKey: key,
+  });
+  await started;
+  expect(r.binding.options[0]?.authKey).toBe(key);
+  expect(r.binding.options[0]?.controlUrl).toBe("https://headscale.example");
+  expect(r.logs.join("\n")).not.toContain(key);
+  await r.runtime.stop();
+});
+
+test("only the owner, listed users and listed tags pass the proxy", async () => {
+  const upstream = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: () => new Response("served"),
+  });
+  servers.push(() => upstream.stop(true));
+  const { rig: r, started } = rig({
+    values: { allowUsers: ["other@example.com", "tag:ci"] },
+    target: async () => ({ target: { host: "127.0.0.1", port: upstream.port ?? 0 } }),
+  });
+  r.node.whoisAnswers.set("100.64.0.2", { tags: ["tag:ci"], userId: 123 });
+  r.node.whoisAnswers.set("100.64.0.3", { tags: ["tag:other"], userId: 124 });
+  await started;
+  const proxy = r.runtime.proxyUrl();
+  if (proxy === undefined) throw new Error("the proxy started");
+
+  const owner = await fetch(proxy, { headers: { "tailscale-user-login": "owner@example.com" } });
+  expect(owner.status).toBe(200);
+  const other = await fetch(proxy, { headers: { "tailscale-user-login": "other@example.com" } });
+  expect(other.status).toBe(200);
+  const stranger = await fetch(proxy, { headers: { "tailscale-user-login": "stranger@example.com" } });
+  expect(stranger.status).toBe(403);
+
+  const tagged = await fetch(proxy, { headers: { "x-forwarded-for": "100.64.0.2" } });
+  expect(tagged.status).toBe(200);
+  const otherTag = await fetch(proxy, { headers: { "x-forwarded-for": "100.64.0.3" } });
+  expect(otherTag.status).toBe(403);
+  expect(r.logs.some((line) => line.includes("refused a connection from stranger@example.com"))).toBe(true);
+  expect(r.logs.some((line) => line.includes("refused a connection from tag:other"))).toBe(true);
+  await r.runtime.stop();
+});
+
+test("a missing library logs how to build it once and stays off until settings change", async () => {
   const home = scratch();
   const store = memoryStore();
   const logs: string[] = [];
+  let attempts = 0;
   const runtime = new TailscaleRuntime(
     {
       home,
@@ -145,9 +197,9 @@ test("a missing library logs how to build it and leaves the node stopped", async
       logger: { write: async (text) => (logs.push(text), text) },
       binding: {
         async openNode() {
+          attempts += 1;
           throw new Error("the tailscale library is not built; run `bash scripts/build-libtailscale.sh`");
         },
-        closeFd() {},
       },
       target: async () => ({ target: { host: "127.0.0.1", port: 8765 } }),
       readAuthKey: async () => undefined,
@@ -159,19 +211,60 @@ test("a missing library logs how to build it and leaves the node stopped", async
   const data = nodeDataOf((await store.get(NODE_TYPE, NODE_ID))?.data);
   expect(data.state).toBe("stopped");
   expect(data.note).toContain("build-libtailscale.sh");
-  expect(logs.some((line) => line.includes("build-libtailscale.sh"))).toBe(true);
+  expect(attempts).toBe(1);
+  expect(
+    new Set(logs.filter((line) => line.includes("build-libtailscale.sh")).map((line) => line.trim())).size,
+  ).toBe(1);
+  await runtime.sync(settings());
+  await runtime.sync(settings());
+  expect(attempts).toBe(1);
 });
 
-test("turning the setting off closes the node, and on starts it again", async () => {
+test("an unchanged status writes no new node version", async () => {
+  const base = memoryStore();
+  let puts = 0;
+  const storePut = base.put.bind(base);
+  base.put = async (...args: Parameters<typeof base.put>) => {
+    puts += 1;
+    return await storePut(...args);
+  };
+  const { rig: r, started } = rig({ store: base });
+  await started;
+  await r.runtime.sync(settings());
+  const before = puts;
+  await r.runtime.sync(settings());
+  await r.runtime.sync(settings());
+  expect(puts).toBe(before);
+  await r.runtime.stop();
+});
+
+test("a changed hostname restarts the node with the new name", async () => {
+  const { rig: r, started } = rig();
+  await started;
+  r.node.currentStatus = {
+    ...r.node.currentStatus,
+    selfDnsName: "operad-new.example.ts.net",
+    selfName: "operad-new",
+  };
+  await r.runtime.sync(settings({ hostname: "operad-new" }));
+  expect(r.node.closeCount).toBe(1);
+  expect(r.binding.options[1]?.hostname).toBe("operad-new");
+  expect(nodeDataOf((await r.store.get(NODE_TYPE, NODE_ID))?.data).selfName).toBe("operad-new.example.ts.net");
+  expect(r.node.serveConfigs.at(-1)).toMatchObject({
+    Web: { "operad-new.example.ts.net:80": { Handlers: { "/": { Proxy: r.runtime.proxyUrl() } } } },
+  });
+  await r.runtime.stop();
+});
+
+test("turning the setting off clears the config and closes the node", async () => {
   const { rig: r, started } = rig();
   await started;
   await r.runtime.sync(settings({ enabled: false }));
   expect(r.node.closeCount).toBe(1);
-  expect(r.node.loop().stopCount).toBe(1);
   expect(nodeDataOf((await r.store.get(NODE_TYPE, NODE_ID))?.data).enabled).toBe(false);
   await r.runtime.sync(settings({ enabled: true }));
-  expect(r.node.listenedPorts).toEqual([80, 80]);
   expect(nodeDataOf((await r.store.get(NODE_TYPE, NODE_ID))?.data).state).toBe("running");
+  expect(r.node.serveConfigs.filter((config) => Object.keys(config).length > 0).length).toBe(2);
   await r.runtime.stop();
   expect(r.node.closeCount).toBe(2);
 });
@@ -182,6 +275,7 @@ test("a login publishes the link, a pending item and the login action's line", a
     backend: "NeedsLogin",
     authUrl: "https://login.example.test/a",
     tailnetName: "example.ts.net",
+    dnsSuffix: "example.ts.net",
     selfName: "operad-test",
     selfDnsName: "operad-test.example.ts.net",
     selfAddresses: ["100.64.0.7"],
@@ -212,8 +306,18 @@ test("a login publishes the link, a pending item and the login action's line", a
   expect(r.node.closeCount).toBe(1);
   expect(nodeDataOf((await r.store.get(NODE_TYPE, NODE_ID))?.data)).toMatchObject({
     state: "stopped",
-    enabled: true,
+    enabled: false,
   });
+});
+
+test("a logout request left by another process reaches the running source", async () => {
+  const { rig: r, started } = rig();
+  await started;
+  writeControlRequest(r.home, "logout");
+  await r.runtime.sync(settings({ enabled: false }));
+  expect(r.node.logoutCount).toBe(1);
+  expect(r.node.closeCount).toBe(1);
+  expect(nodeDataOf((await r.store.get(NODE_TYPE, NODE_ID))?.data).state).toBe("stopped");
 });
 
 test("the node object is made when a list is read before any serve", async () => {
