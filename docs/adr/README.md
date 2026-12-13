@@ -58,3 +58,4 @@ An ADR states a decision that is in force, as if it had always been the decision
 | [0040](0040-terminal-plugin.md) | The Terminal Plugin | The `terminal` plugin: a command on a pseudo terminal kept by serve, output on the event stream, this machine only, replay, folder release, groups |
 | [0041](0041-process-layer-on-windows.md) | The Platform Process Layer on Windows | One Job Object per process tree, a launcher that joins it first, asking before ending, kept workers and terminals by job name, `serve stop` by a request file, `taskkill` without a job |
 | [0042](0042-usage-plugin.md) | The Usage Plugin | One object per model subscription, its Usage section, what it reads and the pi credential rule, when it reads, off in a new home, commands through the platform |
+| [0043](0043-tailscale-plugin.md) | The `tailscale` Plugin | An embedded tailnet node, a shared library, bearer-token trust, the LocalAPI, a status object and the login actions |

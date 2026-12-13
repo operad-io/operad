@@ -153,10 +153,11 @@ const FILE_PAGES: Readonly<Record<string, string>> = {
   "access-user.schema.json": "access.md",
   "access-grants.schema.json": "access.md",
   "telegram.schema.json": "telegram.md",
+  "tailscale.schema.json": "tailscale.md",
 };
 
 /** Plugin settings are sections of config.json, so their keys are on config.md, unless the plugin has a page. */
-const PLUGIN_PAGES: Readonly<Record<string, string>> = { telegram: "telegram.md", memory: "memory.md" };
+const PLUGIN_PAGES: Readonly<Record<string, string>> = { telegram: "telegram.md", memory: "memory.md", tailscale: "tailscale.md" };
 
 function schemaFiles(): string[] {
   return [

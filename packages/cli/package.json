@@ -25,7 +25,8 @@
     "@operad-io/bot": "workspace:*",
     "@operad-io/telegram": "workspace:*",
     "@operad-io/memory": "workspace:*",
-    "@operad-io/usage": "workspace:*"
+    "@operad-io/usage": "workspace:*",
+    "@operad-io/tailscale": "workspace:*"
   },
   "devDependencies": {
     "@operad-io/test-support": "workspace:*"

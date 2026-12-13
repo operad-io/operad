@@ -46,6 +46,7 @@ packages=(
   chat
   memory
   usage
+  tailscale
   review-grading
   pool
   dev

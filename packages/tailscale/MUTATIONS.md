@@ -1,0 +1,38 @@
+# Mutation checks: the tailscale plugin
+
+A mutation breaks the new code once by hand, runs the tests, and names the test
+that catches it. The rows are appended, never rewritten.
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0994-M1 | packages/tailscale/src/runtime.ts | the owner's user id no longer let the owner's own devices through | `only the owner's devices and the listed tailnet users are forwarded` |
+| T-0994-M2 | packages/tailscale/src/runtime.ts | a refused connection was logged but its fd was not closed | `only the owner's devices and the listed tailnet users are forwarded` |
+| T-0994-M3 | packages/tailscale/src/status.ts | `Running` read as the stopped state | `an enabled node listens on tailnet port 80 and publishes its status` |
+| T-0994-M4 | packages/tailscale/src/runtime.ts | the node listened on port 81 instead of 80 | `an enabled node listens on tailnet port 80 and publishes its status` |
+| T-0994-M5 | packages/tailscale/src/index.ts | the standing hook never returned the login item | `a login publishes the link, a pending item and the login action's line` |
+| T-0994-M6 | packages/tailscale/src/index.ts | logout forgot the node but kept its state directory | `login shows the link again and logout forgets the node's state` |
+| T-0994-M7 | packages/tailscale/src/index.ts | `on` and `off` wrote the opposite setting | `on and off change the setting and leave the node object saying so` |
+| T-0994-M8 | packages/tailscale/src/forward.ts | a finished forward left the tailnet fd open | `carries bytes both ways and closes the tailnet fd` |
+| T-0994-M9 | packages/tailscale/src/settings.ts | the default hostname was `operad` without the machine name | `the hostname setting defaults to operad and the machine name` |
+| T-0994-M10 | packages/tailscale/src/runtime.ts | a node that did not start threw instead of leaving the stopped state and the build line | `a missing library logs how to build it and leaves the node stopped` |
+| T-0994-M11 | packages/tailscale/src/proxy.ts | the proxy forward dropped the request body | `streams the request body to serve and the response body back` |
+| T-0994-M12 | packages/tailscale/src/proxy.ts | the proxy replaced the forwarded address with its own | `keeps the forwarded caller out of serve's this-machine rule` |
+| T-0994-M13 | packages/tailscale/src/proxy.ts | any login passed the allow list | `only the owner, listed users and listed tags pass the proxy` |
+| T-0994-M14 | packages/tailscale/src/proxy.ts | any tag passed the allow list | `only the owner, listed users and listed tags pass the proxy` |
+| T-0994-M15 | packages/tailscale/src/status.ts | HTTPS certificates were ignored and the node stayed on HTTP | `HTTPS certificates make the node serve :443 and show an https URL` |
+| T-0994-M16 | packages/tailscale/src/runtime.ts | stopping the node left its serve config pointing at the old proxy | `an enabled node publishes its status and points Tailscale at the loopback proxy` |
+| T-0994-M17 | packages/tailscale/src/runtime.ts | an unchanged status wrote a new object version every pass | `an unchanged status writes no new node version` |
+| T-0994-M18 | packages/tailscale/src/runtime.ts | a failed start was tried again on every pass | `a missing library logs how to build it once and stays off until settings change` |
+| T-0994-M19 | packages/tailscale/src/runtime.ts | the auth key and control server never reached the node | `the auth key and control server reach the node and the key is never logged` |
+| T-0994-M20 | packages/tailscale/src/native.ts | the log fd was opened before the library could fail to load | `a library that cannot load leaves no log fd behind` |
+| T-0994-M21 | packages/tailscale/src/index.ts | logout outside serve removed the state instead of asking the running source | `logout in another process leaves the running source a request` |
+| T-0994-M22 | packages/tailscale/src/settings.ts | the plugin was on in a new home | `the hostname setting defaults to operad and the machine name` |
+| T-0994-M23 | packages/tailscale/src/runtime.ts | a changed hostname did not restart the node | `a changed hostname restarts the node with the new name` |
+| T-0994-M24 | packages/tailscale/src/runtime.ts | the real serve config proxied to a port with nothing on it | `the built library proxies a tailnet request through a serve config` |
+| T-0994-M25 | packages/tailscale/src/runtime.ts | the running source ignored the logout request another process left | `a logout request left by another process reaches the running source` |
+| T-0994-M26 | packages/tailscale/src/proxy.ts | the proxy's idle timeout was one second, so a quiet event stream ended | `a quiet event stream stays open past Bun's default idle timeout` |
+| T-0994-M27 | packages/tailscale/src/proxy.ts | the forward used fetch and honored HTTP_PROXY | `the forward to serve does not use HTTP_PROXY` |
+| T-0994-M28 | packages/tailscale/src/proxy.ts | a user id in allowUsers no longer matched a user-owned device | `only the owner, listed users and listed tags pass the proxy` |
+| T-0994-M29 | packages/tailscale/test/crash-child.ts | the child's proxy ran in a detached process that outlived the kill | `a killed child leaves no proxy listener or running source behind` |
+| T-0994-M30 | packages/tailscale/src/runtime.ts | a start after logout did not write the running-source marker again | `a login publishes the link, a pending item and the login action's line` |
+| T-0994-M31 | packages/tailscale/src/native.ts | LocalAPI calls went through fetch and honored HTTP_PROXY | `the LocalAPI is not sent through HTTP_PROXY` |
