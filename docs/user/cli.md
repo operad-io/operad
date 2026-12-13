@@ -109,7 +109,7 @@ output saved to a file first, then `< file`.
 | `operad bot telegram-user <bot> <user id>` | | For a bot's agent: proposes adding to `telegram.users` an account that wrote to the Telegram bot; a person approves it. An id that never wrote to the bot is refused. See [Set it up](telegram.md#set-it-up). |
 | `operad telegram connect` | none | For a bot's agent: asks you for the Telegram bot token in a hidden field, in the calling chat and in Pending; `serve` shows it within a few seconds. |
 | `operad telegram senders` | none | For a bot's agent: prints the connected Telegram bot's name and the newest five accounts that wrote to it while no user was allowed. |
-| `operad bot schedule <bot> add\|edit\|remove <name>` | `--words <text>`, `--schedule <cron>`, `--prompt <text>`, `--agent <agent>`, `--model <model>`, `--effort <effort>` | Proposes adding, changing or removing a routine; a person approves it. |
+| `operad bot schedule <bot> add\|edit\|remove <name>` | `--words <text>`, `--schedule <cron>`, `--prompt <text>`, `--agent <agent>`, `--model <model>`, `--effort <effort>`, `--check <json>` | Proposes adding, changing or removing a routine; a person approves it. |
 | `operad bot follow-up <chat> --at <time> --do <sentence>` | `--at <time>`, `--do <sentence>` | Sets a Follow-up in a bot chat; it takes effect at once. For the chat's agent; see [Follow-ups](chats-and-bots.md#follow-ups). |
 | `operad bot follow-ups <chat>` | `--cancel <id>` | Lists the chat's follow-ups, or cancels one with `--cancel`. |
 | `operad chat attach <chat> --file <path>` | `--caption <text>` | For the chat's agent: hands a file to the person in the reply being written, with an optional caption. The file is copied into the chat's attachment directory and refused when no reply is being written, when the run's access profile may not read it, or when the file is empty, not a regular file, over 20 MB, or the eleventh of the reply. See [Chats and bots](chats-and-bots.md#chats). |
@@ -174,6 +174,7 @@ A client of `serve` does the same over HTTP with `GET /v1/plugins` and `POST /v1
 | `--agent <agent>` | `bot schedule` | The agent a routine's run uses, such as `claude` or `pi`; `--agent ""` clears it, and the bot's agent is used. |
 | `--model <model>` | `bot schedule` | The model a firing's chat uses, one the routine's agent lists; `--model ""` clears it. |
 | `--effort <effort>` | `bot schedule` | The effort a firing's chat uses; `--effort ""` clears it. |
+| `--check <json>` | `bot schedule` | The command to run before the agent, as a JSON command array or an object with `command` and `timeoutSecs`; `--check ""` clears it. |
 | `--at <time>` | `bot follow-up` | When the follow-up is due: `2026-12-01 09:00` (local time) or relative, such as `+2h`. At most 30 days ahead. |
 | `--do <sentence>` | `bot follow-up` | One sentence of what to do when it is due. |
 | `--cancel <id>` | `bot follow-ups` | The follow-up to cancel. |
@@ -495,9 +496,12 @@ servers are not changed here; use `bot mcp`.
 or removing one routine. `add` takes `--schedule`, `--words` and
 `--prompt`; `edit` takes the field or fields to change and `--words`;
 `remove` takes `--words`. Optional `--agent`, `--model` and `--effort` set or
-clear those fields, and an agent or model that could not run is refused. The
+clear those fields, and an agent or model that could not run is refused.
+`--check` sets the command the routine runs before its agent, as a JSON command
+array or an object with `command` and `timeoutSecs`; `--check ""` clears it. The
 proposal shows the schedule in words and as cron, the prompt, the agent, the
-model and the effort, and nothing runs until a person approves it.
+model, the effort and the whole check command, and nothing runs until a person
+approves it.
 
 ## Runnable examples
 

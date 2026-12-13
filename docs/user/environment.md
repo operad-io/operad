@@ -63,6 +63,8 @@ set is replaced or removed.
 | `OPERAD_REMOTE` | string | always set | The remote's name | In the environment of a `dev` cleanup or integration command. |
 | `OPERAD_RUN` | string | always set | `<run id>:<step>` | In the environment of a step's process: it names the run and the step, so `serve` can find what a step left running. A child that removes it is not reaped. |
 | `OPERAD_RUN_HOME` | path | always set | The home path | In the environment of a step's process, so two homes never meet. |
+| `OPERAD_ROUTINE_NAME` | string | always set | The routine's name | In the environment of a [routine's check](chats-and-bots.md#a-routines-check). |
+| `OPERAD_ROUTINE_PLANNED_AT` | ISO time | always set | The planned time of the firing, as `YYYY-MM-DDTHH:mm:ss.sssZ` | In the environment of a routine's check. |
 | `OPERAD_PTY` | string | always set | A random id | In the environment of a [terminal](terminal.md)'s processes, so what an ended command left running can be found and stopped. A child that removes it is not found that way. |
 | `OPERAD_OPTIONAL_PLUGINS` | JSON object | set by `operad` when it opens the home | Plugin names, each with its module | In the environment of what `operad` starts: the shipped optional plugins, so the tools an agent calls can read the setup guide of one that `config.json` does not name. |
 | `OPERAD_STAND_IN_PLUGINS` | JSON object | set by `operad` when it opens the home | Package names, each with the path of a plugin module | In the environment of what `operad` starts: what loads in place of a shipped package that is not installed yet, such as `terminal` before `operad serve` installed it. |
