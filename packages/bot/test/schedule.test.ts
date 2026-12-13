@@ -26,7 +26,6 @@ import {
 } from "../src/schedule.ts";
 import { editRoutine, findRoutine, ROUTINE_TYPE, scheduledPromptOf } from "../src/index.ts";
 import {
-  CHECK_DEFAULT_TIMEOUT_SECS,
   CHECK_OUTPUT_BYTES,
   checkCommandLine,
   checkFromInput,
@@ -1708,7 +1707,7 @@ describe("a routine's check", () => {
 
   test("a check's timeout defaults to 30 seconds and stays within 1 to 120", () => {
     const command = ["/bin/true"];
-    expect(checkFromInput({ command })?.timeoutSecs).toBe(CHECK_DEFAULT_TIMEOUT_SECS);
+    expect(checkFromInput({ command })?.timeoutSecs).toBe(30);
     expect(checkFromInput({ command, timeoutSecs: 1 })?.timeoutSecs).toBe(1);
     expect(checkFromInput({ command, timeoutSecs: 120 })?.timeoutSecs).toBe(120);
     expect(() => checkFromInput({ command, timeoutSecs: 0 })).toThrow("1 to 120");
