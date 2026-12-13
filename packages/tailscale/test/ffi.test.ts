@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -94,5 +94,47 @@ test("a platform with no shipped library says it is not available there yet", ()
     }),
   ).toBeUndefined();
   expect(libraryMissingMessage("win32")).toContain("not available on Windows yet");
-  expect(libraryMissingMessage("linux")).toContain("build-libtailscale.sh");
+  expect(libraryMissingMessage("linux")).toContain("not installed; reinstall operad");
+  expect(libraryMissingMessage("linux", "ia32")).toContain("no tailscale library ships for linux ia32");
+});
+
+test("the installed platform package is found without an injected package root", () => {
+  const root = scratch();
+  const directory = join(root, "node_modules", "@operad-io", "tailscale-linux-x64");
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(join(directory, "package.json"), JSON.stringify({ name: "@operad-io/tailscale-linux-x64" }));
+  writeFileSync(join(directory, "libtailscale.so"), "");
+  expect(
+    findLibraryPath({
+      platform: "linux",
+      arch: "x64",
+      env: {},
+      nativeRoot: join(root, "native"),
+      resolveFrom: join(root, "entry.js"),
+    }),
+  ).toBe(join(realpathSync(directory), "libtailscale.so"));
+});
+
+test("a stale local build does not shadow a newer platform package", () => {
+  const root = scratch();
+  const directory = join(root, "tailscale-linux-x64");
+  mkdirSync(directory);
+  writeFileSync(join(directory, "package.json"), JSON.stringify({ name: "@operad-io/tailscale-linux-x64" }));
+  const packaged = join(directory, "libtailscale.so");
+  writeFileSync(packaged, "");
+  const native = join(root, "native", "linux-x64");
+  mkdirSync(native, { recursive: true });
+  const built = join(native, "libtailscale.so");
+  writeFileSync(built, "");
+  utimesSync(built, new Date(1_000_000), new Date(1_000_000));
+  utimesSync(packaged, new Date(2_000_000), new Date(2_000_000));
+  expect(
+    findLibraryPath({
+      platform: "linux",
+      arch: "x64",
+      env: {},
+      nativeRoot: join(root, "native"),
+      packagesRoot: root,
+    }),
+  ).toBe(packaged);
 });

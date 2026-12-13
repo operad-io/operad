@@ -4,7 +4,7 @@
  * and close everything when it is turned off or serve stops.
  */
 
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import {
@@ -239,19 +239,39 @@ export class TailscaleRuntime {
   /** Starts the node when the setting says on, and publishes the first state. */
   async start(): Promise<void> {
     await this.queue(async () => {
-      this.writeMarker();
+      // What an earlier source learned about this node is still true: the state
+      // directory on disk is the same node, so keep its name and address and
+      // only say it is not running now.
+      try {
+        const stored = await this.options.store.get(NODE_TYPE, NODE_ID);
+        if (stored !== undefined) {
+          this.status = stoppedData(nodeDataOf(stored.data), {
+            enabled: this.settings.enabled,
+            hostname: this.settings.hostname,
+            checkedAt: this.clock(),
+          });
+        }
+      } catch {
+        // The first state is the constructor's when the store cannot be read.
+      }
       await this.publish(this.status);
       if (this.settings.enabled) await this.startNode();
     });
   }
 
   /** Follows a config edit and any action another process left. */
-  async sync(settings: TailscaleSettings): Promise<void> {
+  async sync(
+    settings: TailscaleSettings,
+    options: { readonly retry?: boolean | undefined } = {},
+  ): Promise<void> {
     await this.queue(async () => {
       if (this.closing) return;
       await this.takeControl();
       const previous = this.settings;
       this.settings = settings;
+      // An action a person ran asks again even after a start failed, while a
+      // tick that saw the same failure does not retry it on every pass.
+      if (options.retry === true) this.failedKey = undefined;
       if (!settings.enabled) {
         this.failedKey = undefined;
         if (this.node !== undefined) await this.stopNode();
@@ -274,6 +294,19 @@ export class TailscaleRuntime {
         await this.refresh(this.node);
       }
     });
+  }
+
+  /**
+   * Follows a config edit without making the caller wait on the node: the work
+   * joins the queue, so a slow LocalAPI call or a node start never holds the
+   * serve loop's tick.
+   */
+  syncSoon(settings: Promise<TailscaleSettings>): void {
+    void settings
+      .then((values) => this.sync(values))
+      .catch(async (error: unknown) => {
+        await this.say(`tailscale: could not follow the settings: ${messageOf(error)}`);
+      });
   }
 
   /** Closes the serve config, the proxy and the node. */
@@ -539,7 +572,10 @@ export class TailscaleRuntime {
     this.status = data;
     // The marker follows the status, so an action or `pair` in another process
     // reads the state and the tailnet URL of the node that is really running.
-    this.writeMarker();
+    // With no node there is nothing in this source to reach, and no marker or
+    // state directory is left behind.
+    if (this.node === undefined) this.clearMarker();
+    else this.writeMarker();
     let previous: NodeData | undefined;
     try {
       const stored = await this.options.store.get(NODE_TYPE, NODE_ID);
@@ -568,15 +604,27 @@ export class TailscaleRuntime {
   }
 
   private writeMarker(): void {
+    const path = runtimeMarkerPath(this.options.home);
     try {
-      mkdirSync(stateDirectory(this.options.home), { recursive: true });
       const marker: RuntimeMarker = {
         pid: process.pid,
         state: this.status.state,
         ...(this.status.url === undefined ? {} : { url: this.status.url }),
       };
-      writeFileSync(runtimeMarkerPath(this.options.home), `${JSON.stringify(marker)}\n`);
+      const text = `${JSON.stringify(marker)}\n`;
+      // Each tick publishes; an unchanged marker is left alone so a reader in
+      // another process never sees a half-written file or needless churn.
+      try {
+        if (readFileSync(path, "utf8") === text) return;
+      } catch {
+        // No marker yet, or one that is not readable: write it.
+      }
+      mkdirSync(stateDirectory(this.options.home), { recursive: true });
+      const temporary = `${path}.${process.pid}.tmp`;
+      writeFileSync(temporary, text);
+      renameSync(temporary, path);
     } catch (error) {
+      rmSync(`${path}.${process.pid}.tmp`, { force: true });
       void this.say(`tailscale: could not record the running source: ${messageOf(error)}`);
     }
   }

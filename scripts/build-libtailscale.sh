@@ -12,6 +12,10 @@
 # A target other than this host needs CC naming a C compiler for that platform,
 # such as `CC='zig cc -target x86_64-linux-gnu'`.
 #
+# A Linux library must not need a newer glibc than OPERAD_GLIBC_MAX (default
+# 2.17), so it loads on an older distribution; build it there or with a newer
+# floor to raise it.
+#
 # Set OPERAD_TAILSCALE_LIB to load a library from another path instead.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -116,6 +120,21 @@ for target in "${targets[@]}"; do
   ) >&2
   mv "$temporary/$library" "$destination/$library"
 
+  glibc_floor=""
+  if [ "$goos" = "linux" ]; then
+    signature=$(head -c 4 "$destination/$library" | od -An -tx1 | tr -d ' \n')
+    if [ "$signature" = "7f454c46" ] && command -v readelf >/dev/null 2>&1; then
+      glibc_floor=$(readelf --version-info "$destination/$library" 2>/dev/null |
+        sed -n 's/.*Name: GLIBC_\([0-9][0-9.]*\).*/\1/p' | sort -V | tail -n 1)
+      maximum="${OPERAD_GLIBC_MAX:-2.17}"
+      if [ -n "$glibc_floor" ] && [ "$(printf '%s\n%s\n' "$maximum" "$glibc_floor" | sort -V | tail -n 1)" != "$maximum" ]; then
+        echo "build-libtailscale: $library needs glibc $glibc_floor, above the $maximum floor; build it on an older distribution or raise OPERAD_GLIBC_MAX" >&2
+        rm -f "$destination/$library"
+        exit 1
+      fi
+    fi
+  fi
+
   echo "build-libtailscale: building $control_library for the real-library test"
   (
     cd "$temporary/source/tstestcontrol"
@@ -131,6 +150,7 @@ for target in "${targets[@]}"; do
   "arch": "$goarch",
   "library": "$library",
   "controlLibrary": "$control_library",
+  "glibc": "$glibc_floor",
   "patches": ["libtailscale-userlog.patch"]
 }
 JSON

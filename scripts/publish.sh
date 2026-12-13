@@ -71,6 +71,12 @@ manifest_field() {
 tarballs=$(mktemp -d)
 trap 'rm -rf "$tarballs"' EXIT
 
+# The commit the build script pins, so a library from another build is refused.
+pinned_commit=$(sed -n 's/^commit="\([0-9a-f]*\)"$/\1/p' scripts/build-libtailscale.sh)
+
+# A platform package is checked before the loop publishes anything, so a
+# missing or stale library stops the release at once instead of halfway.
+publishable=()
 for package in "${packages[@]}"; do
   directory="packages/${package}"
   manifest="${directory}/package.json"
@@ -90,10 +96,37 @@ for package in "${packages[@]}"; do
     tailscale-linux-x64 | tailscale-linux-arm64) platform_library=libtailscale.so ;;
     *) platform_library= ;;
   esac
-  if [ -n "$platform_library" ] && [ ! -f "${directory}/${platform_library}" ]; then
-    echo "publish: ${name}@${version} has no ${platform_library}; run bash scripts/build-libtailscale.sh ${package#tailscale-} first" >&2
-    exit 1
+  if [ -n "$platform_library" ]; then
+    build="${directory}/build.json"
+    if [ ! -f "${directory}/${platform_library}" ]; then
+      echo "publish: ${name}@${version} has no ${platform_library}; run bash scripts/build-libtailscale.sh ${package#tailscale-} first" >&2
+      exit 1
+    fi
+    if [ ! -f "$build" ]; then
+      echo "publish: ${name}@${version} has no build.json; run bash scripts/build-libtailscale.sh ${package#tailscale-} first" >&2
+      exit 1
+    fi
+    build_commit=$(manifest_field "$build" commit)
+    build_library=$(manifest_field "$build" library)
+    build_os=$(manifest_field "$build" os)
+    build_arch=$(manifest_field "$build" arch)
+    if [ "$build_commit" != "$pinned_commit" ]; then
+      echo "publish: ${name}@${version} was built from ${build_commit}, not ${pinned_commit}; run bash scripts/build-libtailscale.sh ${package#tailscale-} first" >&2
+      exit 1
+    fi
+    if [ "$build_library" != "$platform_library" ] || [ "${build_os}-${build_arch}" != "${package#tailscale-}" ]; then
+      echo "publish: ${name}@${version} has a build.json for ${build_os}-${build_arch} ${build_library}; run bash scripts/build-libtailscale.sh ${package#tailscale-} first" >&2
+      exit 1
+    fi
   fi
+  publishable+=("$package")
+done
+
+for package in ${publishable[@]+"${publishable[@]}"}; do
+  directory="packages/${package}"
+  manifest="${directory}/package.json"
+  name=$(manifest_field "$manifest" name)
+  version=$(manifest_field "$manifest" version)
   echo "publish: packing ${name}@${version}"
   file=$(cd "$directory" && bun pm pack --destination "$tarballs" --quiet | tail -n 1)
   echo "publish: publishing ${name}@${version}"

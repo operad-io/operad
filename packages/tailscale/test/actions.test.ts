@@ -7,6 +7,7 @@ import { cleanup, memoryStore } from "@operad-io/engine/testing";
 import { createTailscalePlugin } from "../src/index.ts";
 import { controlRequestPath, runtimeMarkerPath } from "../src/runtime.ts";
 import { NODE_ID, NODE_TYPE, nodeDataOf } from "../src/status.ts";
+import { FakeBinding } from "./support.ts";
 
 const roots: string[] = [];
 afterAll(async () => {
@@ -20,8 +21,8 @@ function scratch(): string {
   return root;
 }
 
-function actionOf(name: string): ActionTypeDefinition {
-  const plugin = createTailscalePlugin({ machine: "mac-mini" });
+function actionOf(name: string, binding?: FakeBinding): ActionTypeDefinition {
+  const plugin = createTailscalePlugin({ machine: "mac-mini", ...(binding === undefined ? {} : { binding }) });
   const action = plugin.actions?.find((candidate) => candidate.name === name);
   if (action === undefined) throw new Error(`the plugin declares ${name}`);
   return action;
@@ -53,6 +54,31 @@ function context(
     },
   } as unknown as ActionContext;
 }
+
+test("check calls an installed library installed and a missing one not built", async () => {
+  const home = scratch();
+  const library = join(home, "libtailscale.dylib");
+  writeFileSync(library, "");
+  const previous = process.env.OPERAD_TAILSCALE_LIB;
+  process.env.OPERAD_TAILSCALE_LIB = library;
+  try {
+    const check = createTailscalePlugin().check;
+    if (check === undefined) throw new Error("the plugin checks its library");
+    expect(await check()).toEqual({
+      note: "the tailscale library is installed",
+      missing: [],
+    });
+  } finally {
+    if (previous === undefined) delete process.env.OPERAD_TAILSCALE_LIB;
+    else process.env.OPERAD_TAILSCALE_LIB = previous;
+  }
+  const check = createTailscalePlugin().check;
+  if (check === undefined) throw new Error("the plugin checks its library");
+  const missing = await check();
+  expect(missing.note).not.toStartWith("not built:");
+  expect(missing.note).toContain("not installed; reinstall operad");
+  expect(missing.missing).toHaveLength(1);
+});
 
 test("on and off change the setting and leave the node object saying so", async () => {
   const home = scratch();
@@ -120,10 +146,13 @@ test("login shows the link again and logout forgets the node's state", async () 
     "Log in to Tailscale: https://login.example.test/a",
   );
 
-  const logout = actionOf("logout");
+  const binding = new FakeBinding();
+  const logout = actionOf("logout", binding);
   expect(await logout.run(context(store, home, data, { enabled: true }, changes), {})).toBe(
     "Tailscale forgot this node.",
   );
+  expect(binding.node.logoutCount).toBe(1);
+  expect(binding.node.closeCount).toBe(1);
   expect(changes.calls.at(-1)).toEqual({
     plugin: "tailscale",
     key: "enabled",

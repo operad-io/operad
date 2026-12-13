@@ -2,8 +2,12 @@
   "name": "@operad-io/tailscale-darwin-x64",
   "version": "0.6.2",
   "description": "the libtailscale shared library for the tailscale plugin on macOS x64",
-  "os": ["darwin"],
-  "cpu": ["x64"],
+  "os": [
+    "darwin"
+  ],
+  "cpu": [
+    "x64"
+  ],
   "exports": {
     "./package.json": "./package.json"
   },
@@ -17,6 +21,7 @@
     "libtailscale.dylib",
     "build.json",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "THIRD-PARTY-NOTICES"
   ]
 }
