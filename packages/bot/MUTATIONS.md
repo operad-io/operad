@@ -918,3 +918,10 @@ The blank lines and the two T-0895-M10 rows above are part of this file at the c
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0993-M10 | packages/bot/src/index.ts | `bot-proposal` no longer shared the bots' prepare, so its list did not make the bots the settings name | `a list of another bot type > syncs the bots first` (`packages/bot/test/bot.test.ts`) |
+
+## T-0998 — grok is named, never chosen by a fallback
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0998-M2 | packages/bot/src/bot.ts | `newChatAgent` stopped leaving out the harnesses a person has to name, so a chat fell back to grok | `a bot that names no agent > never chooses a named-only agent ahead of pi` (`packages/bot/test/agent-choice.test.ts`) |
+| T-0998-M3 | packages/bot/src/no-agent.ts | `noAgentChosen` no longer told a loaded grok from no agent loaded | `a harness a person has to name > with only grok loaded, a chat says a person has to name it` (`packages/bot/test/bot.test.ts`) |

@@ -950,3 +950,36 @@ describe("a bot's accessLevel setting", () => {
     expect(() => readBots(r.home, { bots: { big: { accessLevel: "root" } } })).toThrow();
   });
 });
+
+describe("a harness a person has to name", () => {
+  test("a loaded grok nobody named is not reported as no agent loaded", () => {
+    expect(noAgentChosen(["grok"], {}, "no agent is loaded; load one")).toBe(
+      "grok is loaded, and a chat uses it only when a person names it: set the bot's harness, or name the agent",
+    );
+    expect(noAgentChosen(["agy", "grok"], {}, "no agent is loaded")).toBe(
+      "agy and grok are loaded, and a chat uses them only when a person names them: set the bot's harness, or name the agent",
+    );
+    expect(noAgentChosen(["grok", "pi"], { pi: "pi is not on PATH" }, "no agent is loaded")).toBe(
+      "no agent is set up; pi: pi is not on PATH; grok is loaded too, and a chat uses grok only when a person names it",
+    );
+    expect(noAgentChosen(["grok"], { grok: "grok is not on PATH" }, "no agent is loaded")).toBe(
+      "no agent is set up; grok: grok is not on PATH",
+    );
+  });
+
+  test("with only grok loaded, a chat says a person has to name it", async () => {
+    const r = await rig({}, ["grok"]);
+    await syncBots(r.store, r.home, {});
+    const views = new Views({ registry: r.registry, store: r.store, onLog: () => undefined });
+    await expect(views.act("bot:chat", "bot:default", { surface: "cli", actor: { via: "cli", id: "me" } })).rejects.toThrow(
+      "grok is loaded, and a chat uses it only when a person names it",
+    );
+  });
+
+  test("a chat whose bot names grok uses it", async () => {
+    const r = await rig({ named: { harness: "grok" } }, ["claude", "grok"]);
+    const id = await r.open("named");
+    const chat = await r.store.get("chat", id);
+    expect(JSON.stringify(chat?.data ?? {})).toContain('"harness":"grok"');
+  });
+});
