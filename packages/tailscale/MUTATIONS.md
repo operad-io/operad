@@ -60,7 +60,7 @@ that catches it. The rows are appended, never rewritten.
 | T-0999-M2 | packages/tailscale/src/runtime.ts | `writeMarker` wrote nothing, so a running source looked dead to an action and `pair` | `a killed child leaves no proxy listener or running source behind` (also replaces T-0994-M29, which broke the test helper) |
 | T-0999-M3 | packages/tailscale/src/index.ts | `onTick` awaited the node's sync, so the serve loop waited on a slow LocalAPI | `a tick does not wait on the node's LocalAPI` |
 | T-0999-M4 | packages/tailscale/src/runtime.ts | every publish rewrote the marker even when its content was the same | `an unchanged sync leaves the running marker and its state directory alone` |
-| T-0999-M5 | packages/tailscale/src/index.ts | `on` reported "Tailscale is on." even when the node had not started | `on says the node did not start when its start failed` |
+| T-0999-M5 | packages/tailscale/src/index.ts | `on` reported "Tailscale is on." even when the device had not started | `on says the node did not start when its start failed` |
 | T-0999-M6 | packages/tailscale/src/runtime.ts | `sync` ignored a person's retry request, so a failed start was never tried again | `a failed start is tried again only when a person asks` |
 | T-0999-M7 | packages/tailscale/src/index.ts | `logout` removed the state without logging the node out of the control server | `login shows the link again and logout forgets the node's state` |
 | T-0999-M8 | packages/tailscale/src/ffi.ts | a local build under `native/` won over the platform package whatever its age | `a stale local build does not shadow a newer platform package` |

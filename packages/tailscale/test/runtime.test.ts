@@ -560,7 +560,7 @@ test("on says the node did not start when its start failed", async () => {
     object: { type: NODE_TYPE, id: NODE_ID, data, version: 1, cause: "test", at: 0 },
     changes: { applySetting: async () => undefined },
   } as unknown as ActionContext;
-  expect(await on.run(ctx, {})).toContain("Tailscale is on, but the node is not running");
+  expect(await on.run(ctx, {})).toContain("Tailscale is on, but the device is not running");
   await handle.stop();
   expect(logs.some((line) => line.includes("the node did not start"))).toBe(true);
 });

@@ -87,7 +87,7 @@ function switchAction(enabled: boolean, machine: string | undefined): ActionType
         );
         const data = runtime.data();
         if (enabled && data.state === "stopped" && data.note !== undefined) {
-          return `Tailscale is on, but the node is not running: ${data.note}`;
+          return `Tailscale is on, but the device is not running: ${data.note}`;
         }
       } else {
         const stored = await ctx.store.get(NODE_TYPE, NODE_ID);
@@ -144,7 +144,7 @@ async function logoutStoredNode(
     await node.logout();
   } catch (error) {
     throw new Error(
-      `Tailscale could not log this node out of the control server, so its state was kept: ${messageOf(error)}`,
+      `Tailscale could not log this device out of the control server, so its state was kept: ${messageOf(error)}`,
     );
   } finally {
     if (node !== undefined) {
