@@ -19,7 +19,7 @@ import { readFile } from "node:fs/promises";
 import { CHAT_TYPE, PRIVATE_FACT, PRIVATE_OFF_LINE, PRIVATE_ON_LINE, allEntries, allMessages, chatData, chatFacts, deliveryHeader, memoryWroteLine, type Attachment } from "@operad-io/chat";
 import { messageOf, type SourceContext } from "@operad-io/engine";
 import { BotApiError, type BotApi } from "./api.ts";
-import { goneLine, isPhoto, refusedLine, telegramCaption } from "./attachments.ts";
+import { fileBaseName, goneLine, isPhoto, refusedLine, telegramCaption } from "./attachments.ts";
 import { TelegramEvents, type TelegramEvent } from "./events.ts";
 import { telegramChunks, type TelegramChunk } from "./format.ts";
 import { TELEGRAM_SOURCE } from "./source.ts";
@@ -312,7 +312,7 @@ export class ReplySender {
     const caption = telegramCaption(file.caption);
     const request = {
       chatId: target,
-      name: file.name,
+      name: fileBaseName(file.name),
       bytes,
       type: file.type,
       ...(caption === undefined ? {} : { caption }),
