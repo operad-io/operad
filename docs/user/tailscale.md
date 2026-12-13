@@ -106,7 +106,9 @@ The script clones a pinned commit, builds this machine's platform package,
 Linux) the glibc floor there. A Linux library that needs a newer glibc than
 `OPERAD_GLIBC_MAX` (default 2.17) is refused. The script
 accepts another supported target, such as `linux-x64`, when `CC` names a C
-compiler for it. The libraries themselves are not committed.
+compiler for it. A Linux target also needs `readelf` (or `llvm-readelf`) so the
+glibc floor can be checked, or `READELF` naming one. The libraries themselves
+are not committed.
 
 ## Pairing the phone app
 

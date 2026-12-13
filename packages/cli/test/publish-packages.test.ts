@@ -157,10 +157,22 @@ describe("the packages a publish needs", () => {
         directory,
         notices: expect.arrayContaining(["THIRD-PARTY-NOTICES"]),
       });
-      expect({
-        directory,
-        file: existsSync(join(root, "packages", directory, "THIRD-PARTY-NOTICES")),
-      }).toEqual({ directory, file: true });
+      const notices = join(root, "packages", directory, "THIRD-PARTY-NOTICES");
+      expect({ directory, file: existsSync(notices) }).toEqual({ directory, file: true });
+      const text = readFileSync(notices, "utf8");
+      for (const module of [
+        "github.com/tailscale/libtailscale",
+        "github.com/tailscale/wireguard-go",
+        "github.com/tailscale/certstore",
+        "gvisor.dev/gvisor",
+        "golang.org/x/crypto",
+      ]) {
+        expect({ directory, module, named: text.includes(module) }).toEqual({
+          directory,
+          module,
+          named: true,
+        });
+      }
     }
   });
 

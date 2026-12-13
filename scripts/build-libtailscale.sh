@@ -123,8 +123,21 @@ for target in "${targets[@]}"; do
   glibc_floor=""
   if [ "$goos" = "linux" ]; then
     signature=$(head -c 4 "$destination/$library" | od -An -tx1 | tr -d ' \n')
-    if [ "$signature" = "7f454c46" ] && command -v readelf >/dev/null 2>&1; then
-      glibc_floor=$(readelf --version-info "$destination/$library" 2>/dev/null |
+    if [ "$signature" = "7f454c46" ]; then
+      readelf_command="${READELF:-}"
+      if [ -z "$readelf_command" ]; then
+        if command -v readelf >/dev/null 2>&1; then
+          readelf_command=readelf
+        elif command -v llvm-readelf >/dev/null 2>&1; then
+          readelf_command=llvm-readelf
+        fi
+      fi
+      if [ -z "$readelf_command" ] || ! command -v "$readelf_command" >/dev/null 2>&1; then
+        echo "build-libtailscale: cannot check $library's glibc floor without readelf; install readelf or set READELF to one" >&2
+        rm -f "$destination/$library"
+        exit 1
+      fi
+      glibc_floor=$("$readelf_command" --version-info "$destination/$library" 2>/dev/null |
         sed -n 's/.*Name: GLIBC_\([0-9][0-9.]*\).*/\1/p' | sort -V | tail -n 1)
       maximum="${OPERAD_GLIBC_MAX:-2.17}"
       if [ -n "$glibc_floor" ] && [ "$(printf '%s\n%s\n' "$maximum" "$glibc_floor" | sort -V | tail -n 1)" != "$maximum" ]; then

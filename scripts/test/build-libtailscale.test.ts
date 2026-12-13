@@ -58,7 +58,7 @@ case "$1" in
       esac
     done
     [ -n "$out" ] || exit 3
-    if [ -n "\${FAKE_ELF:-}" ]; then printf '\\177ELF fake\\n' > "$out"; else printf 'fake library\\n' > "$out"; fi
+    if [ "$GOOS" = "linux" ] || [ -n "\${FAKE_ELF:-}" ]; then printf '\\177ELF fake\\n' > "$out"; else printf 'fake library\\n' > "$out"; fi
     ;;
   *) exit 4 ;;
 esac
@@ -136,6 +136,18 @@ describe("scripts/build-libtailscale.sh", () => {
     expect(built).toBeDefined();
     expect(built).toContain("13.0");
     expect(built).toContain("-mmacos-version-min=13.0");
+  });
+
+
+  test("a Linux library that cannot be checked for its glibc floor is refused", () => {
+    const { root, calls, bin } = repository();
+    const ran = run(root, calls, bin, ["linux-x64"], {
+      CC: "fake-cc",
+      READELF: "/nonexistent/readelf",
+    });
+    expect(ran.code).toBe(1);
+    expect(ran.out).toContain("cannot check libtailscale.so's glibc floor without readelf");
+    expect(existsSync(join(root, "packages", "tailscale-linux-x64", "libtailscale.so"))).toBe(false);
   });
 
   test("a Linux library above the glibc floor is refused", () => {

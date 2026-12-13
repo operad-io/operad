@@ -110,6 +110,7 @@ for package in "${packages[@]}"; do
     build_library=$(manifest_field "$build" library)
     build_os=$(manifest_field "$build" os)
     build_arch=$(manifest_field "$build" arch)
+    build_glibc=$(manifest_field "$build" glibc)
     if [ "$build_commit" != "$pinned_commit" ]; then
       echo "publish: ${name}@${version} was built from ${build_commit}, not ${pinned_commit}; run bash scripts/build-libtailscale.sh ${package#tailscale-} first" >&2
       exit 1
@@ -118,6 +119,19 @@ for package in "${packages[@]}"; do
       echo "publish: ${name}@${version} has a build.json for ${build_os}-${build_arch} ${build_library}; run bash scripts/build-libtailscale.sh ${package#tailscale-} first" >&2
       exit 1
     fi
+    case "$package" in
+      tailscale-linux-*)
+        maximum="${OPERAD_GLIBC_MAX:-2.17}"
+        if [ -z "$build_glibc" ] || [ "$build_glibc" = "undefined" ]; then
+          echo "publish: ${name}@${version} has no glibc floor in build.json; run bash scripts/build-libtailscale.sh ${package#tailscale-} first" >&2
+          exit 1
+        fi
+        if [ "$(printf '%s\n%s\n' "$maximum" "$build_glibc" | sort -V | tail -n 1)" != "$maximum" ]; then
+          echo "publish: ${name}@${version} needs glibc ${build_glibc}, above the ${maximum} floor; build it on an older distribution or raise OPERAD_GLIBC_MAX" >&2
+          exit 1
+        fi
+        ;;
+    esac
   fi
   publishable+=("$package")
 done

@@ -63,7 +63,13 @@ function repository(): { root: string; calls: string; bin: string } {
       const [os, arch] = directory.replace("tailscale-", "").split("-");
       writeFileSync(
         join(root, "packages", directory, "build.json"),
-        JSON.stringify({ commit: PINNED_COMMIT, os, arch, library }),
+        JSON.stringify({
+          commit: PINNED_COMMIT,
+          os,
+          arch,
+          library,
+          glibc: os === "linux" ? "2.17" : "",
+        }),
       );
     }
   }
@@ -251,6 +257,33 @@ describe("publish.sh", () => {
     const ran = run(root, calls, bin, ["--publish"]);
     expect(ran.code).toBe(1);
     expect(ran.out).toContain("was built from 0000000000000000000000000000000000000000");
+    const lines = readFileSync(calls, "utf8").trim().split("\n");
+    expect(lines.some((line) => line.startsWith("publish "))).toBe(false);
+  });
+
+
+  test("--publish refuses a Linux library with no recorded glibc floor", () => {
+    const { root, calls, bin } = repository();
+    const build = join(root, "packages", "tailscale-linux-x64", "build.json");
+    const fields = JSON.parse(readFileSync(build, "utf8")) as Record<string, unknown>;
+    delete fields.glibc;
+    writeFileSync(build, JSON.stringify(fields));
+    const ran = run(root, calls, bin, ["--publish"]);
+    expect(ran.code).toBe(1);
+    expect(ran.out).toContain("has no glibc floor in build.json");
+    const lines = readFileSync(calls, "utf8").trim().split("\n");
+    expect(lines.some((line) => line.startsWith("publish "))).toBe(false);
+  });
+
+  test("--publish refuses a Linux library above the glibc floor", () => {
+    const { root, calls, bin } = repository();
+    const build = join(root, "packages", "tailscale-linux-x64", "build.json");
+    const fields = JSON.parse(readFileSync(build, "utf8")) as Record<string, unknown>;
+    fields.glibc = "2.34";
+    writeFileSync(build, JSON.stringify(fields));
+    const ran = run(root, calls, bin, ["--publish"]);
+    expect(ran.code).toBe(1);
+    expect(ran.out).toContain("needs glibc 2.34, above the 2.17 floor");
     const lines = readFileSync(calls, "utf8").trim().split("\n");
     expect(lines.some((line) => line.startsWith("publish "))).toBe(false);
   });

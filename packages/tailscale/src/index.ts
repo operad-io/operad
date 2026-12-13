@@ -3,7 +3,7 @@
  * home's serve. The node is off unless its `enabled` setting is true.
  */
 
-import { existsSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import pkg from "../package.json" with { type: "json" };
 import {
   definePlugin,
@@ -16,12 +16,11 @@ import {
   type SourceContext,
   type SourceHandle,
 } from "@operad-io/engine";
-import type { TailscaleBinding, TailscaleNodeHandle } from "./binding.ts";
+import type { TailscaleBinding } from "./binding.ts";
 import { findLibraryPath, libraryMissingMessage } from "./ffi.ts";
-import { createNativeBinding } from "./native.ts";
 import type { RuntimeOptions } from "./runtime.ts";
 import {
-  logPath,
+  logoutStoredNode,
   runtimeIsLive,
   serveTarget,
   settingsFromConfig,
@@ -29,7 +28,7 @@ import {
   TailscaleRuntime,
   writeControlRequest,
 } from "./runtime.ts";
-import { AUTH_KEY_SECRET, defaultHostname, tailscaleSettings, TAILSCALE_SETTINGS, type TailscaleSettings } from "./settings.ts";
+import { AUTH_KEY_SECRET, defaultHostname, tailscaleSettings, TAILSCALE_SETTINGS } from "./settings.ts";
 import {
   NODE_ID,
   NODE_TYPE,
@@ -134,41 +133,6 @@ const loginAction: ActionTypeDefinition = {
   },
 };
 
-/**
- * Logs a node that no source of this process runs out of the control server
- * through its state directory, so `logout` does not leave the device listed.
- */
-async function logoutStoredNode(
-  home: string,
-  binding: TailscaleBinding | undefined,
-  settings: TailscaleSettings,
-): Promise<void> {
-  const directory = stateDirectory(home);
-  if (!existsSync(directory)) return;
-  let node: TailscaleNodeHandle | undefined;
-  try {
-    node = await (binding ?? createNativeBinding()).openNode({
-      stateDir: directory,
-      hostname: settings.hostname,
-      logPath: logPath(home),
-      ...(settings.controlUrl === undefined ? {} : { controlUrl: settings.controlUrl }),
-    });
-    await node.logout();
-  } catch (error) {
-    throw new Error(
-      `Tailscale could not log this device out of the control server, so its state was kept: ${messageOf(error)}`,
-    );
-  } finally {
-    if (node !== undefined) {
-      try {
-        await node.close();
-      } catch {
-        // The logout failure, if any, is the one to report.
-      }
-    }
-  }
-}
-
 function logoutAction(machine: string | undefined, binding: TailscaleBinding | undefined): ActionTypeDefinition {
   return {
     name: "logout",
@@ -188,11 +152,17 @@ function logoutAction(machine: string | undefined, binding: TailscaleBinding | u
       }
       // No source holds the node here: open it from its state and log it out
       // before removing the state, so the device does not stay in the tailnet.
-      await logoutStoredNode(
+      const settings = await settingsFromConfig(
         ctx.home,
-        binding,
-        await settingsFromConfig(ctx.home, { ...ctx.settings, enabled: false }, machine),
+        { ...ctx.settings, enabled: false },
+        machine,
       );
+      await logoutStoredNode({
+        home: ctx.home,
+        ...(binding === undefined ? {} : { binding }),
+        hostname: settings.hostname,
+        ...(settings.controlUrl === undefined ? {} : { controlUrl: settings.controlUrl }),
+      });
       try {
         rmSync(stateDirectory(ctx.home), { recursive: true, force: true });
       } catch (error) {
@@ -292,7 +262,7 @@ export function createTailscalePlugin(options: TailscalePluginOptions = {}) {
     onTick: (ctx) => {
       const runtime = runtimes.get(ctx.home);
       if (runtime === undefined) return;
-      runtime.syncSoon(settingsFromConfig(ctx.home, ctx.settings, options.machine));
+      void runtime.syncSoon(settingsFromConfig(ctx.home, ctx.settings, options.machine));
     },
     async start(ctx: SourceContext): Promise<SourceHandle> {
       const settings = await settingsFromConfig(ctx.home, ctx.settings, options.machine);

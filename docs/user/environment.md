@@ -87,4 +87,5 @@ set is replaced or removed.
 | `TMPDIR` | path | the system temporary directory | A directory path | Passed to a bot's MCP server, so the server can find temporary files. |
 | `LANG` | string | unset | A locale name | Passed to a bot's MCP server. |
 | `STRESS_LOCK` | path | `$HOME/.operad-stress.lock` | A directory path | `scripts/stress.sh`: the lock shared by every stress run on the machine. Only a run that knows it is alone passes `--no-lock`. |
+| `READELF` | command | `readelf`, then `llvm-readelf` | A readelf command | `scripts/build-libtailscale.sh`, when it builds a Linux library: reads the newest glibc the library needs. Without one the build stops instead of publishing an unchecked library. |
 | `NODE_ENV` | string | unset | `test` | Internal: the plugin registry leaves out a test-only check when it is `test`. Do not set it for normal use. |
