@@ -139,6 +139,20 @@ test("HTTPS certificates make the node serve :443 and show an https URL", async 
   await r.runtime.stop();
 });
 
+test("a failed serve config is tried again on a later tick", async () => {
+  const { rig: r, started } = rig();
+  r.node.serveFailures = 1;
+  await started;
+  expect(r.node.serveConfigs).toEqual([]);
+  expect(r.logs.join("\n")).toContain("could not set the node's serve config");
+  await r.runtime.sync(settings());
+  expect(r.node.serveConfigs.at(-1)).toMatchObject({
+    TCP: { "80": { HTTP: true } },
+    Web: { "operad-test.example.ts.net:80": { Handlers: { "/": { Proxy: r.runtime.proxyUrl() } } } },
+  });
+  await r.runtime.stop();
+});
+
 test("the auth key and control server reach the node and the key is never logged", async () => {
   const key = "tskey-secret-do-not-log";
   const { rig: r, started } = rig({

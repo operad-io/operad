@@ -400,13 +400,17 @@ export class TailscaleRuntime {
     const mode = serveModeOf(status);
     if (proxy === undefined || mode === undefined) return;
     const key = JSON.stringify({ mode, proxy: proxy.url });
-    if (this.serveAttemptedFor === key) return;
-    this.serveAttemptedFor = key;
+    // Only a config that reached the node counts as attempted, so a LocalAPI
+    // error that did not is tried again on a later tick instead of leaving the
+    // node running with nothing served until it is turned off and on.
+    if (this.serveConfigured && this.serveAttemptedFor === key) return;
     try {
       await node.setServeConfig(serveConfigFor(mode, proxy.url));
       this.serveConfigured = true;
+      this.serveAttemptedFor = key;
     } catch (error) {
       this.serveConfigured = false;
+      this.serveAttemptedFor = undefined;
       await this.say(`tailscale: could not set the node's serve config: ${messageOf(error)}`);
     }
   }

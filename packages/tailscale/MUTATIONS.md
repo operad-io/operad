@@ -36,3 +36,4 @@ that catches it. The rows are appended, never rewritten.
 | T-0994-M29 | packages/tailscale/test/crash-child.ts | the child's proxy ran in a detached process that outlived the kill | `a killed child leaves no proxy listener or running source behind` |
 | T-0994-M30 | packages/tailscale/src/runtime.ts | a start after logout did not write the running-source marker again | `a login publishes the link, a pending item and the login action's line` |
 | T-0994-M31 | packages/tailscale/src/native.ts | LocalAPI calls went through fetch and honored HTTP_PROXY | `the LocalAPI is not sent through HTTP_PROXY` |
+| T-0995-M1 | packages/tailscale/src/runtime.ts | a failed serve config was recorded as attempted, so no later tick tried it again | `a failed serve config is tried again on a later tick` |
