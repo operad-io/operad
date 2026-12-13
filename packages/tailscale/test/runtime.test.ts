@@ -316,6 +316,10 @@ test("a login publishes the link, a pending item and the login action's line", a
     state: "stopped",
     enabled: false,
   });
+  await r.runtime.sync(settings({ enabled: true }));
+  expect(r.node.closeCount).toBe(1);
+  expect(runtimeIsLive(r.home)).toBe(true);
+  await r.runtime.stop();
 });
 
 test("a logout request left by another process reaches the running source", async () => {

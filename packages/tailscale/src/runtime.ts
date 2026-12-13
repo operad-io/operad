@@ -335,6 +335,7 @@ export class TailscaleRuntime {
 
   private async startNode(): Promise<void> {
     if (this.node !== undefined || this.closing) return;
+    this.writeMarker();
     const key = this.settingsKey();
     try {
       let binding = this.options.binding ?? this.binding;
