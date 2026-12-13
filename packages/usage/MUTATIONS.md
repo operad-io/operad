@@ -62,3 +62,21 @@ the row fields.
 | T-0993-M5 | packages/usage/src/index.ts | a subscription that left the machine kept the reading this process remembered, so the object made when it came back stayed unread | `a subscription that leaves and comes back is read again before it is shown` |
 | T-0993-M6 | packages/usage/src/index.ts | the plugin no longer declared that it needs `chat`, so a home without chat failed the plugin set instead of refusing usage | `usage needs chat, so a home without it refuses usage instead of failing the plugin set` |
 | T-0993-M7 | packages/usage/src/sources/opencode-go.ts | OpenCode Go's monthly window was left out of the three windows it parses | `OpenCode Go is asked with pi's key and answers three windows` |
+
+## T-1001 — Claude
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-1001-M1 | packages/usage/src/sources/claude.ts | the plan the answer named was left out of the snapshot | `the plan and each window, with what is left and when it resets` |
+| T-1001-M2 | packages/usage/src/sources/claude.ts | the Opus weekly window lost its group, so it read as the plain weekly window | `a null or malformed window is left out, not guessed at` |
+| T-1001-M3 | packages/usage/src/sources/claude.ts | utilization was stored as what is left, so a window 5% used read as 5% left | `the plan and each window, with what is left and when it resets` |
+| T-1001-M4 | packages/usage/src/sources/claude.ts | `rate_limits_available` false fell through to a missing-answer reason instead of plan limits not applying | `rate_limits_available false says plan limits do not apply` |
+| T-1001-M5 | packages/usage/src/sources/claude.ts | a missing or non-boolean `rate_limits_available` was no longer a shape this plugin refuses | `a missing or changed field is a shape this plugin does not know` |
+| T-1001-M6 | packages/usage/src/sources/claude.ts | a per-model window without its model's name became an unnamed window | `a null or malformed window is left out, not guessed at` |
+| T-1001-M7 | packages/usage/src/sources/claude.ts | every failed ask reported the answer reason, so a start failure and a timeout lost their own words | `an ask that fails reports its reason and never throws` |
+| T-1001-M8 | packages/usage/src/sources/claude.ts | the command check was dropped, so a claude missing from the machine still counted as a subscription | `a command that is not on the machine is not a subscription` |
+| T-1001-M9 | packages/usage/src/sources/claude-sdk.ts | the session was closed only on a good answer, so a timeout or a failing ask left it running | `a session whose ask throws is closed too` |
+| T-1001-M10 | packages/usage/src/sources/claude-sdk.ts | a timeout reported the answer kind instead of its own | `a session that does not answer is closed and its reading says so` |
+| T-1001-M11 | packages/usage/src/index.ts | the tick read the refresh interval as a minute, so it started a reading before its 15 minutes | `a tick starts one session at most, and none before its interval` |
+| T-1001-M12 | packages/usage/src/index.ts | `claudeCommand` was ignored, so the setting never chose the claude | `the settings say which programs, file and OpenCode address are used` |
+| T-1001-M13 | packages/usage/src/index.ts | the default sources left Claude out | `the plugin reads Claude among its subscriptions` |
