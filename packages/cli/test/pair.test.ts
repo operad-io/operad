@@ -108,7 +108,7 @@ describe("operad pair", () => {
     );
   });
 
-  test("a tailnet node with no HTTPS keeps its http name, and the LAN address stays beside it", async () => {
+  test("a tailnet node with HTTPS off leaves the LAN address in the code", async () => {
     const home = await makePairHome(LAN);
     writeNodeMarker(home, "running", "http://operad-mac.tail1234.ts.net");
     const output = capture();
@@ -117,13 +117,21 @@ describe("operad pair", () => {
     ).toBe(0);
     expect(output.text()).toBe(
       [
-        "url http://operad-mac.tail1234.ts.net",
-        "lan http://192.168.1.20:9000",
+        "url http://192.168.1.20:9000",
         `token ${TOKEN}`,
-        `link operad://pair?url=${encodeURIComponent("http://operad-mac.tail1234.ts.net")}&token=${TOKEN}`,
+        `link operad://pair?url=${encodeURIComponent("http://192.168.1.20:9000")}&token=${TOKEN}`,
         "",
       ].join("\n"),
     );
+  });
+
+  test("a tailnet node with HTTPS off does not stand in for a LAN address", async () => {
+    const home = await makePairHome({ enabled: true, listen: ["127.0.0.1"] });
+    writeNodeMarker(home, "running", "http://operad-mac.tail1234.ts.net");
+    const output = capture();
+    expect(await main(["pair"], { home, io: output.io, interfaces, isTTY: true })).toBe(2);
+    expect(output.errors()).toContain("http.listen has only loopback");
+    expect(output.text()).toBe("");
   });
 
   test("only loopback listened on, pair uses the running tailnet node's URL", async () => {

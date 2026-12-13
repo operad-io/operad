@@ -4153,10 +4153,12 @@ interface PairUrls {
 }
 
 /**
- * The URLs `pair` offers. `--url` wins. Otherwise the running tailnet node's
- * URL, which is the one the app can use, comes first and the LAN address is
- * named beside it; without a running tailnet node the LAN address is the URL,
- * as before.
+ * The URLs `pair` offers. `--url` wins. Otherwise a running tailnet node's URL
+ * is the one the code carries, but only once it is an `https` one: with HTTPS
+ * off on the tailnet the node's name is plain `http`, which the app cannot use,
+ * so the LAN address stays the URL. When the node's URL is used, the LAN
+ * address is named beside it; without a usable tailnet URL the LAN address is
+ * the URL, as before.
  */
 function pairUrls(
   config: OperadConfig,
@@ -4176,8 +4178,9 @@ function pairUrls(
     if (!(error instanceof UsageError)) throw error;
     refusal = error;
   }
-  if (tailnet !== undefined) {
-    return lan === undefined ? { url: tailnet } : { url: tailnet, lan };
+  const usable = tailnet?.startsWith("https://") === true ? tailnet : undefined;
+  if (usable !== undefined) {
+    return lan === undefined ? { url: usable } : { url: usable, lan };
   }
   if (lan === undefined) throw refusal;
   return { url: lan };
