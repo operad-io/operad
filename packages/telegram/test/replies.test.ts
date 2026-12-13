@@ -558,7 +558,7 @@ describe("the files a reply or a delivery carries", () => {
     await w.close();
   });
 
-  test("a photo Telegram refuses with a 400 is sent once more as a document; any other refusal is not", async () => {
+  test("a photo Telegram refuses with a 400 is sent once more as a document; a refusal that cannot change is not", async () => {
     const { w, chat } = await bound();
     const api = new FakeApi();
     const attempts: string[] = [];
@@ -576,16 +576,62 @@ describe("the files a reply or a delivery carries", () => {
     // The line is for a refusal, never for the photo that then went as a document.
     expect(api.sent).toHaveLength(0);
 
-    const busy = new FakeApi();
+    const blocked = new FakeApi();
+    const refused: string[] = [];
+    blocked.beforeFile = (method) => {
+      refused.push(method);
+      throw new BotApiError("Forbidden: bot was blocked by the user", { retryable: false, status: 403 });
+    };
+    await reply(w, chat, "", "assistant", { attachments: [png] });
+    await sender(w, blocked).sweepAll();
+    expect(refused).toEqual(["sendPhoto"]);
+    expect(blocked.sent.map((request) => request.text)).toEqual(["odd.png could not be sent."]);
+    await w.close();
+  });
+
+  test("a file send that can be retried is tried again after the waits the clock gives, and waits as long as Telegram asked", async () => {
+    const { w, chat } = await bound();
+    const api = new FakeApi();
+    api.beforeFile = (_method, _request, count) => {
+      if (count === 1) throw new BotApiError("busy", { retryable: true, status: 500 });
+      if (count === 2) throw new BotApiError("slow down", { retryable: true, retryAfterSecs: 7 });
+    };
+    const png = await attached(w, "eventually.png", new Uint8Array([1]), "image/png");
+    await reply(w, chat, "", "assistant", { attachments: [png] });
+    const waits: number[] = [];
+    await sender(w, api, async (ms) => {
+      waits.push(ms);
+    }).sweepAll();
+    expect(waits).toEqual([100, 7_000]);
+    expect(api.sentFiles.map((sent) => sent.method)).toEqual(["sendPhoto"]);
+    expect(api.sent).toHaveLength(0);
+    await w.close();
+  });
+
+  test("a file send that gives up gets one line and is not tried again", async () => {
+    const { w, chat } = await bound();
+    const api = new FakeApi();
     const tried: string[] = [];
-    busy.beforeFile = (method) => {
+    api.beforeFile = (method) => {
       tried.push(method);
       throw new BotApiError("busy", { retryable: true, status: 500 });
     };
+    const png = await attached(w, "busy.png", new Uint8Array([1]), "image/png");
     await reply(w, chat, "", "assistant", { attachments: [png] });
-    await sender(w, busy).sweepAll();
-    expect(tried).toEqual(["sendPhoto"]);
-    expect(busy.sent.map((request) => request.text)).toEqual(["odd.png could not be sent."]);
+    const waits: number[] = [];
+    await sender(w, api, async (ms) => {
+      waits.push(ms);
+    }).sweepAll();
+    expect(tried).toEqual(["sendPhoto", "sendPhoto", "sendPhoto", "sendPhoto"]);
+    expect(waits).toEqual([100, 200, 400]);
+    expect(api.sent.map((request) => request.text)).toEqual(["busy.png could not be sent."]);
+    const log = readFileSync(join(w.storeRoot, "logs", "telegram", "source.log"), "utf8");
+    expect(log).toContain("could not send the file busy.png; gave up after 4 tries");
+
+    // The file counts as handled, so a later sweep tries nothing again.
+    await sender(w, api).sweepAll();
+    expect(tried).toHaveLength(4);
+    expect(api.sent).toHaveLength(1);
     await w.close();
   });
 

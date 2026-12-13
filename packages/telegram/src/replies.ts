@@ -18,7 +18,7 @@
 import { readFile } from "node:fs/promises";
 import { CHAT_TYPE, PRIVATE_FACT, PRIVATE_OFF_LINE, PRIVATE_ON_LINE, allEntries, allMessages, chatData, chatFacts, deliveryHeader, memoryWroteLine, type Attachment } from "@operad-io/chat";
 import { messageOf, type SourceContext } from "@operad-io/engine";
-import { BotApiError, type BotApi } from "./api.ts";
+import { BotApiError, type BotApi, type SendFileRequest } from "./api.ts";
 import { fileBaseName, goneLine, isPhoto, refusedLine, telegramCaption } from "./attachments.ts";
 import { TelegramEvents, type TelegramEvent } from "./events.ts";
 import { telegramChunks, type TelegramChunk } from "./format.ts";
@@ -299,7 +299,9 @@ export class ReplySender {
   /**
    * One file of a reply: read from disk, sent as a photo or as a document, and
    * on a file that is gone or a send Telegram refuses one line naming its base
-   * name. Only a stop is left unrecorded, so the next run tries that file.
+   * name. A send that can be retried is tried again on the injected wait, the
+   * way a chunk of the text is; only a stop is left unrecorded, so the next run
+   * tries that file.
    */
   private async sendFile(target: number, file: Attachment): Promise<"sent" | "stopped"> {
     let bytes: Uint8Array;
@@ -311,7 +313,7 @@ export class ReplySender {
     }
     if (this.stopped) return "stopped";
     const caption = telegramCaption(file.caption);
-    const request = {
+    const request: SendFileRequest = {
       chatId: target,
       name: fileBaseName(file.name),
       bytes,
@@ -319,25 +321,40 @@ export class ReplySender {
       ...(caption === undefined ? {} : { caption }),
       signal: this.controller.signal,
     };
-    try {
-      if (isPhoto(file.type, bytes.byteLength)) {
-        try {
-          await this.api.sendPhoto(request);
-        } catch (error) {
-          if (this.stopped) throw error;
-          // A photo Telegram refuses with a 400 is sent once more as a document.
-          if (!(error instanceof BotApiError) || error.status !== 400) throw error;
-          await this.api.sendDocument(request);
+    const photo = isPhoto(file.type, bytes.byteLength);
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        await this.sendFileOnce(request, photo);
+        return "sent";
+      } catch (error) {
+        if (this.stopped) return "stopped";
+        const retryable = error instanceof BotApiError ? error.retryable : true;
+        if (!retryable || attempt >= this.retry.attempts) {
+          await this.log(`could not send the file ${fileBaseName(file.name)}; gave up after ${attempt} ${attempt === 1 ? "try" : "tries"}: ${messageOf(error)}`);
+          return this.sendFileLine(target, refusedLine(file.name));
         }
-      } else {
-        await this.api.sendDocument(request);
+        const backoff = Math.min(this.retry.maxMs, this.retry.baseMs * 2 ** (attempt - 1));
+        const asked = error instanceof BotApiError && error.retryAfterSecs !== undefined ? error.retryAfterSecs * 1_000 : 0;
+        await this.wait(Math.max(backoff, asked), this.controller.signal);
+        if (this.stopped) return "stopped";
       }
-    } catch (error) {
-      if (this.stopped) return "stopped";
-      await this.log(`could not send the file ${fileBaseName(file.name)}: ${messageOf(error)}`);
-      return this.sendFileLine(target, refusedLine(file.name));
     }
-    return "sent";
+  }
+
+  /** One try at a file: as a photo, or as a document when Telegram refuses the photo with a 400. */
+  private async sendFileOnce(request: SendFileRequest, photo: boolean): Promise<void> {
+    if (!photo) {
+      await this.api.sendDocument(request);
+      return;
+    }
+    try {
+      await this.api.sendPhoto(request);
+    } catch (error) {
+      if (this.stopped) throw error;
+      // A photo Telegram refuses with a 400 is sent once more as a document.
+      if (!(error instanceof BotApiError) || error.status !== 400) throw error;
+      await this.api.sendDocument(request);
+    }
   }
 
   /** The one line a file that did not go leaves in the chat, in plain text. */
