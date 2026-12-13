@@ -9,7 +9,7 @@ import {
   queueTestHooks,
   type Message,
 } from "../src/index.ts";
-import { cleanupRoots, reply, rig } from "./support.ts";
+import { cleanupRoots, firstPrompt, reply, rig } from "./support.ts";
 
 afterAll(cleanupRoots);
 afterEach(() => {
@@ -173,7 +173,7 @@ describe("a chat's queued messages", () => {
     expect(queuedOfRow(chatViews.row(object))[0]?.text).toBe("new words");
 
     await r.round(chat);
-    expect(String(r.calls[0]?.params.prompt)).toStartWith("new words");
+    expect(String(r.calls[0]?.params.prompt)).toStartWith(firstPrompt(chat, "new words"));
   });
 
   test("a message a run has taken cannot be withdrawn or changed", async () => {

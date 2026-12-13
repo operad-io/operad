@@ -697,6 +697,97 @@ describe("the files a reply or a delivery carries", () => {
     await w.close();
   });
 
+  test("a file's refusal line that cannot be sent is recorded as a send_failed event", async () => {
+    const { w, chat } = await bound();
+    const api = new FakeApi();
+    api.beforeFile = () => {
+      throw new BotApiError("Bad Request: wrong file", { retryable: false, status: 400 });
+    };
+    api.beforeSend = (request) => {
+      if (request.text === "bad.txt could not be sent.") {
+        throw new BotApiError("Forbidden: bot was blocked by the user", { retryable: false, status: 403 });
+      }
+    };
+    const bad = await attached(w, "bad.txt", "no", "text/plain");
+    await reply(w, chat, "one file", "assistant", { attachments: [bad] });
+    await sender(w, api).sweepAll();
+
+    expect(api.sent.map((request) => request.text)).toEqual(["one file"]);
+    const failed = await failedEvents(w);
+    expect(failed.some((event) => event.key.endsWith(":file:0"))).toBe(true);
+    expect(failed.at(-1)?.summary).toContain("could not say that the file bad.txt did not go");
+    await w.close();
+  });
+
+  test("a text that gives up still sends the reply's files", async () => {
+    const { w, chat } = await bound();
+    const api = new FakeApi();
+    api.beforeSend = () => {
+      throw new BotApiError("Forbidden: bot was blocked by the user", { retryable: false, status: 403 });
+    };
+    const png = await attached(w, "chart.png", new Uint8Array([1]), "image/png");
+    await reply(w, chat, "the answer", "assistant", { attachments: [png] });
+    await sender(w, api).sweepAll();
+
+    expect(api.sent).toHaveLength(0);
+    expect(api.sentFiles.map((sent) => sent.request.name)).toEqual(["chart.png"]);
+    const record = readSent(w.home)?.sent[`${chat}/m-test-${counter}`];
+    expect(record).toMatchObject({ done: true, failed: true, files: 1 });
+    await w.close();
+  });
+
+  test("an abort of the context leaves the file for the next run, without a line", async () => {
+    const { w, chat } = await bound();
+    const png = await attached(w, "later.png", new Uint8Array([1]), "image/png");
+    await reply(w, chat, "the answer", "assistant", { attachments: [png] });
+    const stop = new AbortController();
+    const api = new FakeApi();
+    api.beforeFile = (_method, request) =>
+      new Promise<void>((_resolve, reject) => {
+        request.signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+        stop.abort();
+      });
+    await new ReplySender({ ...w.ctx, signal: stop.signal }, { api, wait: instant }).sweepAll();
+
+    expect(api.sent.map((request) => request.text)).toEqual(["the answer"]);
+    expect(api.sentFiles).toEqual([]);
+    const record = readSent(w.home)?.sent[`${chat}/m-test-${counter}`];
+    expect(record?.done).toBe(false);
+    expect(record?.files ?? 0).toBe(0);
+
+    // The next run sends the file that the stop left.
+    const again = new FakeApi();
+    await sender(w, again).sweepAll();
+    expect(again.sentFiles.map((sent) => sent.request.name)).toEqual(["later.png"]);
+    await w.close();
+  });
+
+  test("a file name that holds a path goes to Telegram and into the lines as its base name only", async () => {
+    const { w, chat } = await bound();
+    const api = new FakeApi();
+    api.beforeFile = (_method, request) => {
+      if (request.name === "bad.txt") {
+        throw new BotApiError("Bad Request: wrong file", { retryable: false, status: 400 });
+      }
+    };
+    const ok = await attached(w, "ok.txt", "yes", "text/plain");
+    const bad = await attached(w, "bad.txt", "no", "text/plain");
+    await reply(w, chat, "two files", "assistant", {
+      attachments: [
+        { ...ok, name: "nested/dir/ok.txt" },
+        { ...bad, name: "nested/dir/bad.txt" },
+      ],
+    });
+    await sender(w, api).sweepAll();
+
+    expect(api.sentFiles.map((sent) => sent.request.name)).toEqual(["ok.txt"]);
+    expect(api.sent.map((request) => request.text)).toEqual(["two files", "bad.txt could not be sent."]);
+    const log = readFileSync(join(w.storeRoot, "logs", "telegram", "source.log"), "utf8");
+    expect(log).toContain("could not send the file bad.txt");
+    expect(log).not.toContain("nested/dir");
+    await w.close();
+  });
+
   test("a delivery's files follow its text under the header", async () => {
     const { w, chat } = await bound();
     const api = new FakeApi();

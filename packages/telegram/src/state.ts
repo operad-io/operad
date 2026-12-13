@@ -37,9 +37,65 @@ export function readOffset(home: string, bot?: string): number {
   return typeof offset === "number" && Number.isInteger(offset) && offset >= 0 ? offset : 0;
 }
 
-/** Records the next offset, the time it was written and the bot it counts for. */
+/** Records the next offset, the time it was written and the bot it counts for, keeping what else the file holds. */
 export function writeOffset(home: string, offset: number, at: number, bot?: string): void {
-  writeJsonAtomicSync(telegramStatePath(home), { offset, at, ...(bot === undefined ? {} : { bot }) });
+  const state = stateOf(home) ?? {};
+  writeJsonAtomicSync(telegramStatePath(home), { ...state, offset, at, ...(bot === undefined ? {} : { bot }) });
+}
+
+/**
+ * What is known of one album: its highest update id and when it was handled.
+ * An album is one message, so a later read of only some of its items finds it
+ * here even when its message no longer shows it (a withheld reply, or a chat
+ * closed before a restart).
+ */
+export interface HandledAlbum {
+  readonly max: number;
+  readonly at: number;
+}
+
+/** How many handled albums the state keeps, newest first. */
+export const RECENT_ALBUMS_MAX = 32;
+
+function stateOf(home: string): Record<string, unknown> | undefined {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(telegramStatePath(home), "utf8"));
+    return isRecord(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function albumsOf(value: unknown): Record<string, HandledAlbum> {
+  if (!isRecord(value)) return {};
+  const found: Record<string, HandledAlbum> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (!isRecord(entry) || typeof entry.max !== "number" || typeof entry.at !== "number") continue;
+    found[key] = { max: entry.max, at: entry.at };
+  }
+  return found;
+}
+
+/** Every handled album, by its group key; empty for another bot's state. */
+export function readAlbums(home: string, bot?: string): Readonly<Record<string, HandledAlbum>> {
+  const state = stateOf(home);
+  if (state === undefined) return {};
+  if (bot !== undefined && typeof state.bot === "string" && state.bot !== bot) return {};
+  return albumsOf(state.albums);
+}
+
+/** Records an album as handled, keeping only the newest {@link RECENT_ALBUMS_MAX}. */
+export function writeAlbum(home: string, key: string, max: number, at: number, bot?: string): void {
+  const state = stateOf(home) ?? {};
+  const albums = { ...albumsOf(state.albums), [key]: { max, at } };
+  const kept = Object.entries(albums)
+    .sort((left, right) => right[1].at - left[1].at)
+    .slice(0, RECENT_ALBUMS_MAX);
+  writeJsonAtomicSync(telegramStatePath(home), {
+    ...state,
+    albums: Object.fromEntries(kept),
+    ...(bot === undefined ? {} : { bot }),
+  });
 }
 
 /** The file the connected bot's username is in. */
