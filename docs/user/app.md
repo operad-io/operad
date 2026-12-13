@@ -56,27 +56,38 @@ Scan this in the operad app:
 ```
 
 The URL is `http://<address>:<port>` for the first non-loopback entry of
-`http.listen` that this machine has now; when it has none of them, `pair` names
-them and asks you to connect that network or pass `--url`. Pass `--url <base url>` to name another address, such as the
+`http.listen` that this machine has now. When the `tailscale` plugin's device is
+running and its URL is an `https` one, the URL is the device's tailnet name
+instead, and the LAN address is printed beside it as `lan`; the code then
+carries the tailnet URL, which is the one the app needs (see
+[Tailscale](tailscale.md)). With only loopback entries in `http.listen` and such
+a running device, `pair` uses the device's URL alone; otherwise, when it has
+none of them, `pair` names them and asks you to connect that network or pass
+`--url`. A device whose URL is still a plain `http` one, one that is not running
+and one that needs a login leave the LAN address as the URL.
+Pass `--url <base url>` to name another address, such as the
 HTTPS name that `tailscale serve` gives on a Tailscale network (`operad pair
 --url https://mac.tail1234.ts.net`; see [Tailscale](tailscale.md)); it must be
 an `http` or `https` URL without credentials or a query. The QR code encodes
 `operad://pair?url=<url>&token=<token>`. It needs `http.enabled` true, and with no
-`--url` an address in `http.listen` that is not loopback. With the default `http`
+`--url` an address in `http.listen` that is not loopback or a running device's
+`https` URL.
+With the default `http`
 values, `pair` says that `http.listen` has only loopback addresses and asks for
 one or `--url`; it names `http.enabled` only when that is false.
 
 `pair` is the one command that prints the token. It refuses when its output is
 not a terminal, so a pipe or a log never receives it; `--show-token` overrides
-that and prints `url`, `token` and the pairing `link` as plain lines, with no
-QR code. If you paste the token anywhere, rotate it with `operad http token
-rotate`; a running `serve` refuses the old token at once and closes the streams
-opened with it.
+that and prints `url`, `lan` when there is one, `token` and the pairing `link` as
+plain lines, with no QR code. If you paste the token anywhere, rotate it with
+`operad http token rotate`; a running `serve` refuses the old token at once and
+closes the streams opened with it.
 
 The app reaches only addresses `serve` may listen on: loopback, a private
 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), link-local or Tailscale
 address. A phone on the same network uses the private address. A phone elsewhere
-needs the HTTPS name that `tailscale serve` gives, passed with `--url` (see
+needs the HTTPS name that `tailscale serve` gives or the `tailscale` plugin's
+device gives, which `pair` then prints itself (see
 [Tailscale](tailscale.md)); the app does not reach a plain
 `http://100.x.y.z:<port>` Tailscale address, even when `serve` listens on it.
 The token is required on every request; a missing or old token is `401`, and

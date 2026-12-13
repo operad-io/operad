@@ -45,3 +45,9 @@ When the node needs a login, its `AuthURL` is a standing pending item with a log
 ### D6: The URL a client uses
 
 The node's own MagicDNS name is the URL the status section shows. It is an `https` address when the tailnet has HTTPS certificates, else an `http` one. The plugin does not open Funnel.
+
+The name is the one Tailscale's serve answers on: `:443` with the node's ts.net certificate when the tailnet has HTTPS certificates, and `:80` without them. Tailscale fetches and renews the certificate itself; the plugin adds no TLS listener. When the tailnet has HTTPS off, the status section says so and names the admin setting that turns it on (HTTPS certificates, under DNS in the Tailscale admin console), and the node keeps plain HTTP until it is on.
+
+### D7: A person pairs with that URL
+
+While the node runs with HTTPS certificates on, `operad pair` uses the node's URL and prints the first address of `http.listen` a phone can reach beside it as the `lan` line, so the pairing code carries the address the app can use, which needs HTTPS. The node's URL is used only when it is an `https` one: with HTTPS off on the tailnet it is a plain `http` name the app cannot use, so `pair` leaves the LAN address as the code's address, as it does for a node that is not running or that needs a login. The URL reaches `pair` from the marker the running source writes beside its pid, so a source that is gone offers nothing.
