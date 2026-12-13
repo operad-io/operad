@@ -9,9 +9,9 @@ operad installs no Antigravity and makes no login: the agent, its login and its
 quota belong to the person. The plugin is `agy`, the step `agy/agent` and the
 flow `agy:prompt`.
 
-This package is part of [operad](https://github.com/operad-io/operad). It is a
-workspace package here; the release that adds it to `@operad-io/cli` is a
-separate change.
+This package is part of [operad](https://github.com/operad-io/operad) and ships
+with `@operad-io/cli`. A new home leaves the plugin off; a person turns it on
+with `operad plugin enable agy`.
 
 ## Documentation
 

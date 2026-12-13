@@ -1,10 +1,10 @@
 ---
-description: Harness plugins (claude, codex, pi) and pool workers: the step contract, end results, params, resumable questions, models and efforts.
+description: Harness plugins (claude, codex, pi, agy) and pool workers: the step contract, end results, params, resumable questions, models and efforts.
 ---
 
 # Harness plugins and pool workers
 
-A **harness plugin** runs a coding agent. Three ship with operad: `claude`, `codex` and `pi` (modules `@operad-io/harness-<name>`). Each is a `definePlugin` with `kind: "harness"` and one step type, `agent`, so a flow written against one works with the next. The kernel never runs an agent itself. The `agy` package connects Google Antigravity over ACP (`agy acp --disable-telemetry`); it is a workspace package in this tree and is not in the shipped set yet.
+A **harness plugin** runs a coding agent. Four ship with operad: `claude`, `codex`, `pi` and `agy` (modules `@operad-io/harness-<name>`). Each is a `definePlugin` with `kind: "harness"` and one step type, `agent`, so a flow written against one works with the next. The kernel never runs an agent itself. `agy` connects Google Antigravity over ACP (`agy acp --disable-telemetry`); a new home leaves it off, and a person turns it on with `operad plugin enable agy`.
 A **pool** (`pool`, kind `stage`) is a plugin whose one step, `pool/agent`, picks a worker, waits for room and runs that worker's harness step.
 The keys a person sets for each plugin are in [config.json](../user/config.md#plugin-settings); this page is for the author of a harness or of a flow that calls one.
 
@@ -25,7 +25,7 @@ A harness step may end only in the standard end results. A harness plugin that d
 
 ## The step
 
-| Field | `claude`, `codex`, `pi` | Why |
+| Field | `claude`, `codex`, `pi`, `agy` | Why |
 |---|---|---|
 | `name` | `agent` | A flow calls `<harness>/agent` |
 | `resumable` | `true` | A question's answer comes back as `resumeSession` and `askAnswer` in the params |
@@ -78,7 +78,7 @@ A chat reads `capabilities.takesMessagesMidRun` through `ctx.harnessCapabilities
 
 An action, a `standing` hook and a source may ask `signedIn(<plugin>)`; a `standing` hook and a source also read `harnessCapabilities`, `harnessModels` and `harnessEfforts` by plugin name. The `bot` plugin chooses a new chat's agent with them. An action may ask `signedIn(<plugin>, { fresh: true })` after a person says they have signed in: the harness's `signedIn(settings, ask)` gets `ask.fresh`, and one that keeps its answer asks its agent again.
 
-A source reads `capabilities.backgroundModel` through `ctx.harnessCapabilities`, beside `ctx.harnesses`; a bot's memory tidy uses it when the bot sets no `backgroundModel` of its own. `claude` declares `haiku`; `pi` and `codex` leave it unset.
+A source reads `capabilities.backgroundModel` through `ctx.harnessCapabilities`, beside `ctx.harnesses`; a bot's memory tidy uses it when the bot sets no `backgroundModel` of its own. `claude` declares `haiku`; `pi`, `codex` and `agy` leave it unset.
 
 A chat reads `capabilities.accessLevels` the same way. `claude` and `pi` list `plan`, `ask`, `edits` and `full`; `codex` lists none, so a chat at any level refuses the reply at its start with a message naming the level. `agy` lists only `full`: its file tools and subagent do not ask the ACP client, so path denies and asks reach the agent through its own settings while `readOnly`, `readPaths` and lower levels are refused at the start; its `REFERENCE.md` names the limit.
 
