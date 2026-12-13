@@ -68,12 +68,13 @@ No model is called and no prompt is sent. The login of `agy` and `codex` stays
 their own, and a Claude reading uses Claude Code's own login: operad reads no
 Claude credential, Keychain entry or `~/.claude/.credentials.json`. A Claude
 reading starts one short session, asks it for the plan and its windows, and
-closes it, so no `claude` is left running. That usage request is experimental,
-so when its answer changes the row is `unknown` with one line saying so instead
-of the numbers. An API-key login has no plan limits, and its row says they do
-not apply. The OpenCode Go key is read from pi's file for each request, sent
-only to opencode.ai, and never stored, logged or put in an error message. A
-subscription that is not set up on this machine has no row.
+closes it, so no `claude` is left running. It uses the Agent SDK the `claude`
+plugin installs; a home without that install says so in the row. That usage
+request is experimental, so when its answer changes the row is `unknown` with
+one line saying so instead of the numbers. An API-key login has no plan limits,
+and its row says they do not apply. The OpenCode Go key is read from pi's file
+for each request, sent only to opencode.ai, and never stored, logged or put in
+an error message. A subscription that is not set up on this machine has no row.
 
 ## When it reads
 

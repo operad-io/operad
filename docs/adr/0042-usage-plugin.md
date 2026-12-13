@@ -46,7 +46,11 @@ message or a row. A refused or unreachable request says only which kind of
 failure it was. The Claude usage API is marked experimental by its SDK, so its
 answer is read in one function behind a small interface, its shape is checked,
 and a changed answer is an `unknown` row with the reason, never a failed
-reading. Z.AI is not read by this plugin.
+reading. The SDK is the one the `claude` plugin installs in the home's plugin
+project, where the home's install omits the SDK's own claude binary. This
+plugin names it as an optional peer and a development dependency at the same
+version as the claude harness, never as a dependency, so a CLI install carries
+no second claude. Z.AI is not read by this plugin.
 
 ### D3: When it reads
 
