@@ -63,3 +63,25 @@ An assistant message carries `context: { used, window? }` beside its usage. `use
 When a harness retries a failed model request, the live transcript carries a `retry` item beside `tail` and `status`: `{ attempt, maxAttempts, until, reason }`. `until` is the time of the next attempt in milliseconds since the epoch, so a client counts down from it instead of reading a fixed number of seconds; `reason` is the provider's message, masked like a log line. The live tail also says in one Markdown line that the request is being retried. ADR 0019 D7 says how the kernel checks and carries the item on a section read and a pushed `tail` event.
 
 `pi` and `claude` report a retry: pi's automatic retry emits its start and end, and claude's `api_retry` system message gives the attempt, the retry budget and the delay. `codex` has no retry report in its app-server protocol, so a codex chat shows no retry item. A successful retry and retries that run out both remove the item from the live view: the harness's retry-end line or the next successful message clears it, and the successful text or the failure follows. The stored transcript keeps no retry entry. When the retries run out the reply fails as D7 says.
+
+### D10: An agent attaches files to the reply it is writing
+
+The `chat` plugin's `attach` command is agent-only, as `bot follow-up` is (ADR
+0030 D16): the chat's first-session line names it, it is not a user word and no
+client offers it. It takes the chat's id, `--file <path>` and an optional
+`--caption <text>`. The file is copied at once into that chat's own attachment
+directory (D1), and the reply being written when the command runs lists it in
+its `attachments`, in call order. The command is refused with one plain reason
+when no reply of that chat is being written, when the run's access profile may
+not read the path, when the path is not a regular file after links are resolved,
+when the file is empty, when it is over the 20 MB limit of D1, and when the
+reply already carries 10 files. A caption, when one is given, is shown with the
+attachment and carried in its record; it is never put into the model's context.
+
+A routine's run can attach the same way: the files ride on the delivery message
+(ADR 0026 D19). The transcript shows a reply's attachment as it shows a
+person's, an image as an image and another file as an `Attachment:` link, and
+the structured reply in `data.replies` carries the same records. The existing
+`GET /v1/attachments/...` route serves the bytes, because the reply's record
+names them. A client that ignores them is unchanged. An attached file is not put
+into the model's context, and the next prompt does not carry it.
