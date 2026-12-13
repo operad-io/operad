@@ -1986,7 +1986,7 @@ describe("a routine's check", () => {
     }
   });
 
-  test("run now during a check is refused rather than starting a second check", async () => {
+  test("run now during a check is dropped rather than starting a second check", async () => {
     const r = await rig();
     const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });
     const notices: ScheduleNotice[] = [];
@@ -2234,7 +2234,7 @@ describe("a routine's check", () => {
     }
   });
 
-  test("stop ends a running check and starts no run", async () => {
+  test("stop waits for a running check to end", async () => {
     const r = await rig();
     const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });
     const notices: ScheduleNotice[] = [];
