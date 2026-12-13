@@ -21,7 +21,6 @@ Each package keeps its mutation checks in `MUTATIONS.md`; a row names the broken
 - [telegram](packages/telegram/MUTATIONS.md)
 - [tui](packages/tui/MUTATIONS.md)
 - [terminal](packages/terminal/MUTATIONS.md)
-- [usage](packages/usage/MUTATIONS.md)
 
 ## Outside packages
 | id | file | mutation | failing test |
@@ -323,3 +322,5 @@ passing after it.
 | T-0952-M1 | scripts/test/spawn-env.test.ts | the guard accepted any mention of env, including a spread that may leave it out | `spawn-env.test.ts > is given an environment, so it sees PATH as it is now` |
 
 - [harness/agy](packages/harness/agy/MUTATIONS.md)
+
+- [usage](packages/usage/MUTATIONS.md)
