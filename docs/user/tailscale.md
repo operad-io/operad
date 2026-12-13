@@ -47,10 +47,10 @@ tailnet name, this device's tailnet name and address, and the URL a client uses.
 The URL is this device's MagicDNS name, such as
 `https://operad-mac.tail1234.ts.net` when the tailnet has HTTPS certificates,
 else `http://operad-mac.tail1234.ts.net`. Tailscale answers on `:443` with the
-node's own ts.net certificate, which it fetches and renews, or on `:80` without
-one; the plugin runs no TLS listener of its own. When the tailnet has HTTPS off,
-the section also says `- HTTPS: off in this tailnet` and names the admin setting
-that turns it on. Use the URL with the bearer token:
+device's own ts.net certificate, which it fetches and renews, or on `:80`
+without one; the plugin runs no TLS listener of its own. When the tailnet has
+HTTPS off, the section also says `- HTTPS: off in this tailnet` and names the
+admin setting that turns it on. Use the URL with the bearer token:
 
 ```sh
 operad tui --url https://operad-mac.tail1234.ts.net --token <token>
