@@ -109,7 +109,7 @@ describe("agy's per-run settings", () => {
     const third = join(skills, "c");
     for (const dir of [first, second, third]) mkdirSync(dir, { recursive: true });
     const dir = await createAgySettingsDir(
-      { denyPaths: [skills], readPaths: [first, second] },
+      { denyPaths: [skills, first, second], readPaths: [first, second] },
       { geminiDir: join(root, "absent"), cwd: root },
     );
     try {
