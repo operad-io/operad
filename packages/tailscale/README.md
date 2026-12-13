@@ -14,18 +14,24 @@ login link.
 
 ## The library
 
-The device runs on the `libtailscale` shared library. Build it for this machine:
+The device runs on the `libtailscale` shared library, which operad installs with
+the plugin from a platform package. It is supported on macOS arm64 and x64 and
+on Linux x64 and arm64; Windows is not supported yet. No Go toolchain is needed
+to install or run operad.
+
+To build a library from source for development:
 
 ```sh
 bash scripts/build-libtailscale.sh
 ```
 
-The script clones the pinned commit, builds
-`packages/tailscale/native/<os>-<arch>/libtailscale.dylib` (or `.so`) and records
-the commit and Go version there. It also builds the test control library the
+The script clones the pinned commit, builds this machine's
+`packages/tailscale-<os>-<arch>/libtailscale.dylib` (or `.so`) and records the
+commit and Go version there. It accepts another supported target when `CC`
+names a C compiler for it, and also builds the test control library the
 real-library test uses. The libraries are not committed. A library at
 `OPERAD_TAILSCALE_LIB` is loaded instead. When there is none the plugin says how
-to build it and stays off.
+to install or build one and stays off.
 
 ## Documentation
 

@@ -78,17 +78,28 @@ pending item and the `login` action shows it again.
 
 ### The library
 
-The device runs on the `libtailscale` shared library. Build it for this machine:
+The device runs on the `libtailscale` shared library, and installing operad from
+npm installs the library for your platform too. It is supported on macOS arm64
+and x64, and on Linux x64 and arm64. You need no Go toolchain. Windows is not
+supported yet: the plugin says it is not available there and stays off.
+
+The library comes from a small platform package, such as
+`@operad-io/tailscale-darwin-arm64` or `@operad-io/tailscale-linux-x64`, which
+operad installs automatically. The plugin also reads a library path from
+`OPERAD_TAILSCALE_LIB`. When there is no library it says how to install or build
+one and stays off; `serve` does not fail, and the message is not repeated on
+every pass.
+
+To build a library from source for development, run:
 
 ```sh
 bash scripts/build-libtailscale.sh
 ```
 
-The script clones a pinned commit, builds `packages/tailscale/native/<os>-<arch>/`,
-and records the commit and Go version there. The library is not committed. The
-plugin also reads a library path from `OPERAD_TAILSCALE_LIB`. When there is no
-library it says how to build one and stays off; `serve` does not fail, and the
-message is not repeated on every pass.
+The script clones a pinned commit and builds this machine's platform package,
+`packages/tailscale-<os>-<arch>/`, recording the commit and Go version there. It
+accepts another supported target, such as `linux-x64`, when `CC` names a C
+compiler for it. The libraries themselves are not committed.
 
 ## Pairing the phone app
 
@@ -151,5 +162,10 @@ the code in the app. Also checked: the app fails on a plain
 The embedded device was checked on macOS arm64 with Bun 1.4.3, Go 1.26.1 and
 libtailscale `6e39932`: the library builds, `bun:ffi` loads it, a device reaches
 the LocalAPI status, and a Tailscale serve config proxies an HTTP request from a
-second device over the test control server. A connection from another real
-device over WireGuard and Linux or Windows builds were not checked.
+second device over the test control server. On 2026-12-13 the Linux x64 library
+built by `scripts/build-libtailscale.sh` was checked through
+`scripts/remote-check.sh` on the test host, which has no AVX2: with Bun 1.4.3
+`bun:ffi` loaded it, a device started against the test control server and
+reached its LocalAPI status, and a request went through a Tailscale serve config
+to a local listener. A connection from another real device over WireGuard, and
+macOS x64 and Linux arm64 builds, were not checked.
