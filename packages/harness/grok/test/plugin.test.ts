@@ -333,8 +333,12 @@ describe("grok/agent over ACP", () => {
     const env = await setup("done");
     const result = await runAgent(
       env,
-      { prompt: "hello", cwd: env.root },
-      { access: { denyPaths: ["/w/secret.txt"], denyCommands: ["cat", "make test"] } },
+      {
+        prompt: "hello",
+        cwd: env.root,
+        mcpServers: { notes: { command: "/bin/notes", args: [] } },
+      },
+      { access: { allowMcp: [], denyPaths: ["/w/secret.txt"], denyCommands: ["cat", "make test"] } },
     );
     expect(result.result).toBe("done");
     const start = sent(env).find((line) => line["type"] === "start");
@@ -348,6 +352,10 @@ describe("grok/agent over ACP", () => {
     expect(rules).toContain("Bash(make test)");
     // The default's `.git` denies count at any depth.
     expect(rules).toContain("Read(**/.git/config)");
+    // A denied command a person's allow rule covers is still a rule.
+    expect(rules).toContain("Bash(make test)");
+    // A given MCP server whose tools the profile does not list is denied too.
+    expect(rules).toContain("MCPTool(notes__*)");
   });
 
   test("a command the profile allows runs without asking a person", async () => {
@@ -426,7 +434,7 @@ describe("grok/agent over ACP", () => {
     expect(decisions(env)).toEqual(["allow-once"]);
   });
 
-  test("a bot's own server called X is judged by the profile, not taken for Grok's", async () => {
+  test("an MCP tool of a person's server called X is judged, not taken for Grok's", async () => {
     const env = await setup("mcp-permission", { vars: { FAKE_GROK_MCP_SERVER: "X" } });
     let asked = 0;
     const result = await runAgent(
@@ -434,7 +442,6 @@ describe("grok/agent over ACP", () => {
       {
         prompt: "hello",
         cwd: env.root,
-        mcpServers: { X: { command: "/bin/x-server", args: [] } },
       },
       {
         access: { allowMcp: [] },
