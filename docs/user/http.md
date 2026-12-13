@@ -264,7 +264,8 @@ written has no `answer`; a finished reply has its `durationMs` when its agent
 reported timings. When the agent attached files to its reply, `answer` also
 carries `attachments`, the same records a person's message carries
 (`path`, `name`, `type`, `size`, and `caption` when the agent gave one); a
-delivery message of a routine's run carries its run's files the same way. `process` holds the thinking, intermediate text and tool calls
+delivery message of a routine's run carries its run's files the same way, as
+`attachments` in its `data.deliveries` entry. `process` holds the thinking, intermediate text and tool calls
 between the input and the answer, in time order. A message the reply took while
 it was writing ends one process group and starts the next. Each group carries
 `categories`, the ids `read`, `edit`, `run`, `search` and `other` for what its

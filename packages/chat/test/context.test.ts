@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { definePlugin, type PluginStepResult } from "@operad-io/engine";
 import { allMessages, attachInstruction } from "../src/index.ts";
-import { cleanupRoots, reply, rig } from "./support.ts";
+import { cleanupRoots, firstPrompt, reply, rig } from "./support.ts";
 
 afterAll(cleanupRoots);
 
@@ -48,12 +48,12 @@ describe("a repository chat's starting text", () => {
     expect((await r.store.get("chat", chat))?.data.contextCwd).toBe(r.root);
   });
 
-  test("a bot chat, with no refresh step, gets none", async () => {
+  test("a bot chat, with no refresh step, gets only the attach line", async () => {
     const r = await rig(() => reply("ok", "s-1"));
     const chat = await r.chat();
     await r.say(chat, "hello");
     await r.round(chat);
-    expect(r.calls[0]?.params.prompt).toBe("hello");
+    expect(r.calls[0]?.params.prompt).toBe(firstPrompt(chat, "hello"));
   });
 
   test("after the chat moves to its worktree, the next message gets the place alone, once", async () => {

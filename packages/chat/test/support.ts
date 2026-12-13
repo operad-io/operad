@@ -14,7 +14,7 @@ import {
   type TriggerEvent,
 } from "@operad-io/engine";
 import { ACCESS_LEVELS, type AccessLevel } from "@operad-io/access-match";
-import { chatRef, createChat, MESSAGE_FACT, newMessageId, createChatPlugin, syncQueued } from "../src/index.ts";
+import { chatRef, createChat, MESSAGE_FACT, newMessageId, createChatPlugin, syncQueued, attachInstruction } from "../src/index.ts";
 
 const roots: string[] = [];
 
@@ -72,6 +72,11 @@ export function fakeHarness(
       },
     ],
   });
+}
+
+/** The prompt a chat's first session carries before the person's text, with the attach line. */
+export function firstPrompt(chat: string, text: string): string {
+  return `${attachInstruction(chat)}\n\n${text}`;
 }
 
 /** A reply the fake harness gives. */

@@ -36,7 +36,7 @@ import { withQueueLock } from "./queue.ts";
 export const ATTACH_USAGE =
   "usage: operad chat attach <chat> --file <path> [--caption <text>]";
 
-/** The fact type the `.meta.json` beside a stored file uses; a dot name is never the file's own. */
+/** The file name of the metadata beside a stored file; a dot name is never the file's own. */
 const STORED_META = ".meta.json";
 
 /**
@@ -81,12 +81,21 @@ function options(argv: readonly string[]): { readonly chat: string; readonly arg
   return { chat, args: { file, ...(caption === undefined || caption.length === 0 ? {} : { caption }) } };
 }
 
-/** The profile the reply of this chat runs with now, from its live level file, else the chat's own fields. */
-function profileOf(ctx: CommandContext, chat: string, data: Readonly<Record<string, unknown>>): AccessProfile {
+/** The profile the reply of this chat runs with now, and the folder it runs in. */
+function liveOf(
+  ctx: CommandContext,
+  chat: string,
+  data: Readonly<Record<string, unknown>>,
+): { readonly profile: AccessProfile; readonly cwd?: string | undefined } {
   const live = readLiveAccess(accessLevelPath(ctx.home, chat));
-  if (live !== undefined) return withAccessLevel(live.access, live.level);
+  if (live !== undefined) {
+    return {
+      profile: withAccessLevel(live.access, live.level),
+      ...(live.cwd === undefined ? {} : { cwd: live.cwd }),
+    };
+  }
   const stored = chatData(data);
-  return withAccessLevel(stored.access, stored.accessLevel ?? "ask");
+  return { profile: withAccessLevel(stored.access, stored.accessLevel ?? "ask") };
 }
 
 /** The file's type: what an upload said it was, else its name's extension. */
@@ -181,17 +190,21 @@ export async function runAttachCommand(ctx: CommandContext, argv: readonly strin
   const stored = await ctx.store.get(CHAT_TYPE, chat);
   if (stored === undefined) throw new Error(`there is no chat ${chat}`);
   const data = stored.data;
-  // The folder the reply being written runs in: a chat that moved to its
-  // worktree has it here, while `contextCwd` lags until its next reply ends.
-  const cwd = chatData(data).cwd;
+  // The folder the reply being written runs in, as the refresh step gave it; the
+  // chat's own field is the fallback for a reply that wrote no live file.
+  const live = liveOf(ctx, chat, data);
+  const cwd = live.cwd ?? chatData(data).cwd;
   const asked = resolve(cwd, args.file);
   const real = await resolvedFile(cwd, args.file);
-
-  const profile = withResolvedPaths(profileOf(ctx, chat, data), cwd, ctx.home);
-  // Both the path as the agent wrote it and the one the disk reads are checked:
-  // a deny entry can be a link, or the path can pass through one.
-  const refused = [asked, real].some(
-    (path) => !match(profile, { tool: "read", input: { path }, cwd }, { home: ctx.home }).allow,
+  // A deny entry is compared as written and as the disk reads it, so the call is
+  // judged both under the folder as named and under the folder a link leads to.
+  const realCwd = realWhenThere(cwd) ?? cwd;
+  const profile = withResolvedPaths(live.profile, cwd, ctx.home);
+  const refused = [
+    { path: asked, cwd },
+    { path: real, cwd: realCwd },
+  ].some(
+    (call) => !match(profile, { tool: "read", input: { path: call.path }, cwd: call.cwd }, { home: ctx.home }).allow,
   );
   if (refused) {
     throw new Error(`the access profile of this reply may not read ${real}`);

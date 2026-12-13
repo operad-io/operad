@@ -225,7 +225,7 @@ describe("a file in a private message", () => {
     await w.close();
   });
 
-  test("a stop after an album's items are recorded leaves the offset and the next read writes no second message", async () => {
+  test("a stop after an album's items are recorded advances the offset past them, and the next read writes no second message", async () => {
     const w = await world();
     const api = new FakeApi();
     const stop = new AbortController();
@@ -542,6 +542,127 @@ describe("a file in a private message", () => {
     if (message === undefined) throw new Error("no message was recorded");
     expect(message.text).toBe("one fits");
     expect(message.attachments.map((file) => file.name)).toEqual(["small.txt"]);
+    await w.close();
+  });
+
+  test("a line about a file is not sent again when a stop makes the update be read again", async () => {
+    const w = await world();
+    const api = new FakeApi();
+    const stop = new AbortController();
+    api.updates = [
+      messageUpdate(100, {
+        caption: "one fits",
+        media_group_id: "retried-line",
+        document: document("big", "huge.zip", MAX_UPLOAD_BYTES + 1),
+      }),
+      messageUpdate(101, {
+        media_group_id: "retried-line",
+        document: document("small", "small.txt"),
+      }),
+    ];
+    store(api, "small", "documents/small.txt", "small enough");
+    const send = api.sendMessage.bind(api);
+    api.sendMessage = async (request) => {
+      const id = await send(request);
+      if (request.text.includes("huge.zip")) stop.abort();
+      return id;
+    };
+    const telegram = new TelegramSource(
+      { ...w.ctx, signal: stop.signal },
+      { api, clock: () => 1_700_000_000_000, wait: async () => undefined },
+    );
+    await telegram.poll();
+
+    const chatId = await onlyChat(w);
+    expect(allMessages(w.store, chatId)).toHaveLength(1);
+
+    const again = new FakeApi();
+    again.updates = api.updates;
+    again.files.set("small", { path: "documents/small.txt", bytes: new TextEncoder().encode("small enough") });
+    await source(w, again).poll();
+
+    expect(allMessages(w.store, chatId)).toHaveLength(1);
+    expect(again.getFileCalls).toHaveLength(0);
+    expect(again.sent.filter((sent) => sent.text.includes("huge.zip"))).toHaveLength(0);
+    await w.close();
+  });
+
+  test("a getFile or download that fails is logged with why", async () => {
+    const w = await world();
+    const api = new FakeApi();
+    api.updates = [
+      messageUpdate(100, { document: document("missing", "missing.pdf") }),
+      messageUpdate(101, { document: document("broken", "broken.pdf") }),
+    ];
+    store(api, "broken", "documents/broken.pdf", "broken");
+    api.beforeDownload = (request) => {
+      if (request.filePath === "documents/broken.pdf") throw new Error("the connection ended");
+    };
+
+    await source(w, api).poll();
+
+    const log = readFileSync(join(w.storeRoot, "logs", "telegram", "source.log"), "utf8");
+    expect(log).toContain("could not name the file missing.pdf: Telegram has no such file");
+    expect(log).toContain("could not download the file broken.pdf: the connection ended");
+    await w.close();
+  });
+
+  test("the album wait does not end on another chat's update alone", async () => {
+    const w = await world();
+    const api = new FakeApi();
+    const first = messageUpdate(100, { media_group_id: "still-coming", document: document("one", "one.pdf") });
+    const between = messageUpdate(101, { text: "between" });
+    const second = messageUpdate(102, { media_group_id: "still-coming", document: document("two", "two.pdf") });
+    store(api, "one", "documents/one.pdf", "one");
+    store(api, "two", "documents/two.pdf", "two");
+    const reads = [[first], [first, between], [first, between, second], [first, between, second]];
+    api.getUpdates = async () => reads.shift() ?? [];
+    const waits: number[] = [];
+    await source(w, api, async (ms) => {
+      waits.push(ms);
+    }).poll();
+
+    expect(waits).toEqual([ALBUM_QUIET_MS, ALBUM_QUIET_MS, ALBUM_QUIET_MS]);
+    const chatId = await onlyChat(w);
+    const messages = allMessages(w.store, chatId);
+    const album = messages.find((message) => message.attachments.length > 0);
+    expect(album?.attachments.map((file) => file.name)).toEqual(["one.pdf", "two.pdf"]);
+    expect(messages.some((message) => message.text === "between")).toBe(true);
+    await w.close();
+  });
+
+  test("a later read of some of an album's items writes no second message when its chat is closed", async () => {
+    const w = await world();
+    const api = new FakeApi();
+    api.updates = [messageUpdate(100, { text: "hello" })];
+    await source(w, api).poll();
+    const chatId = await onlyChat(w);
+
+    api.updates = [
+      messageUpdate(101, { media_group_id: "closed-chat", document: document("one", "one.pdf") }),
+      messageUpdate(102, { media_group_id: "closed-chat", document: document("two", "two.pdf") }),
+    ];
+    store(api, "one", "documents/one.pdf", "one");
+    store(api, "two", "documents/two.pdf", "two");
+    await source(w, api).poll();
+    expect(allMessages(w.store, chatId).filter((message) => message.attachments.length > 0)).toHaveLength(1);
+
+    const stored = await w.store.get(CHAT_TYPE, chatId);
+    if (stored === undefined) throw new Error("the chat is gone");
+    await w.store.put(CHAT_TYPE, chatId, { ...stored.data, closed: true }, "test");
+
+    // A restart has no recent chat, and only the album's later item is read again.
+    const again = new FakeApi();
+    again.updates = [
+      messageUpdate(101, { media_group_id: "closed-chat", document: document("one", "one.pdf") }),
+      messageUpdate(102, { media_group_id: "closed-chat", document: document("two", "two.pdf") }),
+    ];
+    again.files.set("one", { path: "documents/one.pdf", bytes: new TextEncoder().encode("one") });
+    again.files.set("two", { path: "documents/two.pdf", bytes: new TextEncoder().encode("two") });
+    await source(w, again).poll();
+
+    expect(allMessages(w.store, chatId).filter((message) => message.attachments.length > 0)).toHaveLength(1);
+    expect(again.getFileCalls).toHaveLength(0);
     await w.close();
   });
 

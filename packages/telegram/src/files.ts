@@ -7,7 +7,7 @@
 
 import { basename } from "node:path";
 import { mediaTypeOf } from "@operad-io/chat";
-import { MAX_UPLOAD_BYTES, safeFileName, type Uploads } from "@operad-io/engine";
+import { MAX_UPLOAD_BYTES, messageOf, safeFileName, type Uploads } from "@operad-io/engine";
 import type { BotApi, TelegramDocument, TelegramMessage, TelegramPhotoSize } from "./api.ts";
 
 /** The largest file a message may carry, as ADR 0027 D1 says. */
@@ -111,8 +111,10 @@ export async function downloadMedia(options: {
   readonly media: TelegramMedia;
   readonly messageId: number;
   readonly signal: AbortSignal;
+  /** Why a file failed, for the operator; the line to the person says only the name. */
+  readonly log?: ((line: string) => Promise<void>) | undefined;
 }): Promise<MediaOutcome> {
-  const { api, uploads, media, messageId, signal } = options;
+  const { api, uploads, media, messageId, signal, log } = options;
   throwIfStopped(signal);
   const before = nameOf(media, undefined, messageId);
   if (media.size !== undefined && media.size > FILE_LIMIT_BYTES) {
@@ -121,8 +123,9 @@ export async function downloadMedia(options: {
   let file: { readonly filePath: string; readonly fileSize?: number | undefined };
   try {
     file = await api.getFile({ fileId: media.fileId, signal });
-  } catch {
+  } catch (error) {
     throwIfStopped(signal);
+    await log?.(`could not name the file ${before}: ${messageOf(error)}`);
     return { ok: false, reason: "failed", name: before };
   }
   throwIfStopped(signal);
@@ -134,8 +137,9 @@ export async function downloadMedia(options: {
   let bytes: Uint8Array;
   try {
     bytes = await api.downloadFile({ filePath: file.filePath, signal });
-  } catch {
+  } catch (error) {
     throwIfStopped(signal);
+    await log?.(`could not download the file ${name}: ${messageOf(error)}`);
     return { ok: false, reason: "failed", name };
   }
   throwIfStopped(signal);
@@ -149,8 +153,9 @@ export async function downloadMedia(options: {
       media.mimeType ?? mediaTypeOf(name),
     );
     return { ok: true, ref: saved.ref, name: saved.name };
-  } catch {
+  } catch (error) {
     throwIfStopped(signal);
+    await log?.(`could not store the file ${name}: ${messageOf(error)}`);
     return { ok: false, reason: "failed", name };
   }
 }

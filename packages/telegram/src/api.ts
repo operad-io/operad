@@ -248,6 +248,8 @@ export interface BotApiOptions {
   readonly fetch?: ((url: string, init?: RequestInit) => Promise<Response>) | undefined;
   /** How long a send, edit or answer may take before it counts as failed; 30 seconds by default. */
   readonly sendTimeoutMs?: number | undefined;
+  /** How long a file transfer may take before it counts as failed; 5 minutes by default. */
+  readonly fileTimeoutMs?: number | undefined;
   /** Makes the signal that ends a send after its time; a test gives one it aborts itself. */
   readonly timeoutSignal?: ((ms: number) => AbortSignal) | undefined;
 }
@@ -389,11 +391,17 @@ export function createBotApi(options: BotApiOptions): BotApi {
   const origin = options.baseUrl ?? "https://api.telegram.org";
   const request = options.fetch ?? fetch;
   const sendTimeoutMs = options.sendTimeoutMs ?? 30_000;
-  /** The caller's signal joined with the send's own time limit. */
-  const limited = (signal: AbortSignal | undefined): AbortSignal => {
-    const timeout = (options.timeoutSignal ?? AbortSignal.timeout.bind(AbortSignal))(sendTimeoutMs);
-    return signal === undefined ? timeout : AbortSignal.any([signal, timeout]);
+  const fileTimeoutMs = options.fileTimeoutMs ?? 300_000;
+  /** A time limit, and whether it is the one that fired. */
+  const deadline = (ms: number, signal: AbortSignal | undefined): { readonly signal: AbortSignal; readonly timedOut: () => boolean } => {
+    const timeout = (options.timeoutSignal ?? AbortSignal.timeout.bind(AbortSignal))(ms);
+    return {
+      signal: signal === undefined ? timeout : AbortSignal.any([signal, timeout]),
+      timedOut: () => timeout.aborted && !(signal?.aborted ?? false),
+    };
   };
+  /** The caller's signal joined with a send's own time limit. */
+  const limited = (signal: AbortSignal | undefined): AbortSignal => deadline(sendTimeoutMs, signal).signal;
   /** One Bot API call whose result nobody reads. */
   const post = async (method: string, payload: Record<string, unknown>, signal?: AbortSignal): Promise<void> => {
     let response: Response;
@@ -435,13 +443,20 @@ export function createBotApi(options: BotApiOptions): BotApi {
     if (input.caption !== undefined) form.append("caption", input.caption);
     form.append(field, new Blob([input.bytes], { type: input.type }), input.name);
     let response: Response;
+    const limit = deadline(fileTimeoutMs, input.signal);
     try {
       response = await request(`${origin}/bot${token}/${method}`, {
         method: "POST",
         body: form,
-        signal: limited(input.signal),
+        signal: limit.signal,
       });
     } catch (error) {
+      // A file Telegram may have taken before the limit ended the upload must
+      // not be sent again: only the caller's own stop or a reply the server gave
+      // (below) can be tried again.
+      if (limit.timedOut()) {
+        throw sendFailure("the upload took too long", token, { retryable: false });
+      }
       throw sendFailure(messageOf(error), token, { retryable: true });
     }
     let body: unknown;
@@ -578,7 +593,7 @@ export function createBotApi(options: BotApiOptions): BotApi {
       const url = `${origin}/file/bot${token}/${parts.map(encodeURIComponent).join("/")}`;
       let response: Response;
       try {
-        response = await request(url, { method: "GET", signal: limited(input.signal) });
+        response = await request(url, { method: "GET", signal: deadline(fileTimeoutMs, input.signal).signal });
       } catch (error) {
         throw new BotApiError(`Telegram could not send the file: ${redactToken(messageOf(error), token)}`, {
           retryable: true,
