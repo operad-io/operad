@@ -315,6 +315,16 @@ passing after it.
 |---|---|---|---|
 | T-0937-M6 | scripts/remote-check.sh | the host cleanup matched `stress.*` again, so it removed the log stress.sh keeps and prints | `remote-check.sh > before the command it removes a temporary entry an earlier run left a day ago, not a fresh one` (`scripts/test/remote-check.test.ts`) |
 
+## T-0952 — first-run assistant follow-ups
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0952-M1 | scripts/test/spawn-env.test.ts | the guard accepted any mention of env, including a spread that may leave it out | `spawn-env.test.ts > is given an environment, so it sees PATH as it is now` |
+
+- [harness/agy](packages/harness/agy/MUTATIONS.md)
+
+- [usage](packages/usage/MUTATIONS.md)
+
 ## T-0994 — the tailscale plugin
 
 | id | file | mutation | failing test |
@@ -330,13 +340,4 @@ passing after it.
 | T-0994-M9 | packages/tailscale/src/settings.ts | the default hostname was `operad` without the machine name | `the hostname setting defaults to operad and the machine name` |
 | T-0994-M10 | packages/tailscale/src/runtime.ts | a node that did not start threw instead of leaving the stopped state and the build line | `a missing library logs how to build it and leaves the node stopped` |
 
-## T-0952 — first-run assistant follow-ups
-
-| id | file | mutation | failing test |
-|---|---|---|---|
-| T-0952-M1 | scripts/test/spawn-env.test.ts | the guard accepted any mention of env, including a spread that may leave it out | `spawn-env.test.ts > is given an environment, so it sees PATH as it is now` |
-
-- [harness/agy](packages/harness/agy/MUTATIONS.md)
-
-- [usage](packages/usage/MUTATIONS.md)
 - [tailscale](packages/tailscale/MUTATIONS.md)
