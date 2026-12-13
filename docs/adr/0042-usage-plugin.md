@@ -16,7 +16,9 @@ kernel needs no new feature for it.
 
 The plugin is `usage`, a `domain`. Its one object type is `subscription`, one
 object per subscription set up on the machine. A row shows the subscription's
-name, its state and, at the end, what is left in each window. The state is `ok`,
+name, its state and, at the end, what is left in each window. Claude's title
+also names the plan its answer gives (`pro`, `max`, `team`), so the row and
+`/usage` say it too. The state is `ok`,
 `limited` when a window is used up, or `unknown` when there is no reading or the
 provider could not be read; an `unknown` row also says why. The type has one
 section, `Usage`, which reads the subscription again when it is opened and shows

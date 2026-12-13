@@ -82,3 +82,6 @@ the row fields.
 | T-1001-M13 | packages/usage/src/index.ts | the default sources left Claude out | `the plugin reads Claude among its subscriptions` |
 | T-1001-M14 | packages/usage/src/sources/claude-sdk.ts | the home's claude plugin install was not searched, so the SDK came from elsewhere | `the home's claude install is the SDK loaded, with no prompt and skipBehaviors` |
 | T-1001-M15 | packages/usage/src/sources/claude-sdk.ts | the reading no longer stopped a claude that outlived the session's close | `the home's claude install is the SDK loaded, with no prompt and skipBehaviors` |
+| T-1001-M16 | packages/usage/src/sources/claude.ts | the plan was left out of the Claude title, so the row and `/usage` read only "Claude" | `the Claude title names the plan the answer gives, and nothing more` |
+| T-1001-M17 | packages/usage/src/sources/claude-sdk.ts | the reading's prompt yielded a message, so a model would be called on every tick | `the home's claude install is the SDK loaded, with no prompt and skipBehaviors` |
+| T-1001-M18 | packages/usage/src/index.ts | the tick dropped `ctx.home`, so an installed home's Claude reading lost the SDK it installs | `each plugin entry point gives the source the home the SDK is installed in` |

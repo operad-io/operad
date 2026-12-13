@@ -11,12 +11,13 @@ shows a table of its windows.
 
 ```
 Antigravity   ok   Gemini Models 7d 99% left · Gemini Models 5h 97% left · …
-Claude        ok   5h 95% left · 7d 43% left · Fable 7d 51% left
+Claude max    ok   5h 95% left · 7d 43% left · Fable 7d 51% left
 Codex         ok   5h 100% left · 7d 67% left
 OpenCode Go   ok   5h 92% left · 7d 53% left · 30d 30% left
 ```
 
-A row ends with what is left in each window. Its state is `ok`, `limited` when a
+A row ends with what is left in each window. A Claude row's name also carries
+the plan its answer gives (such as `Claude max`). Its state is `ok`, `limited` when a
 window is used up, or `unknown` when there is no reading yet or the provider
 could not be read; in `unknown` the row also says why. Opening a subscription
 gives the plan, when its provider names one, and a table with the used share,
@@ -30,7 +31,7 @@ and what is left in its windows:
 
 ```
 Antigravity: ok · Gemini Models 7d 99% left · Gemini Models 5h 97% left
-Claude: ok · 5h 95% left · 7d 43% left · Fable 7d 51% left
+Claude max: ok · 5h 95% left · 7d 43% left · Fable 7d 51% left
 Codex: ok · 5h 100% left · 7d 67% left
 OpenCode Go: ok · 5h 92% left · 7d 53% left · 30d 30% left
 ```

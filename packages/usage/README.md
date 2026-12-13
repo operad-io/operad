@@ -11,7 +11,7 @@ with `operad plugin enable usage`.
 
 ```
 Antigravity   ok   Gemini Models 7d 99% left · Gemini Models 5h 97% left · …
-Claude        ok   5h 95% left · 7d 43% left · Fable 7d 51% left
+Claude max    ok   5h 95% left · 7d 43% left · Fable 7d 51% left
 Codex         ok   5h 100% left · 7d 67% left
 OpenCode Go   ok   5h 92% left · 7d 53% left · 30d 30% left
 ```
