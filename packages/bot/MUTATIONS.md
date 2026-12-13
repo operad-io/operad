@@ -858,3 +858,4 @@ The blank lines and the two T-0895-M10 rows above are part of this file at the c
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0981-M1 | packages/bot/src/bot.ts | `newChatAgent` kept the home's order, so an agy loaded first was chosen ahead of pi or codex | `a bot that names no agent > never chooses agy ahead of pi` and `... ahead of codex` (`packages/bot/test/agent-choice.test.ts`) |
+| T-0981-M2 | packages/bot/src/bot.ts | `newChatAgent` kept agy among its candidates, so the signed-out, effort, model and carries-level fallbacks could choose it, and only-agy still gave a default | `a bot that names no agent > does not fall back to agy for a signed-out claude at full, with codex and agy loaded` and the other `does not fall back to agy` cases; `... > has no default agent when agy is the only one loaded` (`packages/bot/test/agent-choice.test.ts`) |

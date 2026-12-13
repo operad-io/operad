@@ -1003,12 +1003,9 @@ export interface NewChatChoice {
  */
 export async function newChatAgent(choice: NewChatChoice): Promise<string | undefined> {
   const { level, model, effort, capabilities } = choice;
-  // agy is never chosen ahead of the harnesses a home turns on by itself
+  // agy is used only when a person names it, so no fallback here may choose it
   // (ADR 0030 D20, ADR 0022 D15).
-  const harnesses = [
-    ...choice.harnesses.filter((name) => name !== "agy"),
-    ...choice.harnesses.filter((name) => name === "agy"),
-  ];
+  const harnesses = choice.harnesses.filter((name) => name !== "agy");
   const carries = (name: string): boolean =>
     capabilities === undefined || (capabilities(name)?.accessLevels ?? []).includes(level);
   const first = harnesses.find(carries) ?? harnesses[0];

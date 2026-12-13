@@ -134,6 +134,91 @@ describe("a bot that names no agent", () => {
     expect(choice).toBe(agent);
   });
 
+  interface NoAgyCase {
+    readonly name: string;
+    readonly harnesses: readonly string[];
+    readonly level: string;
+    readonly capabilities: (name: string) => { readonly accessLevels: readonly string[] };
+    readonly signedIn: (name: string) => boolean;
+    readonly model?: string | undefined;
+    readonly effort?: string | undefined;
+    readonly agent: string;
+  }
+  const only = (levels: Readonly<Record<string, readonly string[]>>) => (name: string) => ({
+    accessLevels: levels[name] ?? [],
+  });
+  const modelsOf = (name: string) => ({ list: [`${name}/model`], default: `${name}/model` });
+  const effortsOf = (name: string) => ({ list: [`${name}-effort`], default: null });
+  const noAgyCases: NoAgyCase[] = [
+    {
+      name: "a signed-out claude at full, with codex and agy loaded",
+      harnesses: ["claude", "codex", "agy"],
+      level: "full",
+      capabilities: only({ claude: LEVELS, agy: LEVELS }),
+      signedIn: (name) => name !== "claude",
+      agent: "claude",
+    },
+    {
+      name: "a signed-out claude and pi at full, with agy loaded",
+      harnesses: ["claude", "pi", "agy"],
+      level: "full",
+      capabilities: only({ claude: LEVELS, pi: LEVELS, agy: LEVELS }),
+      signedIn: (name) => name === "agy",
+      agent: "claude",
+    },
+    {
+      name: "a level only agy carries",
+      harnesses: ["agy", "codex"],
+      level: "full",
+      capabilities: only({ agy: LEVELS }),
+      signedIn: () => true,
+      agent: "codex",
+    },
+    {
+      name: "a model only agy lists",
+      harnesses: ["claude", "pi", "agy"],
+      level: "edits",
+      capabilities: only({ claude: LEVELS, pi: LEVELS, agy: LEVELS }),
+      signedIn: () => true,
+      model: "agy/model",
+      agent: "claude",
+    },
+    {
+      name: "an effort only agy lists",
+      harnesses: ["agy", "claude"],
+      level: "edits",
+      capabilities: only({ claude: LEVELS, agy: LEVELS }),
+      signedIn: () => true,
+      effort: "agy-effort",
+      agent: "claude",
+    },
+  ];
+  test.each(noAgyCases)("does not fall back to agy for $name", async ({ harnesses, level, capabilities, signedIn, model, effort, agent }) => {
+    const choice = await newChatAgent({
+      harnesses,
+      level,
+      capabilities,
+      models: modelsOf,
+      efforts: effortsOf,
+      signedIn,
+      ...(model === undefined ? {} : { model }),
+      ...(effort === undefined ? {} : { effort }),
+    });
+    expect(choice).toBe(agent);
+  });
+
+  test("has no default agent when agy is the only one loaded", async () => {
+    const choice = await newChatAgent({
+      harnesses: ["agy"],
+      level: "edits",
+      capabilities: () => ({ accessLevels: LEVELS }),
+      models: modelsOf,
+      efforts: effortsOf,
+      signedIn: () => true,
+    });
+    expect(choice).toBeUndefined();
+  });
+
   test.each([
     { signedIn: true, agent: "claude" },
     { signedIn: false, agent: "pi" },
