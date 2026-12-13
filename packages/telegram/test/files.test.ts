@@ -247,7 +247,7 @@ describe("a file in a private message", () => {
 
     const chatId = await onlyChat(w);
     expect(allMessages(w.store, chatId)).toHaveLength(1);
-    expect(readOffset(w.home)).toBe(0);
+    expect(readOffset(w.home)).toBe(102);
 
     const again = new FakeApi();
     again.updates = api.updates;
@@ -256,6 +256,70 @@ describe("a file in a private message", () => {
     expect(again.getFileCalls).toHaveLength(0);
     expect(again.downloadCalls).toHaveLength(0);
     expect(readOffset(w.home)).toBe(102);
+    await w.close();
+  });
+
+  test("a stop after a command before its album confirms the command, so it is not run again", async () => {
+    const w = await world();
+    const api = new FakeApi();
+    const stop = new AbortController();
+    const said: string[] = [];
+    const commands = {
+      greet: async () => false,
+      command: async (_chatId: string, name: string) =>
+        name === "help"
+          ? {
+              name,
+              info: {
+                plugin: "chat",
+                action: "help",
+                name: "chat:help",
+                on: CHAT_TYPE,
+                noteRequired: false,
+                confirm: false,
+                command: "Show help",
+              },
+            }
+          : undefined,
+      offer: async () => false,
+      say: async (_target: number, outcome: string) => {
+        said.push(outcome);
+      },
+      handleCallback: async () => false,
+      refresh: async () => {
+        if (!stop.signal.aborted) stop.abort();
+      },
+    } as unknown as CommandResponder;
+    api.updates = [
+      messageUpdate(100, { text: "/help" }),
+      messageUpdate(101, { media_group_id: "after-command", document: document("one", "one.pdf") }),
+      messageUpdate(102, { media_group_id: "after-command", document: document("two", "two.pdf") }),
+    ];
+    store(api, "one", "documents/one.pdf", "one");
+    store(api, "two", "documents/two.pdf", "two");
+    const telegram = new TelegramSource(
+      { ...w.ctx, signal: stop.signal },
+      { api, clock: () => 1_700_000_000_000, commands, wait: async () => undefined },
+    );
+    await telegram.poll();
+
+    expect(said).toHaveLength(1);
+    // The command's update is confirmed; the album's first item is not.
+    expect(readOffset(w.home)).toBe(101);
+
+    const again = new FakeApi();
+    again.ignoreOffset = false;
+    again.updates = api.updates;
+    for (const [fileId, file] of api.files) again.files.set(fileId, file);
+    await source(w, again, async () => undefined).poll();
+
+    // The command is not run again, and the album is one message.
+    expect(said).toHaveLength(1);
+    const chatId = await onlyChat(w);
+    const messages = allMessages(w.store, chatId);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]?.attachments.map((file) => file.name)).toEqual(["one.pdf", "two.pdf"]);
+    expect(readOffset(w.home)).toBe(103);
     await w.close();
   });
 

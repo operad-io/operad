@@ -238,9 +238,11 @@ export class TelegramSource {
           seenAlbums.add(key);
           const group = albums.get(key) ?? [update];
           await this.handleMedia(group);
-          // The album's later items are handled with this one; they are
-          // confirmed as the loop reaches them, so a failure stays retried.
-          if (!blocked) confirmed = Math.max(confirmed, update.update_id + 1);
+          // The album is one message: once it is written, every item went with
+          // it, so a stop now confirms all of them and none comes back.
+          if (!blocked) {
+            for (const item of group) confirmed = Math.max(confirmed, item.update_id + 1);
+          }
         }
       } catch (error) {
         if (this.controller.signal.aborted) break;
@@ -248,9 +250,11 @@ export class TelegramSource {
         await this.ctx.logger.write(`update ${update.update_id}: ${messageOf(error)}`);
       }
     }
-    // A stop leaves the offset where it was, so the whole batch is read again
-    // and any album whose message was already written is found by its ref.
-    if (!this.controller.signal.aborted && confirmed > offset) {
+    // A stop still confirms every update handled before the first unfinished
+    // album: a command in that batch is not run again, while an album that
+    // stopped partway stays at its first item and is found by its message's
+    // ref on the next read.
+    if (confirmed > offset) {
       writeOffset(this.ctx.home, confirmed, this.clock(), this.botId);
     }
     return updates;

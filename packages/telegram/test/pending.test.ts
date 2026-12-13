@@ -380,6 +380,57 @@ describe("pending items go to Telegram", () => {
     expect(api.getFileCalls).toHaveLength(0);
     expect(chatFacts()).toBe(before);
     expect(api.sent.at(-1)?.text).toBe("That was not passed on. Answer this in the app, and delete your message here.");
+
+    // A file with no caption still answers the question, so it is withheld too.
+    api.updates = [
+      {
+        update_id: 306,
+        message: {
+          message_id: 306,
+          date: 1_700_000_000,
+          chat: { id: 555, type: "private" },
+          from: { id: 42 },
+          document: { file_id: "shot-4", file_name: "shot-4.png" },
+          reply_to_message: { message_id: card },
+        },
+      },
+    ];
+    await source.poll();
+    expect(api.getFileCalls).toHaveLength(0);
+    expect(chatFacts()).toBe(before);
+    expect(api.sent.at(-1)?.text).toBe("That was not passed on. Answer this in the app, and delete your message here.");
+
+    // An album with no caption is the same reply.
+    api.updates = [
+      {
+        update_id: 307,
+        message: {
+          message_id: 307,
+          date: 1_700_000_000,
+          chat: { id: 555, type: "private" },
+          from: { id: 42 },
+          media_group_id: "uncaptioned",
+          document: { file_id: "shot-5", file_name: "shot-5.png" },
+          reply_to_message: { message_id: card },
+        },
+      },
+      {
+        update_id: 308,
+        message: {
+          message_id: 308,
+          date: 1_700_000_000,
+          chat: { id: 555, type: "private" },
+          from: { id: 42 },
+          media_group_id: "uncaptioned",
+          document: { file_id: "shot-6", file_name: "shot-6.png" },
+          reply_to_message: { message_id: card },
+        },
+      },
+    ];
+    await source.poll();
+    expect(api.getFileCalls).toHaveLength(0);
+    expect(chatFacts()).toBe(before);
+    expect(api.sent.at(-1)?.text).toBe("That was not passed on. Answer this in the app, and delete your message here.");
     // The question closed, and a new process reads what was sent: still dropped.
     client.items = [];
     await sender.sync();
