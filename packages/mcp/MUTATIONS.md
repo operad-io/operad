@@ -377,3 +377,9 @@ All fail in `packages/mcp/test/web-proxy.test.ts`.
 | T-0978-M1 | packages/mcp/src/policy.ts | a skipped plugin was not counted as one that did not load, so its entry was called unknown | `the MCP allow lists and the loaded plugins > a plugin the load skipped is named too, instead of its entry being called unknown` (`packages/mcp/test/action-config.test.ts`) |
 | T-0978-M2 | packages/mcp/src/channel.ts | a reason change under an auto-answered wait started a new loop stretch, so loop counting was reset without a block | `the channel's sources > what the default sends > a reason change under an auto-answered wait does not start a new loop stretch` (`packages/mcp/test/channel.test.ts`) |
 | T-0978-M3 | packages/mcp/src/policy.ts | an answer refusal named only the flow or `*`, not the object key that is also a grant | `an open question a worker asked > is refused without mcp.answers, and no answer is recorded` (`packages/mcp/test/answer.test.ts`) |
+
+## T-0989 — the usage plugin's docs page
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0989-M22 | packages/mcp/src/docs.ts | `usage` had no page in the plugin page list, so an agent was sent to the index | `the read tool and operad's docs > the page named for each plugin operad ships exists` (`packages/mcp/test/docs.test.ts`) |

@@ -217,7 +217,9 @@ export function createUsagePlugin(
       lastTick = at;
       running = refreshAll(ctx.store, env(ctx.settings), at, sources, every)
         .catch((error: unknown) => {
-          ctx.logger.write(`usage: refresh failed: ${error instanceof Error ? error.message : String(error)}`);
+          void ctx.logger
+            .write(`usage: refresh failed: ${error instanceof Error ? error.message : String(error)}`)
+            .catch(() => undefined);
         })
         .finally(() => {
           running = undefined;

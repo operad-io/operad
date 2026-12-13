@@ -1,0 +1,27 @@
+# Mutation records — `usage`
+
+Rows whose mutation broke code in `packages/usage/`, in the order they were
+recorded. The root [MUTATIONS.md](../../MUTATIONS.md) explains the format and
+the row fields.
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0989-M1 | packages/usage/src/sources/agy.ts | stored what is left as what is used, so a window at 99% left read 99% used | `agy usage becomes one window per line, as what is used` |
+| T-0989-M2 | packages/usage/src/sources/agy.ts | a failed `agy usage` gave a generic line instead of its own first error line | `an agy that fails gives its first error line and no numbers` |
+| T-0989-M3 | packages/usage/src/sources/codex.ts | a window at 100% was limited even when Codex did not say the limit was reached | `a codex window is limited only when codex says the limit is reached` |
+| T-0989-M4 | packages/usage/src/sources/opencode-go.ts | a refused key was quoted in the error, so the key could reach a row or a log | `an OpenCode Go refusal says which one, and no error ever holds the key` |
+| T-0989-M5 | packages/usage/src/sources/agy.ts | Antigravity counted as set up when an `agy` was missing | `a command that is not on the machine is not a subscription` |
+| T-0989-M6 | packages/usage/src/sources/opencode-go.ts | OpenCode Go counted as set up without a key in pi's file | `without a key in pi's file there is no OpenCode Go subscription` |
+| T-0989-M7 | packages/usage/src/index.ts | a subscription that left the machine kept its object | `a subscription on the machine gets an object, and loses it when it is gone` |
+| T-0989-M8 | packages/usage/src/index.ts | a reading under a minute old was read again instead of reused (both freshness checks turned off) | `a reading is stored when it changed, and a fresh one is not read again` |
+| T-0989-M9 | packages/usage/src/index.ts | a reading that said the same as the stored one wrote a new version | `a reading is stored when it changed, and a fresh one is not read again` |
+| T-0989-M10 | packages/usage/src/index.ts | an unchanged reading was never stored again, so its time went stale | `a reading is stored when it changed, and a fresh one is not read again` |
+| T-0989-M11 | packages/usage/src/index.ts | with `refreshMinutes` off, the first list of a command still read a subscription it had already read | `the first list of a command reads what was never read or is older than the interval` |
+| T-0989-M12 | packages/usage/src/index.ts | the refresh interval was read as seconds, so a tick read before its 15 minutes | `the row and the page say what is left, and a tick refreshes on its interval` |
+| T-0989-M13 | packages/usage/src/index.ts | `refreshMinutes` 0 still started a reading | `refreshMinutes 0 turns the tick off` |
+| T-0989-M14 | packages/usage/src/index.ts | a tick started another reading while one still ran | `a tick starts no second reading while one runs` |
+| T-0989-M15 | packages/usage/src/render.ts | a subscription with a used-up window was `ok` instead of `limited` | `the row and the page say what is left, and a tick refreshes on its interval` |
+| T-0989-M16 | packages/usage/src/render.ts | a row ended with the used share where it says what is left | `the row and the page say what is left, and a tick refreshes on its interval` |
+| T-0989-M17 | packages/usage/src/render.ts | the Usage table left out the reset time and how long until it | `the table names the plan, the reset and how long until it` |
+| T-0989-M18 | packages/usage/usage.schema.json | the schema file lost `refreshMinutes`' default, so it no longer said what the plugin's schema says | `the schema file in the package says what the plugin's settings schema says` |
+| T-0989-M19 | packages/usage/src/index.ts | the section was titled `Use` instead of `Usage` | `the plugin is named usage and its one section is Usage` |

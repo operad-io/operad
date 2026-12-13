@@ -21,8 +21,12 @@ export type CommandRun =
 export async function runCommand(argv: readonly string[], timeoutMs: number): Promise<CommandRun> {
   const [program, ...args] = argv;
   if (program === undefined) return { ok: false, reason: "the command could not be started" };
+  // The same lookup that says a program is there says what to start: the real
+  // program behind a Windows shim, with an interpreter before a script entry.
+  const found = findProgram(program);
+  const words = found === undefined ? [program, ...args] : [...found.argv, ...args];
   const outcome = await runLine({
-    line: [program, ...args].map(shellWord).join(" "),
+    line: words.map(shellWord).join(" "),
     cwd: process.cwd(),
     signal: new AbortController().signal,
     timeoutMs,
