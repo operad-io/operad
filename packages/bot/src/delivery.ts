@@ -6,10 +6,15 @@
  * chat's next message, and the whole run stays readable on demand.
  */
 
-import { deliverResult, mainChatOf } from "@operad-io/chat";
-import type { FactWriter, ObjectStore } from "@operad-io/engine";
+import { copyFile, mkdir, stat, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { CHAT_TYPE, deliverResult, mainChatOf, type Attachment } from "@operad-io/chat";
+import { attachmentDir, safeFileName, type FactWriter, type ObjectStore } from "@operad-io/engine";
 import { BOT_TYPE } from "./bot.ts";
 import { ROUTINE_TYPE } from "./schedule.ts";
+
+/** What a file's upload said it was; a dot name is never the file's own. */
+const STORED_META = ".meta.json";
 
 /** What a routine run hands over. */
 export interface RoutineResult {
@@ -21,6 +26,44 @@ export interface RoutineResult {
   readonly summary: string;
   readonly text: string;
   readonly failed: boolean;
+  /** Files the run attached, which the delivery message carries (ADR 0027 D10). */
+  readonly attachments?: readonly Attachment[] | undefined;
+}
+
+/**
+ * The files of a run copied into the main chat's own attachment directory. A
+ * run's record leaves the routine's history after 30 days and its files with
+ * it; a delivery stays in the chat, so its links must outlive the run.
+ */
+async function copied(
+  home: string,
+  chat: string,
+  files: readonly Attachment[],
+  runId: string,
+): Promise<readonly Attachment[]> {
+  const kept: Attachment[] = [];
+  for (const [index, file] of files.entries()) {
+    const directory = join(attachmentDir(home, CHAT_TYPE, chat), `delivery-${safeFileName(runId)}`, String(index + 1));
+    const name = safeFileName(file.name);
+    const target = join(directory, name);
+    try {
+      await mkdir(directory, { recursive: true });
+      await copyFile(file.path, target);
+    } catch {
+      // A file that is already gone cannot be handed over again.
+      continue;
+    }
+    const size = (await stat(target)).size;
+    await writeFile(join(directory, STORED_META), JSON.stringify({ name, type: file.type, size }));
+    kept.push({
+      path: target,
+      name: file.name,
+      type: file.type,
+      size,
+      ...(file.caption === undefined ? {} : { caption: file.caption }),
+    });
+  }
+  return kept;
 }
 
 /**
@@ -29,12 +72,19 @@ export interface RoutineResult {
  * when an earlier call already put it.
  */
 export async function deliverToMainChat(
-  ctx: { readonly store: ObjectStore; readonly facts: FactWriter },
+  ctx: { readonly store: ObjectStore; readonly facts: FactWriter; readonly home?: string | undefined },
   bot: string,
   result: Omit<RoutineResult, "bot">,
 ): Promise<boolean> {
   const chat = await mainChatOf(ctx.store, `${BOT_TYPE}:${bot}`);
   if (chat === undefined) return false;
+  const attached = result.attachments ?? [];
+  const attachments =
+    attached.length === 0
+      ? attached
+      : ctx.home === undefined
+        ? attached
+        : await copied(ctx.home, chat, attached, result.runId);
   await deliverResult(ctx, chat, {
     routine: result.title,
     ...(result.routineId === undefined || result.routineId.length === 0 ? {} : { routineId: `${ROUTINE_TYPE}:${result.routineId}` }),
@@ -42,6 +92,7 @@ export async function deliverToMainChat(
     summary: result.summary,
     text: result.text,
     ...(result.failed ? { failed: true } : {}),
+    ...(attachments.length === 0 ? {} : { attachments }),
     from: { via: "bot", id: result.title },
   });
   return true;
