@@ -15,6 +15,7 @@
         "@operad-io/memory": "workspace:*",
         "@operad-io/pool": "workspace:*",
         "@operad-io/source-cron": "workspace:*",
+        "@operad-io/tailscale": "workspace:*",
         "@operad-io/telegram": "workspace:*",
         "@operad-io/terminal": "workspace:*",
         "@operad-io/usage": "workspace:*",
@@ -79,6 +80,7 @@
         "@operad-io/pool": "workspace:*",
         "@operad-io/shell": "workspace:*",
         "@operad-io/source-cron": "workspace:*",
+        "@operad-io/tailscale": "workspace:*",
         "@operad-io/telegram": "workspace:*",
         "@operad-io/usage": "workspace:*",
       },
@@ -208,6 +210,13 @@
     },
     "packages/source-cron": {
       "name": "@operad-io/source-cron",
+      "version": "0.6.2",
+      "dependencies": {
+        "@operad-io/engine": "workspace:*",
+      },
+    },
+    "packages/tailscale": {
+      "name": "@operad-io/tailscale",
       "version": "0.6.2",
       "dependencies": {
         "@operad-io/engine": "workspace:*",
@@ -408,6 +417,8 @@
     "@operad-io/shell": ["@operad-io/shell@workspace:packages/shell"],
 
     "@operad-io/source-cron": ["@operad-io/source-cron@workspace:packages/source-cron"],
+
+    "@operad-io/tailscale": ["@operad-io/tailscale@workspace:packages/tailscale"],
 
     "@operad-io/telegram": ["@operad-io/telegram@workspace:packages/telegram"],
 

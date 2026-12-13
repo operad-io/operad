@@ -1,0 +1,18 @@
+--- a/tailscale.go
++++ b/tailscale.go
+@@ -590,12 +590,14 @@
+ 	}
+ 	if fd == -1 {
+ 		s.s.Logf = logger.Discard
++		s.s.UserLogf = logger.Discard
+ 		return 0
+ 	}
+ 	f := os.NewFile(uintptr(fd), "logfd")
+ 	s.s.Logf = func(format string, args ...any) {
+ 		fmt.Fprintf(f, format, args...)
+ 		fmt.Fprintf(f, "\n")
+ 	}
++	s.s.UserLogf = s.s.Logf
+ 	return 0
+ }
+ 

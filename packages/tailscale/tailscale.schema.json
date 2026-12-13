@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://operad.io/schemas/tailscale.schema.json",
+  "title": "tailscale plugin settings",
+  "description": "The tailscale section of config.json: the embedded tailnet node that forwards to this home's serve.",
+  "type": "object",
+  "properties": {
+    "enabled": {
+      "type": "boolean",
+      "title": "On",
+      "default": false,
+      "description": "Whether the tailnet node runs while serve runs. The on and off actions change it."
+    },
+    "hostname": {
+      "type": "string",
+      "title": "Hostname",
+      "default": "",
+      "personOnly": true,
+      "description": "The name this node asks the tailnet for. Empty uses operad-<machine name>."
+    },
+    "controlUrl": {
+      "type": "string",
+      "title": "Control server",
+      "default": "",
+      "personOnly": true,
+      "description": "A Headscale control server. Empty uses Tailscale's own control server."
+    },
+    "allowUsers": {
+      "type": "array",
+      "title": "Other tailnet users",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "default": [],
+      "personOnly": true,
+      "description": "Tailnet users, by login name or user id, whose devices may reach serve besides the owner's own."
+    }
+  },
+  "additionalProperties": false
+}

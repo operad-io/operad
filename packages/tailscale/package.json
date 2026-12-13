@@ -1,0 +1,25 @@
+{
+  "name": "@operad-io/tailscale",
+  "version": "0.6.2",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@operad-io/engine": "workspace:*"
+  },
+  "description": "an embedded tailnet node that forwards to this home's serve",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/operad-io/operad.git",
+    "directory": "packages/tailscale"
+  },
+  "license": "MIT",
+  "files": [
+    "src",
+    "native",
+    "tailscale.schema.json",
+    "README.md",
+    "LICENSE"
+  ]
+}

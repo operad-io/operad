@@ -7,3 +7,4 @@ node_modules/
 /.radian-worktrees/
 /.radian-sandbox/
 .archify/
+packages/tailscale/native/

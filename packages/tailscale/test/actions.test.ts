@@ -1,0 +1,107 @@
+import { afterAll, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { ActionContext, ActionTypeDefinition, JsonValue } from "@operad-io/engine";
+import { memoryStore } from "@operad-io/engine/testing";
+import { createTailscalePlugin } from "../src/index.ts";
+import { NODE_ID, NODE_TYPE, nodeDataOf } from "../src/status.ts";
+
+const roots: string[] = [];
+afterAll(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+function scratch(): string {
+  const root = mkdtempSync(join(tmpdir(), "tailscale-actions-"));
+  roots.push(root);
+  return root;
+}
+
+function actionOf(name: string): ActionTypeDefinition {
+  const plugin = createTailscalePlugin({ machine: "mac-mini" });
+  const action = plugin.actions?.find((candidate) => candidate.name === name);
+  if (action === undefined) throw new Error(`the plugin declares ${name}`);
+  return action;
+}
+
+interface Changes {
+  readonly calls: { readonly plugin: string; readonly key: string; readonly before: unknown; readonly after: unknown }[];
+}
+
+function context(
+  store: ReturnType<typeof memoryStore>,
+  home: string,
+  data: Record<string, unknown>,
+  settings: Record<string, JsonValue>,
+  changes: Changes,
+): ActionContext {
+  return {
+    store,
+    home,
+    settings,
+    object: { type: NODE_TYPE, id: NODE_ID, data, version: 1, cause: "test", at: 0 },
+    changes: {
+      previewSwitch: async () => ({ enabled: false, also: [] }),
+      switchPlugin: async () => ({ installing: false }),
+      previewSetting: async () => ({ before: undefined, after: null }),
+      applySetting: async (plugin: string, key: string, change: { before?: JsonValue; after?: JsonValue }) => {
+        changes.calls.push({ plugin, key, before: change.before, after: change.after });
+      },
+    },
+  } as unknown as ActionContext;
+}
+
+test("on and off change the setting and leave the node object saying so", async () => {
+  const home = scratch();
+  const store = memoryStore();
+  await store.put(NODE_TYPE, NODE_ID, { state: "stopped", enabled: false, hostname: "operad-mac-mini" }, "test");
+  const changes: Changes = { calls: [] };
+
+  const on = actionOf("on");
+  expect(on.when({ state: "stopped", enabled: false }, {} as never)).toBe(true);
+  expect(await on.run(context(store, home, { state: "stopped", enabled: false }, { enabled: false }, changes), {})).toBe(
+    "Tailscale is on.",
+  );
+  expect(changes.calls).toEqual([{ plugin: "tailscale", key: "enabled", before: false, after: true }]);
+  expect(nodeDataOf((await store.get(NODE_TYPE, NODE_ID))?.data).enabled).toBe(true);
+
+  const off = actionOf("off");
+  expect(off.when({ state: "running", enabled: true }, {} as never)).toBe(true);
+  expect(
+    await off.run(context(store, home, { state: "running", enabled: true, selfName: "node.example" }, { enabled: true }, changes), {}),
+  ).toBe("Tailscale is off.");
+  expect(changes.calls[1]).toEqual({ plugin: "tailscale", key: "enabled", before: true, after: false });
+  const stored = nodeDataOf((await store.get(NODE_TYPE, NODE_ID))?.data);
+  expect(stored).toMatchObject({ state: "stopped", enabled: false });
+});
+
+test("login shows the link again and logout forgets the node's state", async () => {
+  const home = scratch();
+  const state = join(home, "tailscale");
+  mkdirSync(state, { recursive: true });
+  writeFileSync(join(state, "tailscaled.state"), "node");
+  const store = memoryStore();
+  await store.put(
+    NODE_TYPE,
+    NODE_ID,
+    { state: "needs login", enabled: true, authUrl: "https://login.example.test/a", selfName: "node.example" },
+    "test",
+  );
+  const changes: Changes = { calls: [] };
+  const data = (await store.get(NODE_TYPE, NODE_ID))?.data ?? {};
+
+  const login = actionOf("login");
+  expect(await login.run(context(store, home, data, { enabled: true }, changes), {})).toBe(
+    "Log in to Tailscale: https://login.example.test/a",
+  );
+
+  const logout = actionOf("logout");
+  expect(await logout.run(context(store, home, data, { enabled: true }, changes), {})).toBe(
+    "Tailscale forgot this node.",
+  );
+  expect(existsSync(state)).toBe(false);
+  const stopped = nodeDataOf((await store.get(NODE_TYPE, NODE_ID))?.data);
+  expect(stopped.state).toBe("stopped");
+  expect(stopped.authUrl).toBeUndefined();
+});

@@ -16,6 +16,7 @@
     { "path": "packages/source-cron" },
     { "path": "packages/terminal" },
     { "path": "packages/usage" },
+    { "path": "packages/tailscale" },
     { "path": "packages/access-match" },
     { "path": "packages/harness/pi" },
     { "path": "packages/harness/claude" },
