@@ -968,3 +968,11 @@ The blank lines above are part of this file at the check base; rows are append-o
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0986-M5 | packages/chat/src/model.ts | a topic chat counted as a chat bound to Telegram, so the main chat became the newest topic | `a private chat with topics > the main chat is the one with no thread, never a topic` (`packages/telegram/test/topics.test.ts`) |
+
+## T-0992 — the topic follow-ups the reviews found
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0992-M1 | packages/chat/src/channel.ts | `dropChannel` left the gone channel on the chat | `a chat row's channels > the chat plugin drops a gone topic channel, keeps the chat open, and it is never the main chat` (`packages/chat/test/row-channels.test.ts`) |
+| T-0992-M2 | packages/chat/src/channel.ts | `dropChannel` did not mark the lost topic, so the chat could become the main chat | `a chat row's channels > the chat plugin drops a gone topic channel, keeps the chat open, and it is never the main chat` (`packages/chat/test/row-channels.test.ts`) |
+| T-0992-M3 | packages/chat/src/model.ts | `mainChatOf` treated a chat whose topic binding is gone as an ordinary chat | `a chat row's channels > the chat plugin drops a gone topic channel, keeps the chat open, and it is never the main chat` (`packages/chat/test/row-channels.test.ts`) |

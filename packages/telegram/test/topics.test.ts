@@ -9,8 +9,11 @@ import {
   TelegramSource,
   TopicBindings,
   readTopicName,
+  readTopics,
+  RECENT_TOPICS_MAX,
   telegramChannel,
   telegramTargetsOf,
+  writeTopicName,
   type TelegramUpdate,
 } from "../src/index.ts";
 import { FakeApi, createTelegramWorld, topicService, update, type TelegramWorld } from "./support.ts";
@@ -206,6 +209,9 @@ describe("a private chat with topics", () => {
     if (after === undefined) throw new Error("the chat is gone");
     expect(chatData(after.data).closed).toBe(false);
     expect(chatData(after.data).channels).toEqual([]);
+    expect(chatData(after.data).topicLost).toBe(true);
+    // The chat stays open in the apps, but it is no longer a candidate for the main chat.
+    expect(await mainChatOf(w.store, "bot:default")).toBeUndefined();
     const log = await Bun.file(w.ctx.logger.path).text();
     expect(log.match(/is gone; its binding is dropped/g)).toHaveLength(1);
 
@@ -217,6 +223,61 @@ describe("a private chat with topics", () => {
     const fresh = chats.find((object) => object.id !== chat.id);
     if (fresh === undefined) throw new Error("no replacement chat");
     expect(chatData(fresh.data).channels).toEqual([telegramChannel(555, 7)]);
+    await w.close();
+  });
+
+  test("a new chat on a gone topic takes replies again in its thread", async () => {
+    const w = await world();
+    const api = new FakeApi();
+    const shared = new TopicBindings(w.ctx);
+    const telegram = new TelegramSource(w.ctx, { api, clock: () => 1_700_000_000_000, topics: shared });
+    api.updates = [update(100, 42, 555, "hello", "private", 7)];
+    await telegram.poll();
+    const gone = await chatWith(w, telegramChannel(555, 7));
+    if (gone === undefined) throw new Error("no topic chat");
+    await reply(w, gone.id, "m-gone", "the answer");
+    const sender = new ReplySender(w.ctx, { api, wait: async () => undefined, topics: shared });
+    api.beforeSend = (request) => {
+      if (request.messageThreadId === 7) {
+        throw new BotApiError("Bad Request: message thread not found", { retryable: false, status: 400 });
+      }
+    };
+    await sender.sweepChat(gone.id);
+    expect(shared.isGone({ chatId: 555, threadId: 7 })).toBe(true);
+    expect(api.sent).toHaveLength(0);
+
+    api.beforeSend = undefined;
+    api.updates = [update(101, 42, 555, "again", "private", 7)];
+    await telegram.poll();
+    // The new chat makes the same topic usable again in this run, not only after a restart.
+    expect(shared.isGone({ chatId: 555, threadId: 7 })).toBe(false);
+    const fresh = await chatWith(w, telegramChannel(555, 7));
+    if (fresh === undefined) throw new Error("no replacement chat");
+    expect(fresh.id).not.toBe(gone.id);
+    await reply(w, fresh.id, "m-fresh", "answer after the gone topic");
+    await sender.sweepChat(fresh.id);
+    expect(api.sent.at(-1)).toMatchObject({
+      chatId: 555,
+      messageThreadId: 7,
+      text: "answer after the gone topic",
+    });
+    await w.close();
+  });
+
+  test("an unlisted account's topic service message stores no name, and the names stay bounded", async () => {
+    const w = await world();
+    const api = new FakeApi();
+    api.updates = [topicService(100, 77, 555, 7, "created", "Not for us")];
+    await (await source(w, api)).poll();
+    expect(readTopicName(w.home, 555, 7)).toBeUndefined();
+
+    for (let index = 0; index < RECENT_TOPICS_MAX + 4; index += 1) {
+      writeTopicName(w.home, 555, index + 1, `Topic ${index}`, index);
+    }
+    const kept = readTopics(w.home);
+    expect(Object.keys(kept)).toHaveLength(RECENT_TOPICS_MAX);
+    expect(readTopicName(w.home, 555, RECENT_TOPICS_MAX + 4)).toBe(`Topic ${RECENT_TOPICS_MAX + 3}`);
+    expect(readTopicName(w.home, 555, 1)).toBeUndefined();
     await w.close();
   });
 

@@ -13,9 +13,11 @@ import {
   type ViewEvent,
 } from "@operad-io/engine";
 import {
+  BotApiError,
   PENDING_STATE_MAX,
   PendingSender,
   TelegramSource,
+  TopicBindings,
   createTelegramPlugin,
   prunePending,
   readPending,
@@ -196,9 +198,10 @@ async function setup(options: { pending?: readonly string[]; bind?: boolean; wai
   if (options.state !== undefined) writePending(w.home, options.state);
   const client = new StubClient();
   const ctx: SourceContext = { ...w.ctx, client: client.asClient(w) };
-  const sender = new PendingSender(ctx, { api, ...(options.wait === undefined ? {} : { wait: options.wait }) });
-  const source = new TelegramSource(ctx, { api, pending: sender });
-  return { w, api, chat, client, ctx, sender, source };
+  const topics = new TopicBindings(ctx);
+  const sender = new PendingSender(ctx, { api, topics, ...(options.wait === undefined ? {} : { wait: options.wait }) });
+  const source = new TelegramSource(ctx, { api, pending: sender, topics });
+  return { w, api, chat, client, ctx, sender, source, topics };
 }
 
 describe("pending items go to Telegram", () => {
@@ -490,6 +493,37 @@ describe("pending items go to Telegram", () => {
     await sender.sync();
     expect(api.sent.map((request) => request.chatId)).toEqual([42]);
     expect(api.sent[0]?.keyboard?.[0]?.[0]?.text).toBe("merge");
+    await w.close();
+  });
+
+  test("an item of a listed plugin that covers a topic goes only to the main chat", async () => {
+    const { w, api, client, sender, source } = await setup({
+      pending: ["dev"],
+      bind: false,
+      wait: async () => undefined,
+    });
+    api.updates = [
+      topicService(101, 42, 555, 7, "created", "Ideas"),
+      update(102, 42, 555, "hello topic", "private", 7),
+    ];
+    await source.poll();
+    api.sent.length = 0;
+    const topic = (await w.store.list(CHAT_TYPE)).objects.find((object) =>
+      chatData(object.data).channels.includes(telegramChannel(555, 7)),
+    );
+    if (topic === undefined) throw new Error("no topic chat was opened");
+
+    client.items = [
+      item({
+        runId: "d1",
+        object: "task:t1",
+        actions: [ACT_MERGE],
+        flow: "dev",
+        covers: [`chat:${topic.id}`],
+      }),
+    ];
+    await sender.sync();
+    expect(api.sent.map((request) => [request.chatId, request.messageThreadId])).toEqual([[42, undefined]]);
     await w.close();
   });
 
@@ -1058,6 +1092,91 @@ describe("pending items go to Telegram", () => {
       messageThreadId: 7,
       text: "The caption was taken as your answer; the file was not passed on.",
     });
+    await w.close();
+  });
+
+  test("a thread-not-found file-not-passed line drops the topic binding", async () => {
+    const { w, api, client, sender, source } = await setup({ wait: async () => undefined });
+    api.updates = [
+      topicService(101, 42, 555, 7, "created", "Ideas"),
+      update(102, 42, 555, "hello topic", "private", 7),
+    ];
+    await source.poll();
+    api.sent.length = 0;
+    const topic = (await w.store.list(CHAT_TYPE)).objects.find((object) =>
+      chatData(object.data).channels.includes(telegramChannel(555, 7)),
+    );
+    if (topic === undefined) throw new Error("no topic chat was opened");
+    client.items = [
+      item({
+        runId: "r1",
+        waitId: "w1",
+        flow: "chat",
+        prompt: "Send it back?",
+        choices: ["merge", "rework"],
+        object: `chat:${topic.id}`,
+        choiceInfo: {
+          merge: { label: "Merge" },
+          rework: { label: "Rework", note: "required" },
+        },
+      }),
+    ];
+    await sender.sync();
+    const card = 9_000 + api.sent.length;
+    api.beforeSend = (request) => {
+      if (request.text.includes("caption was taken")) {
+        throw new BotApiError("Bad Request: message thread not found", { retryable: false, status: 400 });
+      }
+    };
+    api.updates = [fileReply(302, card, "the tests fail", 7)];
+    await source.poll();
+
+    const after = await w.store.get(CHAT_TYPE, topic.id);
+    if (after === undefined) throw new Error("the chat is gone");
+    expect(chatData(after.data).channels).toEqual([]);
+    expect(chatData(after.data).topicLost).toBe(true);
+    const log = await Bun.file(w.ctx.logger.path).text();
+    expect(log.match(/is gone; its binding is dropped/g)).toHaveLength(1);
+    await w.close();
+  });
+
+  test("a file-not-passed line is not sent into a topic already known gone", async () => {
+    const { w, api, client, sender, source, topics } = await setup({ wait: async () => undefined });
+    api.updates = [
+      topicService(101, 42, 555, 7, "created", "Ideas"),
+      update(102, 42, 555, "hello topic", "private", 7),
+    ];
+    await source.poll();
+    api.sent.length = 0;
+    const topic = (await w.store.list(CHAT_TYPE)).objects.find((object) =>
+      chatData(object.data).channels.includes(telegramChannel(555, 7)),
+    );
+    if (topic === undefined) throw new Error("no topic chat was opened");
+    client.items = [
+      item({
+        runId: "r1",
+        waitId: "w1",
+        flow: "chat",
+        prompt: "Send it back?",
+        choices: ["merge", "rework"],
+        object: `chat:${topic.id}`,
+        choiceInfo: {
+          merge: { label: "Merge" },
+          rework: { label: "Rework", note: "required" },
+        },
+      }),
+    ];
+    await sender.sync();
+    const card = 9_000 + api.sent.length;
+    await topics.drop({ chatId: 555, threadId: 7 });
+    let attempts = 0;
+    api.beforeSend = () => {
+      attempts += 1;
+    };
+    api.updates = [fileReply(303, card, "the tests fail", 7)];
+    await source.poll();
+
+    expect(attempts).toBe(0);
     await w.close();
   });
 

@@ -621,7 +621,14 @@ export class PendingSender implements PendingResponder {
     const ofListed =
       item.actions.some((action) => listed.includes(action.plugin)) ||
       (item.kind === "standing" && listed.includes(item.flow));
-    if (ofListed) for (const user of this.settings.users) add({ chatId: user });
+    if (ofListed) {
+      // A listed plugin's items go to each listed user's own chat, never into a
+      // topic: a copy in a topic would keep its form answers apart (ADR 0033 D5).
+      for (const [key, target] of targets) {
+        if (target.threadId !== undefined) targets.delete(key);
+      }
+      for (const user of this.settings.users) add({ chatId: user });
+    }
     return [...targets.values()];
   }
 

@@ -319,6 +319,12 @@ export interface ChatData {
   /** The channels (`telegram:<chat>`) whose messages land here. */
   readonly channels: readonly string[];
   /**
+   * True for a chat whose topic channel a channel itself reported gone; never
+   * shown. Its binding is dropped, the chat stays open in the apps, and it is
+   * never the main chat.
+   */
+  readonly topicLost?: true | undefined;
+  /**
    * A step (`<plugin>/<step>`) that gives the working directory, access profile
    * and skills as they are now; the reply asks it every time, so a chat whose
    * settings live elsewhere (a bot) follows them. The fields
@@ -1054,6 +1060,7 @@ export function chatData(data: Readonly<Record<string, unknown>>): ChatData {
     title: typeof data.title === "string" ? data.title : "",
     closed: data.closed === true,
     channels: stringList(data.channels),
+    ...(data.topicLost === true ? { topicLost: true as const } : {}),
     ...(typeof data.refresh === "string" && data.refresh.length > 0 ? { refresh: data.refresh } : {}),
     ...(typeof data.accessAction === "string" && data.accessAction.length > 0 ? { accessAction: data.accessAction } : {}),
     ...(typeof data.contextCwd === "string" && data.contextCwd.length > 0 ? { contextCwd: data.contextCwd } : {}),
@@ -1072,6 +1079,16 @@ export function chatData(data: Readonly<Record<string, unknown>>): ChatData {
   };
 }
 
+/** Whether a channel names one Telegram topic: `telegram:<chat>:<thread>`. */
+export function isTopicChannel(channel: string): boolean {
+  return /^telegram:-?\d+:\d+$/.test(channel);
+}
+
+/** Whether a channel names a Telegram chat with no topic thread: `telegram:<chat>`. */
+export function isMainChannel(channel: string): boolean {
+  return /^telegram:-?\d+$/.test(channel);
+}
+
 /**
  * The chat a client with no chosen chat returns to, on one parent (a bot): the
  * newest open chat bound to a channel when there is one, else the newest open
@@ -1088,11 +1105,12 @@ export async function mainChatOf(store: ObjectStore, parent: string): Promise<st
     for (const object of page.objects) {
       const data = chatData(object.data);
       if (data.parent !== parent || data.closed || data.scheduled !== undefined) continue;
-      const mainChannel = data.channels.some((channel) => /^telegram:-?\d+$/.test(channel));
-      const topicChannel = data.channels.some((channel) => /^telegram:-?\d+:\d+$/.test(channel));
-      // A chat that belongs only to a topic is not the main chat: a delivery
-      // goes to the chat with no thread, never into a topic (ADR 0033 D5).
-      if (topicChannel && !mainChannel) continue;
+      const mainChannel = data.channels.some((channel) => isMainChannel(channel));
+      // A chat that belongs only to a topic, or whose topic binding is gone, is
+      // not the main chat: a delivery goes to the chat with no thread, never
+      // into a topic (ADR 0033 D5).
+      const topicOnly = (data.topicLost === true || data.channels.some((channel) => isTopicChannel(channel))) && !mainChannel;
+      if (topicOnly) continue;
       if (latest === undefined || object.id > latest) latest = object.id;
       if (mainChannel && (bound === undefined || object.id > bound)) bound = object.id;
     }
