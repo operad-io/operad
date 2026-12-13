@@ -609,6 +609,8 @@ is read up to 64 KB.
   is a failed run. It is recorded with the exit and the first line of the
   command's error output, and delivered as a failure is.
 
+When the check exits, any child it left running is stopped.
+
 The check is not a skill's script: operad never runs a script a skill holds. A
 check is a field of the routine itself, and the bot plugin runs it. A person
 clears it with an empty object in the edit action; on the command line

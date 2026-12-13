@@ -288,9 +288,9 @@ failed run with no agent and no record, carrying `check: "failed"` and the exit
 and first stderr line. A run's page adds `Check first: skipped the agent.`, `gave
 output.` or `failed.` from its `check`. The result is taken when the program
 exits, not when its pipes close, so a child it left behind cannot turn a
-finished check into a timeout. The source's stop aborts a running check and
-starts no run; a routine paused or removed while a timed check runs starts none
-when that check ends.
+finished check into a timeout; the child it left is stopped at exit. The
+source's stop aborts a running check and starts no run; a routine paused or
+removed while a timed check runs starts none when that check ends.
 
 The source watches the run's facts. On the first assistant message or a failure
 entry it records `replySummary` as the routine's `result`, updates the

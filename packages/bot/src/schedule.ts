@@ -1304,17 +1304,56 @@ export class BotScheduleSource {
     this.checking.add(key);
     const task = this.checkThenRun(bot, entry, minute, now, skipped, manual, recorded);
     this.checkTasks.add(task);
-    void task.then(
-      () => {
+    const settle = async (error?: unknown): Promise<void> => {
+      try {
+        // A check that ended without a run or result leaves `last` as only a
+        // firing. Clear it, so run now does not treat that check as still going.
+        await this.clearFinishedCheck(bot, entry.name, recorded);
+      } catch (cause) {
+        await this.chatWatches.log(`routine "${entry.name}" of bot ${bot}: check: ${messageOf(cause)}`);
+      } finally {
         this.checking.delete(key);
         this.checkTasks.delete(task);
-      },
-      async (error) => {
-        this.checking.delete(key);
-        this.checkTasks.delete(task);
+      }
+      if (error !== undefined) {
         await this.chatWatches.log(`routine "${entry.name}" of bot ${bot}: check: ${messageOf(error)}`);
+      }
+    };
+    void task.then(() => settle(), (error) => settle(error));
+  }
+
+  /** Clears the firing of a check that ended without starting a run or recording a result. */
+  private async clearFinishedCheck(
+    bot: string,
+    name: string,
+    recorded: ScheduledLast,
+  ): Promise<void> {
+    await replaceEntry(
+      this.ctx.store,
+      bot,
+      name,
+      (current, object) => {
+        const last = current.last;
+        if (object.data.removed === true || last === undefined || last.plannedAt !== recorded.plannedAt) {
+          return undefined;
+        }
+        if (last.runId !== undefined || last.result !== undefined) return undefined;
+        return { ...current, last: { plannedAt: last.plannedAt, schedule: last.schedule } };
       },
+      "source:bot/check-end",
     );
+  }
+
+  /** Clears a check a previous process left unfinished, so run now is not blocked by it. */
+  private async clearInterruptedChecks(): Promise<void> {
+    for (const object of await this.bots()) {
+      if (object.data.removed === true) continue;
+      for (const entry of await routinesOf(this.ctx.store, object.id)) {
+        const last = entry.last;
+        if (last?.firedAt === undefined || last.runId !== undefined || last.result !== undefined) continue;
+        await this.clearFinishedCheck(object.id, entry.name, last);
+      }
+    }
   }
 
   private async checkThenRun(
@@ -1800,6 +1839,7 @@ export class BotScheduleSource {
     } catch (error) {
       await this.chatWatches.log(`routines: ${messageOf(error)}`);
     }
+    await this.clearInterruptedChecks();
     await this.resumeWatches();
     await this.poll();
   }

@@ -15,6 +15,8 @@ import {
   startWindowsProgram,
   systemClock,
   type Clock,
+  type WindowsProgramOptions,
+  type WindowsTree,
 } from "@operad-io/engine/platform";
 import { BotError } from "./bot.ts";
 
@@ -188,6 +190,8 @@ interface CheckRunOptions {
   readonly clock?: Clock | undefined;
   /** Test seam: the system the run happens on. */
   readonly platform?: NodeJS.Platform | undefined;
+  /** Test seam: the Windows starter, so a test can give the check its stdin pipe. */
+  readonly startWindows?: ((options: WindowsProgramOptions) => WindowsTree) | undefined;
 }
 
 function firstLine(text: string): string | undefined {
@@ -228,11 +232,12 @@ export async function runRoutineCheck(options: CheckRunOptions): Promise<CheckOu
   if (options.signal?.aborted === true) return { status: "stopped" };
   const resolved = isAbsolute(program) ? program : resolve(options.cwd, program);
   const env = checkEnvironment({ routine: options.routine, plannedAt: options.plannedAt });
+  const startWindows = options.startWindows ?? startWindowsProgram;
   let child;
   try {
     child =
       platform === "win32"
-        ? startWindowsProgram({ program: resolved, args, cwd: options.cwd, env }).child
+        ? startWindows({ program: resolved, args, cwd: options.cwd, env }).child
         : spawn(resolved, args, {
             cwd: options.cwd,
             env,

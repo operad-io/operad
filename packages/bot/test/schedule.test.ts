@@ -1,11 +1,12 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { spawn } from "node:child_process";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { personStarted } from "@operad-io/access-match";
 import { CHAT_TYPE, ATTEMPT_END_FACT, PRIVATE_STATUS, STOP_FACT, createChat, ENTRY_FACT, MESSAGE_FACT, allMessages, promptFor, chatRef, RUN_FACT } from "@operad-io/chat";
 import { createViews, type ClientApi, type RunControl, type TriggerEvent } from "@operad-io/engine";
 import { DRAIN_GRACE_MS } from "@operad-io/engine/platform";
-import { manualClock, waitForFile } from "@operad-io/engine/testing";
+import { manualClock, waitForFile, waitForGone, waitForPid } from "@operad-io/engine/testing";
 import {
   BotScheduleSource,
   PROPOSAL_TYPE,
@@ -1721,6 +1722,49 @@ describe("a routine's check", () => {
     expect(outcome).toEqual({ status: "output", output: "finished" });
   });
 
+  test("a check's background helper is stopped when the check exits", async () => {
+    const r = await rig();
+    const pidFile = join(r.root, "helper.pid");
+    const path = scriptIn(
+      r.root,
+      "helper-check.sh",
+      `sleep 30 >/dev/null 2>&1 & echo $! > '${pidFile}'; exit 0`,
+    );
+    const running = runRoutineCheck({
+      check: { command: [path], timeoutSecs: 30 },
+      cwd: r.root,
+      routine: "Morning",
+      plannedAt: Date.parse("2026-01-01T00:01:00Z"),
+      clock: manualClock(),
+    });
+    const pid = await waitForPid(pidFile);
+    expect(await running).toEqual({ status: "quiet" });
+    await waitForGone(pid);
+  });
+
+  test("a Windows check's stdin is closed", async () => {
+    const r = await rig();
+    const path = scriptIn(r.root, "windows-stdin-check.sh", "cat >/dev/null; printf 'read stdin'");
+    const outcome = await runRoutineCheck({
+      check: { command: [path], timeoutSecs: 30 },
+      cwd: r.root,
+      routine: "Morning",
+      plannedAt: Date.parse("2026-01-01T00:01:00Z"),
+      clock: manualClock(),
+      platform: "win32",
+      startWindows: (options) => ({
+        child: spawn(options.program, [...options.args], {
+          cwd: options.cwd,
+          env: options.env,
+          stdio: ["pipe", "pipe", "pipe"],
+        }),
+        name: "",
+        job: undefined,
+      }),
+    });
+    expect(outcome).toEqual({ status: "output", output: "read stdin" });
+  });
+
   test("a check's timeout defaults to 30 seconds and stays within 1 to 120", () => {
     const command = ["/bin/true"];
     expect(checkFromInput({ command })?.timeoutSecs).toBe(30);
@@ -1949,9 +1993,47 @@ describe("a routine's check", () => {
       expect(entry?.last?.plannedAt).toBe(Date.parse("2026-01-01T00:01:00Z"));
       expect(entry?.runs ?? []).toEqual([]);
       expect(notices).toEqual([]);
+
+      await r.act("bot", "default", "bot/schedule-resume", { name: "Morning" });
+      await expect(
+        r.act("bot", "default", "bot/schedule-run-now", { name: "Morning" }),
+      ).resolves.toContain("running routine");
     } finally {
       writeFileSync(release, "");
       await source.settled();
+      views.close();
+    }
+  });
+
+  test("a check interrupted by a restart no longer blocks run now", async () => {
+    const r = await rig();
+    const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });
+    const notices: ScheduleNotice[] = [];
+    const clock = { value: Date.parse("2026-01-01T00:00:30Z") };
+    const source = sourceFor(r, views as unknown as ClientApi, clock, notices);
+    try {
+      await add(r, { name: "Morning", schedule: "0 8 * * *", prompt: "Collect the news." });
+      const object = await findRoutine(r.store, "default", "Morning");
+      if (object === undefined) throw new Error("no routine");
+      await r.store.put(
+        ROUTINE_TYPE,
+        object.id,
+        {
+          ...object.data,
+          last: {
+            plannedAt: Date.parse("2026-01-01T00:01:00Z"),
+            firedAt: Date.parse("2026-01-01T00:01:05Z"),
+            schedule: "0 8 * * *",
+          },
+        },
+        "test",
+      );
+      await source.begin();
+
+      await expect(
+        r.act("bot", "default", "bot/schedule-run-now", { name: "Morning" }),
+      ).resolves.toContain("running routine");
+    } finally {
       views.close();
     }
   });
