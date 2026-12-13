@@ -19,6 +19,7 @@ message named in the row.
 |---|---|---|---|---|
 | `OPERAD_HOME` | path | `~/.operad` | A directory path | Every command: the home that holds `config.json`, the store, the secrets directory, `tui.json`, `keys.json`, `serve.lock`, `access-user.json` and `access-grants.json`. A relative path is resolved from the current directory. |
 | `OPERAD_TAILSCALE_LIB` | path | the library in the platform package operad installed | A shared library path | When the `tailscale` plugin starts its device: load this library instead of the platform package's. A development checkout builds one with `scripts/build-libtailscale.sh`; the libraries are not committed. |
+| `OPERAD_GLIBC_MAX` | version | `2.17` | a glibc version such as `2.28` | When `scripts/build-libtailscale.sh` builds a Linux library: the newest glibc the library may need. A library that needs a newer one is refused; build it on an older distribution or raise this value. |
 | `OPERAD_SERVE_INTERVAL_MS` | integer | `1000` | milliseconds, more than 0 | When `operad serve` starts: the time between loop passes. A value that is not a finite positive number falls back to 1000. |
 | `OPERAD_BIND_RETRY_MS` | integer | `10000` | milliseconds, more than 0 | When a `serve` that took over from another one opens its addresses: how long it keeps trying. A first start fails at once. A value that is not a positive number falls back to 10000. |
 | `OPERAD_BIND_RETRY_STEP_MS` | integer | `250` | milliseconds, more than 0 | The wait between two tries of the same retry. A value that is not a positive number falls back to 250. |
@@ -86,4 +87,5 @@ set is replaced or removed.
 | `TMPDIR` | path | the system temporary directory | A directory path | Passed to a bot's MCP server, so the server can find temporary files. |
 | `LANG` | string | unset | A locale name | Passed to a bot's MCP server. |
 | `STRESS_LOCK` | path | `$HOME/.operad-stress.lock` | A directory path | `scripts/stress.sh`: the lock shared by every stress run on the machine. Only a run that knows it is alone passes `--no-lock`. |
+| `READELF` | command | `readelf`, then `llvm-readelf` | A readelf command | `scripts/build-libtailscale.sh`, when it builds a Linux library: reads the newest glibc the library needs. Without one the build stops instead of publishing an unchecked library. |
 | `NODE_ENV` | string | unset | `test` | Internal: the plugin registry leaves out a test-only check when it is `test`. Do not set it for normal use. |

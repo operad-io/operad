@@ -20,6 +20,7 @@ import type { TailscaleBinding } from "./binding.ts";
 import { findLibraryPath, libraryMissingMessage } from "./ffi.ts";
 import type { RuntimeOptions } from "./runtime.ts";
 import {
+  logoutStoredNode,
   runtimeIsLive,
   serveTarget,
   settingsFromConfig,
@@ -93,7 +94,12 @@ function switchAction(enabled: boolean, machine: string | undefined): ActionType
       if (runtime !== undefined) {
         await runtime.sync(
           await settingsFromConfig(ctx.home, { ...ctx.settings, enabled }, machine),
+          { retry: true },
         );
+        const data = runtime.data();
+        if (enabled && data.state === "stopped" && data.note !== undefined) {
+          return `Tailscale is on, but the device is not running: ${data.note}`;
+        }
       } else {
         const stored = await ctx.store.get(NODE_TYPE, NODE_ID);
         const data = stored === undefined ? dataOf(ctx.settings, machine) : nodeDataOf(stored.data);
@@ -127,7 +133,7 @@ const loginAction: ActionTypeDefinition = {
   },
 };
 
-function logoutAction(machine: string | undefined): ActionTypeDefinition {
+function logoutAction(machine: string | undefined, binding: TailscaleBinding | undefined): ActionTypeDefinition {
   return {
     name: "logout",
     on: NODE_TYPE,
@@ -144,6 +150,19 @@ function logoutAction(machine: string | undefined): ActionTypeDefinition {
         writeControlRequest(ctx.home, "logout");
         return "Tailscale forgot this node.";
       }
+      // No source holds the node here: open it from its state and log it out
+      // before removing the state, so the device does not stay in the tailnet.
+      const settings = await settingsFromConfig(
+        ctx.home,
+        { ...ctx.settings, enabled: false },
+        machine,
+      );
+      await logoutStoredNode({
+        home: ctx.home,
+        ...(binding === undefined ? {} : { binding }),
+        hostname: settings.hostname,
+        ...(settings.controlUrl === undefined ? {} : { controlUrl: settings.controlUrl }),
+      });
       try {
         rmSync(stateDirectory(ctx.home), { recursive: true, force: true });
       } catch (error) {
@@ -190,7 +209,7 @@ export function createTailscalePlugin(options: TailscalePluginOptions = {}) {
       switchAction(true, options.machine),
       switchAction(false, options.machine),
       loginAction,
-      logoutAction(options.machine),
+      logoutAction(options.machine, options.binding),
     ],
     views: {
       [NODE_TYPE]: {
@@ -227,7 +246,7 @@ export function createTailscalePlugin(options: TailscalePluginOptions = {}) {
     },
     async check() {
       if (findLibraryPath() !== undefined) {
-        return { note: "the tailscale library is built", missing: [] };
+        return { note: "the tailscale library is installed", missing: [] };
       }
       const missing = [
         {
@@ -236,16 +255,14 @@ export function createTailscalePlugin(options: TailscalePluginOptions = {}) {
         },
       ];
       return {
-        note: `not built: ${libraryMissingMessage()}`,
+        note: libraryMissingMessage(),
         missing,
       };
     },
-    onTick: async (ctx) => {
+    onTick: (ctx) => {
       const runtime = runtimes.get(ctx.home);
       if (runtime === undefined) return;
-      await runtime.sync(
-        await settingsFromConfig(ctx.home, ctx.settings, options.machine),
-      );
+      void runtime.syncSoon(settingsFromConfig(ctx.home, ctx.settings, options.machine));
     },
     async start(ctx: SourceContext): Promise<SourceHandle> {
       const settings = await settingsFromConfig(ctx.home, ctx.settings, options.machine);

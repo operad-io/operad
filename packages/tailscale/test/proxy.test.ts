@@ -104,6 +104,58 @@ function nodeGet(url: string): Promise<{ readonly status: number; readonly body:
   });
 }
 
+test("a slow reader does not hold another request", async () => {
+  let release: (() => void) | undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const upstream = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    idleTimeout: 0,
+    async fetch(request) {
+      if (new URL(request.url).pathname !== "/slow") return new Response("fast");
+      const stream = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          controller.enqueue(new TextEncoder().encode("first\n"));
+          await gate;
+          controller.enqueue(new TextEncoder().encode("second\n"));
+          controller.close();
+        },
+      });
+      return new Response(stream);
+    },
+  });
+  stops.push(() => upstream.stop(true));
+  const proxy = await proxyTo(upstream);
+  const slow = await fetch(`${proxy.url}/slow`);
+  const reader = slow.body?.getReader();
+  if (reader === undefined) throw new Error("the stream has a body");
+  const first = await reader.read();
+  expect(new TextDecoder().decode(first.value)).toBe("first\n");
+
+  // The slow caller reads nothing more while this request runs.
+  const fast = await fetch(`${proxy.url}/fast`);
+  expect(await fast.text()).toBe("fast");
+
+  release?.();
+  const second = await reader.read();
+  expect(new TextDecoder().decode(second.value)).toBe("second\n");
+});
+
+test("an IPv6 serve target is forwarded to without brackets", async () => {
+  const upstream = Bun.serve({
+    hostname: "::1",
+    port: 0,
+    fetch: () => new Response("v6"),
+  });
+  stops.push(() => upstream.stop(true));
+  const proxy = await proxyTo({ hostname: "::1", port: upstream.port });
+  const response = await fetch(proxy.url);
+  expect(response.status).toBe(200);
+  expect(await response.text()).toBe("v6");
+});
+
 test(
   "a quiet event stream stays open past Bun's default idle timeout",
   async () => {
