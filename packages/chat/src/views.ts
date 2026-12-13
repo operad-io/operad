@@ -101,10 +101,15 @@ function destination(path: string, home: string | undefined): string {
   return (url ?? encodeURI(path)).replace(/\(/g, "%28").replace(/\)/g, "%29");
 }
 
+/** A caption in one Markdown line: whitespace folded and Markdown punctuation escaped. */
+function captionLine(caption: string): string {
+  return caption.replace(/\s+/g, " ").trim().replace(/[\\`*_[\]<>]/g, "\\$&");
+}
+
 /** One attachment as a line: an image is shown as an image, another file as a link. */
 function attachmentMarkdown(file: Attachment, home: string | undefined): string {
   const target = destination(file.path, home);
-  const caption = file.caption === undefined ? "" : ` — ${file.caption}`;
+  const caption = file.caption === undefined ? "" : ` — ${captionLine(file.caption)}`;
   if ((IMAGE_TYPES as readonly string[]).includes(file.type)) return `![${file.name}](${target})${caption}`;
   return `Attachment: [${file.name}](${target})${caption}`;
 }
@@ -650,6 +655,17 @@ function deliveriesData(chunks: readonly Chunk[]): JsonValue[] {
         routine: delivery.routine,
         ...(delivery.routineId === undefined ? {} : { routineId: delivery.routineId }),
         runId: delivery.runId,
+        ...(message.attachments.length === 0
+          ? {}
+          : {
+              attachments: message.attachments.map((file) => ({
+                path: file.path,
+                name: file.name,
+                type: file.type,
+                size: file.size,
+                ...(file.caption === undefined ? {} : { caption: file.caption }),
+              })),
+            }),
         ...(delivery.failed === true ? { failed: true } : {}),
       });
     }

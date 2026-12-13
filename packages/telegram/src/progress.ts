@@ -29,7 +29,7 @@ export const PROGRESS_INTERVAL_MS = 2_000;
 
 /** What finishes a reply: the reply side sends the final messages before the progress message goes. */
 export interface ReplySweeper {
-  sweepChat(chatId: string): Promise<void>;
+  sweepChat(chatId: string, options?: { readonly afterText?: (() => void | Promise<void>) | undefined }): Promise<void>;
 }
 
 export interface ProgressSenderOptions {
@@ -455,26 +455,32 @@ export class ProgressSender {
 
   /** Sends the final reply first, then removes the progress message. */
   private async finish(chatId: string, chat: ChatProgress, final: boolean): Promise<void> {
-    const messageId = chat.messageId;
-    const target = chat.target;
-    if (messageId === undefined || target === undefined) return;
+    if (chat.messageId === undefined || chat.target === undefined) return;
+    const remove = async (): Promise<void> => {
+      const messageId = chat.messageId;
+      const target = chat.target;
+      if (messageId === undefined || target === undefined) return;
+      try {
+        await this.api.deleteMessage({ chatId: target, messageId, signal: this.controller.signal });
+      } catch (error) {
+        if (this.stopped) return;
+        await this.log(`could not delete the progress message of chat ${chatId}: ${messageOf(error)}`);
+        return;
+      }
+      chat.messageId = undefined;
+      chat.text = undefined;
+      this.forget(chatId);
+    };
     if (final && this.replies !== undefined) {
       try {
-        await this.replies.sweepChat(chatId);
+        // The reply's text is up now; the progress message goes before its files
+        // upload, so it does not stay beside the answer while they do.
+        await this.replies.sweepChat(chatId, { afterText: remove });
       } catch (error) {
         if (!this.stopped) await this.log(`could not send the final reply of chat ${chatId}: ${messageOf(error)}`);
       }
     }
-    try {
-      await this.api.deleteMessage({ chatId: target, messageId, signal: this.controller.signal });
-    } catch (error) {
-      if (this.stopped) return;
-      await this.log(`could not delete the progress message of chat ${chatId}: ${messageOf(error)}`);
-      return;
-    }
-    chat.messageId = undefined;
-    chat.text = undefined;
-    this.forget(chatId);
+    await remove();
   }
 
   private remember(chatId: string, record: ProgressRecord): void {

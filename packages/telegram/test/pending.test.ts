@@ -958,6 +958,48 @@ describe("pending items go to Telegram", () => {
     await w.close();
   });
 
+  test("a file whose caption answers a note is not passed on, and the person is told", async () => {
+    const { w, api, chat, client, sender, source } = await setup();
+    client.items = [
+      item({
+        runId: "r1",
+        waitId: "w1",
+        flow: "chat",
+        prompt: "Send it back?",
+        choices: ["merge", "rework"],
+        object: `chat:${chat}`,
+        choiceInfo: {
+          merge: { label: "Merge" },
+          rework: { label: "Rework", hint: "Send the task back to the agent.", note: "required" },
+        },
+      }),
+    ];
+    await sender.sync();
+    const card = 9_000 + api.sent.length;
+    api.updates = [
+      {
+        update_id: 302,
+        message: {
+          message_id: 302,
+          date: 1_700_000_000,
+          chat: { id: 555, type: "private" },
+          from: { id: 42 },
+          caption: "the tests fail",
+          document: { file_id: "log", file_name: "log.txt" },
+          reply_to_message: { message_id: card },
+        },
+      },
+    ];
+    await source.poll();
+
+    expect(client.answers).toEqual([
+      { runId: "r1", waitId: "w1", choice: "rework", note: "the tests fail", actor: { via: "telegram", id: "42" } },
+    ]);
+    expect(api.getFileCalls).toHaveLength(0);
+    expect(api.sent.at(-1)?.text).toBe("The caption was taken as your answer; the file was not passed on.");
+    await w.close();
+  });
+
   test("a choice whose note is optional answers at once, and a reply instead adds the note", async () => {
     const { w, api, chat, client, sender, source } = await setup();
     client.items = [

@@ -67,6 +67,30 @@ describe("chat:send with attachments", () => {
     await expect(send(r, chat, { note: "" })).rejects.toThrow("needs text or an attachment");
   });
 
+  test("a caption stays in its one line, with its Markdown escaped", () => {
+    const message: Message = {
+      id: "m-caption",
+      role: "assistant",
+      from: { via: "agent", id: "agent" },
+      text: "see this",
+      attachments: [
+        {
+          path: "/tmp/a.png",
+          name: "a.png",
+          type: "image/png",
+          size: 1,
+          caption: "a\n\n**b** [c](d)",
+        },
+      ],
+      source: { kind: "agent", ref: null },
+      at: 1_700_000_000_000,
+      sequence: 1,
+    };
+    const shown = messageMarkdown(message);
+    expect(shown).toContain(" — a \\*\\*b\\*\\* \\[c\\](d)");
+    expect(shown.split("\n").filter((line) => line.startsWith("![")).length).toBe(1);
+  });
+
   test("the transcript shows an image as an image and another file as a link, each with its name", async () => {
     const r = await rig(() => reply("x"));
     const chat = await r.chat();
@@ -113,7 +137,9 @@ describe("chat/reply with attachments", () => {
     const params = r.calls[0]?.params;
     expect(params?.images).toEqual([{ path: photo, mediaType: "image/png" }]);
     const prompt = String(params?.prompt);
-    expect(prompt).toStartWith("look\n\nAttached files:");
+    // This chat has no starting text of another plugin, so its first prompt carries the attach line alone.
+    expect(prompt).toStartWith("To send a file with the reply you are writing in this chat");
+    expect(prompt).toContain("look\n\nAttached files:");
     expect(prompt).toContain(`- ${photo} (photo.png, image/png, 5 B; also given to you as an image)`);
     expect(prompt).toContain(`- ${doc} (notes.pdf, application/pdf, 3 B)`);
   });

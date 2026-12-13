@@ -102,7 +102,9 @@ describe("what reading a chat costs", () => {
     } finally {
       counted.restore();
     }
-    expect(counted.scans()).toBeLessThanOrEqual(4);
+    // One read builds the round, the actions' own reads, and one more when the
+    // reply is built, so a file attached after the harness returns is included.
+    expect(counted.scans()).toBeLessThanOrEqual(5);
   });
 });
 

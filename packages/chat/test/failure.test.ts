@@ -15,7 +15,7 @@ import {
   writingReply,
   type Entry,
 } from "../src/index.ts";
-import { cleanupRoots, reply, rig } from "./support.ts";
+import { cleanupRoots, firstPrompt, reply, rig } from "./support.ts";
 
 afterAll(cleanupRoots);
 
@@ -200,8 +200,8 @@ describe("a failed reply", () => {
 
   test("covers every way the reply fails, not only a model error", async () => {
     const r = await rig((_ctx, call) => {
-      if (call.params.prompt === "empty") return reply("");
-      if (call.params.prompt === "exit") {
+      if (String(call.params.prompt).endsWith("\n\nempty")) return reply("");
+      if (String(call.params.prompt).endsWith("\n\nexit")) {
         return { result: "failed", data: { reason: "exit", message: "the agent exited 1" } };
       }
       return reply("unexpected");
@@ -267,7 +267,7 @@ describe("a failed reply", () => {
 
     await r.say(chat, "hi");
     expect((await r.round(chat)).result).toBe("done");
-    expect(r.calls[2]?.params.prompt).toBe("hi");
+    expect(r.calls[2]?.params.prompt).toBe(firstPrompt(chat, "hi"));
   });
 
   test("the C-0021 history answers a new message after two empty failures", async () => {
@@ -282,13 +282,13 @@ describe("a failed reply", () => {
 
     await r.say(chat, "hi");
     expect((await r.round(chat)).result).toBe("failed");
-    expect(r.calls[1]?.params.prompt).toBe("/clear\n\n---\n\nhi");
+    expect(r.calls[1]?.params.prompt).toBe(firstPrompt(chat, "/clear\n\n---\n\nhi"));
     expect(chatFacts(r.store, chat).flatMap(answeredOfFact)).toEqual([clear]);
 
     await r.say(chat, "hello");
     const result = await r.round(chat);
     expect(result.result).toBe("done");
-    expect(r.calls[2]?.params.prompt).toBe("hi\n\n---\n\nhello");
+    expect(r.calls[2]?.params.prompt).toBe(firstPrompt(chat, "hi\n\n---\n\nhello"));
     expect(unanswered(allMessages(r.store, chat), chatFacts(r.store, chat))).toEqual([]);
   });
 

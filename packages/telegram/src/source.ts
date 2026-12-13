@@ -26,7 +26,7 @@ import { downloadMedia, failedLine, mediaOf, tooLargeLine } from "./files.ts";
 import type { PendingResponder } from "./pending.ts";
 import { recordSender } from "./senders.ts";
 import { telegramSettings } from "./settings.ts";
-import { readOffset, writeOffset } from "./state.ts";
+import { readAlbums, readOffset, writeAlbum, writeOffset } from "./state.ts";
 
 /** The event type the source records an incoming update as. */
 export const UPDATE_EVENT = "update";
@@ -209,13 +209,11 @@ export class TelegramSource {
         });
         const fresh = more.filter((update) => !seen.has(update.update_id));
         if (fresh.length === 0) break;
-        let anotherAlbumItem = false;
         for (const update of fresh) {
           seen.add(update.update_id);
           updates.push(update);
-          if (addAlbum(update) !== undefined) anotherAlbumItem = true;
+          addAlbum(update);
         }
-        if (!anotherAlbumItem) break;
       }
     }
     // One update that cannot be handled is logged and does not stop the ones
@@ -344,6 +342,9 @@ export class TelegramSource {
     if (this.pending !== undefined && message.reply_to_message !== undefined) {
       const handled = await this.pending.handleReply(message);
       if (handled !== false) {
+        // A caption can answer the item; the file it came with is then not a
+        // message of the chat, and the person is told so rather than nothing.
+        if (handled === true && media.length > 0) await this.fileNotPassed(message.chat.id);
         await this.record(key, undefined, handled === "withheld" ? undefined : summary);
         return;
       }
@@ -470,6 +471,8 @@ export class TelegramSource {
     if (from === undefined) return;
     const channel = telegramChannel(first.message.chat.id);
     const keys = items.map((item) => String(item.update.update_id));
+    const albumKey = this.albumKeyOf(first.update);
+    const highest = Math.max(...items.map((item) => item.update.update_id));
     const said = items.find((item) => messageText(item.message) !== undefined);
     const caption = said === undefined ? undefined : messageText(said.message);
     const summary = said === undefined ? undefined : summaryOf(said.message);
@@ -482,6 +485,9 @@ export class TelegramSource {
         reply_to_message: replyTo,
       });
       if (handled !== false) {
+        // A caption can answer the item; the files it came with are then not a
+        // message of the chat, and the person is told so rather than nothing.
+        if (handled === true) await this.fileNotPassed(first.message.chat.id);
         for (const item of items) {
           await this.record(
             String(item.update.update_id),
@@ -489,6 +495,7 @@ export class TelegramSource {
             handled === "withheld" ? undefined : summary,
           );
         }
+        this.rememberAlbum(albumKey, highest);
         return;
       }
     }
@@ -512,7 +519,18 @@ export class TelegramSource {
       }
       this.remember(previous.chatId);
       for (const key of keys) await this.record(key, previous.chatId, summary);
+      this.rememberAlbum(albumKey, highest);
       return;
+    }
+    // An album with no message any open or recent chat holds was still handled:
+    // a withheld reply wrote no message, and a chat closed before a restart is
+    // not read for one. Its items are recorded once and never become a message.
+    if (albumKey !== undefined) {
+      const handled = readAlbums(this.ctx.home, this.botId)[albumKey];
+      if (handled !== undefined && highest <= handled.max) {
+        for (const item of items) await this.record(String(item.update.update_id), undefined, summary);
+        return;
+      }
     }
 
     const open = bound.find((chat) => !chat.closed);
@@ -526,6 +544,9 @@ export class TelegramSource {
           media,
           messageId: item.message.message_id,
           signal: this.controller.signal,
+          log: async (line) => {
+            await this.ctx.logger.write(line);
+          },
         });
         if (outcome.ok) files.push(outcome.ref);
         else lines.push(outcome.reason === "too-large" ? tooLargeLine(outcome.name) : failedLine(outcome.name));
@@ -533,18 +554,11 @@ export class TelegramSource {
     }
     if (files.length > 0) await this.afterDownload?.(first.message.message_id);
     this.throwIfStopped();
-    for (const line of lines) {
-      try {
-        await this.api.sendMessage({ chatId: first.message.chat.id, text: line, signal: this.controller.signal });
-      } catch (error) {
-        this.throwIfStopped();
-        await this.ctx.logger.write(`could not tell message ${first.message.message_id} about a file: ${messageOf(error)}`);
-      }
-    }
-    this.throwIfStopped();
     // Nothing made it through and there is no words beside it: no chat is opened.
     if (caption === undefined && files.length === 0) {
       for (const item of items) await this.record(String(item.update.update_id), open?.id, summary);
+      await this.sendLines(first.message.chat.id, lines);
+      this.rememberAlbum(albumKey, highest);
       return;
     }
     const chatId = open?.id ?? (await this.openBoundChat(channel, caption, from));
@@ -556,7 +570,7 @@ export class TelegramSource {
         // The ref is the album's highest item: if an update arrived between
         // two items and is read on its own first, the items after it come
         // back with that highest one and match this message.
-        ref: String(Math.max(...items.map((item) => item.update.update_id))),
+        ref: String(highest),
         attachments: files,
       },
       actor: { via: TELEGRAM_SOURCE, id: String(from) },
@@ -568,12 +582,47 @@ export class TelegramSource {
       this.throwIfStopped();
       await this.react(item.message);
     }
+    // The message is recorded before the lines that did not make it: a read
+    // that comes back finds it by its ref and sends no line a second time.
     for (const item of items) {
       this.throwIfStopped();
       await this.record(String(item.update.update_id), chatId, summary);
     }
+    await this.sendLines(first.message.chat.id, lines);
+    this.rememberAlbum(albumKey, highest);
     this.throwIfStopped();
     if (open === undefined) await this.commands?.refresh(chatId);
+  }
+
+  /** One line for each file that did not make it; a line that cannot go is logged. */
+  private async sendLines(chatId: number, lines: readonly string[]): Promise<void> {
+    for (const line of lines) {
+      try {
+        await this.api.sendMessage({ chatId, text: line, signal: this.controller.signal });
+      } catch (error) {
+        this.throwIfStopped();
+        await this.ctx.logger.write(`could not tell chat ${chatId} about a file: ${messageOf(error)}`);
+      }
+    }
+  }
+
+  /** Tells the person that a caption answered the item, so the file itself did not go. */
+  private async fileNotPassed(chatId: number): Promise<void> {
+    try {
+      await this.api.sendMessage({
+        chatId,
+        text: "The caption was taken as your answer; the file was not passed on.",
+        signal: this.controller.signal,
+      });
+    } catch (error) {
+      this.throwIfStopped();
+      await this.ctx.logger.write(`could not tell chat ${chatId} that a file was not passed on: ${messageOf(error)}`);
+    }
+  }
+
+  private rememberAlbum(key: string | undefined, highest: number): void {
+    if (key === undefined) return;
+    writeAlbum(this.ctx.home, key, highest, this.clock(), this.botId);
   }
 
   /** A stop during a file or its album leaves the update for the next run. */
