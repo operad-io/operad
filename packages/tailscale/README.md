@@ -15,9 +15,9 @@ login link.
 ## The library
 
 The device runs on the `libtailscale` shared library, which operad installs with
-the plugin from a platform package. It is supported on macOS arm64 and x64 and
-on Linux x64 and arm64; Windows is not supported yet. No Go toolchain is needed
-to install or run operad.
+the plugin from a platform package. It is supported on macOS 13 or later on
+arm64 and x64, and on Linux x64 and arm64; Windows is not supported yet. No Go
+toolchain is needed to install or run operad.
 
 To build a library from source for development:
 

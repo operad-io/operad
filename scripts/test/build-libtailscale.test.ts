@@ -49,7 +49,7 @@ case "$1" in
     ;;
   version) printf 'go version go1.26.1 %s/%s\\n' "\${FAKE_GOOS:-darwin}" "\${FAKE_GOARCH:-arm64}" ;;
   build)
-    printf 'build %s %s\\n' "$GOOS" "$GOARCH" >> "$CALLS"
+    printf 'build %s %s %s %s\\n' "$GOOS" "$GOARCH" "\${MACOSX_DEPLOYMENT_TARGET:-}" "\${CGO_CFLAGS:-}" >> "$CALLS"
     out=
     while [ $# -gt 0 ]; do
       case "$1" in
@@ -114,6 +114,26 @@ describe("scripts/build-libtailscale.sh", () => {
     const log = readFileSync(calls, "utf8");
     expect(log).toContain("fetch --quiet --depth 1 origin 6e39932dde8ba75d13a79281cb0792d78e74e79f");
     expect(log).toContain("build linux amd64");
+  });
+
+  test("a macOS package is built for macOS 13, not only the newest macOS", () => {
+    const { root, calls, bin } = repository();
+    const ran = run(root, calls, bin, []);
+    expect(ran.code).toBe(0);
+    const built = readFileSync(calls, "utf8")
+      .split("\n")
+      .find((line) => line.startsWith("build darwin arm64 "));
+    expect(built).toBeDefined();
+    expect(built).toContain("13.0");
+    expect(built).toContain("-mmacos-version-min=13.0");
+  });
+
+  test("a cross target without CC is refused before it builds anything", () => {
+    const { root, calls, bin } = repository();
+    const ran = run(root, calls, bin, ["linux-x64"], { CC: "" });
+    expect(ran.code).toBe(1);
+    expect(ran.out).toContain("cross-building linux-x64 needs CC");
+    expect(existsSync(join(root, "packages", "tailscale-linux-x64", "libtailscale.so"))).toBe(false);
   });
 
   test("with no target a Linux amd64 host builds the linux-x64 package", () => {

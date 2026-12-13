@@ -83,9 +83,10 @@ pending item and the `login` action shows it again.
 ### The library
 
 The device runs on the `libtailscale` shared library, and installing operad from
-npm installs the library for your platform too. It is supported on macOS arm64
-and x64, and on Linux x64 and arm64. You need no Go toolchain. Windows is not
-supported yet: the plugin says it is not available there and stays off.
+npm installs the library for your platform too. It is supported on macOS 13 or
+later on arm64 and x64, and on Linux x64 and arm64. You need no Go toolchain.
+Windows is not supported yet: the plugin says it is not available there and
+stays off.
 
 The library comes from a small platform package, such as
 `@operad-io/tailscale-darwin-arm64` or `@operad-io/tailscale-linux-x64`, which

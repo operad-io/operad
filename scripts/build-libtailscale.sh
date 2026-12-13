@@ -97,7 +97,7 @@ for target in "${targets[@]}"; do
   cflags=${CGO_CFLAGS:-}
   ldflags=${CGO_LDFLAGS:-}
   if [ "$goos" = "darwin" ]; then
-    deployment="${MACOSX_DEPLOYMENT_TARGET:-15.0}"
+    deployment="${MACOSX_DEPLOYMENT_TARGET:-13.0}"
     build_env+=(MACOSX_DEPLOYMENT_TARGET="$deployment")
     cflags="$cflags -mmacos-version-min=$deployment"
     ldflags="$ldflags -mmacos-version-min=$deployment"
