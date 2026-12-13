@@ -68,10 +68,18 @@ plain lines) and a long reply goes out as several messages. A failed send is
 retried with growing waits; when it gives up, the plugin records a
 `telegram/send_failed` event for the chat (in the run log's inputs) and writes a
 line in its own log; the chat's messages are not touched.
+The files a reply or a delivery carries are sent after its text, one by one in
+order: a PNG, JPEG or WebP of at most 10 MB as a photo and everything else as a
+document, with the caption its record has as plain text cut to 1024 characters.
+A reply that carries files and no text sends them alone. A photo Telegram refuses
+with a 400 is sent once more as a document. A file Telegram refuses, or one no
+longer on disk, gets one line in the chat naming its base name only, and the
+other files still go.
 The event does **not** show in `operad history` of the chat or in the chat's History
 section: those list only the chat's runs and the actions people ran on it, and read
 no source event. Showing it there needs a kernel change. What was sent is kept in `<home>/telegram/sent.json`,
-so a restart neither resends a reply nor skips one written while it was down.
+so a restart neither resends a reply nor skips one written while it was down, and
+neither resends a file already sent nor skips one not yet sent.
 Replies from before the plugin first ran are not sent. A full sweep moves the
 point before which messages are not new, and the done records more than a day
 behind it are dropped; an unfinished send stays.

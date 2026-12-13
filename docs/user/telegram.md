@@ -169,6 +169,12 @@ listed user's command runs; one from anyone else is dropped without a reply.
   headings and lists become plain lines), and a long reply goes out as several
   messages. A failed send is tried again with growing waits. Replies written
   before the plugin first ran are not sent.
+- The files a reply or a routine's result carries, sent after its text, one by
+  one in order. A PNG, JPEG or WebP of at most 10 MB arrives as a photo and
+  everything else as a document; the caption the file carries is plain text, cut
+  to 1024 characters. A reply that carries files and no text sends them alone.
+  A file Telegram refuses, or one that is no longer there, gets one line naming
+  it by its file name only; the other files still go.
 - The typing indicator. While a reply of a chat bound to Telegram is being
   written, that Telegram chat shows the bot as typing; it stops when the reply or
   a failure line is recorded, or the reply ends, fails or is stopped.
@@ -200,9 +206,11 @@ listed user's command runs; one from anyone else is dropped without a reply.
 
 The plugin keeps what it has read and sent under `<home>/telegram/`. If `serve` is
 stopped and started, no message is written twice, no reply is sent twice and none
-is skipped. A file is downloaded once and its message written once; a restart
-between the two neither loses nor doubles the message. A progress message left
-by a stopped process is deleted on the next start.
+is skipped. A file a reply carries is sent once: a restart between two files
+neither sends one of them twice nor leaves one out. A file is downloaded once and
+its message written once; a restart between the two neither loses nor doubles the
+message. A progress message left by a stopped process is deleted on the next
+start.
 
 ## When it does not work
 
