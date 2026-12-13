@@ -34,7 +34,9 @@ Usage is read only where the subscription's own tool publishes it:
 - Claude, by one Claude Agent SDK session that asks its experimental usage
   control request (`get_usage`, with `skip_behaviors` set) and is closed before
   the reading ends. The session starts with no prompt and no tools, so no model
-  is called and no transcript is written.
+  is called and no transcript is written. A claude that outlives the session's
+  close is marked by the reading, then stopped (TERM, then KILL after the
+  platform's grace), so a reading leaves none behind.
 
 No model is called and no prompt is sent. The login of `agy` and `codex` stays
 their own, and a Claude reading uses Claude Code's own login: operad reads no
@@ -84,4 +86,6 @@ own, and its stop signals the platform's group stop with TERM, then KILL; on
 Windows it stops the process by its own pid. The plugin starts no process of its
 own and signals only what it started. A Claude reading's session is started and
 stopped by the Agent SDK through the one call this plugin makes; the reading
-closes that session before it ends, so it leaves no claude behind.
+closes that session before it ends and stops a claude that outlives the close,
+so it leaves no claude behind. The marker it gives that claude is internal and
+is on no user page.

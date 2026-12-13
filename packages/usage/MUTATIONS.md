@@ -81,3 +81,4 @@ the row fields.
 | T-1001-M12 | packages/usage/src/index.ts | `claudeCommand` was ignored, so the setting never chose the claude | `the settings say which programs, file and OpenCode address are used` |
 | T-1001-M13 | packages/usage/src/index.ts | the default sources left Claude out | `the plugin reads Claude among its subscriptions` |
 | T-1001-M14 | packages/usage/src/sources/claude-sdk.ts | the home's claude plugin install was not searched, so the SDK came from elsewhere | `the home's claude install is the SDK loaded, with no prompt and skipBehaviors` |
+| T-1001-M15 | packages/usage/src/sources/claude-sdk.ts | the reading no longer stopped a claude that outlived the session's close | `the home's claude install is the SDK loaded, with no prompt and skipBehaviors` |

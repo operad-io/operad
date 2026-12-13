@@ -29,7 +29,8 @@ No model is called and no prompt is sent. The login of `agy` and `codex` stays
 their own, and a Claude reading uses Claude Code's own login: operad reads no
 Claude credential, Keychain entry or `~/.claude/.credentials.json`. A Claude
 reading starts one short session, asks it for the plan and its windows, and
-closes it, so no `claude` is left running. That usage request is experimental,
+closes it, stopping a `claude` that outlives that close, so no `claude` is left
+running. That usage request is experimental,
 so when its answer changes the row is `unknown` with one line saying so. An
 API-key login has no plan limits, and its row says they do not apply. The
 OpenCode Go key is read from pi's file for each request, sent only to
