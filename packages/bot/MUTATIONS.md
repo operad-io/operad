@@ -845,3 +845,19 @@ The blank lines and the two T-0895-M10 rows above are part of this file at the c
 | T-0979-M5 | packages/bot/src/routine.ts | the Runs `next` cursor was a positional index again, so it moved when a newer run was recorded | `a Runs cursor names its run, so a new run does not move it, and a run now is labelled` (`packages/bot/test/schedule.test.ts`) |
 | T-0979-M6 | packages/bot/src/routine.ts | the joined data was returned whole, so a Runs page over the cap was refused instead of shortened | `a Runs page trims joined data to the section cap and keeps the newest replies` (`packages/bot/test/schedule.test.ts`) |
 | T-0979-M7 | packages/bot/src/routine.ts | trimming the joined data left out entries without saying how many | `a Runs page trims joined data to the section cap and keeps the newest replies` (`packages/bot/test/schedule.test.ts`) |
+
+## T-0985 — a routine's check
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0985-M1 | packages/bot/src/routine-check.ts | a check that exited 0 with output was recorded as quiet, so no agent started | `a routine's check > a check with output starts the agent, whose prompt carries the output as data` (`packages/bot/test/schedule.test.ts`) |
+| T-0985-M2 | packages/bot/src/routine-check.ts | a check that exited 0 with no output still started the agent | `a routine's check > a check with no output starts no agent, records a quiet run and delivers nothing` (`packages/bot/test/schedule.test.ts`) |
+| T-0985-M3 | packages/bot/src/schedule.ts | the agent's prompt did not carry the check's output | `a routine's check > a check with output starts the agent, whose prompt carries the output as data` (`packages/bot/test/schedule.test.ts`) |
+| T-0985-M4 | packages/bot/src/routine-check.ts | a failed check lost its exit and first stderr line | `a routine's check > a check that fails starts no agent and is delivered with its exit and first stderr line` (`packages/bot/test/schedule.test.ts`) |
+| T-0985-M5 | packages/bot/src/routine-check.ts | a timeout was not recorded as a timeout but as the signal that ended it | `a routine's check > a check that runs past its timeout is stopped by the injected clock and fails` (`packages/bot/test/schedule.test.ts`) |
+| T-0985-M6 | packages/bot/src/proposals.ts | a proposed check was shown as none instead of its whole command | `a routine's check > a check a bot proposes shows the whole command and changes nothing until approve` (`packages/bot/test/schedule.test.ts`) |
+| T-0985-M7 | packages/bot/src/routine-check.ts | a check inherited operad's own environment, so its secrets leaked into the agent's prompt | `a routine's check > a check with output starts the agent, whose prompt carries the output as data` (`packages/bot/test/schedule.test.ts`) |
+| T-0985-M8 | packages/bot/src/schedule.ts | a finished run lost what its check did, so its page did not say it gave output | `a routine's check > a check with output starts the agent, whose prompt carries the output as data` (`packages/bot/test/schedule.test.ts`) |
+| T-0985-M9 | packages/bot/src/routine.ts | the routine page left the check out beside the schedule | `a routine's check > a check with no output starts no agent, records a quiet run and delivers nothing` (`packages/bot/test/schedule.test.ts`) |
+| T-0985-M10 | packages/bot/src/schedule.ts | a person's edit ignored the check it gave | `a routine's check > a person's edit of a routine sets its check at once` (`packages/bot/test/schedule.test.ts`) |
+| T-0985-M11 | packages/bot/src/schedule.ts | a failed check was recorded as quiet, so its failure was not delivered | `a routine's check > a check that fails starts no agent and is delivered with its exit and first stderr line` (`packages/bot/test/schedule.test.ts`) |
