@@ -299,7 +299,7 @@ describe("pending items go to Telegram", () => {
       },
     };
     const sender = new PendingSender(watched, { api });
-    const source = new TelegramSource(watched, { api, pending: sender });
+    const source = new TelegramSource(watched, { api, pending: sender, wait: async () => undefined });
     client.items = [
       item({
         runId: "r-login",
@@ -329,6 +329,108 @@ describe("pending items go to Telegram", () => {
       expect(api.sent.at(-1)?.text).toBe("That was not passed on. Answer this in the app, and delete your message here.");
     };
     await dropped(301);
+    // A file's caption is the reply's words, so a secret question withholds it too.
+    api.updates = [
+      {
+        update_id: 303,
+        message: {
+          message_id: 303,
+          date: 1_700_000_000,
+          chat: { id: 555, type: "private" },
+          from: { id: 42 },
+          caption: "sk-secret-0885",
+          document: { file_id: "shot-1", file_name: "shot.png" },
+          reply_to_message: { message_id: card },
+        },
+      },
+    ];
+    await source.poll();
+    expect(api.getFileCalls).toHaveLength(0);
+    expect(api.sent.at(-1)?.text).toBe("That was not passed on. Answer this in the app, and delete your message here.");
+
+    // Two screenshots in one album are the same reply, and their caption is withheld.
+    api.updates = [
+      {
+        update_id: 304,
+        message: {
+          message_id: 304,
+          date: 1_700_000_000,
+          chat: { id: 555, type: "private" },
+          from: { id: 42 },
+          caption: "sk-secret-0885",
+          media_group_id: "screenshots",
+          document: { file_id: "shot-2", file_name: "shot-2.png" },
+          reply_to_message: { message_id: card },
+        },
+      },
+      {
+        update_id: 305,
+        message: {
+          message_id: 305,
+          date: 1_700_000_000,
+          chat: { id: 555, type: "private" },
+          from: { id: 42 },
+          media_group_id: "screenshots",
+          document: { file_id: "shot-3", file_name: "shot-3.png" },
+          reply_to_message: { message_id: card },
+        },
+      },
+    ];
+    await source.poll();
+    expect(api.getFileCalls).toHaveLength(0);
+    expect(chatFacts()).toBe(before);
+    expect(api.sent.at(-1)?.text).toBe("That was not passed on. Answer this in the app, and delete your message here.");
+
+    // A file with no caption still answers the question, so it is withheld too.
+    api.updates = [
+      {
+        update_id: 306,
+        message: {
+          message_id: 306,
+          date: 1_700_000_000,
+          chat: { id: 555, type: "private" },
+          from: { id: 42 },
+          document: { file_id: "shot-4", file_name: "shot-4.png" },
+          reply_to_message: { message_id: card },
+        },
+      },
+    ];
+    await source.poll();
+    expect(api.getFileCalls).toHaveLength(0);
+    expect(chatFacts()).toBe(before);
+    expect(api.sent.at(-1)?.text).toBe("That was not passed on. Answer this in the app, and delete your message here.");
+
+    // An album with no caption is the same reply.
+    api.updates = [
+      {
+        update_id: 307,
+        message: {
+          message_id: 307,
+          date: 1_700_000_000,
+          chat: { id: 555, type: "private" },
+          from: { id: 42 },
+          media_group_id: "uncaptioned",
+          document: { file_id: "shot-5", file_name: "shot-5.png" },
+          reply_to_message: { message_id: card },
+        },
+      },
+      {
+        update_id: 308,
+        message: {
+          message_id: 308,
+          date: 1_700_000_000,
+          chat: { id: 555, type: "private" },
+          from: { id: 42 },
+          media_group_id: "uncaptioned",
+          document: { file_id: "shot-6", file_name: "shot-6.png" },
+          reply_to_message: { message_id: card },
+        },
+      },
+    ];
+    await source.poll();
+    expect(api.getFileCalls).toHaveLength(0);
+    expect(chatFacts()).toBe(before);
+    expect(api.sent.at(-1)?.text).toBe("That was not passed on. Answer this in the app, and delete your message here.");
     // The question closed, and a new process reads what was sent: still dropped.
     client.items = [];
     await sender.sync();
@@ -466,6 +568,46 @@ describe("pending items go to Telegram", () => {
       { name: "dev:reject", id: "task:t1", note: "not ready: tests fail", actor: { via: "telegram", id: "42" } },
     ]);
     expect(api.edits[0]?.text).toEndWith("answered: reject");
+    await w.close();
+  });
+
+  test("a file's caption replies to an item that needs a note, and the file is not downloaded", async () => {
+    const { w, api, client, sender, source } = await setup({ pending: ["dev"], bind: false });
+    client.items = [item({ runId: "d1", object: "task:t1", actions: [ACT_MERGE, ACT_REJECT] })];
+    await sender.sync();
+    api.updates = [
+      {
+        update_id: 304,
+        message: {
+          message_id: 304,
+          date: 1_700_000_000,
+          chat: { id: 42, type: "private" },
+          from: { id: 42 },
+          caption: "not ready: tests fail",
+          media_group_id: "note-shots",
+          document: { file_id: "shot-2", file_name: "shot-2.png" },
+          reply_to_message: { message_id: 9_001 },
+        },
+      },
+      {
+        update_id: 305,
+        message: {
+          message_id: 305,
+          date: 1_700_000_000,
+          chat: { id: 42, type: "private" },
+          from: { id: 42 },
+          media_group_id: "note-shots",
+          document: { file_id: "shot-3", file_name: "shot-3.png" },
+          reply_to_message: { message_id: 9_001 },
+        },
+      },
+    ];
+    await source.poll();
+
+    expect(client.acts).toEqual([
+      { name: "dev:reject", id: "task:t1", note: "not ready: tests fail", actor: { via: "telegram", id: "42" } },
+    ]);
+    expect(api.getFileCalls).toHaveLength(0);
     await w.close();
   });
 

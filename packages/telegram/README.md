@@ -45,6 +45,14 @@ binds it through the chat's `channels` (`telegram:<Telegram chat id>`); later
 messages go to the same chat. A closed chat is replaced on the next message. One
 user's messages never land in another user's chat.
 
+A photo, document, video, audio or voice file from a listed user is downloaded
+into the chat's attachment directory and recorded with the message; its caption
+is the text. An album becomes one message with every file. A file over 20 MB is
+not downloaded and a line in Telegram names it and the limit; a failed download
+also gets a line and loses only that file. A file name is cleaned to a plain
+base name, and files of the same name do not overwrite one another. A file from
+someone not listed is not downloaded.
+
 The long-poll offset lives in `<home>/telegram/state.json`. Dedupe does not rely
 on it: each update is recorded once as a `telegram` event keyed by its
 `update_id`, and a message is written only when the bound chat holds no message
