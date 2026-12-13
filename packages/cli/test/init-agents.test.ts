@@ -248,6 +248,19 @@ describe("`operad init` finds the agent on PATH", () => {
     expect(output.errors()).toBe("");
   });
 
+  test("a home with agy on and no agy on PATH starts, and init says nothing about it", async () => {
+    const root = await tempRoot();
+    const { code, output, plugins } = await initWith(root, [], {
+      config: JSON.stringify({
+        plugins: { agy: { module: "@operad-io/harness-agy", enabled: true } },
+      }),
+    });
+    expect(code).toBe(0);
+    expect(plugins).toEqual(["agy"]);
+    expect(output.text()).not.toContain("agy: ");
+    expect(output.errors()).toBe("");
+  });
+
   test("a pi entry written without a module still gets the install", async () => {
     const root = await tempRoot();
     const { code, output } = await initWith(root, [], {

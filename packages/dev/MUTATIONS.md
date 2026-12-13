@@ -2099,3 +2099,9 @@ The blank lines and the T-0909-M6 row above are part of this file at the check b
 | T-0978-M8 | packages/dev/src/project-flows.ts | the built-in default put `workers` back inside its code stage, so its stages were no longer a valid `dev.json` flow | `dev.flows and dev.flowList in settings > the built-in default lists the stages its worker, reviewer and gate give it` (`packages/dev/test/heavy/flows-over-settings.test.ts`) |
 | T-0978-M9 | packages/dev/src/actions.ts | merge said `started` twice and named the CLI `operad running` for every client | `dev actions > merge answers the task's wait and is offered only while it waits` (`packages/dev/test/heavy/actions.test.ts`) |
 | T-0978-M10 | packages/dev/src/service.ts | a short id qualified by its repository resolved to nothing | `dev per-repository ids > a short id qualified by its repository names the same object` (`packages/dev/test/heavy/service.test.ts`) |
+
+## T-0981 — agy comes after the default harnesses
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0981-M1 | packages/dev/src/settings.ts | `agy` was left out of `DEFAULT_HARNESS_ORDER`, so an enabled agy was never the default worker | `the agent of a repository that names no worker > uses agy only when it is the enabled harness left` (`packages/dev/test/default-agent.test.ts`) |

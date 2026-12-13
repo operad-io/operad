@@ -24,6 +24,7 @@ const every = {
   claude: { module: "@operad-io/harness-claude" },
   pi: { module: "@operad-io/harness-pi" },
   codex: { module: "@operad-io/harness-codex" },
+  agy: { module: "@operad-io/harness-agy" },
 };
 
 function homeWith(
@@ -228,5 +229,41 @@ describe("the agent of a repository that names no worker", () => {
       codex: { module: "@operad-io/harness-codex" },
     });
     expect(defaultAgentUse(home)).toBe("codex/agent");
+  });
+
+  test("puts agy after claude, pi and codex, even when only agy is on PATH", async () => {
+    const root = await tempRoot();
+    const bin = join(root, "bin");
+    mkdirSync(bin, { recursive: true });
+    for (const name of ["agy", "codex"]) {
+      writeFileSync(join(bin, name), "#!/bin/sh\n");
+      chmodSync(join(bin, name), 0o755);
+    }
+    const home = homeWith(root, every);
+    const previous = process.env.PATH;
+    process.env.PATH = bin;
+    try {
+      expect(defaultAgentUse(home)).toBe("codex/agent");
+    } finally {
+      process.env.PATH = previous;
+    }
+  });
+
+  test("uses agy only when it is the enabled harness left", async () => {
+    const root = await tempRoot();
+    const bin = join(root, "bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "agy"), "#!/bin/sh\n");
+    chmodSync(join(bin, "agy"), 0o755);
+    const home = homeWith(root, {
+      agy: { module: "@operad-io/harness-agy" },
+    });
+    const previous = process.env.PATH;
+    process.env.PATH = bin;
+    try {
+      expect(defaultAgentUse(home)).toBe("agy/agent");
+    } finally {
+      process.env.PATH = previous;
+    }
   });
 });
