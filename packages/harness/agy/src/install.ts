@@ -15,6 +15,13 @@ const PROBE_TIMEOUT_MS = 30_000;
 /** How long `agy models` may take when a client asks for the login state. */
 export const SIGNED_IN_PROBE_TIMEOUT_MS = 10_000;
 
+/** Antigravity's own command that signs a person in; operad runs none (ADR 0022 D6). */
+export const SIGN_IN_COMMAND = "agy login";
+
+/** The words Antigravity uses to say the person is signed out. */
+const SIGN_IN_HINT =
+  /please sign in|not currently signed in|not signed in|authentication required|run [`'"]?agy login|sign in to view/i;
+
 /**
  * The oldest Antigravity this client was read from: 1.5.30 is the only version
  * whose ACP shapes were verified on the machine this harness was written on.
@@ -83,15 +90,12 @@ function run(command: readonly string[], args: readonly string[]): Ran {
 /** What an `agy models` answer says about the login: true, false, or undefined when it cannot tell. */
 export function loginStateOf(exitCode: number | null, stdout: string, stderr: string): boolean | undefined {
   if (exitCode === 0) return true;
-  const text = `${stdout}\n${stderr}`;
-  if (
-    /please sign in|not currently signed in|not signed in|authentication required|run [`'"]?agy login|sign in to view/i.test(
-      text,
-    )
-  ) {
-    return false;
-  }
-  return undefined;
+  return SIGN_IN_HINT.test(`${stdout}\n${stderr}`) ? false : undefined;
+}
+
+/** Whether a message Antigravity wrote says the person is signed out, such as its ACP `Authentication required`. */
+export function signedOutMessage(message: string): boolean {
+  return SIGN_IN_HINT.test(message);
 }
 
 /** The version `agy --version` prints; undefined when it cannot be read. */

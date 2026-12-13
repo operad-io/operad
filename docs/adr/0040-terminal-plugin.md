@@ -16,7 +16,7 @@ The package brings third-party dependencies, so it is not in the base install, a
 
 ### D2: A terminal is a command in a folder on a pseudo terminal, kept by serve
 
-A terminal has a command line, a folder, a size and an id. The command line is any command, run in the person's login shell as `$SHELL -ilc <command>`; an empty command line opens the login shell itself. Agents are presets and nothing more: for each loaded harness plugin named `claude`, `codex` or `pi`, serve offers a command line to fill in under that name: the one the harness says a person runs its agent with (its `command` setting, or a pi operad installed), else the name.
+A terminal has a command line, a folder, a size and an id. The command line is any command, run in the person's login shell as `$SHELL -ilc <command>`; an empty command line opens the login shell itself. Agents are presets and nothing more: for each loaded harness plugin named `claude`, `codex`, `pi` or `agy`, serve offers a command line to fill in under that name: the one the harness says a person runs its agent with (its `command` setting, or a pi operad installed), else the name.
 
 The folder is any existing directory on the machine serve runs on, kept as its real path. It is given as an absolute path; a relative path and `~` are refused.
 
