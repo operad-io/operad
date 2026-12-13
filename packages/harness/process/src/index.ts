@@ -6,6 +6,7 @@
  */
 
 export * from "./acp.ts";
+export * from "./acp-harness.ts";
 export * from "./agent-settings.ts";
 export * from "./agent-step.ts";
 export * from "./always-allow.ts";

@@ -15,9 +15,11 @@
  * the tool calls (ADR 0033 D7).
  */
 
-import { CHAT_TYPE, PRIVATE_FACT, PRIVATE_OFF_LINE, PRIVATE_ON_LINE, allEntries, allMessages, chatData, chatFacts, deliveryHeader, memoryWroteLine } from "@operad-io/chat";
+import { readFile } from "node:fs/promises";
+import { CHAT_TYPE, PRIVATE_FACT, PRIVATE_OFF_LINE, PRIVATE_ON_LINE, allEntries, allMessages, chatData, chatFacts, deliveryHeader, memoryWroteLine, type Attachment } from "@operad-io/chat";
 import { messageOf, type SourceContext } from "@operad-io/engine";
-import { BotApiError, type BotApi } from "./api.ts";
+import { BotApiError, type BotApi, type SendFileRequest } from "./api.ts";
+import { fileBaseName, goneLine, isPhoto, refusedLine, telegramCaption } from "./attachments.ts";
 import { TelegramEvents, type TelegramEvent } from "./events.ts";
 import { telegramChunks, type TelegramChunk } from "./format.ts";
 import { TELEGRAM_SOURCE } from "./source.ts";
@@ -51,6 +53,8 @@ interface Outgoing {
   readonly at: number;
   readonly sequence: number;
   readonly text: string;
+  /** The files it carries, sent after its text, in this order. */
+  readonly attachments: readonly Attachment[];
 }
 
 /** The Telegram chat ids a chat is bound to. */
@@ -184,23 +188,23 @@ export class ReplySender {
     for (const message of allMessages(this.ctx.store, chatId)) {
       if (message.role === "delivery" && message.delivery !== undefined) {
         // A routine's result: its header first, so it reads apart from conversation.
-        outgoing.push({ id: message.id, at: message.at, sequence: message.sequence, text: `**${deliveryHeader(message.delivery)}**\n\n${message.text}` });
+        outgoing.push({ id: message.id, at: message.at, sequence: message.sequence, text: `**${deliveryHeader(message.delivery)}**\n\n${message.text}`, attachments: message.attachments });
         continue;
       }
       if (message.role === "recap") {
         // The recap on return goes as one message of its own.
-        outgoing.push({ id: message.id, at: message.at, sequence: message.sequence, text: message.text });
+        outgoing.push({ id: message.id, at: message.at, sequence: message.sequence, text: message.text, attachments: [] });
         continue;
       }
       if (message.role !== "assistant") continue;
       // Only the line of what the reply saved to memory follows the answer; what it used stays in the transcript.
       const saved = memoryWroteLine(message.memory);
-      outgoing.push({ id: message.id, at: message.at, sequence: message.sequence, text: saved === undefined ? message.text : `${message.text}\n\n${saved}` });
+      outgoing.push({ id: message.id, at: message.at, sequence: message.sequence, text: saved === undefined ? message.text : `${message.text}\n\n${saved}`, attachments: message.attachments });
     }
     // A failed reply has no assistant message; its one failure entry is sent too.
     for (const entry of allEntries(this.ctx.store, chatId)) {
       if (entry.kind !== "failure" || entry.text === undefined) continue;
-      outgoing.push({ id: `failure:${entry.sequence}`, at: entry.at, sequence: entry.sequence, text: entry.text });
+      outgoing.push({ id: `failure:${entry.sequence}`, at: entry.at, sequence: entry.sequence, text: entry.text, attachments: [] });
     }
     // A stretch that is not remembered starts and ends with a line. One turned on
     // or off from Telegram is answered there as a command is, so only another client's is sent.
@@ -213,6 +217,7 @@ export class ReplySender {
         at: fact.at,
         sequence: fact.sequence,
         text: fact.data.on === true ? PRIVATE_ON_LINE : PRIVATE_OFF_LINE,
+        attachments: [],
       });
     }
     outgoing.sort((left, right) => left.sequence - right.sequence);
@@ -235,11 +240,8 @@ export class ReplySender {
   ): Promise<void> {
     const chunks = telegramChunks(message.text);
     let sent = record?.chunks ?? 0;
+    let files = record?.files ?? 0;
     let telegramId = record?.telegramId;
-    if (chunks.length === 0) {
-      this.remember(key, { chunks: 0, done: true, at: message.at });
-      return;
-    }
     while (sent < chunks.length) {
       const chunk = chunks[sent];
       if (chunk === undefined) break;
@@ -250,12 +252,137 @@ export class ReplySender {
         if (this.stopped) return;
         const tries = error instanceof SendGaveUp ? error.tries : 1;
         await this.giveUp(chatId, message, sent, chunks.length, tries, error instanceof SendGaveUp ? error.last : error);
-        this.remember(key, { chunks: sent, ...(telegramId === undefined ? {} : { telegramId }), done: true, failed: true, at: message.at });
+        this.remember(key, {
+          chunks: sent,
+          ...(files === 0 ? {} : { files }),
+          ...(telegramId === undefined ? {} : { telegramId }),
+          done: true,
+          failed: true,
+          at: message.at,
+        });
         return;
       }
       sent += 1;
       telegramId = id;
-      this.remember(key, { chunks: sent, telegramId, done: sent >= chunks.length, at: message.at });
+      this.remember(key, {
+        chunks: sent,
+        ...(files === 0 ? {} : { files }),
+        telegramId,
+        done: sent >= chunks.length && files >= message.attachments.length,
+        at: message.at,
+      });
+    }
+    // The files follow the text, in order; a reply with no text sends them alone.
+    while (files < message.attachments.length) {
+      if (this.stopped) return;
+      const file = message.attachments[files];
+      if (file === undefined) break;
+      if ((await this.sendFile(target, file)) === "stopped") return;
+      files += 1;
+      this.remember(key, {
+        chunks: sent,
+        files,
+        ...(telegramId === undefined ? {} : { telegramId }),
+        done: files >= message.attachments.length,
+        at: message.at,
+      });
+    }
+    this.remember(key, {
+      chunks: sent,
+      ...(files === 0 ? {} : { files }),
+      ...(telegramId === undefined ? {} : { telegramId }),
+      done: true,
+      at: message.at,
+    });
+  }
+
+  /**
+   * One file of a reply: read from disk, sent as a photo or as a document, and
+   * on a file that is gone or a send Telegram refuses one line naming its base
+   * name. A send that can be retried is tried again on the injected wait, the
+   * way a chunk of the text is; only a stop is left unrecorded, so the next run
+   * tries that file.
+   */
+  private async sendFile(target: number, file: Attachment): Promise<"sent" | "stopped"> {
+    let bytes: Uint8Array;
+    try {
+      bytes = await readFile(file.path);
+    } catch {
+      await this.log(`the file ${fileBaseName(file.name)} of a reply is no longer there`);
+      return this.sendFileLine(target, goneLine(file.name));
+    }
+    if (this.stopped) return "stopped";
+    const caption = telegramCaption(file.caption);
+    const request: SendFileRequest = {
+      chatId: target,
+      name: fileBaseName(file.name),
+      bytes,
+      type: file.type,
+      ...(caption === undefined ? {} : { caption }),
+      signal: this.controller.signal,
+    };
+    const photo = isPhoto(file.type, bytes.byteLength);
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        await this.sendFileOnce(request, photo);
+        return "sent";
+      } catch (error) {
+        if (this.stopped) return "stopped";
+        const retryable = error instanceof BotApiError ? error.retryable : true;
+        if (!retryable || attempt >= this.retry.attempts) {
+          await this.log(`could not send the file ${fileBaseName(file.name)}; gave up after ${attempt} ${attempt === 1 ? "try" : "tries"}: ${messageOf(error)}`);
+          return this.sendFileLine(target, refusedLine(file.name));
+        }
+        const backoff = Math.min(this.retry.maxMs, this.retry.baseMs * 2 ** (attempt - 1));
+        const asked = error instanceof BotApiError && error.retryAfterSecs !== undefined ? error.retryAfterSecs * 1_000 : 0;
+        await this.wait(Math.max(backoff, asked), this.controller.signal);
+        if (this.stopped) return "stopped";
+      }
+    }
+  }
+
+  /** One try at a file: as a photo, or as a document when Telegram refuses the photo with a 400. */
+  private async sendFileOnce(request: SendFileRequest, photo: boolean): Promise<void> {
+    if (!photo) {
+      await this.api.sendDocument(request);
+      return;
+    }
+    try {
+      await this.api.sendPhoto(request);
+    } catch (error) {
+      if (this.stopped) throw error;
+      // A photo Telegram refuses with a 400 is sent once more as a document.
+      if (!(error instanceof BotApiError) || error.status !== 400) throw error;
+      await this.api.sendDocument(request);
+    }
+  }
+
+  /** The one line a file that did not go leaves in the chat, in plain text. */
+  private async sendFileLine(target: number, text: string): Promise<"sent" | "stopped"> {
+    try {
+      await this.sendPlain(target, text);
+      return "sent";
+    } catch (error) {
+      if (this.stopped) return "stopped";
+      await this.log(`could not say that a file did not go: ${messageOf(error)}`);
+      return "sent";
+    }
+  }
+
+  /** One short plain-text line, retried on failure the way a chunk is. */
+  private async sendPlain(target: number, text: string): Promise<number> {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await this.api.sendMessage({ chatId: target, text, signal: this.controller.signal });
+      } catch (error) {
+        if (this.stopped) throw error;
+        const retryable = error instanceof BotApiError ? error.retryable : true;
+        if (!retryable || attempt >= this.retry.attempts) throw error;
+        const backoff = Math.min(this.retry.maxMs, this.retry.baseMs * 2 ** (attempt - 1));
+        const asked = error instanceof BotApiError && error.retryAfterSecs !== undefined ? error.retryAfterSecs * 1_000 : 0;
+        await this.wait(Math.max(backoff, asked), this.controller.signal);
+        if (this.stopped) throw error;
+      }
     }
   }
 

@@ -111,6 +111,18 @@ export interface SendMessageRequest {
   readonly signal?: AbortSignal | undefined;
 }
 
+/** One file to send: its bytes, the name Telegram shows and the type it carries. */
+export interface SendFileRequest {
+  readonly chatId: number;
+  /** The base name Telegram shows; never a host path. */
+  readonly name: string;
+  readonly bytes: Uint8Array;
+  readonly type: string;
+  /** The plain text shown under the file; at most 1024 characters, untransformed. */
+  readonly caption?: string | undefined;
+  readonly signal?: AbortSignal | undefined;
+}
+
 /** One message to react to. */
 export interface SetMessageReactionRequest {
   readonly chatId: number;
@@ -183,16 +195,19 @@ export class BotApiError extends Error {
   readonly retryAfterSecs?: number | undefined;
   /** Telegram could not read the markup of the text. */
   readonly badMarkup: boolean;
+  /** The HTTP status Telegram answered with, when a response came back. */
+  readonly status?: number | undefined;
 
   constructor(
     message: string,
-    options: { retryable: boolean; retryAfterSecs?: number | undefined; badMarkup?: boolean },
+    options: { retryable: boolean; retryAfterSecs?: number | undefined; badMarkup?: boolean; status?: number | undefined },
   ) {
     super(message);
     this.name = "BotApiError";
     this.retryable = options.retryable;
     this.retryAfterSecs = options.retryAfterSecs;
     this.badMarkup = options.badMarkup === true;
+    this.status = options.status;
   }
 }
 
@@ -207,6 +222,10 @@ export interface BotApi {
   downloadFile(request: DownloadFileRequest): Promise<Uint8Array>;
   /** Sends one text message; returns its Telegram `message_id`. */
   sendMessage(request: SendMessageRequest): Promise<number>;
+  /** Sends one file as a photo; returns its Telegram `message_id`. */
+  sendPhoto(request: SendFileRequest): Promise<number>;
+  /** Sends one file as a document; returns its Telegram `message_id`. */
+  sendDocument(request: SendFileRequest): Promise<number>;
   /** Sets one emoji reaction on a message. */
   setMessageReaction(request: SetMessageReactionRequest): Promise<void>;
   /** Replaces a message's text; its inline keyboard goes, or becomes the one given. */
@@ -246,7 +265,7 @@ function failure(detail: string | undefined, token: string): Error {
 function sendFailure(
   detail: string,
   token: string,
-  options: { retryable: boolean; retryAfterSecs?: number | undefined; badMarkup?: boolean },
+  options: { retryable: boolean; retryAfterSecs?: number | undefined; badMarkup?: boolean; status?: number | undefined },
 ): BotApiError {
   return new BotApiError(
     `the Telegram Bot API did not send the message: ${redactToken(detail, token)}`,
@@ -394,12 +413,59 @@ export function createBotApi(options: BotApiOptions): BotApi {
     } catch {
       throw sendFailure(`HTTP ${response.status} with no JSON`, token, {
         retryable: response.status >= 500 || response.status === 429,
+        status: response.status,
       });
     }
     if (isRecord(body) && body.ok === true) return;
     const description =
       isRecord(body) && typeof body.description === "string" ? body.description : `HTTP ${response.status}`;
-    throw sendFailure(description, token, { retryable: response.status === 429 || response.status >= 500 });
+    throw sendFailure(description, token, {
+      retryable: response.status === 429 || response.status >= 500,
+      status: response.status,
+    });
+  };
+  /** One file as a multipart body, as `sendPhoto` and `sendDocument` take it. */
+  const postFile = async (
+    method: "sendPhoto" | "sendDocument",
+    field: "photo" | "document",
+    input: SendFileRequest,
+  ): Promise<number> => {
+    const form = new FormData();
+    form.append("chat_id", String(input.chatId));
+    if (input.caption !== undefined) form.append("caption", input.caption);
+    form.append(field, new Blob([input.bytes], { type: input.type }), input.name);
+    let response: Response;
+    try {
+      response = await request(`${origin}/bot${token}/${method}`, {
+        method: "POST",
+        body: form,
+        signal: limited(input.signal),
+      });
+    } catch (error) {
+      throw sendFailure(messageOf(error), token, { retryable: true });
+    }
+    let body: unknown;
+    try {
+      body = await response.json();
+    } catch {
+      throw sendFailure(`HTTP ${response.status} with no JSON`, token, {
+        retryable: response.status >= 500 || response.status === 429,
+        status: response.status,
+      });
+    }
+    if (isRecord(body) && body.ok === true && isRecord(body.result) && typeof body.result.message_id === "number") {
+      return body.result.message_id;
+    }
+    const description =
+      isRecord(body) && typeof body.description === "string" ? body.description : `HTTP ${response.status}`;
+    const parameters = isRecord(body) && isRecord(body.parameters) ? body.parameters : undefined;
+    const retryAfter =
+      parameters !== undefined && typeof parameters.retry_after === "number" ? parameters.retry_after : undefined;
+    throw sendFailure(description, token, {
+      retryable: response.status === 429 || response.status >= 500,
+      retryAfterSecs: retryAfter,
+      status: response.status,
+    });
   };
   return {
     async getMe(input) {
@@ -567,6 +633,12 @@ export function createBotApi(options: BotApiOptions): BotApi {
       }
       return updates;
     },
+    async sendPhoto(input) {
+      return postFile("sendPhoto", "photo", input);
+    },
+    async sendDocument(input) {
+      return postFile("sendDocument", "document", input);
+    },
     async sendMessage(input) {
       const url = `${origin}/bot${token}/sendMessage`;
       const payload = {
@@ -607,6 +679,7 @@ export function createBotApi(options: BotApiOptions): BotApi {
         retryable: response.status === 429 || response.status >= 500,
         retryAfterSecs: retryAfter,
         badMarkup: response.status === 400 && /can't parse entities/i.test(description),
+        status: response.status,
       });
     },
   };
