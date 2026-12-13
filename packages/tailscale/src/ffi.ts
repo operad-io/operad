@@ -4,7 +4,7 @@
  */
 
 import { dlopen, FFIType, ptr } from "bun:ffi";
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
@@ -100,20 +100,31 @@ export function unsupportedPlatformMessage(platform: NodeJS.Platform = process.p
   return `the tailscale plugin is not available on ${name} yet; it runs on macOS and Linux`;
 }
 
-const require = createRequire(import.meta.url);
-
 /** The directories of one platform package, installed or beside this package in the repository. */
-function platformPackageDirectories(name: string, packagesRoot: string | undefined): string[] {
+function platformPackageDirectories(
+  name: string,
+  packagesRoot: string | undefined,
+  resolveFrom: string,
+): string[] {
   if (packagesRoot !== undefined) return [join(packagesRoot, name.replace("@operad-io/", ""))];
   const found: string[] = [];
   try {
-    found.push(dirname(require.resolve(`${name}/package.json`)));
+    found.push(dirname(createRequire(resolveFrom).resolve(`${name}/package.json`)));
   } catch {
     // A workspace test may run before the platform package is linked.
   }
   const beside = join(import.meta.dir, "..", "..", name.replace("@operad-io/", ""));
   if (existsSync(join(beside, "package.json"))) found.push(beside);
   return found;
+}
+
+/** The modification time of a file, or undefined when it is not there. */
+function modifiedAt(path: string): number | undefined {
+  try {
+    return statSync(path).mtimeMs;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Where the plugin looks for the library, or undefined when none is there. */
@@ -124,6 +135,8 @@ export function findLibraryPath(
     readonly env?: Readonly<Record<string, string | undefined>> | undefined;
     readonly nativeRoot?: string | undefined;
     readonly packagesRoot?: string | undefined;
+    /** The module a test resolves an installed package from; the ffi module by default. */
+    readonly resolveFrom?: string | undefined;
   } = {},
 ): string | undefined {
   const platform = options.platform ?? process.platform;
@@ -134,20 +147,40 @@ export function findLibraryPath(
   if (fromEnv !== undefined && fromEnv.trim().length > 0) return fromEnv;
   const root = options.nativeRoot ?? join(import.meta.dir, "..", "native");
   const built = join(root, `${platform}-${arch}`, libraryName(platform));
-  if (existsSync(built)) return built;
   const name = platformPackageName(platform, arch);
-  if (name === undefined) return undefined;
-  for (const directory of platformPackageDirectories(name, options.packagesRoot)) {
-    const installed = join(directory, libraryName(platform));
-    if (existsSync(installed)) return installed;
+  let installed: string | undefined;
+  if (name !== undefined) {
+    for (const directory of platformPackageDirectories(
+      name,
+      options.packagesRoot,
+      options.resolveFrom ?? import.meta.url,
+    )) {
+      const candidate = join(directory, libraryName(platform));
+      if (existsSync(candidate)) {
+        installed = candidate;
+        break;
+      }
+    }
   }
-  return undefined;
+  const local = modifiedAt(built);
+  const packaged = installed === undefined ? undefined : modifiedAt(installed);
+  if (local === undefined) return installed;
+  if (packaged === undefined) return built;
+  // A checkout build under native/ wins only while it is the newer library; a
+  // leftover there must not shadow a freshly built platform package.
+  return packaged > local ? installed : built;
 }
 
 /** The line a person reads when no library is there. */
-export function libraryMissingMessage(platform: NodeJS.Platform = process.platform): string {
+export function libraryMissingMessage(
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch,
+): string {
   if (!tailscaleIsSupported(platform)) return unsupportedPlatformMessage(platform);
-  return "the tailscale library for this platform is not installed; reinstall operad, or build it with `bash scripts/build-libtailscale.sh` and set OPERAD_TAILSCALE_LIB";
+  if (platformPackageName(platform, arch) === undefined) {
+    return `no tailscale library ships for ${platform} ${arch}; it ships for macOS arm64 and x64 and Linux x64 and arm64`;
+  }
+  return "the tailscale library for this platform is not installed; reinstall operad";
 }
 
 /** Opens the library once per path. */

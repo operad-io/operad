@@ -1,13 +1,15 @@
 import { afterAll, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cleanup, memoryStore } from "@operad-io/engine/testing";
-import type { StandingContext } from "@operad-io/engine";
-import { createTailscalePlugin } from "../src/index.ts";
+import { cleanup, cleanupTempRoots, makeHome, memoryStore } from "@operad-io/engine/testing";
+import type { ActionContext, SourceContext, StandingContext, TickContext } from "@operad-io/engine";
+import { createTailscalePlugin, runtimeFor } from "../src/index.ts";
+import type { TailscaleBinding } from "../src/binding.ts";
 import {
   controlRequestPath,
   runtimeIsLive,
+  runtimeMarkerPath,
   tailnetUrlFor,
   TailscaleRuntime,
   writeControlRequest,
@@ -23,6 +25,7 @@ const servers: (() => Promise<void> | void)[] = [];
 afterAll(async () => {
   for (const stop of servers.splice(0)) await stop();
   await cleanup();
+  await cleanupTempRoots();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
@@ -58,6 +61,7 @@ function rig(
     readonly target?: RuntimeOptions["target"] | undefined;
     readonly authKey?: string | undefined;
     readonly store?: ReturnType<typeof memoryStore> | undefined;
+    readonly beforeMarkerRename?: RuntimeOptions["beforeMarkerRename"] | undefined;
   } = {},
 ): { readonly rig: Rig; readonly started: Promise<void> } {
   const home = scratch();
@@ -79,6 +83,9 @@ function rig(
       target: options.target ?? (async () => ({ target: { host: "127.0.0.1", port: 8765 } })),
       readAuthKey: async () => options.authKey,
       onLog: (line) => logs.push(line),
+      ...(options.beforeMarkerRename === undefined
+        ? {}
+        : { beforeMarkerRename: options.beforeMarkerRename }),
     },
     settings(options.values),
   );
@@ -201,6 +208,7 @@ test("only the owner, listed users and listed tags pass the proxy", async () => 
   r.node.whoisAnswers.set("100.64.0.2", { tags: ["tag:ci"], userId: 123 });
   r.node.whoisAnswers.set("100.64.0.4", { userId: 8, loginName: "id-user@example.com" });
   r.node.whoisAnswers.set("100.64.0.3", { tags: ["tag:other"], userId: 124 });
+  r.node.whoisAnswers.set("100.64.0.5", { userId: 7, loginName: "owner@example.com" });
   await started;
   const proxy = r.runtime.proxyUrl();
   if (proxy === undefined) throw new Error("the proxy started");
@@ -218,6 +226,9 @@ test("only the owner, listed users and listed tags pass the proxy", async () => 
     },
   });
   expect(byId.status).toBe(200);
+  // The owner's own tagged device carries no login, so whois names its user id.
+  const ownerDevice = await fetch(proxy, { headers: { "x-forwarded-for": "100.64.0.5" } });
+  expect(ownerDevice.status).toBe(200);
 
   const tagged = await fetch(proxy, { headers: { "x-forwarded-for": "100.64.0.2" } });
   expect(tagged.status).toBe(200);
@@ -312,6 +323,49 @@ test("turning the setting off clears the config and closes the node", async () =
   expect(r.node.closeCount).toBe(2);
 });
 
+test("a source at start with the node off leaves no state directory", async () => {
+  const { rig: r, started } = rig({ values: { enabled: false } });
+  await started;
+  expect(runtimeIsLive(r.home)).toBe(true);
+  expect(existsSync(runtimeMarkerPath(r.home))).toBe(true);
+  expect(existsSync(join(r.home, "tailscale"))).toBe(false);
+  await r.runtime.stop();
+  expect(runtimeIsLive(r.home)).toBe(false);
+});
+
+test("a failed start is tried again only when a person asks", async () => {
+  const nodes = new FakeBinding();
+  let attempts = 0;
+  const binding: TailscaleBinding = {
+    async openNode(options) {
+      attempts += 1;
+      if (attempts === 1) throw new Error("the node is not ready");
+      return await nodes.openNode(options);
+    },
+  };
+  const home = scratch();
+  const runtime = new TailscaleRuntime(
+    {
+      home,
+      store: memoryStore(),
+      logger: { write: async (text) => text },
+      binding,
+      clock: () => 1_000,
+      target: async () => ({ target: { host: "127.0.0.1", port: 8765 } }),
+      readAuthKey: async () => undefined,
+    },
+    settings(),
+  );
+  await runtime.start();
+  expect(runtime.data().state).toBe("stopped");
+  await runtime.sync(settings());
+  expect(attempts).toBe(1);
+  await runtime.sync(settings(), { retry: true });
+  expect(attempts).toBe(2);
+  expect(runtime.data().state).toBe("running");
+  await runtime.stop();
+});
+
 test("a login publishes the link, a pending item and the login action's line", async () => {
   const binding = new FakeBinding();
   binding.node.currentStatus = {
@@ -347,6 +401,8 @@ test("a login publishes the link, a pending item and the login action's line", a
   expect(await r.runtime.logout()).toBe("Tailscale forgot this node.");
   expect(r.node.logoutCount).toBe(1);
   expect(r.node.closeCount).toBe(1);
+  // The source is still here; only the node's state went.
+  expect(runtimeIsLive(r.home)).toBe(true);
   expect(nodeDataOf((await r.store.get(NODE_TYPE, NODE_ID))?.data)).toMatchObject({
     state: "stopped",
     enabled: false,
@@ -370,13 +426,14 @@ test("a logout request left by another process reaches the running source", asyn
 test("a failed logout keeps the node and leaves a request for a later pass", async () => {
   const { rig: r, started } = rig();
   await started;
+  mkdirSync(join(r.home, "tailscale"), { recursive: true });
+  writeFileSync(join(r.home, "tailscale", "tailscaled.state"), "node");
   r.node.logoutFailures = 1;
-  const answer = await r.runtime.logout();
-  expect(answer).toContain("the control server is unreachable");
-  expect(answer).toContain("try again");
+  await expect(r.runtime.logout()).rejects.toThrow("state was kept");
   expect(r.node.closeCount).toBe(0);
   expect(nodeDataOf((await r.store.get(NODE_TYPE, NODE_ID))?.data).state).toBe("running");
   expect(existsSync(controlRequestPath(r.home))).toBe(true);
+  expect(existsSync(join(r.home, "tailscale", "tailscaled.state"))).toBe(true);
   await r.runtime.sync(settings({ enabled: false }));
   expect(r.node.logoutCount).toBe(2);
   expect(existsSync(controlRequestPath(r.home))).toBe(false);
@@ -397,4 +454,239 @@ test("the node object is made when a list is read before any serve", async () =>
     enabled: false,
     hostname: "operad-mac-mini",
   });
+});
+
+test("a source that starts keeps the node identity an earlier one stored", async () => {
+  const store = memoryStore();
+  await store.put(
+    NODE_TYPE,
+    NODE_ID,
+    {
+      state: "stopped",
+      enabled: false,
+      hostname: "operad-test",
+      selfName: "operad-test.example.ts.net",
+      selfAddress: "100.64.0.7",
+      selfLogin: "owner@example.com",
+    },
+    "test",
+  );
+  const { rig: r, started } = rig({ store, values: { enabled: false } });
+  await started;
+  expect(nodeDataOf((await store.get(NODE_TYPE, NODE_ID))?.data)).toMatchObject({
+    state: "stopped",
+    selfName: "operad-test.example.ts.net",
+    selfAddress: "100.64.0.7",
+    selfLogin: "owner@example.com",
+  });
+  await r.runtime.stop();
+});
+
+test("an unchanged sync leaves the running marker and its state directory alone", async () => {
+  const { rig: r, started } = rig();
+  await started;
+  const marker = runtimeMarkerPath(r.home);
+  utimesSync(marker, new Date(1_000_000), new Date(1_000_000));
+  const before = statSync(marker).mtimeMs;
+  await r.runtime.sync(settings());
+  expect(statSync(marker).mtimeMs).toBe(before);
+  await r.runtime.stop();
+});
+
+test("a tick does not wait on the node's LocalAPI", async () => {
+  const binding = new FakeBinding();
+  const node = binding.node;
+  const status = node.status.bind(node);
+  let entered: (() => void) | undefined;
+  const enteredStatus = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  let release: (() => void) | undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  node.status = async () => {
+    entered?.();
+    await gate;
+    return await status();
+  };
+  const { home } = await makeHome({
+    plugins: [{ name: "tailscale", settings: { enabled: false } }],
+  });
+  const store = memoryStore();
+  const base = {
+    plugin: "tailscale",
+    home,
+    cwd: home,
+    store,
+    facts: {},
+    logger: { path: "", write: async (text: string) => text },
+    signal: new AbortController().signal,
+    settings: { enabled: false },
+    secrets: { get: async () => undefined },
+  };
+  const plugin = createTailscalePlugin({
+    binding,
+    clock: () => 1_000,
+    target: async () => ({ target: { host: "127.0.0.1", port: 8765 } }),
+  });
+  const handle = await plugin.start(base as unknown as SourceContext);
+  const configPath = join(home, "config.json");
+  const config = JSON.parse(readFileSync(configPath, "utf8")) as { plugins: unknown[] };
+  config.plugins = [{ name: "tailscale", settings: { enabled: true } }];
+  writeFileSync(configPath, `${JSON.stringify(config)}\n`);
+  const tick = { ...base, settings: { enabled: true } } as unknown as TickContext;
+  const returned = plugin.onTick?.(tick);
+  expect(returned).toBeUndefined();
+  await enteredStatus;
+  expect(nodeDataOf((await store.get(NODE_TYPE, NODE_ID))?.data).state).toBe("stopped");
+  release?.();
+  const runtime = runtimeFor(home);
+  if (runtime === undefined) throw new Error("the source registered its runtime");
+  await runtime.sync(settings());
+  expect(nodeDataOf((await store.get(NODE_TYPE, NODE_ID))?.data).state).toBe("running");
+  await handle.stop();
+});
+
+test("on says the node did not start when its start failed", async () => {
+  const { home } = await makeHome({
+    plugins: [{ name: "tailscale", settings: { enabled: true } }],
+  });
+  const store = memoryStore();
+  const logs: string[] = [];
+  const binding: TailscaleBinding = {
+    async openNode() {
+      throw new Error("the tailscale library is not installed");
+    },
+  };
+  const base = {
+    plugin: "tailscale",
+    home,
+    cwd: home,
+    store,
+    facts: {},
+    logger: { path: "", write: async (text: string) => (logs.push(text), text) },
+    signal: new AbortController().signal,
+    settings: { enabled: true },
+    secrets: { get: async () => undefined },
+  };
+  const plugin = createTailscalePlugin({
+    binding,
+    clock: () => 1_000,
+    target: async () => ({ target: { host: "127.0.0.1", port: 8765 } }),
+  });
+  const handle = await plugin.start(base as unknown as SourceContext);
+  const on = plugin.actions?.find((action) => action.name === "on");
+  if (on === undefined) throw new Error("the plugin declares on");
+  const data = (await store.get(NODE_TYPE, NODE_ID))?.data ?? {};
+  const ctx = {
+    ...base,
+    object: { type: NODE_TYPE, id: NODE_ID, data, version: 1, cause: "test", at: 0 },
+    changes: { applySetting: async () => undefined },
+  } as unknown as ActionContext;
+  expect(await on.run(ctx, {})).toContain("Tailscale is on, but the device is not running");
+  await handle.stop();
+  expect(logs.some((line) => line.includes("the node did not start"))).toBe(true);
+});
+
+test("logout of a node that is off logs it out before removing its state", async () => {
+  const binding = new FakeBinding();
+  const { rig: r, started } = rig({ binding, values: { enabled: false } });
+  await started;
+  mkdirSync(join(r.home, "tailscale"), { recursive: true });
+  writeFileSync(join(r.home, "tailscale", "tailscaled.state"), "node");
+  expect(await r.runtime.logout()).toBe("Tailscale forgot this node.");
+  expect(binding.node.logoutCount).toBe(1);
+  expect(binding.node.closeCount).toBe(1);
+  expect(existsSync(join(r.home, "tailscale"))).toBe(false);
+  await r.runtime.stop();
+});
+
+test("a logout the control server refuses keeps the state", async () => {
+  const binding = new FakeBinding();
+  binding.node.logout = async () => {
+    throw new Error("the control server is unreachable");
+  };
+  const { rig: r, started } = rig({ binding });
+  await started;
+  mkdirSync(join(r.home, "tailscale"), { recursive: true });
+  writeFileSync(join(r.home, "tailscale", "tailscaled.state"), "node");
+  await expect(r.runtime.logout()).rejects.toThrow(
+    "Tailscale could not log this device out of the control server, so its state was kept",
+  );
+  expect(existsSync(join(r.home, "tailscale", "tailscaled.state"))).toBe(true);
+  await r.runtime.stop();
+});
+
+test("a logout of a stored node that cannot open keeps the state", async () => {
+  const binding: TailscaleBinding = {
+    async openNode() {
+      throw new Error("the control server is unreachable");
+    },
+  };
+  const home = scratch();
+  const runtime = new TailscaleRuntime(
+    {
+      home,
+      store: memoryStore(),
+      logger: { write: async (text) => text },
+      binding,
+      clock: () => 1_000,
+      target: async () => ({ target: { host: "127.0.0.1", port: 8765 } }),
+      readAuthKey: async () => undefined,
+    },
+    settings({ enabled: false }),
+  );
+  await runtime.start();
+  mkdirSync(join(home, "tailscale"), { recursive: true });
+  writeFileSync(join(home, "tailscale", "tailscaled.state"), "node");
+  await expect(runtime.logout()).rejects.toThrow("state was kept");
+  expect(existsSync(join(home, "tailscale", "tailscaled.state"))).toBe(true);
+  await runtime.stop();
+});
+
+test("ticks that arrive during a slow sync coalesce into one more", async () => {
+  const { rig: r, started } = rig({ values: { enabled: false } });
+  await started;
+  const node = r.node;
+  const status = node.status.bind(node);
+  let entered: (() => void) | undefined;
+  const enteredStatus = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  let release: (() => void) | undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  node.status = async () => {
+    entered?.();
+    await gate;
+    return await status();
+  };
+  const first = r.runtime.syncSoon(Promise.resolve(settings()));
+  await enteredStatus;
+  const later = Array.from({ length: 4 }, () =>
+    r.runtime.syncSoon(Promise.resolve(settings())),
+  );
+  release?.();
+  await Promise.all([first, ...later]);
+  expect(r.node.statuses).toHaveLength(2);
+  await r.runtime.stop();
+});
+
+test("the running marker is renamed into place after a complete write", async () => {
+  const writes: { temporary: string; file: string; text: string }[] = [];
+  const { rig: r, started } = rig({
+    beforeMarkerRename: (temporary, file) => {
+      writes.push({ temporary, file, text: readFileSync(temporary, "utf8") });
+    },
+  });
+  await started;
+  expect(writes.length).toBeGreaterThan(0);
+  for (const write of writes) {
+    expect(write.file).toBe(runtimeMarkerPath(r.home));
+    expect(write.temporary).not.toBe(write.file);
+    expect(JSON.parse(write.text)).toMatchObject({ pid: process.pid });
+  }
+  await r.runtime.stop();
 });

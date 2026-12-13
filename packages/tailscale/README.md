@@ -29,11 +29,12 @@ bash scripts/build-libtailscale.sh
 
 The script clones the pinned commit, builds this machine's
 `packages/tailscale-<os>-<arch>/libtailscale.dylib` (or `.so`) and records the
-commit and Go version there. It accepts another supported target when `CC`
-names a C compiler for it, and also builds the test control library the
-real-library test uses. The libraries are not committed. A library at
-`OPERAD_TAILSCALE_LIB` is loaded instead. When there is none the plugin says how
-to install or build one and stays off.
+commit, Go version and (on Linux) glibc floor there. A Linux library that needs
+a newer glibc than `OPERAD_GLIBC_MAX` (default 2.17) is refused. It accepts
+another supported target when `CC` names a C compiler for it, and also builds
+the test control library the real-library test uses. The libraries are not committed. A library at
+`OPERAD_TAILSCALE_LIB` is loaded instead. When there is none the plugin says that it is not
+installed and stays off.
 
 ## Documentation
 

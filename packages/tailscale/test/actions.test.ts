@@ -59,7 +59,11 @@ function runningRuntime(
   );
 }
 
-function actionOf(name: string, options: TailscalePluginOptions = {}): ActionTypeDefinition {
+function actionOf(
+  name: string,
+  arg: TailscalePluginOptions | FakeBinding = {},
+): ActionTypeDefinition {
+  const options: TailscalePluginOptions = arg instanceof FakeBinding ? { binding: arg } : arg;
   const plugin = createTailscalePlugin({ machine: "mac-mini", ...options });
   const action = plugin.actions?.find((candidate) => candidate.name === name);
   if (action === undefined) throw new Error(`the plugin declares ${name}`);
@@ -104,6 +108,31 @@ function context(
     },
   } as unknown as ActionContext;
 }
+
+test("check calls an installed library installed and a missing one not built", async () => {
+  const home = scratch();
+  const library = join(home, "libtailscale.dylib");
+  writeFileSync(library, "");
+  const previous = process.env.OPERAD_TAILSCALE_LIB;
+  process.env.OPERAD_TAILSCALE_LIB = library;
+  try {
+    const check = createTailscalePlugin().check;
+    if (check === undefined) throw new Error("the plugin checks its library");
+    expect(await check()).toEqual({
+      note: "the tailscale library is installed",
+      missing: [],
+    });
+  } finally {
+    if (previous === undefined) delete process.env.OPERAD_TAILSCALE_LIB;
+    else process.env.OPERAD_TAILSCALE_LIB = previous;
+  }
+  const check = createTailscalePlugin().check;
+  if (check === undefined) throw new Error("the plugin checks its library");
+  const missing = await check();
+  expect(missing.note).not.toStartWith("not built:");
+  expect(missing.note).toContain("not installed; reinstall operad");
+  expect(missing.missing).toHaveLength(1);
+});
 
 test("on and off change the setting and leave the node object saying so", async () => {
   const home = scratch();
@@ -156,6 +185,8 @@ test("logout in another process waits for the running source and reports success
   const logs: string[] = [];
   const runtime = runningRuntime(home, store, binding, logs);
   await runtime.start();
+  mkdirSync(join(home, "tailscale"), { recursive: true });
+  writeFileSync(join(home, "tailscale", "tailscaled.state"), "node");
   const changes: Changes = { file: { enabled: false }, calls: [] };
   const data = (await store.get(NODE_TYPE, NODE_ID))?.data ?? {};
   const answer = actionOf("logout").run(context(store, home, data, { enabled: false }, changes), {});
@@ -176,19 +207,22 @@ test("a logout failure reaches the CLI and is tried again on a later pass", asyn
   const runtime = runningRuntime(home, store, binding, logs);
   binding.node.logoutFailures = 1;
   await runtime.start();
+  mkdirSync(join(home, "tailscale"), { recursive: true });
+  writeFileSync(join(home, "tailscale", "tailscaled.state"), "node");
   const changes: Changes = { file: { enabled: false }, calls: [] };
   const data = (await store.get(NODE_TYPE, NODE_ID))?.data ?? {};
   const answer = actionOf("logout").run(context(store, home, data, { enabled: false }, changes), {});
   await runtime.sync(runtimeSettings({ enabled: false }));
   const message = await answer;
-  expect(message).toContain("Tailscale could not log this node out: the control server is unreachable");
-  expect(message).toContain("try again");
+  expect(message).toContain("Tailscale could not log this device out of the control server, so its state was kept");
+  expect(message).toContain("the control server is unreachable");
   expect(binding.node.logoutCount).toBe(1);
   expect(existsSync(controlRequestPath(home))).toBe(true);
+  expect(existsSync(join(home, "tailscale", "tailscaled.state"))).toBe(true);
   const kept = nodeDataOf((await store.get(NODE_TYPE, NODE_ID))?.data);
-  expect(kept.state).toBe("running");
+  expect(kept.state).toBe("stopped");
   expect(kept.note).toContain("the control server is unreachable");
-  expect(logs.join("\n")).toContain("could not log the node out: the control server is unreachable");
+  expect(logs.join("\n")).toContain("the control server is unreachable");
 
   await runtime.sync(runtimeSettings({ enabled: false }));
   expect(binding.node.logoutCount).toBe(2);
@@ -240,10 +274,13 @@ test("login shows the link again and logout forgets the node's state", async () 
     "Log in to Tailscale: https://login.example.test/a",
   );
 
-  const logout = actionOf("logout");
+  const binding = new FakeBinding();
+  const logout = actionOf("logout", binding);
   expect(await logout.run(context(store, home, data, { enabled: true }, changes), {})).toBe(
     "Tailscale forgot this node.",
   );
+  expect(binding.node.logoutCount).toBe(1);
+  expect(binding.node.closeCount).toBe(1);
   expect(changes.calls.at(-1)).toEqual({
     plugin: "tailscale",
     key: "enabled",

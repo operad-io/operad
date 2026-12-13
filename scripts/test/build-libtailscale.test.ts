@@ -58,7 +58,7 @@ case "$1" in
       esac
     done
     [ -n "$out" ] || exit 3
-    printf 'fake library\\n' > "$out"
+    if [ "$GOOS" = "linux" ] || [ -n "\${FAKE_ELF:-}" ]; then printf '\\177ELF fake\\n' > "$out"; else printf 'fake library\\n' > "$out"; fi
     ;;
   *) exit 4 ;;
 esac
@@ -66,6 +66,15 @@ esac
   );
   chmodSync(join(bin, "git"), 0o755);
   chmodSync(join(bin, "go"), 0o755);
+  const fakeReadelf = join(bin, "readelf");
+  writeFileSync(
+    fakeReadelf,
+    `#!/bin/sh
+printf 'Version definition section for %s:\\n' "$1"
+printf '  0x01: Name: %s Flags: none\\n' "\${FAKE_GLIBC:-GLIBC_2.17}"
+`,
+  );
+  chmodSync(fakeReadelf, 0o755);
   return { root, calls, bin };
 }
 
@@ -118,7 +127,8 @@ describe("scripts/build-libtailscale.sh", () => {
 
   test("a macOS package is built for macOS 13, not only the newest macOS", () => {
     const { root, calls, bin } = repository();
-    const ran = run(root, calls, bin, []);
+    // The caller's deployment target must not reach the build.
+    const ran = run(root, calls, bin, [], { MACOSX_DEPLOYMENT_TARGET: "" });
     expect(ran.code).toBe(0);
     const built = readFileSync(calls, "utf8")
       .split("\n")
@@ -126,6 +136,44 @@ describe("scripts/build-libtailscale.sh", () => {
     expect(built).toBeDefined();
     expect(built).toContain("13.0");
     expect(built).toContain("-mmacos-version-min=13.0");
+  });
+
+
+  test("a Linux library that cannot be checked for its glibc floor is refused", () => {
+    const { root, calls, bin } = repository();
+    const ran = run(root, calls, bin, ["linux-x64"], {
+      CC: "fake-cc",
+      READELF: "/nonexistent/readelf",
+    });
+    expect(ran.code).toBe(1);
+    expect(ran.out).toContain("cannot check libtailscale.so's glibc floor without readelf");
+    expect(existsSync(join(root, "packages", "tailscale-linux-x64", "libtailscale.so"))).toBe(false);
+  });
+
+  test("a Linux library above the glibc floor is refused", () => {
+    const { root, calls, bin } = repository();
+    const ran = run(root, calls, bin, ["linux-x64"], {
+      CC: "fake-cc",
+      FAKE_ELF: "1",
+      FAKE_GLIBC: "GLIBC_2.34",
+    });
+    expect(ran.code).toBe(1);
+    expect(ran.out).toContain("needs glibc 2.34, above the 2.17 floor");
+    expect(existsSync(join(root, "packages", "tailscale-linux-x64", "libtailscale.so"))).toBe(false);
+  });
+
+  test("a Linux library within the glibc floor records it", () => {
+    const { root, calls, bin } = repository();
+    const ran = run(root, calls, bin, ["linux-x64"], {
+      CC: "fake-cc",
+      FAKE_ELF: "1",
+      FAKE_GLIBC: "GLIBC_2.17",
+    });
+    expect(ran.code).toBe(0);
+    const build = JSON.parse(
+      readFileSync(join(root, "packages", "tailscale-linux-x64", "build.json"), "utf8"),
+    ) as { glibc: string };
+    expect(build.glibc).toBe("2.17");
   });
 
   test("a cross target without CC is refused before it builds anything", () => {

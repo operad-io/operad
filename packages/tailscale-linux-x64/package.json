@@ -2,8 +2,12 @@
   "name": "@operad-io/tailscale-linux-x64",
   "version": "0.6.2",
   "description": "the libtailscale shared library for the tailscale plugin on Linux x64",
-  "os": ["linux"],
-  "cpu": ["x64"],
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "x64"
+  ],
   "exports": {
     "./package.json": "./package.json"
   },
@@ -17,6 +21,10 @@
     "libtailscale.so",
     "build.json",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "THIRD-PARTY-NOTICES"
+  ],
+  "libc": [
+    "glibc"
   ]
 }
