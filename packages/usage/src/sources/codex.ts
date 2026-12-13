@@ -4,8 +4,9 @@
  * Codex's own; no token is read here.
  */
 
+import { spawn } from "node:child_process";
 import { isRecord } from "@operad-io/engine";
-import { findProgram, spawnPty } from "@operad-io/engine/platform";
+import { findProgram, hiddenWindowOptions, killProcessGroup, KILL_GRACE_MS, systemClock } from "@operad-io/engine/platform";
 import { clampPercent, labelOfMinutes, type Snapshot, type Source, type UsageWindow } from "../model.ts";
 import { commandExists } from "./process.ts";
 
@@ -44,36 +45,54 @@ async function askAppServer(command: string, timeoutMs: number): Promise<Snapsho
   const [file, ...before] = program.argv;
   if (file === undefined) return { windows: [], error: "codex app-server could not be started" };
 
+  let child;
+  try {
+    child = spawn(file, [...before, "app-server"], {
+      // JSON lines on pipes, as the app-server speaks them. On this machine
+      // the child leads a group of its own, so its stop reaches what it started.
+      stdio: ["pipe", "pipe", "ignore"],
+      detached: process.platform !== "win32",
+      ...hiddenWindowOptions(),
+    });
+  } catch {
+    return { windows: [], error: "codex app-server could not be started" };
+  }
+
   return await new Promise<Snapshot>((resolve) => {
-    let pty: ReturnType<typeof spawnPty> | undefined;
     let done = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let buffer = "";
-    const decoder = new TextDecoder();
 
-    // The reading is over only once the process this plugin started is gone:
-    // `kill` stops its whole group with TERM and then KILL.
+    /** Stops what this reading started: the group here, its own pid on Windows. */
+    const stop = async (): Promise<void> => {
+      const pid = child.pid;
+      if (pid === undefined) return;
+      if (process.platform === "win32") {
+        child.kill("SIGKILL");
+        return;
+      }
+      killProcessGroup(pid, "SIGTERM");
+      const deadline = Date.now() + KILL_GRACE_MS;
+      while (Date.now() < deadline && killProcessGroup(pid, 0)) await systemClock.sleep(10);
+      if (killProcessGroup(pid, 0)) killProcessGroup(pid, "SIGKILL");
+    };
+
+    // The reading is over only once the process this plugin started is gone.
     const finish = (snapshot: Snapshot): void => {
       if (done) return;
       done = true;
       if (timer !== undefined) clearTimeout(timer);
       const settle = (): void => resolve(snapshot);
-      if (pty === undefined) {
-        settle();
-        return;
-      }
-      void pty.kill().then(settle, settle);
+      void stop().then(settle, settle);
     };
 
     const send = (message: unknown): void => {
-      if (done || pty === undefined) return;
-      pty.write(`${JSON.stringify(message)}\n`);
+      if (done || child.stdin === null) return;
+      child.stdin.write(`${JSON.stringify(message)}\n`);
     };
 
     const handle = (message: unknown): void => {
       if (!isRecord(message)) return;
-      // A terminal echoes what was written; a request has no result or error.
-      if (message.result === undefined && !isRecord(message.error)) return;
       if (message.id === 1) {
         if (isRecord(message.error)) {
           finish({ windows: [], error: "codex app-server refused to start a session" });
@@ -101,26 +120,20 @@ async function askAppServer(command: string, timeoutMs: number): Promise<Snapsho
         try {
           message = JSON.parse(line);
         } catch {
-          // A terminal echo or a warning is not a JSON line.
+          // The app-server may print a warning; only JSON lines matter.
           continue;
         }
         handle(message);
       }
     };
 
-    try {
-      pty = spawnPty({
-        argv: [file, ...before, "app-server"],
-        cwd: process.cwd(),
-        cols: 120,
-        rows: 40,
-        onData: (bytes) => consume(decoder.decode(bytes, { stream: true })),
-      });
-    } catch {
-      finish({ windows: [], error: "codex app-server could not be started" });
-      return;
+    const stdout = child.stdout;
+    if (stdout !== null) {
+      stdout.setEncoding("utf8");
+      stdout.on("data", (chunk: string) => consume(chunk));
     }
-    void pty.exited.then(() => finish({ windows: [], error: "codex app-server ended without an answer" }));
+    child.on("error", () => finish({ windows: [], error: "codex app-server could not be started" }));
+    child.on("exit", () => finish({ windows: [], error: "codex app-server ended without an answer" }));
     timer = setTimeout(() => finish({ windows: [], error: "codex app-server took too long" }), timeoutMs);
     send({
       id: 1,

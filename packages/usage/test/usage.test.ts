@@ -2,7 +2,7 @@ import { afterAll, beforeEach, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { cleanup, memoryStore, waitForGone, waitForPid } from "@operad-io/engine/testing";
+import { alive, cleanup, memoryStore, waitForGone, waitForPid } from "@operad-io/engine/testing";
 import {
   SUBSCRIPTION_TYPE,
   USAGE_SECTION,
@@ -151,10 +151,14 @@ test("a codex app-server that ignores TERM is stopped by the group's KILL", asyn
   writeFileSync(wrapper, `#!/bin/sh\nexec "${join(fakes, "codex-stubborn")}" --pid-file "${pidFile}" "$@"\n`);
   chmodSync(wrapper, 0o755);
   const started = Date.now();
-  const snapshot = await codex.read(envWith({ codexCommand: wrapper, timeoutMs: 200 }));
+  // The reading and the start event are watched together: the timeout must not
+  // run out before the fake has started and written its pid.
+  const reading = codex.read(envWith({ codexCommand: wrapper, timeoutMs: 2_000 }));
+  const pid = await waitForPid(pidFile);
+  expect(alive(pid)).toBe(true);
+  const snapshot = await reading;
   const elapsed = Date.now() - started;
   expect(snapshot.error).toBe("codex app-server took too long");
-  const pid = await waitForPid(pidFile);
   await waitForGone(pid, 2_000);
   expect(elapsed).toBeLessThan(4_000);
 });
