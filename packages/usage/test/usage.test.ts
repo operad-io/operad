@@ -447,6 +447,16 @@ test("/usage is a chat command with a one-line description and no argument", () 
   ).toBe("C-1 is closed; it takes no commands");
 });
 
+test("/usage finds a subscription set up on the machine before its page was opened", async () => {
+  const store = memoryStore();
+  const state = { available: true, snapshot: { windows: [{ label: "5h", usedPercent: 40 }] } as Snapshot, reads: 0 };
+  const plugin = createUsagePlugin({ sources: [fakeSource("a", state)], env: () => envWith(), now: () => 1_000 });
+  const ctx = { store, settings: {} } as never;
+  expect(await usageActionOf(plugin).run(ctx, {})).toBe("Fake a: ok · 5h 60% left");
+  expect(state.reads).toBe(1);
+  expect((await store.get(SUBSCRIPTION_TYPE, "a"))?.data.windows).toEqual([{ label: "5h", usedPercent: 40 }]);
+});
+
 test("/usage says each subscription's state and what is left, reading a stale one first", async () => {
   const store = memoryStore();
   const stateA = { available: true, snapshot: { windows: [{ label: "5h", usedPercent: 40 }] } as Snapshot, reads: 0 };

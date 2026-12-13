@@ -34,9 +34,10 @@ OpenCode Go: ok · 5h 92% left · 7d 53% left · 30d 30% left
 ```
 
 A reading older than a minute is read again first, as opening the subscription
-does. A subscription that cannot be read is `unknown` with the reason, and the
-other lines stay. With no subscription at all it answers in one line. It costs
-no model call, runs while a reply is being written, and leaves one entry in the
+does. It finds the subscriptions this machine has, as opening the list does. A
+subscription that cannot be read is `unknown` with the reason, and the other
+lines stay. With no subscription at all it answers in one line. It costs no
+model call, runs while a reply is being written, and leaves one entry in the
 chat's transcript. `/help` lists it, Telegram shows it under the message box,
 and a chat's input lists it after `/`; when the plugin is off, `/usage` is not a
 command and is sent as an ordinary message.

@@ -194,18 +194,22 @@ export async function usageReport(
   now: number,
   sources: readonly Source[] = SOURCES,
 ): Promise<string> {
-  const page = await store.list(SUBSCRIPTION_TYPE);
-  const lines = await Promise.all(
-    page.objects.map(async (object) => {
-      const title = typeof object.data.title === "string" ? object.data.title : object.id;
-      const source = sources.find((candidate) => candidate.id === object.id);
-      if (source === undefined) return usageLine(title, snapshotOf(object));
+  // As opening the list does: find what this machine has before reading it.
+  const present = await syncSubscriptions(store, env, sources);
+  const readings = new Map<string, Snapshot>();
+  await Promise.all(
+    present.map(async (source) => {
       const snapshot = await refreshSource(store, source, env, now).catch(
         (error: unknown): Snapshot => ({ windows: [], error: messageOf(error) }),
       );
-      return usageLine(title, snapshot);
+      readings.set(source.id, snapshot);
     }),
   );
+  const page = await store.list(SUBSCRIPTION_TYPE);
+  const lines = page.objects.map((object) => {
+    const title = typeof object.data.title === "string" ? object.data.title : object.id;
+    return usageLine(title, readings.get(object.id) ?? snapshotOf(object));
+  });
   return lines.length === 0 ? NO_SUBSCRIPTION : lines.join("\n");
 }
 

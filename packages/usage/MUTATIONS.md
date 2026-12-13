@@ -48,3 +48,4 @@ the row fields.
 | T-0990-M4 | packages/usage/src/index.ts | with no subscription the answer was an empty line instead of the one line saying so | `/usage says so in one line when no subscription is set up` |
 | T-0990-M5 | packages/usage/src/index.ts | `/usage` reused every stored reading, so one older than the reuse window was never read again | `/usage says each subscription's state and what is left, reading a stale one first` |
 | T-0990-M6 | packages/usage/src/index.ts | a closed chat still offered `/usage` | `/usage is a chat command with a one-line description and no argument` |
+| T-0990-M7 | packages/usage/src/index.ts | `/usage` read only subscriptions whose page had been opened, so one set up on the machine was missed | `/usage finds a subscription set up on the machine before its page was opened` |
