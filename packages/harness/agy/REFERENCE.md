@@ -77,14 +77,16 @@ A `denyPaths` entry becomes `read_file(<path>)`, `write_file(<path>)` and
 `edit_file(<path>)`; an `askPaths` entry becomes the write rules. This was
 observed on 1.5.30: a deny rule for a directory refused a file below it with
 `Matches user-configured deny rule`. The built-in home-relative denies (`~/.ssh`
-and the others) therefore reach the agent's own file tools; the repo-relative
-`.git/config` and `.git/hooks` entries resolve against the top-level working
-directory.
+and the others) therefore reach the agent's own file tools. A `.git/config` or
+`.git/hooks` deny is also made for every nested `.git` directory found below
+the working directory at start, because Antigravity's rule syntax cannot name
+an any-depth path.
 
-A path in both `denyPaths` and `readPaths` keeps its write deny and loses only
-its read deny, so a bot's skill directory or a read-only wiki can be read but
-not written. A profile with `readOnly` or a level below `full` is refused at its
-start, because those need global asks the settings file cannot express.
+A read path lifts only the read deny, and only for its own subtree, so a bot's
+skill directory, a chat attachment below a denied attachments directory, or a
+read-only wiki can be read while its siblings stay read-denied and the path
+stays write-denied. A profile with `readOnly` or a level below `full` is refused
+at its start, because those need global asks the settings file cannot express.
 `--sandbox` restricts terminal commands rather than the agent's file tools, so
 the step does not pass it.
 

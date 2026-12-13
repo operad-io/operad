@@ -8,7 +8,7 @@
 
 import { cp, lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import { isRecord } from "@operad-io/engine";
 import type { AccessProfile } from "@operad-io/access-match";
 
@@ -32,27 +32,109 @@ function absolutePath(path: string, cwd: string): string | undefined {
   return resolve(cwd, path);
 }
 
+function within(path: string, parent: string): boolean {
+  return path === parent || path.startsWith(`${parent}${sep}`);
+}
+
+/**
+ * The read denies for one denied path. A read path equal to it lifts the read
+ * deny for the whole subtree. One below it lifts it only there: every sibling
+ * on the way to that path stays denied, so the rest of the denied directory is
+ * still unreadable.
+ */
+async function readDeniesFor(path: string, readable: readonly string[]): Promise<string[]> {
+  if (readable.includes(path)) return [];
+  const below = readable.filter((entry) => entry !== path && within(entry, path));
+  if (below.length === 0) return [`read_file(${path})`];
+  const denies = new Set<string>();
+  for (const target of below) {
+    if (target.includes("*")) {
+      // A glob is not a directory to walk; keep the whole deny rather than
+      // lifting one for a target this reader cannot name.
+      denies.add(`read_file(${path})`);
+      continue;
+    }
+    const parts = relative(path, target).split(sep).filter((part) => part.length > 0);
+    let at = path;
+    let walked = true;
+    for (const part of parts) {
+      let entries;
+      try {
+        entries = await readdir(at, { withFileTypes: true });
+      } catch {
+        walked = false;
+        break;
+      }
+      for (const entry of entries) {
+        if (entry.name !== part) denies.add(`read_file(${join(at, entry.name)})`);
+      }
+      at = join(at, part);
+    }
+    if (!walked) denies.add(`read_file(${path})`);
+  }
+  return [...denies];
+}
+
+/** Every `.git` directory at any depth below `cwd`, not one below a `.git` itself. */
+async function nestedGitDirs(cwd: string): Promise<string[]> {
+  const found: string[] = [];
+  const visit = async (at: string): Promise<void> => {
+    let entries;
+    try {
+      entries = await readdir(at, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
+      if (entry.name === ".git") {
+        found.push(join(at, entry.name));
+        continue;
+      }
+      if (entry.name === "node_modules") continue;
+      await visit(join(at, entry.name));
+    }
+  };
+  await visit(cwd);
+  return found;
+}
+
 /**
  * The path rules of a profile in Antigravity's own `permissions` spelling.
  * Antigravity reads absolute paths, so `~/...` and paths relative to the
- * working directory are resolved first. A path that is in both `denyPaths`
- * and `readPaths` keeps its write deny but loses the read deny, which is what
- * the profile means by a read path through a deny.
+ * working directory are resolved first. A read path through a deny lifts only
+ * the read deny, and only for its own subtree. A `.git/config` or `.git/hooks`
+ * deny is also made for every nested `.git` directory below the working
+ * directory, because Antigravity's rules do not express an any-depth path.
  */
-export function agyPermissionRules(profile: AccessProfile, cwd: string = process.cwd()): AgyPermissionRules {
-  const deny: string[] = [];
+export async function agyPermissionRules(
+  profile: AccessProfile,
+  cwd: string = process.cwd(),
+): Promise<AgyPermissionRules> {
+  const deny = new Set<string>();
   const ask: string[] = [];
-  const readable = new Set(
-    (profile.readPaths ?? [])
-      .map((path) => absolutePath(path, cwd))
-      .filter((path): path is string => path !== undefined),
+  const readable = (profile.readPaths ?? [])
+    .map((path) => absolutePath(path, cwd))
+    .filter((path): path is string => path !== undefined);
+  const gitParts = (profile.denyPaths ?? []).some((path) =>
+    /(?:^|[\\/])\.git[\\/](?:config|hooks)[\\/]?$/.test(path),
   );
   for (const written of profile.denyPaths ?? []) {
     const path = absolutePath(written, cwd);
     if (path === undefined) continue;
     for (const tool of FILE_TOOLS) {
-      if (tool === "read_file" && readable.has(path)) continue;
-      deny.push(`${tool}(${path})`);
+      if (tool === "read_file") {
+        for (const rule of await readDeniesFor(path, readable)) deny.add(rule);
+      } else {
+        deny.add(`${tool}(${path})`);
+      }
+    }
+  }
+  if (gitParts) {
+    for (const git of await nestedGitDirs(cwd)) {
+      for (const part of ["config", "hooks"] as const) {
+        for (const tool of FILE_TOOLS) deny.add(`${tool}(${join(git, part)})`);
+      }
     }
   }
   for (const written of profile.askPaths ?? []) {
@@ -60,7 +142,7 @@ export function agyPermissionRules(profile: AccessProfile, cwd: string = process
     if (path === undefined) continue;
     for (const tool of WRITE_TOOLS) ask.push(`${tool}(${path})`);
   }
-  return { deny: [...new Set(deny)], ask: [...new Set(ask)] };
+  return { deny: [...deny], ask: [...new Set(ask)] };
 }
 
 /** The Gemini directory the user's own `agy` reads; `~/.gemini` unless the environment names another. */
@@ -153,7 +235,7 @@ export async function createAgySettingsDir(
     const user = await readSettings(join(base, "antigravity-cli", "settings.json"));
     await writeFile(
       join(app, "settings.json"),
-      `${JSON.stringify(merged(user, agyPermissionRules(profile, options.cwd ?? process.cwd())), null, 2)}\n`,
+      `${JSON.stringify(merged(user, await agyPermissionRules(profile, options.cwd ?? process.cwd())), null, 2)}\n`,
     );
     return dir;
   } catch (error) {

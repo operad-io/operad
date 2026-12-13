@@ -48,6 +48,59 @@ describe("agy's per-run settings", () => {
     }
   });
 
+  test("a read path below a denied directory lifts only its own subtree", async () => {
+    const root = await tempRoot();
+    const attachments = join(root, "attachments");
+    const chat = join(attachments, "chat");
+    const mine = join(chat, "c1");
+    mkdirSync(mine, { recursive: true });
+    writeFileSync(join(mine, "note.txt"), "mine\n");
+    writeFileSync(join(attachments, "other.txt"), "other\n");
+    writeFileSync(join(chat, "c2.txt"), "another chat\n");
+    const dir = await createAgySettingsDir(
+      { denyPaths: [attachments], readPaths: [mine] },
+      { geminiDir: join(root, "absent"), cwd: root },
+    );
+    try {
+      const settings = JSON.parse(readFileSync(join(dir, "antigravity-cli", "settings.json"), "utf8")) as {
+        permissions?: { deny?: string[] };
+      };
+      const deny = settings.permissions?.deny ?? [];
+      expect(deny).not.toContain(`read_file(${mine})`);
+      expect(deny).not.toContain(`read_file(${join(mine, "note.txt")})`);
+      expect(deny).toContain(`read_file(${join(attachments, "other.txt")})`);
+      expect(deny).toContain(`read_file(${join(chat, "c2.txt")})`);
+      expect(deny).toContain(`write_file(${attachments})`);
+    } finally {
+      await removeAgySettingsDir(dir);
+    }
+  });
+
+  test("a nested repository's git config and hooks are denied too", async () => {
+    const root = await tempRoot();
+    const work = join(root, "work");
+    const hooks = join(work, "repo", ".git", "hooks");
+    mkdirSync(hooks, { recursive: true });
+    writeFileSync(join(work, "repo", ".git", "config"), "[core]\n");
+    const dir = await createAgySettingsDir(
+      { denyPaths: [".git/config", ".git/hooks"] },
+      { geminiDir: join(root, "absent"), cwd: work },
+    );
+    try {
+      const settings = JSON.parse(readFileSync(join(dir, "antigravity-cli", "settings.json"), "utf8")) as {
+        permissions?: { deny?: string[] };
+      };
+      const deny = settings.permissions?.deny ?? [];
+      expect(deny).toContain(`read_file(${join(work, "repo", ".git", "config")})`);
+      expect(deny).toContain(`write_file(${join(work, "repo", ".git", "config")})`);
+      expect(deny).toContain(`read_file(${hooks})`);
+      expect(deny).toContain(`write_file(${hooks})`);
+      expect(deny).toContain(`edit_file(${hooks})`);
+    } finally {
+      await removeAgySettingsDir(dir);
+    }
+  });
+
   test("a read path through a deny keeps the write deny but not the read deny", async () => {
     const root = await tempRoot();
     const dir = await createAgySettingsDir(
