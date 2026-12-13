@@ -72,7 +72,8 @@ The files a reply or a delivery carries are sent after its text, one by one in
 order: a PNG, JPEG or WebP of at most 10 MB as a photo and everything else as a
 document, with the caption its record has as plain text cut to 1024 characters.
 A reply that carries files and no text sends them alone. A photo Telegram refuses
-with a 400 is sent once more as a document. A file Telegram refuses, or one no
+with a 400 is sent once more as a document. A file send that can be retried is
+tried again with growing waits, like the text; a file Telegram refuses, or one no
 longer on disk, gets one line in the chat naming its base name only, and the
 other files still go.
 The event does **not** show in `operad history` of the chat or in the chat's History

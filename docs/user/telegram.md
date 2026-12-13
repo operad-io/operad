@@ -173,8 +173,9 @@ listed user's command runs; one from anyone else is dropped without a reply.
   one in order. A PNG, JPEG or WebP of at most 10 MB arrives as a photo and
   everything else as a document; the caption the file carries is plain text, cut
   to 1024 characters. A reply that carries files and no text sends them alone.
-  A file Telegram refuses, or one that is no longer there, gets one line naming
-  it by its file name only; the other files still go.
+  A failed file send is tried again with growing waits, like the text. A file
+  Telegram refuses, or one that is no longer there, gets one line naming it by
+  its file name only; the other files still go.
 - The typing indicator. While a reply of a chat bound to Telegram is being
   written, that Telegram chat shows the bot as typing; it stops when the reply or
   a failure line is recorded, or the reply ends, fails or is stopped.
