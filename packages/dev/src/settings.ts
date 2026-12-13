@@ -63,8 +63,8 @@ export const DEFAULT_WORKER_USE = "pi/agent";
  */
 export const DEFAULT_HARNESS_ORDER: readonly string[] = ["claude", "pi", "codex"];
 
-/** Every harness plugin a `config.json` entry can name, `agy` and `grok` included. */
-const HARNESS_NAMES: readonly string[] = [...DEFAULT_HARNESS_ORDER, "agy", "grok"];
+/** Every harness plugin a `config.json` entry can name, `agy` included; `grok` is no worker's either. */
+const HARNESS_NAMES: readonly string[] = [...DEFAULT_HARNESS_ORDER, "agy"];
 
 /** The harness a plugin entry names, whether by its key or by its package. */
 function harnessPlugin(name: string | undefined, module: unknown): string | undefined {

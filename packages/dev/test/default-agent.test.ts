@@ -250,6 +250,24 @@ describe("the agent of a repository that names no worker", () => {
     }
   });
 
+  test("never picks grok, even when it is the only enabled harness", async () => {
+    const root = await tempRoot();
+    const bin = join(root, "bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "grok"), "#!/bin/sh\n");
+    chmodSync(join(bin, "grok"), 0o755);
+    const home = homeWith(root, {
+      grok: { module: "@operad-io/harness-grok" },
+    });
+    const previous = process.env.PATH;
+    process.env.PATH = bin;
+    try {
+      expect(defaultAgentUse(home)).toBe(DEFAULT_WORKER_USE);
+    } finally {
+      process.env.PATH = previous;
+    }
+  });
+
   test("never picks agy, even when it is the only enabled harness", async () => {
     const root = await tempRoot();
     const bin = join(root, "bin");
