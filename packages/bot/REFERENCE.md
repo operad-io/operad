@@ -286,7 +286,11 @@ after the prompt, and the run carries `check: "output"`. Any other exit, a
 timeout (`checkClock` is injectable in a test) or a missing program records a
 failed run with no agent and no record, carrying `check: "failed"` and the exit
 and first stderr line. A run's page adds `Check first: skipped the agent.`, `gave
-output.` or `failed.` from its `check`.
+output.` or `failed.` from its `check`. The result is taken when the program
+exits, not when its pipes close, so a child it left behind cannot turn a
+finished check into a timeout. The source's stop aborts a running check and
+starts no run; a routine paused or removed while a timed check runs starts none
+when that check ends.
 
 The source watches the run's facts. On the first assistant message or a failure
 entry it records `replySummary` as the routine's `result`, updates the
@@ -331,8 +335,9 @@ quiet run whose id is `check-<time>`.
 `run-now` (an unknown name is refused) stores `runNow` on the routine; the
 source's next check clears it first and fires the routine once as a timed firing
 does, with `last.manual` set. `last.plannedAt` and `last.schedule` stay, so the
-next timed run is unchanged, and the lateness line is not added. Its answer says
-the run is on the routine's page. A name is unique
+next timed run is unchanged, and the lateness line is not added. It is refused
+while the routine's check or previous run is still going. Its answer says the
+run is on the routine's page. A name is unique
 on the bot. A changed schedule drops the old last time, so the next run is
 calculated fresh.
 
