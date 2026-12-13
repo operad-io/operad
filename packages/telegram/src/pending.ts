@@ -92,16 +92,20 @@ const SETTLE_MS = 50;
 /** How long stored changes are gathered before one pending pass reads them. */
 export const PENDING_DEBOUNCE_MS = 100;
 
+/** What a reply to a message came to. */
+export type ReplyResult = boolean | "withheld" | "answered";
+
 /** What the source asks of the pending side for a tap or a reply. */
 export interface PendingResponder {
   /** A tap on a button; true when the tap belonged to a pending item message. */
   handleCallback(callback: TelegramCallback): Promise<boolean>;
   /**
-   * A reply to a message; true when the reply answered (or tried to answer) a
-   * pending item, `"withheld"` when it was dropped and its text must not be
-   * recorded.
+   * A reply to a message; true when the reply was handled but not taken as an
+   * answer (the person was told why), `"answered"` when it was taken as the
+   * item's answer, and `"withheld"` when it was dropped and its text must not
+   * be recorded.
    */
-  handleReply(message: TelegramMessage): Promise<boolean | "withheld">;
+  handleReply(message: TelegramMessage): Promise<ReplyResult>;
   /** Sends the item messages `/pending` prepared for this Telegram chat. */
   show(target: number | TelegramTarget): Promise<void>;
 }
@@ -962,7 +966,7 @@ export class PendingSender implements PendingResponder {
     });
   }
 
-  async handleReply(message: TelegramMessage): Promise<boolean | "withheld"> {
+  async handleReply(message: TelegramMessage): Promise<ReplyResult> {
     const to = message.reply_to_message?.message_id;
     if (to === undefined) return false;
     const text = (message.text ?? message.caption ?? "").trim();
@@ -1006,8 +1010,9 @@ export class PendingSender implements PendingResponder {
         if (refused !== undefined) {
           await reply(refused).catch(() => undefined);
           await this.pass().catch(() => undefined);
+          return true;
         }
-        return true;
+        return "answered";
       }
       let option = noted[0];
       let note = text;
@@ -1027,10 +1032,10 @@ export class PendingSender implements PendingResponder {
         const words = option.how === "free" ? note : option.label;
         await this.settle(key, sent, words);
         await this.settleSiblings(key, words);
-      } else {
-        await reply(refusal).catch(() => undefined);
-        await this.pass().catch(() => undefined);
+        return "answered";
       }
+      await reply(refusal).catch(() => undefined);
+      await this.pass().catch(() => undefined);
       return true;
     });
   }

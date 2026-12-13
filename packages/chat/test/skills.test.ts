@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createViews } from "@operad-io/engine";
 import { allMessages, CHAT_TYPE, chatData, chatRef, COMMAND_FACT, commandOfFact } from "../src/index.ts";
-import { cleanupRoots, reply, rig } from "./support.ts";
+import { cleanupRoots, firstPrompt, reply, rig } from "./support.ts";
 
 afterAll(cleanupRoots);
 
@@ -112,7 +112,7 @@ describe("a chat's skills", () => {
 
     await send(r, chat, "/demo fast");
     expect((await r.round(chat)).result).toBe("done");
-    expect(r.calls[0]?.params.prompt).toBe("/demo fast");
+    expect(r.calls[0]?.params.prompt).toBe(firstPrompt(chat, "/demo fast"));
     // The recorded message is what the person typed, not what the agent got.
     expect(allMessages(r.store, chat).filter((message) => message.role === "user").map((message) => message.text)).toEqual(["/demo fast"]);
   });

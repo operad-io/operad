@@ -965,7 +965,7 @@ export function createBotPlugin() {
       },
       {
         name: "schedule",
-        args: "<bot> add|edit|remove <name> [--words <text>] [--schedule <cron>] [--prompt <text>] [--agent <agent>] [--model <model>] [--effort <effort>]",
+        args: "<bot> add|edit|remove <name> [--words <text>] [--schedule <cron>] [--prompt <text>] [--agent <agent>] [--model <model>] [--effort <effort>] [--check <json>]",
         agentMayRun: true,
         run: runScheduleCommand,
       },

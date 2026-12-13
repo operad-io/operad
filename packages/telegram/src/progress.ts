@@ -27,7 +27,7 @@ import { readProgress, writeProgress, type ProgressRecord, type ProgressState } 
 /** How often one chat's progress message may be edited. */
 export const PROGRESS_INTERVAL_MS = 2_000;
 
-/** What finishes a reply: the reply side sends the final messages before the progress message goes. */
+/** What finishes a reply: the reply side sends the final messages after the progress message goes. */
 export interface ReplySweeper {
   sweepChat(chatId: string): Promise<void>;
 }
@@ -470,22 +470,32 @@ export class ProgressSender {
     }
   }
 
-  /** Sends the final reply first, then removes the progress message. */
+  /** Removes the progress message, then sends the final reply and its files. */
   private async finish(chatId: string, chat: ChatProgress, final: boolean): Promise<void> {
+    if (chat.messageId === undefined || chat.target === undefined) return;
+    // The progress message goes before the answer and its files: an upload can
+    // take a while, and the final text must not sit beside a stale progress line.
+    const removed = await this.removeProgress(chatId, chat);
+    if (!final || this.replies === undefined) return;
+    try {
+      // The reply side may already be sweeping this chat; waiting for it is
+      // what lets the answer and its files go after the progress line is gone.
+      await this.replies.sweepChat(chatId);
+    } catch (error) {
+      if (!this.stopped) await this.log(`could not send the final reply of chat ${chatId}: ${messageOf(error)}`);
+    }
+    if (!removed) await this.removeProgress(chatId, chat);
+  }
+
+  /** Deletes the progress message; true when it is gone and its record forgotten. */
+  private async removeProgress(chatId: string, chat: ChatProgress): Promise<boolean> {
     const messageId = chat.messageId;
     const target = chat.target;
-    if (messageId === undefined || target === undefined) return;
-    if (final && this.replies !== undefined) {
-      try {
-        await this.replies.sweepChat(chatId);
-      } catch (error) {
-        if (!this.stopped) await this.log(`could not send the final reply of chat ${chatId}: ${messageOf(error)}`);
-      }
-    }
+    if (messageId === undefined || target === undefined) return true;
     try {
       await this.api.deleteMessage({ chatId: target.chatId, messageId, signal: this.controller.signal });
     } catch (error) {
-      if (this.stopped) return;
+      if (this.stopped) return false;
       await this.log(`could not delete the progress message of chat ${chatId}: ${messageOf(error)}`);
       // A topic that is gone will not take the delete either. Forget the
       // message id after this one try, so a live tail cannot ask again.
@@ -494,11 +504,12 @@ export class ProgressSender {
         chat.text = undefined;
         this.forget(chatId);
       }
-      return;
+      return false;
     }
     chat.messageId = undefined;
     chat.text = undefined;
     this.forget(chatId);
+    return true;
   }
 
   private remember(chatId: string, record: ProgressRecord): void {

@@ -144,13 +144,17 @@ access, grants or secrets). The `bot` plugin's settings are refused, as is turni
 off `bot` or `chat`.
 
 `bot schedule <bot> add|edit|remove <name> [--words <text>] [--schedule <cron>]
-[--prompt <text>] [--agent <agent>] [--model <model>] [--effort <effort>]` proposes adding,
+[--prompt <text>] [--agent <agent>] [--model <model>] [--effort <effort>]
+[--check <json>]` proposes adding,
 changing or removing a routine. `add` needs the cron expression, the
 same schedule in words and the prompt; `edit` needs a field to change and the
 schedule in words; `remove` takes the name and the schedule in words. An empty
-`--agent ""`, `--model ""` or `--effort ""` clears that field. An agent or model
+`--agent ""`, `--model ""` or `--effort ""` clears that field. `--check` takes
+the command array or an object with `command` and `timeoutSecs` as JSON; an empty
+value clears the check. An edit action clears it with an empty object. An agent or model
 that could not run is refused (`checkRoutineAgent`). The proposal shows the name,
-the schedule in words and as cron, the prompt, the agent, the model and the effort, and no
+the schedule in words and as cron, the prompt, the agent, the model, the effort
+and the whole check command, and no
 entry is written before a person approves it.
 
 Each proposal is one pending item of its bot, with the actions `approve`,
@@ -248,10 +252,13 @@ an object of type `bot-routine` (`ROUTINE_TYPE`; id `RT-<n>`, or
 `dreaming-<bot>` for the built-in one), with `bot` as its parent, so the source
 and the actions read and write the same place without a `serve` reload. It is
 `bot`, `name`, `schedule` (a five-field cron expression in local time), `prompt`,
-optional `agent`, `model` and `effort`, `paused`, the last firing (`plannedAt`, `firedAt`,
+optional `agent`, `model` and `effort`, optional `check` (`command`, an array of
+the program and its arguments, and `timeoutSecs` from 1 to 120), `paused`, the
+last firing (`plannedAt`, `firedAt`,
 `schedule`, `runId`, `result`, `failed`, `notified`), the last three results
 (`recent`) and `runs`: the runs of the last 30 days (`id`, `at`, `status` of
-`running`, `done`, `quiet`, `failed` or `stopped`, `result`, `manual`). A removed routine
+`running`, `done`, `quiet`, `failed` or `stopped`, `result`, `manual`, `check`
+of `quiet`, `output` or `failed` when the routine has one). A removed routine
 keeps its object with `removed: true`. A bot object that still has a `scheduled`
 field has its entries moved to routine objects by `syncBots`.
 
@@ -267,6 +274,19 @@ Its first message has the event source `bot`, which the bot's own rule sends to
 `chat:reply` as a background run; the settings step gives a run no schedule or
 follow-up instruction. At `full` the background flag adds no outward question. A
 catch-up firing appends `latenessLine` to the prompt.
+
+A routine with a `check` runs it first at every firing (`runRoutineCheck` in
+`routine-check.ts`). The program is resolved against the bot's working directory
+and started directly, never through a shell or `PATH`, in that directory with
+only `PATH`, `HOME`, `LANG`, `TZ`, `TMPDIR`, `OPERAD_ROUTINE_NAME` and
+`OPERAD_ROUTINE_PLANNED_AT`, and no secret. Exit 0 with empty stdout records a
+quiet run (`check: "quiet"`, result "Nothing to report.") with no agent and no
+delivery. Exit 0 with output starts the agent with `checkPromptBlock(output)`
+after the prompt, and the run carries `check: "output"`. Any other exit, a
+timeout (`checkClock` is injectable in a test) or a missing program records a
+failed run with no agent and no record, carrying `check: "failed"` and the exit
+and first stderr line. A run's page adds `Check first: skipped the agent.`, `gave
+output.` or `failed.` from its `check`.
 
 The source watches the run's facts. On the first assistant message or a failure
 entry it records `replySummary` as the routine's `result`, updates the
@@ -288,7 +308,8 @@ memory tidies opened.
 `bot:<bot>`, `running` and `mark: "running"` while one of its runs is active,
 `data` with `schedule`, `nextRun`, `lastResult`, `lastSummary`, `running`,
 `paused`, `builtin`, `timeZone`, and for a routine a person made `prompt`,
-`agent`, `model`, `effort`), the `routine` section and the `runs` section,
+`agent`, `model`, `effort` and its `check` when it has one), the `routine`
+section and the `runs` section,
 which lists the past runs newest first, one page per run: the label is the run's
 local start time and outcome, plus `run now` when a person started it; the cursor
 names its run and reaches the later pages, and the run's
@@ -303,9 +324,10 @@ the first section and is `live`. Actions on a routine: `edit`,
 bot, kept under their old names because the command line, MCP and the clients
 call them: `schedule-add`, `schedule-edit`, `schedule-pause`, `schedule-resume`,
 `schedule-run-now` and `schedule-remove`; the adding and editing arguments are
-`name`, `schedule`, `prompt`, `agent`, `model` and `effort`; the others take
+`name`, `schedule`, `prompt`, `agent`, `model`, `effort` and `check`; the others take
 `name`. A firing that starts no run is recorded as a `failed` run whose id is
-`failed-<time>` and which has no run record.
+`failed-<time>` and which has no run record; a check that finds nothing is a
+quiet run whose id is `check-<time>`.
 `run-now` (an unknown name is refused) stores `runNow` on the routine; the
 source's next check clears it first and fires the routine once as a timed firing
 does, with `last.manual` set. `last.plannedAt` and `last.schedule` stay, so the

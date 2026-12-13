@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { loadPluginRegistry } from "@operad-io/engine";
+import { loadPluginRegistry, openPluginStore } from "@operad-io/engine";
 import { cleanup, fakeClock, makeHome, runFlow } from "@operad-io/engine/testing";
 import { createShellPlugin } from "../../shell/src/index.ts";
 import { main, type CliIo } from "../src/main.ts";
@@ -246,5 +246,45 @@ describe("operad routines to-flow", () => {
     expect(await main(["routines", "to-flow", entry?.id ?? "", "--name", "x"], { home: other, io: refused.io })).toBe(1);
     expect(refused.errors()).toContain("does not run a command");
     expect(existsSync(join(other, "flows"))).toBe(false);
+  });
+});
+
+describe("a bot routine's check from the CLI", () => {
+  test("--check parses a command object and an empty object clears it", async () => {
+    const chatPath = fileURLToPath(new URL("../../chat/src/index.ts", import.meta.url));
+    const botPath = fileURLToPath(new URL("../../bot/src/index.ts", import.meta.url));
+    const made = await makeHome({ plugins: [chatPath, botPath] });
+    const added = capture();
+    expect(
+      await main(
+        [
+          "bot:schedule-add",
+          "default",
+          "--name",
+          "Morning",
+          "--schedule",
+          "0 8 * * *",
+          "--prompt",
+          "Collect the news.",
+          "--check",
+          '{"command":["scripts/check.sh"]}',
+        ],
+        { home: made.home, io: added.io },
+      ),
+    ).toBe(0);
+    const store = openPluginStore({ root: made.storeRoot });
+    expect((await store.get("bot-routine", "RT-0001"))?.data.check).toEqual({
+      command: ["scripts/check.sh"],
+      timeoutSecs: 30,
+    });
+
+    const cleared = capture();
+    expect(
+      await main(["bot:edit", "bot-routine:RT-0001", "--check", "{}"], {
+        home: made.home,
+        io: cleared.io,
+      }),
+    ).toBe(0);
+    expect((await store.get("bot-routine", "RT-0001"))?.data.check).toBeUndefined();
   });
 });

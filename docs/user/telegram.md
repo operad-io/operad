@@ -119,7 +119,9 @@ A user whose id is in `telegram.users`, writing in a private chat with the bot:
   that cannot be downloaded gets a line too. Either way the rest of the message,
   its text and its other files, still goes through. A file or album sent as a reply to a
   question carries its caption as the answer; a reply to a secret question is
-  dropped like any other. Files from someone not listed are not downloaded.
+  dropped like any other, and a file whose caption answers a question or a note
+  is not passed on as a message either: the bot says the caption was taken as
+  the answer. Files from someone not listed are not downloaded.
 - Answers a question by tapping a button. A tap counts as your answer, given as
   your Telegram user id, and as the confirmation when the action asks to confirm.
   A question that carries a command for you to run, such as pi's login, shows it
