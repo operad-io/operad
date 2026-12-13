@@ -7,6 +7,7 @@
       "dependencies": {
         "@operad-io/bot": "workspace:*",
         "@operad-io/engine": "workspace:*",
+        "@operad-io/harness-agy": "workspace:*",
         "@operad-io/harness-claude": "workspace:*",
         "@operad-io/harness-codex": "workspace:*",
         "@operad-io/harness-pi": "workspace:*",
@@ -100,6 +101,15 @@
     "packages/engine": {
       "name": "@operad-io/engine",
       "version": "0.6.2",
+    },
+    "packages/harness/agy": {
+      "name": "@operad-io/harness-agy",
+      "version": "0.6.2",
+      "dependencies": {
+        "@operad-io/access-match": "workspace:*",
+        "@operad-io/engine": "workspace:*",
+        "@operad-io/harness-process": "workspace:*",
+      },
     },
     "packages/harness/claude": {
       "name": "@operad-io/harness-claude",
@@ -363,6 +373,8 @@
     "@operad-io/dev": ["@operad-io/dev@workspace:packages/dev"],
 
     "@operad-io/engine": ["@operad-io/engine@workspace:packages/engine"],
+
+    "@operad-io/harness-agy": ["@operad-io/harness-agy@workspace:packages/harness/agy"],
 
     "@operad-io/harness-claude": ["@operad-io/harness-claude@workspace:packages/harness/claude"],
 

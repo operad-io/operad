@@ -4,7 +4,7 @@ description: Harness plugins (claude, codex, pi) and pool workers: the step cont
 
 # Harness plugins and pool workers
 
-A **harness plugin** runs a coding agent. Three ship with operad: `claude`, `codex` and `pi` (modules `@operad-io/harness-<name>`). Each is a `definePlugin` with `kind: "harness"` and one step type, `agent`, so a flow written against one works with the next. The kernel never runs an agent itself.
+A **harness plugin** runs a coding agent. Three ship with operad: `claude`, `codex` and `pi` (modules `@operad-io/harness-<name>`). Each is a `definePlugin` with `kind: "harness"` and one step type, `agent`, so a flow written against one works with the next. The kernel never runs an agent itself. The `agy` package connects Google Antigravity over ACP (`agy acp --disable-telemetry`); it is a workspace package in this tree and is not in the shipped set yet.
 A **pool** (`pool`, kind `stage`) is a plugin whose one step, `pool/agent`, picks a worker, waits for room and runs that worker's harness step.
 The keys a person sets for each plugin are in [config.json](../user/config.md#plugin-settings); this page is for the author of a harness or of a flow that calls one.
 
@@ -72,15 +72,15 @@ A harness plugin declares what a chat may pick:
 
 Actions read them from `ctx.models[<plugin>]` and `ctx.efforts[<plugin>]`; `argsFor` uses them to build the [per-agent `if`/`then` choices](actions.md#per-agent-choices-with-if-and-then). A non-harness plugin that declares `models` is refused: `models: only a harness plugin declares models`.
 
-A model's `capabilities` is a list of `vision` (accepts images), `reasoning`, `tools` and `web` (has its own web search). A harness declares only what it truly knows; a field or capability it cannot tell is absent, never guessed. `claude` declares anthropic models with vision, reasoning and tools; `pi` takes the provider, name, vision and reasoning from its registry; `codex` passes on what its app-server reports.
+A model's `capabilities` is a list of `vision` (accepts images), `reasoning`, `tools` and `web` (has its own web search). A harness declares only what it truly knows; a field or capability it cannot tell is absent, never guessed. `claude` declares anthropic models with vision, reasoning and tools; `pi` takes the provider, name, vision and reasoning from its registry; `codex` passes on what its app-server reports. `agy` reads the ids and names from an ACP session's model config option and leaves the window and capabilities out.
 
-A chat reads `capabilities.takesMessagesMidRun` through `ctx.harnessCapabilities`; a step reads the inbox the chat passes in its params with `inboxOf(params)` from `@operad-io/harness-process`. The listener answers false when the run can no longer take a message, so the host does not count it as taken; it may answer after it waits for the agent's own answer. `claude`, `pi` and `codex` declare it, and `radian` declares it when the radian it starts advertises `_radian/steer`.
+A chat reads `capabilities.takesMessagesMidRun` through `ctx.harnessCapabilities`; a step reads the inbox the chat passes in its params with `inboxOf(params)` from `@operad-io/harness-process`. The listener answers false when the run can no longer take a message, so the host does not count it as taken; it may answer after it waits for the agent's own answer. `claude`, `pi` and `codex` declare it, and `radian` declares it when the radian it starts advertises `_radian/steer`. `agy` does not declare it: ACP has no message into a running turn, and a second `session/prompt` sent during a turn was answered as a later turn.
 
 An action, a `standing` hook and a source may ask `signedIn(<plugin>)`; a `standing` hook and a source also read `harnessCapabilities`, `harnessModels` and `harnessEfforts` by plugin name. The `bot` plugin chooses a new chat's agent with them. An action may ask `signedIn(<plugin>, { fresh: true })` after a person says they have signed in: the harness's `signedIn(settings, ask)` gets `ask.fresh`, and one that keeps its answer asks its agent again.
 
 A source reads `capabilities.backgroundModel` through `ctx.harnessCapabilities`, beside `ctx.harnesses`; a bot's memory tidy uses it when the bot sets no `backgroundModel` of its own. `claude` declares `haiku`; `pi` and `codex` leave it unset.
 
-A chat reads `capabilities.accessLevels` the same way. `claude` and `pi` list `plan`, `ask`, `edits` and `full`; `codex` lists none, so a chat at any level refuses the reply at its start with a message naming the level.
+A chat reads `capabilities.accessLevels` the same way. `claude` and `pi` list `plan`, `ask`, `edits` and `full`; `codex` lists none, so a chat at any level refuses the reply at its start with a message naming the level. `agy` lists only `full`: Antigravity ran its own file tools and subagent without a permission request on 1.5.30, so a lower level's asks cannot be enforced there; its `REFERENCE.md` names the limit.
 
 ## When the agent is missing
 

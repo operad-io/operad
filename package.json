@@ -28,6 +28,7 @@
     "@operad-io/source-cron": "workspace:*",
     "@operad-io/harness-claude": "workspace:*",
     "@operad-io/harness-codex": "workspace:*",
+    "@operad-io/harness-agy": "workspace:*",
     "@operad-io/pool": "workspace:*",
     "@operad-io/bot": "workspace:*",
     "@operad-io/telegram": "workspace:*",

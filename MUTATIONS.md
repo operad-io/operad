@@ -8,6 +8,7 @@ Each package keeps its mutation checks in `MUTATIONS.md`; a row names the broken
 - [cli](packages/cli/MUTATIONS.md)
 - [dev](packages/dev/MUTATIONS.md)
 - [engine](packages/engine/MUTATIONS.md)
+- [harness/agy](packages/harness/agy/MUTATIONS.md)
 - [harness/claude](packages/harness/claude/MUTATIONS.md)
 - [harness/codex](packages/harness/codex/MUTATIONS.md)
 - [harness/pi](packages/harness/pi/MUTATIONS.md)

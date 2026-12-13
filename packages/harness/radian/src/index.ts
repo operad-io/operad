@@ -35,8 +35,10 @@ import {
   acpMcpServers,
   acpQuestionOf,
   acpStageFailure,
+  acpToolEvent,
   acpToolNameOf,
   answerAcpCall,
+  askAcpCall,
   ALLOW_ALWAYS,
   accessWithAlwaysAllow,
   agentNotSetUp,
@@ -286,24 +288,6 @@ function formOf(question: Record<string, unknown>): AskQuestion[] {
   ]);
 }
 
-function toolEvent(line: string): "tool-start" | "tool-end" | undefined {
-  let value: unknown;
-  try {
-    value = JSON.parse(line);
-  } catch {
-    return undefined;
-  }
-  if (!isRecord(value)) return undefined;
-  const method = value["method"];
-  if (method !== "session/update") return undefined;
-  const params = value["params"];
-  if (!isRecord(params) || !isRecord(params["update"])) return undefined;
-  const kind = params["update"]["sessionUpdate"];
-  if (kind === "tool_call") return "tool-start";
-  if (kind === "tool_call_update") return "tool-end";
-  return undefined;
-}
-
 /** The model a step's args name, as the usage source shows it. */
 function rawModelOf(args: unknown): string | null {
   return radianModel(args) ?? null;
@@ -528,35 +512,7 @@ export function createRadianHarnessPlugin(settings: RadianHarnessSettings = {}) 
             readonly outward?: import("@operad-io/engine").OutwardWrite | undefined;
             readonly shown: string;
             readonly session: string | null;
-          }): Promise<CallAnswer> =>
-            new Promise<CallAnswer>((resolve) => {
-              askId += 1;
-              const line = JSON.stringify({
-                type: "ask_call",
-                id: askId,
-                kind: call.kind,
-                value: call.value,
-                ...(call.tool === undefined ? {} : { tool: call.tool }),
-                ...(call.outward === undefined ? {} : { outward: call.outward }),
-                shown: call.shown,
-                session: call.session,
-              });
-              void asker.handle(line, (reply) => {
-                try {
-                  const ack: unknown = JSON.parse(reply);
-                  if (isRecord(ack) && (ack["decision"] === "allow" || ack["decision"] === "deny" || ack["decision"] === "stop")) {
-                    resolve({
-                      decision: ack["decision"],
-                      ...(typeof ack["reason"] === "string" ? { reason: ack["reason"] } : {}),
-                    });
-                    return;
-                  }
-                } catch {
-                  // Fall through to a refusal.
-                }
-                resolve({ decision: "deny", reason: "the question could not be asked" });
-              });
-            });
+          }): Promise<CallAnswer> => askAcpCall(asker, ++askId, call);
 
           let client: AcpClient | undefined;
           const usedGrants = new Set<string>();
@@ -671,7 +627,7 @@ export function createRadianHarnessPlugin(settings: RadianHarnessSettings = {}) 
             stallMs: stallSecs * 1000,
             signal: stopper.signal,
             clock: defaults.clock,
-            toolEvent,
+            toolEvent: acpToolEvent,
             onSkipped: (chars) => {
               void writeLine(skippedLineRecord(chars));
             },

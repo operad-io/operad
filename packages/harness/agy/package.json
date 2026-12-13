@@ -1,0 +1,25 @@
+{
+  "name": "@operad-io/harness-agy",
+  "version": "0.6.2",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@operad-io/access-match": "workspace:*",
+    "@operad-io/engine": "workspace:*",
+    "@operad-io/harness-process": "workspace:*"
+  },
+  "description": "chats and tasks run by Google Antigravity CLI",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/operad-io/operad.git",
+    "directory": "packages/harness/agy"
+  },
+  "license": "MIT",
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE"
+  ]
+}

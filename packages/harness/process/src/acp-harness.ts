@@ -18,10 +18,28 @@ import {
 } from "@operad-io/access-match";
 import { isRecord, type OutwardWrite } from "@operad-io/engine";
 import type { AcpEnd, AcpPermissionOption, AcpPermissionRequest } from "./acp.ts";
-import type { CallAnswer } from "./ask-call.ts";
+import type { CallAsker, CallAnswer } from "./ask-call.ts";
 import { modelErrorOf, type AgentWorkerResult } from "./step.ts";
 import { maskSecrets } from "./lines.ts";
 import type { RawCost, RawCounts } from "./usage.ts";
+
+/** Classifies one ACP stdout line for the stall timer: a tool call and its end. */
+export function acpToolEvent(line: string): "tool-start" | "tool-end" | undefined {
+  let value: unknown;
+  try {
+    value = JSON.parse(line);
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(value)) return undefined;
+  if (value["method"] !== "session/update") return undefined;
+  const params = value["params"];
+  if (!isRecord(params) || !isRecord(params["update"])) return undefined;
+  const kind = params["update"]["sessionUpdate"];
+  if (kind === "tool_call") return "tool-start";
+  if (kind === "tool_call_update") return "tool-end";
+  return undefined;
+}
 
 /** The text of one ACP content block, or empty when it holds none. */
 export function acpContentText(value: unknown): string {
@@ -314,6 +332,7 @@ export function acpStageFailure(
 
 /** One stdio MCP server an ACP session starts. */
 export interface AcpMcpServer {
+  readonly [key: string]: unknown;
   readonly name: string;
   readonly command: string;
   readonly args: readonly string[];
@@ -339,6 +358,50 @@ export function acpMcpServers(
     servers.push({ name, command: server.command, args: server.args });
   }
   return servers;
+}
+
+/** Asks the host whether one call may run, through the shared `ask_call` line. */
+export function askAcpCall(
+  asker: CallAsker,
+  id: number,
+  call: {
+    readonly kind: "command" | "path";
+    readonly value: string;
+    readonly tool?: string;
+    readonly outward?: OutwardWrite | undefined;
+    readonly shown: string;
+    readonly session: string | null;
+  },
+): Promise<CallAnswer> {
+  return new Promise<CallAnswer>((resolve) => {
+    void asker.handle(
+      JSON.stringify({
+        type: "ask_call",
+        id,
+        kind: call.kind,
+        value: call.value,
+        ...(call.tool === undefined ? {} : { tool: call.tool }),
+        ...(call.outward === undefined ? {} : { outward: call.outward }),
+        shown: call.shown,
+        session: call.session,
+      }),
+      (reply) => {
+        try {
+          const ack: unknown = JSON.parse(reply);
+          if (isRecord(ack) && (ack["decision"] === "allow" || ack["decision"] === "deny" || ack["decision"] === "stop")) {
+            resolve({
+              decision: ack["decision"],
+              ...(typeof ack["reason"] === "string" ? { reason: ack["reason"] } : {}),
+            });
+            return;
+          }
+        } catch {
+          // Fall through to a refusal.
+        }
+        resolve({ decision: "deny", reason: "the question could not be asked" });
+      },
+    );
+  });
 }
 
 /** What one ACP permission request needs to be answered from the run's profile. */
