@@ -226,6 +226,7 @@ export function createTelegramPlugin(options: TelegramPluginOptions = {}) {
 export default createTelegramPlugin();
 
 export * from "./api.ts";
+export * from "./attachments.ts";
 export * from "./commands.ts";
 export * from "./connect.ts";
 export * from "./files.ts";

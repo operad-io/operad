@@ -66,6 +66,8 @@ export function writeBotName(home: string, username: string): void {
 export interface SentRecord {
   /** How many chunks of the message reached Telegram. */
   readonly chunks: number;
+  /** How many of the message's files were handled: sent, or answered with a line. */
+  readonly files?: number | undefined;
   /** The Telegram `message_id` of the last chunk sent. */
   readonly telegramId?: number | undefined;
   /** The whole message is sent. */
@@ -93,6 +95,7 @@ function recordOf(value: unknown): SentRecord | undefined {
   return {
     chunks: value.chunks,
     done: value.done,
+    ...(typeof value.files === "number" ? { files: value.files } : {}),
     ...(typeof value.telegramId === "number" ? { telegramId: value.telegramId } : {}),
     ...(value.failed === true ? { failed: true as const } : {}),
     ...(typeof value.at === "number" ? { at: value.at } : {}),
