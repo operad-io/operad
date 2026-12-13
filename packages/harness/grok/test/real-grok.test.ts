@@ -1,8 +1,9 @@
 /**
  * One run against the real `grok agent stdio` and the owner's own Grok login.
  * It is skipped when `grok` is not on `PATH` or says it is not logged in, and
- * uses a little of the owner's quota, so it is one short prompt: a read-only
- * profile refuses a write, and the run ends `done` with no file written.
+ * uses a little of the owner's quota, so it is one short prompt: a profile's
+ * denied path holds a write back through the run's own `--deny` rule, and no
+ * file is written.
  */
 
 import { afterAll, describe, expect, test } from "bun:test";
