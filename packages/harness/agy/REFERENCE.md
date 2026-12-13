@@ -59,35 +59,67 @@ What was observed on agy 1.5.30 in `default` mode:
   inside the workspace or outside it.
 - `invoke_subagent` did not ask.
 - A web fetch the agent chose was run as `run_command` (`curl`), so it asked
-  as a command.
+  as a command. Whether Antigravity's own `read_url_content` and `search_web`
+  tools ask was not observed.
 - Reads, writes and subagents were reported as `tool_call` updates with
   `name`, `kind`, `title`, `args` and `rawInput`; a shell command additionally
   produced a permission request.
 
+Antigravity's tool names are mapped to the names the shared profile judges, so
+a permission request for one of them is judged rather than refused as unknown:
+`read_file`, `read_multiple_files` and `view_file` are a read; `write_file` and
+`write_to_file` a write; `edit_file`, `replace_file_content` and
+`multi_replace_file_content` an edit; `list_directory` and `list_dir` a
+listing; `search_files` and `find_by_name` a find; `grep_search` a grep; and
+`run_command`, `run_shell_command` and `shell` a command. A listing or a search
+is judged against `denyPaths` too. `invoke_subagent`, `read_url_content` and
+`search_web` name no path, so they are let through; a subagent's own calls are
+judged on their own. A name that maps to neither is refused.
+
+Operad's own MCP server is named exactly `operad`; a server a bot names
+`Operad` is another server and is judged.
+
 Antigravity's file tools do not ask the ACP client, but they do obey the
 `permissions` rules of its own settings file. For each run the step makes a
 temporary Gemini directory, links the user's own entries into it, merges the
-profile's path rules into `antigravity-cli/settings.json`, and starts the agent
-with `--gemini-dir` pointing at it. Path rules are made absolute first, because
-Antigravity's settings read absolute paths: `~/...` becomes the user's home and
-a relative entry such as `.git/config` is resolved against the run's working
-directory.
+profile's path rules into both of its settings files
+(`settings.json` and `antigravity-cli/settings.json`), and starts the agent
+with `--gemini-dir` pointing at it. The user's own deny and ask rules stay in
+those files, since they only tighten; their `allow` rules are left out, so a
+call they pre-approved asks the profile instead. Path rules are made absolute
+first, because Antigravity's settings read absolute paths: `~/...` becomes the
+user's home and a relative entry such as `.git/config` is resolved against the
+run's working directory. What the agent creates or replaces inside the
+temporary directory is copied back into the user's own before the directory is
+removed, because the entries there are links and a file made or renamed into
+place would otherwise be lost; the two settings files are the run's own and are
+not copied back.
 
 A `denyPaths` entry becomes `read_file(<path>)`, `write_file(<path>)` and
-`edit_file(<path>)`; an `askPaths` entry becomes the write rules. This was
+`edit_file(<path>)`; an `askPaths` entry becomes the write rules below `full`,
+where the profile's own asks apply, and a write under any `readPaths` entry
+becomes the write rules at every level, `full` included (ADR 0025 D8). This was
 observed on 1.5.30: a deny rule for a directory refused a file below it with
 `Matches user-configured deny rule`. The built-in home-relative denies (`~/.ssh`
 and the others) therefore reach the agent's own file tools. A `.git/config` or
 `.git/hooks` deny is also made for every nested `.git` directory found below
-the working directory at start, because Antigravity's rule syntax cannot name
-an any-depth path.
+the working directory, `node_modules` included, and for the git directories the
+working directory is in: a subdirectory of a repository and a linked worktree
+both get the repository's own `.git` above them, and a worktree also the common
+directory its `commondir` names. The walk below the working directory stops
+after 20000 directories and when the run is cancelled, because Antigravity's
+rule syntax cannot name an any-depth path.
 
 A read path lifts only the read deny, and only for its own subtree, so a bot's
 skill directory, a chat attachment below a denied attachments directory, or a
-read-only wiki can be read while the entries beside it stay read-denied and the
-path stays write-denied. Several read paths under one denied directory are all
-lifted together and never deny one another, so two skills kept under the same
-denied home entry are both readable. A profile with `readOnly` or a level below `full` is refused
+read-only wiki can be read while the path stays write-denied. Several read
+paths under one denied directory are all lifted together and never deny one
+another, so two skills kept under the same denied home entry are both readable;
+a read path inside another read path needs no rule of its own. Because a rule
+names one path, the entries beside a lifted read path are denied one at a time
+as they exist when the run starts: an entry created directly in that directory
+during the run is not covered by a rule, while anything inside a denied entry's
+own subtree is. A profile with `readOnly` or a level below `full` is refused
 at its start, because those need global asks the settings file cannot express.
 `--sandbox` restricts terminal commands rather than the agent's file tools, so
 the step does not pass it.
@@ -96,6 +128,15 @@ The harness therefore carries only the **`full`** access level, which adds no
 ask. It declares the path rules (`denyPaths`, `askPaths`) and the command rules
 (`denyCommands`, `askCommands`, `alwaysAllow`); path denies and asks reach the
 agent through the temporary settings file rather than the permission bridge.
+The run's settings carry the user's deny and ask rules and none of their allow
+rules. Whether an allow rule somewhere else, such as a settings file a project
+gives Antigravity, stops a permission request was not observed under ACP; the
+two files above are the only settings the step writes.
+
+A file tool the run's rules do not name is still unenforced: a listing or a
+search that does not ask the client cannot be refused, so a deny only reaches
+those when Antigravity asks about one (`list_directory` and `grep_search` are
+judged then, like the read tools).
 
 MCP tools do ask, as this observation showed: a third-party tool is one
 `session/request_permission` with `name` `call_mcp_tool`, `kind` `execute`, and
@@ -165,7 +206,11 @@ A signed-out agy 1.5.30 answers:
 The check reports the explicit sign-in sentence as `not set up` with the item
 `check`. A version or a sign-in answer that cannot be read is a failed check.
 `signedIn` is the same `agy models` answer, kept for a short time, and is
-absent when agy cannot be asked.
+absent when agy cannot be asked; a caller that asks afresh gets a new answer,
+so a person who has just signed in sees it at once. A session Antigravity
+refuses while the person is signed out (`Authentication required`) is a failed
+step that carries `signInCommand` `agy login`, Antigravity's own command
+(ADR 0027 D7).
 
 ## Skills and messages during a run
 

@@ -160,8 +160,8 @@ agent's own command instead, such as ``Sign in with `claude auth login`.`` A
 chat with no bot names the agent (`the agent "pi"`) in place of the bot. After
 signing in, `chat:retry` answers the message again. A client reads the same from
 the transcript's data and can offer a Log in button (see
-[A chat's failed replies](http.md#a-chats-failed-replies)). `claude`, `codex`
-and `pi` are recognised; with `radian` (which operad does not ship), or when pi cannot say whether an expired
+[A chat's failed replies](http.md#a-chats-failed-replies)). `claude`, `codex`,
+`pi` and `agy` are recognised; with `radian` (which operad does not ship), or when pi cannot say whether an expired
 credential or the network was at fault, the line carries the agent's text.
 
 While a bot's agent can be logged in to through operad and is signed out,
