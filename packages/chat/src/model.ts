@@ -141,6 +141,12 @@ export const CLOSED_FACT = "chat.closed";
 /** The fact type of one command a person typed in a chat, and how it went. */
 export const COMMAND_FACT = "chat.command";
 
+/**
+ * The fact type of a file an agent attaches to the reply it is writing: the run
+ * whose reply carries it, the stored file and an optional caption (ADR 0027 D10).
+ */
+export const ATTACH_FACT = "chat.attachment";
+
 /** The fact type of a request to compact a chat's context (`/compact`) and of its being taken. */
 export const COMPACT_FACT = "chat.compact";
 
@@ -388,6 +394,8 @@ export interface Attachment {
   readonly name: string;
   readonly type: string;
   readonly size: number;
+  /** An agent's own words for the file it attached to its reply. */
+  readonly caption?: string | undefined;
 }
 
 /** The image types claude and pi take as image input. */
@@ -439,11 +447,13 @@ export function attachmentsOf(value: unknown): readonly Attachment[] {
       found.push({ path: item, name: basename(item), type: mediaTypeOf(item), size: 0 });
     } else if (isRecord(item) && typeof item.path === "string" && item.path.length > 0) {
       const name = typeof item.name === "string" ? item.name : basename(item.path);
+      const caption = typeof item.caption === "string" && item.caption.trim().length > 0 ? item.caption.trim() : undefined;
       found.push({
         path: item.path,
         name,
         type: typeof item.type === "string" ? item.type : mediaTypeOf(name),
         size: typeof item.size === "number" ? item.size : 0,
+        ...(caption === undefined ? {} : { caption }),
       });
     }
   }
@@ -1545,6 +1555,49 @@ export async function writingReplyNow(
   if (writing === undefined || runs === undefined) return writing;
   const active = await runs.active(writing.runId);
   return active === false ? undefined : writing;
+}
+
+/** How many files one reply may carry (ADR 0027 D10). */
+export const REPLY_ATTACHMENTS_MAX = 10;
+
+/** What an attach fact holds: the run whose reply carries the file, and the stored file. */
+export interface AttachedFile {
+  readonly [key: string]: unknown;
+  readonly runId: string;
+  readonly attachment: Attachment;
+}
+
+/** The attach fact's data, or undefined for another fact. */
+export function attachedOfFact(fact: PluginFact): AttachedFile | undefined {
+  if (fact.type !== ATTACH_FACT) return undefined;
+  const runId = typeof fact.data.runId === "string" && fact.data.runId.length > 0 ? fact.data.runId : undefined;
+  const attachment = attachmentsOf([fact.data.attachment])[0];
+  if (runId === undefined || attachment === undefined) return undefined;
+  return { runId, attachment };
+}
+
+/**
+ * The files an agent attached to the reply of `runId` in its current round, in
+ * call order. A later round of the same run starts after the reply the earlier
+ * one recorded, so its files are not listed twice.
+ */
+export function attachedToReply(
+  facts: readonly PluginFact[],
+  messages: readonly Message[],
+  runId: string,
+): readonly Attachment[] {
+  let after = -1;
+  for (const message of messages) {
+    if (message.role !== "assistant" || message.runId !== runId) continue;
+    after = Math.max(after, message.sequence);
+  }
+  const found: Attachment[] = [];
+  for (const fact of facts) {
+    if (fact.sequence <= after) continue;
+    const attached = attachedOfFact(fact);
+    if (attached !== undefined && attached.runId === runId) found.push(attached.attachment);
+  }
+  return found;
 }
 
 /** The time from a reply's start to its first output, when its timings hold both parts. */

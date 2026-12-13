@@ -6,7 +6,7 @@
  * chat's next message, and the whole run stays readable on demand.
  */
 
-import { deliverResult, mainChatOf } from "@operad-io/chat";
+import { deliverResult, mainChatOf, type Attachment } from "@operad-io/chat";
 import type { FactWriter, ObjectStore } from "@operad-io/engine";
 import { BOT_TYPE } from "./bot.ts";
 import { ROUTINE_TYPE } from "./schedule.ts";
@@ -21,6 +21,8 @@ export interface RoutineResult {
   readonly summary: string;
   readonly text: string;
   readonly failed: boolean;
+  /** Files the run attached, which the delivery message carries (ADR 0027 D10). */
+  readonly attachments?: readonly Attachment[] | undefined;
 }
 
 /**
@@ -42,6 +44,7 @@ export async function deliverToMainChat(
     summary: result.summary,
     text: result.text,
     ...(result.failed ? { failed: true } : {}),
+    ...(result.attachments === undefined || result.attachments.length === 0 ? {} : { attachments: result.attachments }),
     from: { via: "bot", id: result.title },
   });
   return true;

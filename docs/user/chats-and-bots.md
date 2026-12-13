@@ -250,6 +250,18 @@ prompt; the chat's access profile gains read access to that chat's attachment
 directory and nothing else. The MCP tools cannot pass a file; a client uploads
 it.
 
+An agent can hand you a file the other way: it calls the `chat attach` command
+(`operad chat attach <chat> --file <path> [--caption <text>]`), which the chat's
+first-session line tells it about. The file is copied at once into the chat's
+attachment directory, and the reply being written lists it, with its caption
+when one is given. It is refused with one plain line when no reply of that chat
+is being written, when the reply's access profile may not read the path, when
+the path is not a regular file after links are resolved, when the file is
+empty, when it is over 20 MB, and when the reply would carry more than 10
+files. A routine's run attaches the same way, and the files ride on the delivery
+message. An attached file is not put into the agent's context, and the
+transcript shows it as it shows a file you sent.
+
 The agent reaches operad through its tools (`list`, `show`, `section`, `pending`,
 `answer`, `running`, `history`, `command`, `act`, under the same allow lists as
 `operad mcp`), never by running `operad` in a shell.

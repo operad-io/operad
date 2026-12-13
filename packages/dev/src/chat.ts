@@ -23,6 +23,7 @@ import {
   createChat,
   hasSkill,
   isDirectory,
+  attachInstruction,
   sendMessage,
   skillsInside,
   startingEffort,
@@ -236,6 +237,8 @@ export function repositoryChatContext(input: {
   readonly noGit?: boolean;
   readonly skills: readonly string[];
   readonly denyCommands: readonly string[];
+  /** The chat, so its first session names how the agent hands a file to the person (ADR 0027 D10). */
+  readonly chat?: string | undefined;
 }): RepositoryChatContext {
   const root = realPathOrUndefined(input.cwd) ?? resolve(input.cwd);
   const where = [
@@ -278,6 +281,7 @@ export function repositoryChatContext(input: {
     ];
     parts.push(lines.join("\n"));
   }
+  if (input.chat !== undefined) parts.push(attachInstruction(input.chat));
   return { where, text: parts.join("\n\n") };
 }
 
@@ -585,6 +589,7 @@ export async function runChatSettings(ctx: StepContext, params: unknown): Promis
     ...(branch === undefined ? {} : { branch }),
     skills: skills.directories,
     denyCommands,
+    chat: chatId,
   });
   return {
     result: "done",

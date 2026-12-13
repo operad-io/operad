@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { join } from "node:path";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import {
   CHAT_TYPE,
   ENTRY_FACT,
@@ -10,7 +11,7 @@ import {
   deliveryBlock,
   readChat,
 } from "@operad-io/chat";
-import { createViews, type ClientApi, type TriggerEvent } from "@operad-io/engine";
+import { attachmentDir, attachmentUrl, createViews, type ClientApi, type TriggerEvent } from "@operad-io/engine";
 import { BotScheduleSource, routinesOf } from "../src/index.ts";
 import { SCHEDULE_QUIET_MARKER } from "../src/schedule.ts";
 import { cleanupRoots, rig } from "./support.ts";
@@ -53,7 +54,9 @@ async function fire(
   source: BotScheduleSource,
   clock: { value: number },
   at: string,
-  outcome: { readonly reply: string } | { readonly failure: string },
+  outcome:
+    | { readonly reply: string; readonly files?: readonly string[] }
+    | { readonly failure: string },
   n: number,
 ): Promise<string> {
   const before = await runChats(r);
@@ -63,6 +66,13 @@ async function fire(
   if (id === undefined) throw new Error("no run started");
   const first = allMessages(r.store, id)[0];
   if (first === undefined) throw new Error("no message");
+  // The files the run's agent attached live in the run record's own directory (ADR 0027 D10).
+  const attachments = ("reply" in outcome ? (outcome.files ?? []) : []).map((name) => {
+    const path = join(attachmentDir(r.home, CHAT_TYPE, id), "att-1", name);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, name);
+    return { path, name, type: "text/plain", size: name.length };
+  });
   await r.store.append({ type: RUN_FACT, object: chatRef(id), cause: "test", data: { runId: `run-d${n}` } });
   if ("reply" in outcome) {
     await r.store.append({
@@ -74,7 +84,7 @@ async function fire(
         role: "assistant",
         from: { via: "claude", id: "claude" },
         text: outcome.reply,
-        attachments: [],
+        attachments,
         source: { kind: "claude", ref: null },
         replyTo: [first.id],
         runId: `run-d${n}`,
@@ -126,6 +136,26 @@ describe("a routine's result reaches the bot's main chat", () => {
       expect(deliveries(r, run)).toHaveLength(0);
       expect(events.slice(before).filter((event) => event.object === `chat:${main}`)).toEqual([]);
       expect(allMessages(r.store, main).some((message) => message.role === "assistant")).toBe(false);
+    } finally {
+      views.close();
+    }
+  });
+
+  test("the files the run attached ride on its delivery message, and the route serves them", async () => {
+    const { r, views, clock, source } = await setup();
+    try {
+      const main = await r.open("default");
+      const run = await fire(r, source, clock, "2026-01-01T00:01:10Z", { reply: "Three items.", files: ["digest.txt"] }, 1);
+      const sent = deliveries(r, main);
+      expect(sent).toHaveLength(1);
+      const file = sent[0]?.attachments[0];
+      expect(file).toMatchObject({ name: "digest.txt", type: "text/plain" });
+      // The transcript shows it as a person's attachment, with the run's own address.
+      const page = await views.section(`chat:${main}`, "transcript", undefined, {});
+      expect(page.markdown).toContain(`Attachment: [digest.txt](${attachmentUrl(r.home, file?.path ?? "")})`);
+      // The chat plugin's route check accepts the file the run's reply names.
+      const served = await views.file(["chat", run, "att-1", "digest.txt"]);
+      expect(served?.name).toBe("digest.txt");
     } finally {
       views.close();
     }

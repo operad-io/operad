@@ -16,7 +16,7 @@
  */
 
 import { messageOf } from "@operad-io/engine";
-import { CHAT_TYPE, attemptEndedOfFact, chatData, latestRunOf, readChat, sendMessage, stopOfFact, type ChatRead } from "@operad-io/chat";
+import { CHAT_TYPE, attachInstruction, attemptEndedOfFact, chatData, latestRunOf, readChat, sendMessage, stopOfFact, type Attachment, type ChatRead } from "@operad-io/chat";
 import { deliverToMainChat } from "./delivery.ts";
 import { ChatWatches } from "./chat-watch.ts";
 import {
@@ -505,7 +505,7 @@ export const DOCS_INSTRUCTION =
 
 /** The text and place a bot chat starts with. */
 export function scheduledChatContext(chat: string, name: string = ASSISTANT_NAME, bot: string = DEFAULT_BOT): { readonly text: string; readonly where: string } {
-  const line = `${assistantDescription(name)} ${SCHEDULE_INSTRUCTION} ${scheduleEditInstruction(bot)} ${followUpInstruction(chat)} ${TASK_INSTRUCTION} ${SETUP_DEV_INSTRUCTION} ${SETUP_GIT_INSTRUCTION} ${SETUP_INSTRUCTION} ${PLUGIN_INSTRUCTION} ${DOCS_INSTRUCTION}`;
+  const line = `${assistantDescription(name)} ${SCHEDULE_INSTRUCTION} ${scheduleEditInstruction(bot)} ${followUpInstruction(chat)} ${attachInstruction(chat)} ${TASK_INSTRUCTION} ${SETUP_DEV_INSTRUCTION} ${SETUP_GIT_INSTRUCTION} ${SETUP_INSTRUCTION} ${PLUGIN_INSTRUCTION} ${DOCS_INSTRUCTION}`;
   return { text: line, where: line };
 }
 
@@ -551,6 +551,8 @@ export interface ScheduleNotice {
   readonly failed: boolean;
   /** The bot whose main chat gets it. */
   readonly bot: string;
+  /** The files the run's reply attached; they ride on the delivery message (ADR 0027 D10). */
+  readonly attachments?: readonly Attachment[] | undefined;
 }
 
 /**
@@ -969,6 +971,8 @@ interface RoutineRunEnd {
   readonly failed: boolean;
   readonly stopped: boolean;
   readonly text: string;
+  /** The files the run's reply attached, which ride on its delivery message (ADR 0026 D19). */
+  readonly attachments?: readonly Attachment[] | undefined;
 }
 
 interface ScheduledSource {
@@ -1325,7 +1329,8 @@ export class BotScheduleSource {
           : replySummary(reply.text);
     if (result === undefined) return undefined;
     const text = reply !== undefined && !failedAfter ? reply.text : result;
-    return { result, quiet, failed, stopped: false, text };
+    const attachments = reply !== undefined && !failedAfter && reply.attachments.length > 0 ? reply.attachments : undefined;
+    return { result, quiet, failed, stopped: false, text, ...(attachments === undefined ? {} : { attachments }) };
   }
 
   /**
@@ -1394,7 +1399,7 @@ export class BotScheduleSource {
 
   /** Records one watched run's end on the routine, once. */
   private async finishRun(bot: string, name: string, plannedAt: number, runId: string, end: RoutineRunEnd): Promise<void> {
-    const { result, quiet, failed, stopped, text } = end;
+    const { result, quiet, failed, stopped, text, attachments } = end;
     const now = this.ctx.clock();
     const status: RoutineRunStatus = stopped ? "stopped" : quiet ? "quiet" : failed ? "failed" : "done";
     const dropped: string[] = [];
@@ -1443,7 +1448,7 @@ export class BotScheduleSource {
     if (quiet || stopped) return;
     try {
       const routine = await findRoutine(this.ctx.store, bot, name);
-      await this.notify({ routineId: routine?.id ?? "", runId, title: name, summary: result, text, failed, bot });
+      await this.notify({ routineId: routine?.id ?? "", runId, title: name, summary: result, text, failed, bot, ...(attachments === undefined ? {} : { attachments }) });
     } catch (error) {
       await this.chatWatches.log(
         `routine "${name}" of bot ${bot}: notify: ${messageOf(error)}`,

@@ -7,7 +7,7 @@
  */
 
 import type { FactWriter, ObjectStore } from "@operad-io/engine";
-import { MESSAGE_FACT, allMessages, chatRef, type DeliveryData } from "./model.ts";
+import { MESSAGE_FACT, allMessages, chatRef, type Attachment, type DeliveryData } from "./model.ts";
 
 /** What a delivery is: the whole result, and what the model carries of it. */
 export interface Delivery extends DeliveryData {
@@ -15,6 +15,8 @@ export interface Delivery extends DeliveryData {
   readonly text: string;
   /** Who delivers it, as the message records it: the plugin and the routine. */
   readonly from: { readonly via: string; readonly id: string };
+  /** Files the run attached, which the delivery message carries (ADR 0027 D10). */
+  readonly attachments?: readonly Attachment[] | undefined;
 }
 
 /** The message id a delivery of one run has, so a delivery repeated after a crash is recorded once. */
@@ -38,7 +40,7 @@ export async function deliverResult(
       role: "delivery",
       from: delivery.from,
       text: delivery.text,
-      attachments: [],
+      attachments: delivery.attachments ?? [],
       source: { kind: delivery.from.via, ref: null },
       delivery: {
         routine: delivery.routine,
