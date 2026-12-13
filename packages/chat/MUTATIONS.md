@@ -962,3 +962,9 @@ The blank lines above are part of this file at the check base; rows are append-o
 | T-0987-M5 | packages/chat/src/reply.ts | the reply's files were read before the harness returned, so a late attach was dropped | `a file attached after the harness returns still rides on the reply` (`packages/chat/test/attach-command.test.ts`) |
 | T-0987-M6 | packages/chat/src/reply.ts | a chat with no starting text and no routine run was told nothing about `chat attach` | `a bot chat, with no refresh step, gets only the attach line` (`packages/chat/test/context.test.ts`) |
 | T-0987-M7 | packages/chat/src/views.ts | an empty caption left its separator in the transcript | `a caption stays in its one line, with its Markdown escaped` (`packages/chat/test/attachments.test.ts`) |
+
+## T-0986 — the main chat has no topic thread
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0986-M5 | packages/chat/src/model.ts | a topic chat counted as a chat bound to Telegram, so the main chat became the newest topic | `a private chat with topics > the main chat is the one with no thread, never a topic` (`packages/telegram/test/topics.test.ts`) |

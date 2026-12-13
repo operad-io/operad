@@ -68,6 +68,27 @@ account @userinfobot; it answers with your numeric id:
 }
 ```
 
+## Topics in a private chat
+
+Telegram can split a private chat with a bot into topics. In BotFather, open
+`/mybots`, choose the bot, open **Bot Settings** and turn on **Threaded Mode**
+(Telegram may show the setting as **Topics**). Then each topic in the private
+chat is a chat of its own in operad:
+
+- The first message in a topic opens a chat on the bot. Its title is the topic's
+  name when Telegram gave one. Later messages of that topic go to the same chat;
+  when that chat is closed, the next message in the topic opens a new one.
+- Replies, typing, progress, the files of a reply, the questions and pending
+  items of that chat, and the answer to a command typed there stay in that topic.
+- The chat with no topic is the main chat. A routine's result and the items of
+  the plugins in `telegram.pending` go there, not into a topic.
+- A topic Telegram deletes loses its binding and gets one line in the plugin's
+  log. The operad chat stays open and is still in the app; a later message in
+  that topic opens a new chat, and nothing is sent to the main chat instead.
+
+Without Threaded Mode nothing changes: each listed user still has one chat.
+Topics of a group are not served.
+
 ## Settings
 
 | Key | Type | Default | Allowed values | When it takes effect | Wrong value |
@@ -86,10 +107,11 @@ A user whose id is in `telegram.users`, writing in a private chat with the bot:
 
 - Writes to a chat. The first message opens a chat on the `telegram.bot` bot and
   binds it to that Telegram chat; later messages go to the same chat. Each listed
-  user has a chat of their own. When the chat is closed, the next message opens a
-  new one. The message is yours: it counts as written by you, with your Telegram
-  user id as the sender, and the history of a run says which Telegram message
-  started it.
+  user has a chat of their own, and with Threaded Mode each topic is a chat of its
+  own (see [Topics in a private chat](#topics-in-a-private-chat)). When the chat
+  is closed, the next message opens a new one. The message is yours: it counts as
+  written by you, with your Telegram user id as the sender, and the history of a
+  run says which Telegram message started it.
 - Sends a photo, document, video, audio or voice file. It reaches the chat as an
   attachment, with your caption as its text; several files sent as one album
   arrive as one message with every file. A file larger than 20 MB is not

@@ -26,13 +26,13 @@ import { downloadMedia, failedLine, mediaOf, tooLargeLine } from "./files.ts";
 import type { PendingResponder } from "./pending.ts";
 import { recordSender } from "./senders.ts";
 import { telegramSettings } from "./settings.ts";
-import { readAlbums, readOffset, writeAlbum, writeOffset } from "./state.ts";
+import { readAlbums, readOffset, readTopicName, writeAlbum, writeOffset, writeTopicName } from "./state.ts";
+import { TELEGRAM_SOURCE, TopicBindings, telegramChannel, type TelegramTarget } from "./targets.ts";
 
 /** The event type the source records an incoming update as. */
 export const UPDATE_EVENT = "update";
 
-/** The source of every event this plugin sends. */
-export const TELEGRAM_SOURCE = "telegram";
+export { TELEGRAM_SOURCE, telegramChannel } from "./targets.ts";
 
 /** The reaction that says a message was received. */
 export const RECEIVED_REACTION = "👀";
@@ -66,7 +66,7 @@ export function delay(ms: number, signal: AbortSignal): Promise<void> {
 /** What the source asks of the typing side: show an indicator on receipt. */
 export interface TypingResponder {
   /** Starts the indicator for an accepted message before its run is reported. */
-  received(chatId: string, target: number): void;
+  received(chatId: string, target: TelegramTarget): void;
 }
 
 export interface TelegramSourceOptions {
@@ -87,6 +87,8 @@ export interface TelegramSourceOptions {
   readonly typing?: TypingResponder | undefined;
   /** Called after files are written and before their message is recorded; a test stops here. */
   readonly afterDownload?: ((messageId: number) => void | Promise<void>) | undefined;
+  /** The topic bindings, shared by every sender of this plugin run. */
+  readonly topics?: TopicBindings | undefined;
 }
 
 /** One bound chat and whether it still takes messages. */
@@ -132,8 +134,28 @@ function summaryOf(message: TelegramMessage | undefined): string | undefined {
 }
 
 /** The channel a Telegram chat binds a chat by. */
-export function telegramChannel(chatId: string | number): string {
-  return `${TELEGRAM_SOURCE}:${chatId}`;
+// The target one message belongs to: its private chat and, in a topic, its thread.
+function targetOfMessage(message: TelegramMessage): TelegramTarget {
+  return {
+    chatId: message.chat.id,
+    ...(message.message_thread_id === undefined ? {} : { threadId: message.message_thread_id }),
+  };
+}
+
+// The service messages of a topic's life; they start no reply and open no chat.
+interface TopicService {
+  readonly kind: "created" | "edited" | "closed" | "reopened";
+  readonly name?: string | undefined;
+}
+
+function topicServiceOf(message: TelegramMessage): TopicService | undefined {
+  const created = message.forum_topic_created;
+  if (created !== undefined) return { kind: "created", name: created.name };
+  const edited = message.forum_topic_edited;
+  if (edited !== undefined) return { kind: "edited", ...(edited.name === undefined ? {} : { name: edited.name }) };
+  if (message.forum_topic_closed !== undefined) return { kind: "closed" };
+  if (message.forum_topic_reopened !== undefined) return { kind: "reopened" };
+  return undefined;
 }
 
 export class TelegramSource {
@@ -149,6 +171,7 @@ export class TelegramSource {
   private readonly commands: CommandResponder | undefined;
   private readonly typing: TypingResponder | undefined;
   private readonly afterDownload: ((messageId: number) => void | Promise<void>) | undefined;
+  private readonly topics: TopicBindings;
   private readonly uploads: Uploads;
   private readonly users: readonly number[];
   private readonly bot: string;
@@ -167,6 +190,7 @@ export class TelegramSource {
     this.commands = options.commands;
     this.typing = options.typing;
     this.afterDownload = options.afterDownload;
+    this.topics = options.topics ?? new TopicBindings(ctx);
     this.uploads = new Uploads({ home: ctx.home, clock: this.clock });
     const settings = telegramSettings(ctx.settings);
     this.users = settings.users;
@@ -320,6 +344,15 @@ export class TelegramSource {
       await this.record(key);
       return;
     }
+    const service = topicServiceOf(message);
+    if (service !== undefined) {
+      const target = targetOfMessage(message);
+      if (message.chat.type === "private" && target.threadId !== undefined && service.name !== undefined) {
+        writeTopicName(this.ctx.home, target.chatId, target.threadId, service.name);
+      }
+      await this.record(key, undefined, summaryOf(message));
+      return;
+    }
     const summary = summaryOf(message);
     const from = message.from?.id;
     const listed = from !== undefined && this.users.includes(from);
@@ -344,7 +377,7 @@ export class TelegramSource {
       if (handled !== false) {
         // The caption can answer the item; the file it came with is then not a
         // message of the chat, and the person is told so rather than nothing.
-        if (handled === "answered" && media.length > 0) await this.fileNotPassed(message.chat.id);
+        if (handled === "answered" && media.length > 0) await this.fileNotPassed(targetOfMessage(message));
         await this.record(key, undefined, handled === "withheld" ? undefined : summary);
         return;
       }
@@ -363,12 +396,13 @@ export class TelegramSource {
 
     // Telegram's own `/start` is a greeting that points at `/help`; it never
     // starts a reply and never needs a chat.
-    if (this.commands !== undefined && (await this.commands.greet(text, message.chat.id))) {
+    const target = targetOfMessage(message);
+    if (this.commands !== undefined && (await this.commands.greet(text, target))) {
       await this.record(key, undefined, summary);
       return;
     }
 
-    const channel = telegramChannel(message.chat.id);
+    const channel = telegramChannel(target.chatId, target.threadId);
     const bound = await this.boundChats(channel);
     // Dedupe against the open chat and the chats that changed recently, not
     // every chat this Telegram chat was ever bound to.
@@ -393,8 +427,11 @@ export class TelegramSource {
 
     const open = bound.find((chat) => !chat.closed);
     const parsed = parseCommand(text);
-    // A chat opened by a command is not titled by the command's text.
-    const title = parsed === undefined ? text : undefined;
+    const topicName =
+      target.threadId === undefined ? undefined : readTopicName(this.ctx.home, target.chatId, target.threadId);
+    // A chat opened by a command is not titled by the command's text; a topic
+    // chat takes the name Telegram gave the topic when it gave one.
+    const title = topicName ?? (parsed === undefined ? text : undefined);
     const chatId = open?.id ?? (await this.openBoundChat(channel, title, from));
     this.remember(chatId);
     const command =
@@ -406,7 +443,7 @@ export class TelegramSource {
     if (
       command !== undefined &&
       this.commands !== undefined &&
-      (await this.commands.offer(command, text, chatId, message.chat.id))
+      (await this.commands.offer(command, text, chatId, target))
     ) {
       await this.record(key, chatId, summary);
       await this.commands.refresh(chatId);
@@ -425,18 +462,18 @@ export class TelegramSource {
       // An ordinary message is acknowledged at once, before its run is reported.
       // A command's outcome is its answer, so it gets neither a reaction nor typing.
       if (command === undefined) {
-        this.typing?.received(chatId, message.chat.id);
+        this.typing?.received(chatId, target);
         await this.react(message);
       }
       // What a command returned is the answer the person who typed it sees; an
       // ordinary message's "sent ..." is not sent back.
       if (command !== undefined) {
         const outcome = typeof result.value === "string" && result.value.trim().length > 0 ? result.value : "done";
-        await this.commands?.say(message.chat.id, outcome);
+        await this.commands?.say(target, outcome);
       }
     } finally {
       // `/pending` sends its count as a command's answer, then the items it prepared.
-      if (pendingCommand) await this.pending?.show(message.chat.id);
+      if (pendingCommand) await this.pending?.show(target);
     }
     await this.record(key, chatId, summary);
     if (command !== undefined || open === undefined) await this.commands?.refresh(chatId);
@@ -450,7 +487,8 @@ export class TelegramSource {
     const from = message.from?.id;
     if (from === undefined || !this.users.includes(from)) return undefined;
     if (mediaOf(message).length === 0) return undefined;
-    return `${message.chat.id}:${from}:${message.media_group_id}`;
+    const group = `${message.chat.id}:${from}:${message.media_group_id}`;
+    return message.message_thread_id === undefined ? group : `${message.chat.id}:${message.message_thread_id}:${from}:${message.media_group_id}`;
   }
 
   /**
@@ -469,7 +507,8 @@ export class TelegramSource {
     if (first === undefined) return;
     const from = first.message.from?.id;
     if (from === undefined) return;
-    const channel = telegramChannel(first.message.chat.id);
+    const target = targetOfMessage(first.message);
+    const channel = telegramChannel(target.chatId, target.threadId);
     const keys = items.map((item) => String(item.update.update_id));
     const albumKey = this.albumKeyOf(first.update);
     const highest = Math.max(...items.map((item) => item.update.update_id));
@@ -487,7 +526,7 @@ export class TelegramSource {
       if (handled !== false) {
         // The caption can answer the item; the files it came with are then not a
         // message of the chat, and the person is told so rather than nothing.
-        if (handled === "answered") await this.fileNotPassed(first.message.chat.id);
+        if (handled === "answered") await this.fileNotPassed(target);
         for (const item of items) {
           await this.record(
             String(item.update.update_id),
@@ -557,11 +596,13 @@ export class TelegramSource {
     // Nothing made it through and there is no words beside it: no chat is opened.
     if (caption === undefined && files.length === 0) {
       for (const item of items) await this.record(String(item.update.update_id), open?.id, summary);
-      await this.sendLines(first.message.chat.id, lines);
+      await this.sendLines(target, lines);
       this.rememberAlbum(albumKey, highest);
       return;
     }
-    const chatId = open?.id ?? (await this.openBoundChat(channel, caption, from));
+    const topicName =
+      target.threadId === undefined ? undefined : readTopicName(this.ctx.home, target.chatId, target.threadId);
+    const chatId = open?.id ?? (await this.openBoundChat(channel, topicName ?? caption, from));
     this.remember(chatId);
     this.throwIfStopped();
     await this.ctx.client.act("chat:send", `chat:${chatId}`, {
@@ -577,7 +618,7 @@ export class TelegramSource {
     });
     this.throwIfStopped();
     // A file message is ordinary, so it is acknowledged as one.
-    this.typing?.received(chatId, first.message.chat.id);
+    this.typing?.received(chatId, target);
     for (const item of items) {
       this.throwIfStopped();
       await this.react(item.message);
@@ -588,35 +629,41 @@ export class TelegramSource {
       this.throwIfStopped();
       await this.record(String(item.update.update_id), chatId, summary);
     }
-    await this.sendLines(first.message.chat.id, lines);
+    await this.sendLines(target, lines);
     this.rememberAlbum(albumKey, highest);
     this.throwIfStopped();
     if (open === undefined) await this.commands?.refresh(chatId);
   }
 
   /** One line for each file that did not make it; a line that cannot go is logged. */
-  private async sendLines(chatId: number, lines: readonly string[]): Promise<void> {
+  private async sendLines(target: TelegramTarget, lines: readonly string[]): Promise<void> {
     for (const line of lines) {
       try {
-        await this.api.sendMessage({ chatId, text: line, signal: this.controller.signal });
+        await this.api.sendMessage({
+          chatId: target.chatId,
+          text: line,
+          ...(target.threadId === undefined ? {} : { messageThreadId: target.threadId }),
+          signal: this.controller.signal,
+        });
       } catch (error) {
         this.throwIfStopped();
-        await this.ctx.logger.write(`could not tell chat ${chatId} about a file: ${messageOf(error)}`);
+        await this.ctx.logger.write(`could not tell chat ${target.chatId} about a file: ${messageOf(error)}`);
       }
     }
   }
 
   /** Tells the person that a caption answered the item, so the file itself did not go. */
-  private async fileNotPassed(chatId: number): Promise<void> {
+  private async fileNotPassed(target: TelegramTarget): Promise<void> {
     try {
       await this.api.sendMessage({
-        chatId,
+        chatId: target.chatId,
         text: "The caption was taken as your answer; the file was not passed on.",
+        ...(target.threadId === undefined ? {} : { messageThreadId: target.threadId }),
         signal: this.controller.signal,
       });
     } catch (error) {
       this.throwIfStopped();
-      await this.ctx.logger.write(`could not tell chat ${chatId} that a file was not passed on: ${messageOf(error)}`);
+      await this.ctx.logger.write(`could not tell chat ${target.chatId} that a file was not passed on: ${messageOf(error)}`);
     }
   }
 
@@ -640,6 +687,7 @@ export class TelegramSource {
         signal: this.controller.signal,
       });
     } catch (error) {
+      if (await this.topics.refused(targetOfMessage(message), error)) return;
       await this.ctx.logger.write(
         `could not react to message ${message.message_id}: ${messageOf(error)}`,
       );
