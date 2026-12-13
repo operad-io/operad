@@ -9,9 +9,10 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { findProgram } from "@operad-io/engine/platform";
-import { memoryStore } from "@operad-io/engine/testing";
+import { findProgram, listEnvCarriers } from "@operad-io/engine/platform";
+import { alive, memoryStore, waitForGone } from "@operad-io/engine/testing";
 import {
+  CLAUDE_SESSION_MARKER,
   ClaudeAskError,
   SOURCES,
   SUBSCRIPTION_TYPE,
@@ -21,6 +22,7 @@ import {
   createClaudeSource,
   createUsagePlugin,
   parseClaudeUsage,
+  stopClaudeSession,
   usageLine,
   type ClaudeSession,
   type SourceEnv,
@@ -190,6 +192,7 @@ function fakeSession(
     },
     close: () => {
       counts.closes += 1;
+      return Promise.resolve();
     },
   };
 }
@@ -276,12 +279,24 @@ describe("the session is started once and closed", () => {
         exports: { ".": "./index.js" },
       }),
     );
+    // A fake SDK whose close leaves the claude it started running, so the
+    // reading's own stop is what ends it.
     writeFileSync(
       join(packageDirectory, "index.js"),
       [
+        'import { spawn } from "node:child_process";',
         "export const calls = [];",
         "export function query(params) {",
-        "  calls.push({ prompt: typeof params.prompt, options: params.options });",
+        "  const child = spawn(process.execPath, [\"-e\", \"await Bun.sleep(30_000)\"], {",
+        "    env: params.options.env,",
+        '    stdio: "ignore",',
+        "  });",
+        "  calls.push({",
+        "    prompt: typeof params.prompt,",
+        "    options: params.options,",
+        '    marker: params.options.env.OPERAD_USAGE_CLAUDE,',
+        "    child: child.pid,",
+        "  });",
         "  return {",
         "    usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: async (opts) => {",
         "      calls.push({ skipBehaviors: opts.skipBehaviors });",
@@ -300,12 +315,54 @@ describe("the session is started once and closed", () => {
       windows: [{ label: "5h", usedPercent: 5 }],
     });
     const loaded = (await import(pathToFileURL(entry).href)) as {
-      calls: { prompt?: string; options?: Record<string, unknown>; skipBehaviors?: boolean; closed?: boolean }[];
+      calls: {
+        prompt?: string;
+        options?: Record<string, unknown>;
+        marker?: string;
+        child?: number;
+        skipBehaviors?: boolean;
+        closed?: boolean;
+      }[];
     };
-    expect(loaded.calls[0]?.prompt).toBe("object");
-    expect(loaded.calls[0]?.options?.["persistSession"]).toBe(false);
-    expect(loaded.calls[0]?.options?.["tools"]).toEqual([]);
+    const start = loaded.calls[0];
+    expect(start?.prompt).toBe("object");
+    expect(start?.options?.["persistSession"]).toBe(false);
+    expect(start?.options?.["tools"]).toEqual([]);
     expect(loaded.calls.slice(1)).toEqual([{ skipBehaviors: true }, { closed: true }]);
+    expect(start?.marker).toBeString();
+    try {
+      expect(await listEnvCarriers(CLAUDE_SESSION_MARKER, start?.marker ?? "")).toEqual([]);
+      if (start?.child !== undefined) await waitForGone(start.child, 5_000);
+    } finally {
+      if (start?.child !== undefined && alive(start.child)) process.kill(start.child, "SIGKILL");
+    }
+  });
+
+  test("a claude that outlives its close is stopped, so no reading leaves one", async () => {
+    // A copy of this runtime, not a shell: macOS withholds the environment of
+    // Apple's own binaries, and the marker is found by reading it.
+    const marker = `usage-test-${process.pid}-${Date.now()}`;
+    const child = Bun.spawn({
+      cmd: [process.execPath, "-e", "await Bun.sleep(30_000)"],
+      env: { ...process.env, [CLAUDE_SESSION_MARKER]: marker },
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "ignore",
+    });
+    const pid = child.pid;
+    if (pid === undefined) throw new Error("the slow claude did not start");
+    try {
+      const deadline = Date.now() + 5_000;
+      while ((await listEnvCarriers(CLAUDE_SESSION_MARKER, marker)).length === 0) {
+        if (Date.now() >= deadline) throw new Error("the slow claude never carried the marker");
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      await stopClaudeSession(marker);
+      expect(await listEnvCarriers(CLAUDE_SESSION_MARKER, marker)).toEqual([]);
+      await waitForGone(pid, 5_000);
+    } finally {
+      if (alive(pid)) child.kill("SIGKILL");
+    }
   });
 });
 
@@ -332,25 +389,27 @@ function realClaude(): string | undefined {
   }
 }
 
-/** The pids of this process's descendants whose command names claude. */
-function claudeDescendants(): number[] {
-  const ps = Bun.spawnSync(["ps", "-A", "-o", "pid=,ppid=,comm="], {
+/** This process's live descendant claudes, as `pid stat command`; a zombie is dead already. */
+function claudeDescendants(): string[] {
+  const ps = Bun.spawnSync(["ps", "-A", "-o", "pid=,ppid=,stat=,comm="], {
     env: process.env,
     stdin: "ignore",
     stdout: "pipe",
     stderr: "ignore",
   });
-  const rows: { pid: number; ppid: number; comm: string }[] = [];
+  const rows: { pid: number; ppid: number; stat: string; comm: string }[] = [];
   for (const line of ps.stdout.toString().split("\n")) {
-    const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
+    const match = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line);
     if (match === null) continue;
-    rows.push({ pid: Number(match[1]), ppid: Number(match[2]), comm: match[3] ?? "" });
+    rows.push({ pid: Number(match[1]), ppid: Number(match[2]), stat: match[3] ?? "", comm: match[4] ?? "" });
   }
-  const found: number[] = [];
+  const found: string[] = [];
   const walk = (parent: number): void => {
     for (const row of rows) {
       if (row.ppid !== parent) continue;
-      if (row.comm.toLowerCase().includes("claude")) found.push(row.pid);
+      if (!row.stat.startsWith("Z") && row.comm.toLowerCase().includes("claude")) {
+        found.push(`${row.pid} ppid=${row.ppid} ${row.stat} ${row.comm}`);
+      }
       walk(row.pid);
     }
   };
@@ -377,5 +436,5 @@ test.skipIf(realCommand === undefined)("a real claude answers its usage and leav
   expect(snapshot.error).toBeUndefined();
   expect(snapshot.plan).toBeDefined();
   expect(snapshot.windows.length).toBeGreaterThan(0);
-  await waitForNoClaude(5_000);
+  await waitForNoClaude(10_000);
 });

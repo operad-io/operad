@@ -17,7 +17,15 @@
  */
 
 import { isRecord } from "@operad-io/engine";
-import { findProgram } from "@operad-io/engine/platform";
+import {
+  findProgram,
+  KILL_GRACE_MS,
+  listEnvCarriers,
+  readProcessTable,
+  signalRows,
+  systemClock,
+} from "@operad-io/engine/platform";
+import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -44,8 +52,8 @@ export class ClaudeAskError extends Error {
 export interface ClaudeSession {
   /** The experimental usage request, `skipBehaviors` set. */
   askUsage(): Promise<unknown>;
-  /** Ends the session and the claude it started. */
-  close(): void;
+  /** Ends the session, and ends what it left behind. */
+  close(): Promise<void>;
 }
 
 /** The file of the SDK that one ask loads, and the claude it starts. */
@@ -80,6 +88,13 @@ export type ClaudeUsageAsk = (command: string, timeoutMs: number, home: string |
 const NO_PROMPT: AsyncIterable<SDKUserMessage> = {
   [Symbol.asyncIterator]: () => ({ next: () => new Promise<never>(() => undefined) }),
 };
+
+/**
+ * The variable that marks the claude one reading started. The SDK's close ends
+ * the session it holds, but a claude that holds on after that is found here
+ * and stopped, so a reading never leaves one behind.
+ */
+export const CLAUDE_SESSION_MARKER = "OPERAD_USAGE_CLAUDE";
 
 /**
  * The claude harness's isolation variables, so this reading starts no
@@ -191,9 +206,44 @@ export function createClaudeAsk(start: ClaudeQuery): ClaudeUsageAsk {
     } finally {
       if (timer !== undefined) clearTimeout(timer);
       // The reading owns this session: closing it ends the claude it started.
-      session.close();
+      await session.close().catch(() => undefined);
     }
   };
+}
+
+/** Waits until no process carries the marker, or the bound is past. */
+async function carriersGone(marker: string, timeoutMs: number): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    if ((await listEnvCarriers(CLAUDE_SESSION_MARKER, marker)).length === 0) return true;
+    if (Date.now() >= deadline) return false;
+    await systemClock.sleep(10);
+  }
+}
+
+/** Signals every process that carries the marker; the table names each pid's group. */
+async function signalCarriers(marker: string, signal: NodeJS.Signals): Promise<void> {
+  const carriers = new Set(await listEnvCarriers(CLAUDE_SESSION_MARKER, marker));
+  if (carriers.size === 0) return;
+  const rows = (await readProcessTable()).filter((row) => carriers.has(row.pid));
+  signalRows(rows, signal);
+}
+
+/**
+ * Stops what the reading's session left: its own close comes first, then a
+ * claude that outlived it is asked to end, and killed after the grace. A
+ * process already gone is passed over; a zombie is no process at all.
+ */
+export async function stopClaudeSession(marker: string): Promise<void> {
+  try {
+    if ((await listEnvCarriers(CLAUDE_SESSION_MARKER, marker)).length === 0) return;
+    await signalCarriers(marker, "SIGTERM");
+    if (await carriersGone(marker, KILL_GRACE_MS)) return;
+    await signalCarriers(marker, "SIGKILL");
+    await carriersGone(marker, KILL_GRACE_MS);
+  } catch {
+    // The reading has ended; a table that cannot be read leaves the close's own work.
+  }
 }
 
 /** Starts one real session through the Agent SDK's entry file. */
@@ -202,6 +252,7 @@ async function startSdkSession({ sdkEntry, executable }: ClaudeStart): Promise<C
   if (!isRecord(module) || typeof module.query !== "function") {
     throw new Error(`${sdkEntry} exports no query`);
   }
+  const marker = randomUUID();
   const query = module.query as ClaudeSdk["query"];
   const session = query({
     prompt: NO_PROMPT,
@@ -211,12 +262,15 @@ async function startSdkSession({ sdkEntry, executable }: ClaudeStart): Promise<C
       persistSession: false,
       tools: [],
       strictMcpConfig: true,
-      env: { ...process.env, ...ISOLATION_ENV },
+      env: { ...process.env, ...ISOLATION_ENV, [CLAUDE_SESSION_MARKER]: marker },
     },
   });
   return {
     askUsage: () => session.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }),
-    close: () => session.close(),
+    close: async () => {
+      session.close();
+      await stopClaudeSession(marker);
+    },
   };
 }
 

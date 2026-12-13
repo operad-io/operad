@@ -328,6 +328,6 @@ export * from "./model.ts";
 export * from "./render.ts";
 export { parseAgyUsage } from "./sources/agy.ts";
 export { createClaudeSource, parseClaudeUsage } from "./sources/claude.ts";
-export { ClaudeAskError, CLAUDE_SDK_PACKAGE, askClaudeUsage, claudeSdkEntry, createClaudeAsk, type ClaudeAskFailure, type ClaudeQuery, type ClaudeSession, type ClaudeStart, type ClaudeUsageAsk } from "./sources/claude-sdk.ts";
+export { ClaudeAskError, CLAUDE_SDK_PACKAGE, CLAUDE_SESSION_MARKER, askClaudeUsage, claudeSdkEntry, createClaudeAsk, stopClaudeSession, type ClaudeAskFailure, type ClaudeQuery, type ClaudeSession, type ClaudeStart, type ClaudeUsageAsk } from "./sources/claude-sdk.ts";
 export { parseCodexRateLimits } from "./sources/codex.ts";
 export { opencodeGoKey, parseOpencodeGoUsage } from "./sources/opencode-go.ts";
