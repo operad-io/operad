@@ -7,6 +7,8 @@ import type { ActionContext, SourceContext, StandingContext, TickContext } from 
 import { createTailscalePlugin, runtimeFor } from "../src/index.ts";
 import type { TailscaleBinding } from "../src/binding.ts";
 import {
+  CONTROL_TIMEOUT_MS,
+  controlReplyPath,
   controlRequestPath,
   runtimeIsLive,
   runtimeMarkerPath,
@@ -62,6 +64,7 @@ function rig(
     readonly authKey?: string | undefined;
     readonly store?: ReturnType<typeof memoryStore> | undefined;
     readonly beforeMarkerRename?: RuntimeOptions["beforeMarkerRename"] | undefined;
+    readonly clock?: (() => number) | undefined;
   } = {},
 ): { readonly rig: Rig; readonly started: Promise<void> } {
   const home = scratch();
@@ -79,7 +82,7 @@ function rig(
         },
       },
       binding,
-      clock: () => 1_000,
+      clock: options.clock ?? (() => 1_000),
       target: options.target ?? (async () => ({ target: { host: "127.0.0.1", port: 8765 } })),
       readAuthKey: async () => options.authKey,
       onLog: (line) => logs.push(line),
@@ -452,6 +455,76 @@ test("a failed logout keeps the node and leaves a request for a later pass", asy
   expect(r.node.logoutCount).toBe(2);
   expect(existsSync(controlRequestPath(r.home))).toBe(false);
   expect(nodeDataOf((await r.store.get(NODE_TYPE, NODE_ID))?.data).state).toBe("stopped");
+  await r.runtime.stop();
+});
+
+test("a logout that keeps failing waits longer before each new try", async () => {
+  const now = { value: 1_000 };
+  const { rig: r, started } = rig({ clock: () => now.value });
+  await started;
+  mkdirSync(join(r.home, "tailscale"), { recursive: true });
+  writeFileSync(join(r.home, "tailscale", "tailscaled.state"), "node");
+  r.node.logoutFailures = 5;
+  const refusals = () =>
+    r.logs.filter((line) => line.startsWith("tailscale: could not log the node out:") && !line.endsWith("\n"))
+      .length;
+  writeControlRequest(r.home, "logout");
+  await r.runtime.sync(settings({ enabled: false }));
+  expect(r.node.logoutCount).toBe(1);
+  expect(refusals()).toBe(1);
+  // The next tick is a second later, after the first wait of one second.
+  now.value += 1_000;
+  await r.runtime.sync(settings({ enabled: false }));
+  expect(r.node.logoutCount).toBe(2);
+  expect(refusals()).toBe(2);
+  // The third tick falls inside the two seconds the second failure waits for.
+  now.value += 1_000;
+  await r.runtime.sync(settings({ enabled: false }));
+  expect(r.node.logoutCount).toBe(2);
+  expect(refusals()).toBe(2);
+  expect(existsSync(controlRequestPath(r.home))).toBe(true);
+  // That wait ends, so the pass tries again.
+  now.value += 1_000;
+  await r.runtime.sync(settings({ enabled: false }));
+  expect(r.node.logoutCount).toBe(3);
+  r.node.logoutFailures = 0;
+  now.value += 4_000;
+  await r.runtime.sync(settings({ enabled: false }));
+  expect(r.node.logoutCount).toBe(4);
+  expect(existsSync(controlRequestPath(r.home))).toBe(false);
+  await r.runtime.stop();
+});
+
+test("an answer that no action waited for is removed after the wait", async () => {
+  const now = { value: 1_000 };
+  const { rig: r, started } = rig({ clock: () => now.value });
+  await started;
+  mkdirSync(join(r.home, "tailscale"), { recursive: true });
+  writeFileSync(join(r.home, "tailscale", "tailscaled.state"), "node");
+  writeControlRequest(r.home, "logout");
+  await r.runtime.sync(settings({ enabled: false }));
+  expect(existsSync(controlRequestPath(r.home))).toBe(false);
+  // The action that asked is gone; its answer waits for nothing now.
+  expect(existsSync(controlReplyPath(r.home))).toBe(true);
+  now.value += CONTROL_TIMEOUT_MS - 1_000;
+  await r.runtime.sync(settings({ enabled: false }));
+  expect(existsSync(controlReplyPath(r.home))).toBe(true);
+  now.value += 1_000;
+  await r.runtime.sync(settings({ enabled: false }));
+  expect(existsSync(controlReplyPath(r.home))).toBe(false);
+  await r.runtime.stop();
+});
+
+test("settings that still say on do not cancel a logout request", async () => {
+  const { rig: r, started } = rig();
+  await started;
+  writeControlRequest(r.home, "logout");
+  // These settings were read before the logout wrote `enabled: false`, so they
+  // are not a person turning the node back on.
+  await r.runtime.sync(settings({ enabled: true }));
+  expect(existsSync(controlRequestPath(r.home))).toBe(true);
+  expect(r.node.logoutCount).toBe(0);
+  expect(nodeDataOf((await r.store.get(NODE_TYPE, NODE_ID))?.data).state).toBe("running");
   await r.runtime.stop();
 });
 

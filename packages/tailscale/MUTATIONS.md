@@ -99,6 +99,10 @@ later change removed. Their behaviour is guarded by the current row named:
 | T-0999-M21 | packages/tailscale/src/runtime.ts | every tick started its own sync instead of replacing one pending settings read | `ticks that arrive during a slow sync coalesce into one more` |
 | T-0999-M22 | packages/tailscale/src/runtime.ts | the marker went back to a direct `writeFileSync`, so a reader could see it half written | `the running marker is renamed into place after a complete write` |
 
+## T-1000 — logout from the command line
+
+| id | file | mutation | failing test |
+|---|---|---|---|
 | T-1000-M1 | packages/tailscale/src/index.ts | the action answered `forgot` without waiting for the running source's reply | `a logout failure reaches the CLI and is tried again on a later pass` |
 | T-1000-M2 | packages/tailscale/src/index.ts | a logout with no answer said the node was forgotten instead of pending | `a logout that gets no answer says the request is still pending` |
 | T-1000-M3 | packages/tailscale/src/runtime.ts | a failed control request did not stay in force, so the node stopped instead of retrying | `a logout failure reaches the CLI and is tried again on a later pass` |
@@ -113,3 +117,12 @@ later change removed. Their behaviour is guarded by the current row named:
 | T-1000-M7 | packages/tailscale/src/runtime.ts | a logout with no open node deleted the state instead of opening the stored node to log it out | `a logout failure reaches the CLI and is tried again on a later pass` |
 | T-1000-M8 | packages/tailscale/src/runtime.ts | a failed control request made `sync` return before applying `off`, so the node kept running | `a logout failure reaches the CLI and is tried again on a later pass` |
 | T-1000-M9 | packages/tailscale/src/runtime.ts | turning the device on by its setting left a pending logout to run on the next pass | `turning the node on by its setting cancels a pending logout` |
+
+## T-1002 — follow-ups from the logout review
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-1002-M1 | packages/tailscale/src/index.ts | a logout with no running source left the request an earlier attempt wrote, so a later source would run it | `logout with no running source forgets the node and its request` |
+| T-1002-M2 | packages/tailscale/src/runtime.ts | an answer no action waited for was never removed, so it stayed in the home | `an answer that no action waited for is removed after the wait` |
+| T-1002-M3 | packages/tailscale/src/runtime.ts | a failing logout was tried again on every pass, with no wait between tries | `a logout that keeps failing waits longer before each new try` (also `a logout failure reaches the CLI and is tried again on a later pass`) |
+| T-1002-M4 | packages/tailscale/src/runtime.ts | any settings that said on cleared the control request, including a read from before the logout wrote it off | `settings that still say on do not cancel a logout request` |
