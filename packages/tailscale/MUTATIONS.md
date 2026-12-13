@@ -44,3 +44,4 @@ that catches it. The rows are appended, never rewritten.
 | T-0995-M6 | packages/tailscale/src/proxy.ts | the response body did not reach the caller; replaces T-0994-M8 | `streams the request body to serve and the response body back` |
 | T-0995-M7 | packages/tailscale/src/runtime.ts | a node that did not start threw instead of leaving the stopped state and the build line; replaces T-0994-M10 | `a missing library logs how to build it once and stays off until settings change` |
 | T-0995-M8 | packages/tailscale/src/status.ts | the status section said nothing when the tailnet had no HTTPS | `an enabled node publishes its status and points Tailscale at the loopback proxy` |
+| T-0995-M9 | packages/tailscale/src/runtime.ts | the recorded state was ignored, so a stopped node still offered its tailnet URL | `the running node offers its tailnet URL to pair, and the stopped one offers none` |

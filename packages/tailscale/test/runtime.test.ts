@@ -7,6 +7,7 @@ import type { StandingContext } from "@operad-io/engine";
 import { createTailscalePlugin } from "../src/index.ts";
 import {
   runtimeIsLive,
+  tailnetUrlFor,
   TailscaleRuntime,
   writeControlRequest,
   type RuntimeOptions,
@@ -155,6 +156,21 @@ test("a failed serve config is tried again on a later tick", async () => {
     Web: { "operad-test.example.ts.net:80": { Handlers: { "/": { Proxy: r.runtime.proxyUrl() } } } },
   });
   await r.runtime.stop();
+});
+
+test("the running node offers its tailnet URL to pair, and the stopped one offers none", async () => {
+  const { rig: r, started } = rig({ binding: new FakeBinding() });
+  r.node.currentStatus = {
+    ...r.node.currentStatus,
+    certDomains: ["operad-test.example.ts.net"],
+  };
+  await started;
+  expect(tailnetUrlFor(r.home)).toBe("https://operad-test.example.ts.net");
+  await r.runtime.sync(settings({ enabled: false }));
+  expect(tailnetUrlFor(r.home)).toBeUndefined();
+  await r.runtime.stop();
+  expect(tailnetUrlFor(r.home)).toBeUndefined();
+  expect(runtimeIsLive(r.home)).toBe(false);
 });
 
 test("the auth key and control server reach the node and the key is never logged", async () => {

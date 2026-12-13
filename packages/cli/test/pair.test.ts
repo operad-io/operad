@@ -1,7 +1,9 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { FileSecretStore, readHttpToken } from "@operad-io/engine";
 import { makeHome } from "@operad-io/engine/testing";
+import { runtimeMarkerPath } from "@operad-io/tailscale";
 import { main, type CliIo } from "../src/main.ts";
 import { cleanupTempRoots } from "../../engine/test/plugin/support.ts";
 import { decode, matrixFromRender } from "./qr-decode.ts";
@@ -43,6 +45,18 @@ async function makePairHome(http: Record<string, unknown>): Promise<string> {
 // 9000 is an explicit, non-default port: the test shows the config's port reaches the URL.
 const LAN = { enabled: true, port: 9000, listen: ["127.0.0.1", "192.168.1.20"] };
 
+/**
+ * What the running tailscale source records: its pid, the node's state and the
+ * URL a client uses. A test writes this itself, as the plugin does.
+ */
+function writeNodeMarker(home: string, state: string, url: string | undefined, pid = process.pid): void {
+  mkdirSync(join(home, "tailscale"), { recursive: true });
+  writeFileSync(
+    runtimeMarkerPath(home),
+    `${JSON.stringify({ pid, state, ...(url === undefined ? {} : { url }) })}\n`,
+  );
+}
+
 /** The machine's interfaces as the tests suppose them, whatever it really has. */
 const interfaces = () => ({
   en0: [{ address: "192.168.1.20" }],
@@ -79,6 +93,63 @@ describe("operad pair", () => {
     expect(decode(matrixFromRender(output.text())).text).toBe(
       `operad://pair?url=${encodeURIComponent("https://mac.tail1234.ts.net")}&token=${TOKEN}`,
     );
+  });
+
+  test("a running tailnet node's URL comes beside the LAN address, and the code carries it", async () => {
+    const home = await makePairHome(LAN);
+    writeNodeMarker(home, "running", "https://operad-mac.tail1234.ts.net");
+    const output = capture();
+    expect(await main(["pair"], { home, io: output.io, interfaces, isTTY: true })).toBe(0);
+    const text = output.text();
+    expect(text).toContain("url https://operad-mac.tail1234.ts.net\n");
+    expect(text).toContain("lan http://192.168.1.20:9000\n");
+    expect(decode(matrixFromRender(text)).text).toBe(
+      `operad://pair?url=${encodeURIComponent("https://operad-mac.tail1234.ts.net")}&token=${TOKEN}`,
+    );
+  });
+
+  test("a tailnet node with no HTTPS keeps its http name, and the LAN address stays beside it", async () => {
+    const home = await makePairHome(LAN);
+    writeNodeMarker(home, "running", "http://operad-mac.tail1234.ts.net");
+    const output = capture();
+    expect(
+      await main(["pair", "--show-token"], { home, io: output.io, interfaces, isTTY: false }),
+    ).toBe(0);
+    expect(output.text()).toBe(
+      [
+        "url http://operad-mac.tail1234.ts.net",
+        "lan http://192.168.1.20:9000",
+        `token ${TOKEN}`,
+        `link operad://pair?url=${encodeURIComponent("http://operad-mac.tail1234.ts.net")}&token=${TOKEN}`,
+        "",
+      ].join("\n"),
+    );
+  });
+
+  test("only loopback listened on, pair uses the running tailnet node's URL", async () => {
+    const home = await makePairHome({ enabled: true, listen: ["127.0.0.1"] });
+    writeNodeMarker(home, "running", "https://operad-mac.tail1234.ts.net");
+    const output = capture();
+    expect(await main(["pair"], { home, io: output.io, interfaces, isTTY: true })).toBe(0);
+    expect(output.text()).toContain("url https://operad-mac.tail1234.ts.net\n");
+    expect(output.text()).not.toContain("lan ");
+  });
+
+  test("a node that is not running, one that is not up and one of a dead process leave the LAN address", async () => {
+    const child = Bun.spawn(["true"]);
+    await child.exited;
+    const dead = child.pid;
+    for (const [state, url, pid] of [
+      ["needs login", "https://operad-mac.tail1234.ts.net", process.pid],
+      ["running", "https://operad-mac.tail1234.ts.net", dead],
+    ] as const) {
+      const home = await makePairHome(LAN);
+      writeNodeMarker(home, state, url, pid);
+      const output = capture();
+      expect(await main(["pair"], { home, io: output.io, interfaces, isTTY: true })).toBe(0);
+      expect(output.text()).toContain("url http://192.168.1.20:9000\n");
+      expect(output.text()).not.toContain("lan ");
+    }
   });
 
   test("an IPv6 listen address is bracketed in the url", async () => {

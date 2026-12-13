@@ -99,18 +99,53 @@ export function writeControlRequest(home: string, action: "logout"): void {
   writeFileSync(controlRequestPath(home), `${JSON.stringify({ action })}\n`);
 }
 
-/** Whether a source of this home is still running in another process. */
-export function runtimeIsLive(home: string): boolean {
+/** What the running source records, for an action or `pair` in another process. */
+interface RuntimeMarker {
+  readonly pid: number;
+  readonly state?: string | undefined;
+  readonly url?: string | undefined;
+}
+
+function readMarker(home: string): RuntimeMarker | undefined {
   try {
     const raw: unknown = JSON.parse(readFileSync(runtimeMarkerPath(home), "utf8"));
     if (!isRecord(raw) || typeof raw.pid !== "number" || !Number.isInteger(raw.pid) || raw.pid <= 1) {
-      return false;
+      return undefined;
     }
-    process.kill(raw.pid, 0);
+    return {
+      pid: raw.pid,
+      ...(typeof raw.state === "string" ? { state: raw.state } : {}),
+      ...(typeof raw.url === "string" && raw.url.length > 0 ? { url: raw.url } : {}),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+function processIsAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
     return true;
   } catch {
     return false;
   }
+}
+
+/** Whether a source of this home is still running in another process. */
+export function runtimeIsLive(home: string): boolean {
+  const marker = readMarker(home);
+  return marker !== undefined && processIsAlive(marker.pid);
+}
+
+/**
+ * The tailnet URL a client can pair with, while the node of this home runs. It is
+ * undefined when no source runs, when the node is not running yet, or when it
+ * knows no tailnet name.
+ */
+export function tailnetUrlFor(home: string): string | undefined {
+  const marker = readMarker(home);
+  if (marker === undefined || marker.state !== "running" || marker.url === undefined) return undefined;
+  return processIsAlive(marker.pid) ? marker.url : undefined;
 }
 
 /** The settings a config edit leaves in force, with defaults filled. */
@@ -246,7 +281,6 @@ export class TailscaleRuntime {
     this.closing = true;
     await this.queue(async () => {
       await this.stopNode();
-      this.clearMarker();
       await this.publish(
         stoppedData(this.status, {
           enabled: this.settings.enabled,
@@ -254,6 +288,7 @@ export class TailscaleRuntime {
           checkedAt: this.clock(),
         }),
       );
+      this.clearMarker();
     });
   }
 
@@ -502,6 +537,9 @@ export class TailscaleRuntime {
 
   private async publish(data: NodeData): Promise<void> {
     this.status = data;
+    // The marker follows the status, so an action or `pair` in another process
+    // reads the state and the tailnet URL of the node that is really running.
+    this.writeMarker();
     let previous: NodeData | undefined;
     try {
       const stored = await this.options.store.get(NODE_TYPE, NODE_ID);
@@ -532,7 +570,12 @@ export class TailscaleRuntime {
   private writeMarker(): void {
     try {
       mkdirSync(stateDirectory(this.options.home), { recursive: true });
-      writeFileSync(runtimeMarkerPath(this.options.home), `${JSON.stringify({ pid: process.pid })}\n`);
+      const marker: RuntimeMarker = {
+        pid: process.pid,
+        state: this.status.state,
+        ...(this.status.url === undefined ? {} : { url: this.status.url }),
+      };
+      writeFileSync(runtimeMarkerPath(this.options.home), `${JSON.stringify(marker)}\n`);
     } catch (error) {
       void this.say(`tailscale: could not record the running source: ${messageOf(error)}`);
     }
