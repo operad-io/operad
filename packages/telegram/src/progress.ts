@@ -27,7 +27,7 @@ import { readProgress, writeProgress, type ProgressRecord, type ProgressState } 
 /** How often one chat's progress message may be edited. */
 export const PROGRESS_INTERVAL_MS = 2_000;
 
-/** What finishes a reply: the reply side sends the final messages before the progress message goes. */
+/** What finishes a reply: the reply side sends the final messages after the progress message goes. */
 export interface ReplySweeper {
   sweepChat(chatId: string): Promise<void>;
 }
