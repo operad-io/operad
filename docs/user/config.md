@@ -404,6 +404,22 @@ is `codex/agent`; how to set it up and the settings are on
 | `codex.concurrency` | object | `{}` | model name to a count of `1` or more | With the next agent step that starts | Refused by the schema; the count's key is named |
 | `codex.concurrency.<name>` | integer | no limit for that model | `1` or more | With the next agent step for that model | Refused by the schema |
 
+### `agy`
+
+The `agy` plugin runs the user's own Google Antigravity CLI over the Agent
+Client Protocol. Its step is `agy/agent`; the package is a workspace package in
+this tree and is not in the shipped set yet.
+
+| Key | Type | Default | Allowed values | When it takes effect | Wrong value |
+|---|---|---|---|---|---|
+| `agy.model` | string | Antigravity's default | a model id Antigravity offers | When an agent step or a new chat starts | Refused by the schema; a model the agent does not offer fails the step |
+| `agy.effort` | string | Antigravity's default | `low`, `medium`, `high`, `xhigh` | When an agent step or a new chat starts | Refused by the schema |
+| `agy.command` | array of strings | `["agy"]` | the program and its arguments | When an agent step starts | Refused by the schema; a command that cannot start fails the plugin check |
+| `agy.wallTimeSecs` | number | `3600` | `1` to `28500` seconds | When an agent step starts | Refused by the schema; a larger value also fails the step with `must be at most 28500` |
+| `agy.stallSecs` | number | `600` | `1` or more seconds | When an agent step starts | Refused by the schema |
+| `agy.concurrency` | object | `{}` | model name to a count of `1` or more | With the next agent step that starts, at most the count for that model | Refused by the schema; the count's key is named |
+| `agy.concurrency.<name>` | integer | no limit for that model | `1` or more | With the next agent step for that model | Refused by the schema |
+
 ### `pi`
 
 The `pi` plugin runs pi. Its step is `pi/agent`; see [Long commands under

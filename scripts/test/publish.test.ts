@@ -14,6 +14,7 @@ const packages = [
   "mcp",
   "access-match",
   "harness/process",
+  "harness/agy",
   "shell",
   "source-cron",
   "terminal",

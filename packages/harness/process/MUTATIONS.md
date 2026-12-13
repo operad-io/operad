@@ -416,3 +416,9 @@ Fails in `packages/harness/codex/test/plugin.test.ts`.
 | T-0976-M9 | packages/harness/process/src/ask-call.ts | `askFormRequest` dropped the form's `graceSecs`, so a radian text question did not wait at once | `radian/agent over ACP > a radian text question is a free-text form put to the person as a wait` (`packages/harness/radian/test/heavy/plugin.test.ts`) |
 | T-0976-M10 | packages/harness/process/src/ask-tool.ts | a question with choices was not given free text, so an options-only `operad_ask` was a dead end | `pi: the agent's own question > an options-only question takes the person's own words on the next attempt` (`packages/harness/pi/test/heavy/ask-form.test.ts`) |
 
+## T-0980 — agy's ACP follow-ups
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0980-M20 | packages/harness/process/src/acp-harness.ts | a `pending` or `in_progress` tool update was logged as the end of the call | `agy/agent over ACP > a permission request the profile denies is refused` (`packages/harness/agy/test/plugin.test.ts`) |
+| T-0980-M21 | packages/harness/process/src/acp-harness.ts | every `tool_call_update` counted as `tool-end` for the stall timer | `an ACP tool update for the stall timer > pending and in_progress updates keep it open` (`packages/harness/process/test/acp-harness.test.ts`) |
