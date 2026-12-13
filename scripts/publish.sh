@@ -46,6 +46,10 @@ packages=(
   chat
   memory
   usage
+  tailscale-darwin-arm64
+  tailscale-darwin-x64
+  tailscale-linux-x64
+  tailscale-linux-arm64
   tailscale
   review-grading
   pool

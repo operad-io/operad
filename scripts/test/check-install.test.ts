@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { workspacePackages } from "../changed-packages.ts";
@@ -34,12 +34,14 @@ function worktree(complete = false): string {
   const manifests = [dir];
   for (const name of workspacePackages(root)) {
     cpSync(join(root, "packages", name, "package.json"), join(dir, "packages", name, "package.json"));
-    cpSync(join(root, "packages", name, "bunfig.toml"), join(dir, "packages", name, "bunfig.toml"));
+    // A package with no code, such as a platform library, has no test setup.
+    const bunfig = join(root, "packages", name, "bunfig.toml");
+    if (existsSync(bunfig)) cpSync(bunfig, join(dir, "packages", name, "bunfig.toml"));
     mkdirSync(join(dir, "packages", name, "test"), { recursive: true });
-    cpSync(
-      join(root, "packages", name, "test", "bunfig.toml"),
-      join(dir, "packages", name, "test", "bunfig.toml"),
-    );
+    const testBunfig = join(root, "packages", name, "test", "bunfig.toml");
+    if (existsSync(testBunfig)) {
+      cpSync(testBunfig, join(dir, "packages", name, "test", "bunfig.toml"));
+    }
     manifests.push(join(dir, "packages", name));
   }
   for (const m of manifests) {

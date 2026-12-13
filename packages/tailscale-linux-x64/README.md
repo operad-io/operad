@@ -1,0 +1,7 @@
+# @operad-io/tailscale-linux-x64
+
+The `libtailscale` shared library that [`@operad-io/tailscale`](https://www.npmjs.com/package/@operad-io/tailscale)
+loads on Linux x64. It is built from the commit in `build.json`; install it with
+the plugin rather than on its own.
+
+MIT licensed.

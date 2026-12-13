@@ -5,7 +5,8 @@
 
 import { dlopen, FFIType, ptr } from "bun:ffi";
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 
 const { i32, cstring, pointer, uint64_t } = FFIType;
 
@@ -73,6 +74,46 @@ export function libraryName(platform: NodeJS.Platform = process.platform): strin
   return "tailscale.dll";
 }
 
+/** The npm package that carries the library for one platform, if it ships one. */
+export function platformPackageName(
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch,
+): string | undefined {
+  return PLATFORM_PACKAGES[`${platform}-${arch}`];
+}
+
+const PLATFORM_PACKAGES: Readonly<Record<string, string>> = {
+  "darwin-arm64": "@operad-io/tailscale-darwin-arm64",
+  "darwin-x64": "@operad-io/tailscale-darwin-x64",
+  "linux-x64": "@operad-io/tailscale-linux-x64",
+  "linux-arm64": "@operad-io/tailscale-linux-arm64",
+};
+
+/** Whether the library ships for this platform at all. */
+export function tailscaleIsSupported(platform: NodeJS.Platform = process.platform): boolean {
+  return platform === "darwin" || platform === "linux";
+}
+
+/** The line a person on a platform with no library reads. */
+export function unsupportedPlatformMessage(platform: NodeJS.Platform = process.platform): string {
+  return `the tailscale plugin is not available on ${platform} yet; it runs on macOS and Linux`;
+}
+
+const require = createRequire(import.meta.url);
+
+/** The directories of one platform package, installed or beside this package in the repository. */
+function platformPackageDirectories(name: string, packagesRoot: string): string[] {
+  const found: string[] = [];
+  try {
+    found.push(dirname(require.resolve(`${name}/package.json`)));
+  } catch {
+    // A workspace test may run before the platform package is linked.
+  }
+  const beside = join(packagesRoot, name.replace("@operad-io/", ""));
+  if (existsSync(join(beside, "package.json"))) found.push(beside);
+  return found;
+}
+
 /** Where the plugin looks for the library, or undefined when none is there. */
 export function findLibraryPath(
   options: {
@@ -80,21 +121,32 @@ export function findLibraryPath(
     readonly arch?: string | undefined;
     readonly env?: Readonly<Record<string, string | undefined>> | undefined;
     readonly nativeRoot?: string | undefined;
+    readonly packagesRoot?: string | undefined;
   } = {},
 ): string | undefined {
   const platform = options.platform ?? process.platform;
   const arch = options.arch ?? process.arch;
+  if (!tailscaleIsSupported(platform)) return undefined;
   const env = options.env ?? process.env;
   const fromEnv = env.OPERAD_TAILSCALE_LIB;
   if (fromEnv !== undefined && fromEnv.trim().length > 0) return fromEnv;
   const root = options.nativeRoot ?? join(import.meta.dir, "..", "native");
-  const path = join(root, `${platform}-${arch}`, libraryName(platform));
-  return existsSync(path) ? path : undefined;
+  const built = join(root, `${platform}-${arch}`, libraryName(platform));
+  if (existsSync(built)) return built;
+  const name = platformPackageName(platform, arch);
+  if (name === undefined) return undefined;
+  const packagesRoot = options.packagesRoot ?? join(import.meta.dir, "..", "..");
+  for (const directory of platformPackageDirectories(name, packagesRoot)) {
+    const installed = join(directory, libraryName(platform));
+    if (existsSync(installed)) return installed;
+  }
+  return undefined;
 }
 
 /** The line a person reads when no library is there. */
-export function libraryMissingMessage(): string {
-  return "the tailscale library is not built; run `bash scripts/build-libtailscale.sh`, or set OPERAD_TAILSCALE_LIB";
+export function libraryMissingMessage(platform: NodeJS.Platform = process.platform): string {
+  if (!tailscaleIsSupported(platform)) return unsupportedPlatformMessage(platform);
+  return "the tailscale library for this platform is not installed; reinstall operad, or build it with `bash scripts/build-libtailscale.sh` and set OPERAD_TAILSCALE_LIB";
 }
 
 /** Opens the library once per path. */

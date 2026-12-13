@@ -21,6 +21,10 @@ const packages = [
   "chat",
   "memory",
   "usage",
+  "tailscale-darwin-arm64",
+  "tailscale-darwin-x64",
+  "tailscale-linux-x64",
+  "tailscale-linux-arm64",
   "tailscale",
   "review-grading",
   "pool",
@@ -158,6 +162,40 @@ describe("publish.sh", () => {
           ordered: true,
         });
       }
+    }
+  });
+
+  test("the real order ships every platform library before the plugin that loads it", () => {
+    const root = dirname(dirname(import.meta.dir));
+    const text = readFileSync(join(root, "scripts", "publish.sh"), "utf8");
+    const block = /packages=\(\n([\s\S]*?)\n\)/.exec(text)?.[1] ?? "";
+    const listed = block
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0 && !line.startsWith("#"));
+    const tailscale = listed.indexOf("tailscale");
+    expect(tailscale).toBeGreaterThan(0);
+    const plugin = JSON.parse(
+      readFileSync(join(root, "packages", "tailscale", "package.json"), "utf8"),
+    ) as { optionalDependencies?: Record<string, string> };
+    const platforms: [string, string, string][] = [
+      ["tailscale-darwin-arm64", "darwin", "arm64"],
+      ["tailscale-darwin-x64", "darwin", "x64"],
+      ["tailscale-linux-x64", "linux", "x64"],
+      ["tailscale-linux-arm64", "linux", "arm64"],
+    ];
+    for (const [directory, os, cpu] of platforms) {
+      expect({ directory, before: listed.indexOf(directory) < tailscale }).toEqual({
+        directory,
+        before: true,
+      });
+      const manifest = JSON.parse(
+        readFileSync(join(root, "packages", directory, "package.json"), "utf8"),
+      ) as { name: string; os: string[]; cpu: string[] };
+      expect(manifest.name).toBe(`@operad-io/${directory}`);
+      expect(manifest.os).toEqual([os]);
+      expect(manifest.cpu).toEqual([cpu]);
+      expect(plugin.optionalDependencies?.[manifest.name]).toBeDefined();
     }
   });
 

@@ -1,0 +1,22 @@
+{
+  "name": "@operad-io/tailscale-linux-arm64",
+  "version": "0.6.2",
+  "description": "the libtailscale shared library for the tailscale plugin on Linux arm64",
+  "os": ["linux"],
+  "cpu": ["arm64"],
+  "exports": {
+    "./package.json": "./package.json"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/operad-io/operad.git",
+    "directory": "packages/tailscale-linux-arm64"
+  },
+  "license": "MIT",
+  "files": [
+    "libtailscale.so",
+    "build.json",
+    "README.md",
+    "LICENSE"
+  ]
+}
