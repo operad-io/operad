@@ -42,6 +42,51 @@ export function writeOffset(home: string, offset: number, at: number, bot?: stri
   writeJsonAtomicSync(telegramStatePath(home), { offset, at, ...(bot === undefined ? {} : { bot }) });
 }
 
+// One topic's name, kept when Telegram's service message gives it.
+export interface TopicName {
+  readonly name: string;
+}
+
+// The names of the topics Telegram named, by Telegram chat and thread.
+export type TopicState = Readonly<Record<string, TopicName>>;
+
+export function telegramTopicsPath(home: string): string {
+  return join(telegramStateDirectory(home), "topics.json");
+}
+
+function topicKey(chatId: number, threadId: number): string {
+  return `${chatId}:${threadId}`;
+}
+
+export function readTopics(home: string): TopicState {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(telegramTopicsPath(home), "utf8"));
+  } catch {
+    return {};
+  }
+  if (!isRecord(parsed)) return {};
+  const topics: Record<string, TopicName> = {};
+  for (const [key, value] of Object.entries(parsed)) {
+    if (isRecord(value) && typeof value.name === "string" && value.name.length > 0) {
+      topics[key] = { name: value.name };
+    }
+  }
+  return topics;
+}
+
+// The name Telegram gave a topic, when it gave one.
+export function readTopicName(home: string, chatId: number, threadId: number): string | undefined {
+  return readTopics(home)[topicKey(chatId, threadId)]?.name;
+}
+
+// Remembers the name a topic's created or edited service message gives.
+export function writeTopicName(home: string, chatId: number, threadId: number, name: string): void {
+  if (name.length === 0) return;
+  const state = readTopics(home);
+  writeJsonAtomicSync(telegramTopicsPath(home), { ...state, [topicKey(chatId, threadId)]: { name } });
+}
+
 /** The file the connected bot's username is in. */
 export function telegramBotPath(home: string): string {
   return join(telegramStateDirectory(home), "bot.json");
@@ -180,6 +225,8 @@ export interface SentItem {
   /** The object the item is about, as `type:id`. */
   readonly object?: string | undefined;
   readonly chatId: number;
+  // The topic thread, when the message was sent into one.
+  readonly threadId?: number | undefined;
   readonly messageId: number;
   /** The text as sent; "answered: X" is added to it. */
   readonly text: string;
@@ -263,6 +310,7 @@ function itemOf(value: unknown): SentItem | undefined {
     options,
     ...(typeof value.waitId === "string" ? { waitId: value.waitId } : {}),
     ...(typeof value.object === "string" ? { object: value.object } : {}),
+    ...(typeof value.threadId === "number" ? { threadId: value.threadId } : {}),
     ...(typeof value.answered === "string" ? { answered: value.answered } : {}),
     ...(value.secret === true ? { secret: true as const } : {}),
     ...(question === undefined ? {} : { question }),
@@ -326,6 +374,8 @@ export interface SentCommand {
   readonly chatId: string;
   /** The Telegram chat the keyboard is in. */
   readonly target: number;
+  // The topic thread inside that chat, when the keyboard is in one.
+  readonly threadId?: number | undefined;
   readonly messageId: number;
   /** The text as sent; "chosen: X" is added to it. */
   readonly text: string;
@@ -369,6 +419,7 @@ function commandOf(value: unknown): SentCommand | undefined {
   return {
     chatId: value.chatId,
     target: value.target,
+    ...(typeof value.threadId === "number" ? { threadId: value.threadId } : {}),
     messageId: value.messageId,
     text: value.text,
     name: value.name,

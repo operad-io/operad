@@ -53,6 +53,18 @@ export interface TelegramMessage {
   readonly video?: TelegramDocument | undefined;
   readonly audio?: TelegramDocument | undefined;
   readonly voice?: TelegramDocument | undefined;
+  // The topic thread this message belongs to; absent in the user's own chat.
+  readonly message_thread_id?: number | undefined;
+  // True when the message is in a topic (ADR 0033 D5).
+  readonly is_topic_message?: true | undefined;
+  // The service message that says a topic was made and what it is called.
+  readonly forum_topic_created?: { readonly name: string } | undefined;
+  // The service message that says a topic's name or icon changed.
+  readonly forum_topic_edited?: { readonly name?: string | undefined } | undefined;
+  // The service message that says a topic was closed.
+  readonly forum_topic_closed?: Record<string, never> | undefined;
+  // The service message that says a topic was reopened.
+  readonly forum_topic_reopened?: Record<string, never> | undefined;
   /** The message this one replies to, when it is a reply. */
   readonly reply_to_message?: { readonly message_id: number } | undefined;
 }
@@ -80,7 +92,7 @@ export interface TelegramCallback {
   readonly id: string;
   readonly from: TelegramUser;
   /** The message the button was on; absent for a message too old to carry it. */
-  readonly message?: { readonly message_id: number; readonly chat: TelegramChat } | undefined;
+  readonly message?: { readonly message_id: number; readonly chat: TelegramChat; readonly message_thread_id?: number | undefined } | undefined;
   readonly data?: string | undefined;
 }
 
@@ -108,6 +120,8 @@ export interface SendMessageRequest {
   readonly parseMode?: "HTML" | undefined;
   /** An inline keyboard: rows of buttons, each carrying the data a tap returns. */
   readonly keyboard?: readonly (readonly InlineButton[])[] | undefined;
+  // The topic thread to send into; absent for the user's own chat.
+  readonly messageThreadId?: number | undefined;
   readonly signal?: AbortSignal | undefined;
 }
 
@@ -120,6 +134,8 @@ export interface SendFileRequest {
   readonly type: string;
   /** The plain text shown under the file; at most 1024 characters, untransformed. */
   readonly caption?: string | undefined;
+  // The topic thread to send into; absent for the user's own chat.
+  readonly messageThreadId?: number | undefined;
   readonly signal?: AbortSignal | undefined;
 }
 
@@ -184,6 +200,8 @@ export interface SendChatActionRequest {
   readonly chatId: number;
   /** `typing` is the only action this plugin sends. */
   readonly action: "typing";
+  // The topic thread to show the action in; absent for the user's own chat.
+  readonly messageThreadId?: number | undefined;
   readonly signal?: AbortSignal | undefined;
 }
 
@@ -195,20 +213,33 @@ export class BotApiError extends Error {
   readonly retryAfterSecs?: number | undefined;
   /** Telegram could not read the markup of the text. */
   readonly badMarkup: boolean;
+  // Telegram refused because the topic thread the send named no longer exists.
+  readonly threadGone: boolean;
   /** The HTTP status Telegram answered with, when a response came back. */
   readonly status?: number | undefined;
 
   constructor(
     message: string,
-    options: { retryable: boolean; retryAfterSecs?: number | undefined; badMarkup?: boolean; status?: number | undefined },
+    options: { retryable: boolean; retryAfterSecs?: number | undefined; badMarkup?: boolean; threadGone?: boolean; status?: number | undefined },
   ) {
     super(message);
     this.name = "BotApiError";
     this.retryable = options.retryable;
     this.retryAfterSecs = options.retryAfterSecs;
     this.badMarkup = options.badMarkup === true;
+    this.threadGone = options.threadGone === true || THREAD_GONE.test(message);
     this.status = options.status;
   }
+}
+
+// Telegram's words for a send whose topic thread is no longer there.
+const THREAD_GONE = /(?:thread|topic).*(?:not found|invalid)|TOPIC_ID_INVALID/i;
+
+// Whether a failed send says the topic thread is gone.
+export function isThreadGone(error: unknown): boolean {
+  if (error instanceof BotApiError) return error.threadGone;
+  const message = error instanceof Error ? error.message : String(error);
+  return THREAD_GONE.test(message);
 }
 
 /** What the plugin needs of Telegram. */
@@ -265,11 +296,11 @@ function failure(detail: string | undefined, token: string): Error {
 function sendFailure(
   detail: string,
   token: string,
-  options: { retryable: boolean; retryAfterSecs?: number | undefined; badMarkup?: boolean; status?: number | undefined },
+  options: { retryable: boolean; retryAfterSecs?: number | undefined; badMarkup?: boolean; threadGone?: boolean; status?: number | undefined },
 ): BotApiError {
   return new BotApiError(
     `the Telegram Bot API did not send the message: ${redactToken(detail, token)}`,
-    options,
+    { ...options, threadGone: options.threadGone === true || THREAD_GONE.test(detail) },
   );
 }
 
@@ -287,7 +318,13 @@ function callbackOf(value: unknown): TelegramCallback | undefined {
     isRecord(chat) &&
     typeof chat.id === "number" &&
     typeof chat.type === "string"
-      ? { message: { message_id: message.message_id, chat: { id: chat.id, type: chat.type } } }
+      ? {
+          message: {
+            message_id: message.message_id,
+            chat: { id: chat.id, type: chat.type },
+            ...(typeof message.message_thread_id === "number" ? { message_thread_id: message.message_thread_id } : {}),
+          },
+        }
       : {}),
     ...(typeof value.data === "string" ? { data: value.data } : {}),
   };
@@ -364,6 +401,20 @@ function updateOf(value: unknown): TelegramUpdate | undefined {
       ...(typeof message.text === "string" ? { text: message.text } : {}),
       ...(typeof message.caption === "string" ? { caption: message.caption } : {}),
       ...(typeof message.media_group_id === "string" ? { media_group_id: message.media_group_id } : {}),
+      ...(typeof message.message_thread_id === "number" ? { message_thread_id: message.message_thread_id } : {}),
+      ...(message.is_topic_message === true ? { is_topic_message: true as const } : {}),
+      ...(isRecord(message.forum_topic_created) && typeof message.forum_topic_created.name === "string"
+        ? { forum_topic_created: { name: message.forum_topic_created.name } }
+        : {}),
+      ...(isRecord(message.forum_topic_edited)
+        ? {
+            forum_topic_edited: {
+              ...(typeof message.forum_topic_edited.name === "string" ? { name: message.forum_topic_edited.name } : {}),
+            },
+          }
+        : {}),
+      ...(isRecord(message.forum_topic_closed) ? { forum_topic_closed: {} } : {}),
+      ...(isRecord(message.forum_topic_reopened) ? { forum_topic_reopened: {} } : {}),
       ...(photoOf(message.photo) === undefined ? {} : { photo: photoOf(message.photo) }),
       ...(fileOf(message.document) === undefined ? {} : { document: fileOf(message.document) }),
       ...(fileOf(message.video) === undefined ? {} : { video: fileOf(message.video) }),
@@ -432,6 +483,7 @@ export function createBotApi(options: BotApiOptions): BotApi {
   ): Promise<number> => {
     const form = new FormData();
     form.append("chat_id", String(input.chatId));
+    if (input.messageThreadId !== undefined) form.append("message_thread_id", String(input.messageThreadId));
     if (input.caption !== undefined) form.append("caption", input.caption);
     form.append(field, new Blob([input.bytes], { type: input.type }), input.name);
     let response: Response;
@@ -529,7 +581,11 @@ export function createBotApi(options: BotApiOptions): BotApi {
     async sendChatAction(input) {
       await post(
         "sendChatAction",
-        { chat_id: input.chatId, action: input.action },
+        {
+          chat_id: input.chatId,
+          action: input.action,
+          ...(input.messageThreadId === undefined ? {} : { message_thread_id: input.messageThreadId }),
+        },
         input.signal,
       );
     },
@@ -646,6 +702,7 @@ export function createBotApi(options: BotApiOptions): BotApi {
         text: input.text,
         ...(input.parseMode === undefined ? {} : { parse_mode: input.parseMode }),
         ...(input.keyboard === undefined ? {} : { reply_markup: { inline_keyboard: keyboardMarkup(input.keyboard) } }),
+        ...(input.messageThreadId === undefined ? {} : { message_thread_id: input.messageThreadId }),
         link_preview_options: { is_disabled: true },
       };
       let response: Response;

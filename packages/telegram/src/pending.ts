@@ -49,8 +49,8 @@ import { BotApiError, type BotApi, type InlineButton, type TelegramCallback, typ
 import { PENDING_NOTHING } from "./commands.ts";
 import { TelegramEvents, type TelegramEvent } from "./events.ts";
 import { telegramChunks } from "./format.ts";
-import { telegramChatsOf } from "./replies.ts";
 import { delay } from "./source.ts";
+import { TopicBindings, asTarget, telegramTargetsOf, targetKey, type TelegramTarget } from "./targets.ts";
 import { telegramSettings, type TelegramSettings } from "./settings.ts";
 import {
   prunePending,
@@ -103,7 +103,7 @@ export interface PendingResponder {
    */
   handleReply(message: TelegramMessage): Promise<boolean | "withheld">;
   /** Sends the item messages `/pending` prepared for this Telegram chat. */
-  show(target: number): Promise<void>;
+  show(target: number | TelegramTarget): Promise<void>;
 }
 
 export interface PendingSenderOptions {
@@ -111,6 +111,8 @@ export interface PendingSenderOptions {
   readonly clock?: (() => number) | undefined;
   /** Waits `ms` unless `signal` aborts first; a test gives one it moves itself. */
   readonly wait?: ((ms: number, signal: AbortSignal) => Promise<void>) | undefined;
+  /** The topic bindings, shared by every sender of this plugin run. */
+  readonly topics?: TopicBindings | undefined;
 }
 
 /** The data a button carries: its option's position on the message. */
@@ -118,8 +120,8 @@ function buttonData(index: number): string {
   return `o:${index}`;
 }
 
-function stateKey(item: { readonly runId: string; readonly waitId?: string | undefined }, chatId: number): string {
-  return `${item.runId}/${item.waitId ?? ""}/${chatId}`;
+function stateKey(item: { readonly runId: string; readonly waitId?: string | undefined }, target: TelegramTarget): string {
+  return `${item.runId}/${item.waitId ?? ""}/${targetKey(target)}`;
 }
 
 function itemKey(item: { readonly runId: string; readonly waitId?: string | undefined }): string {
@@ -219,8 +221,8 @@ function formOf(item: PendingItem): readonly AskQuestion[] | undefined {
 }
 
 /** The state keys of the messages an item has in one chat: one, or one per question of a form. */
-function keysOf(item: PendingItem, chatId: number): readonly string[] {
-  const key = stateKey(item, chatId);
+function keysOf(item: PendingItem, target: TelegramTarget): readonly string[] {
+  const key = stateKey(item, target);
   const form = formOf(item);
   if (form === undefined || form.length === 1) return [key];
   return form.map((_, index) => `${key}/${index}`);
@@ -297,6 +299,7 @@ export class PendingSender implements PendingResponder {
   private readonly clock: () => number;
   private readonly wait: (ms: number, signal: AbortSignal) => Promise<void>;
   private readonly settings: TelegramSettings;
+  private readonly topics: TopicBindings;
   private readonly controller = new AbortController();
   private state: PendingState;
   private stopped = false;
@@ -307,8 +310,8 @@ export class PendingSender implements PendingResponder {
   /** Everything that reads or writes the state runs one at a time. */
   private tail: Promise<unknown> = Promise.resolve();
   private queued = false;
-  /** The item messages `/pending` prepared for a Telegram chat, waiting for its count line. */
-  private readonly held = new Map<number, HeldItems>();
+  /** The item messages `/pending` prepared for a Telegram target, waiting for its count line. */
+  private readonly held = new Map<string, HeldItems>();
 
   constructor(ctx: SourceContext, options: PendingSenderOptions) {
     this.ctx = ctx;
@@ -316,6 +319,7 @@ export class PendingSender implements PendingResponder {
     this.client = ctx.client;
     this.clock = options.clock ?? ctx.clock;
     this.wait = options.wait ?? delay;
+    this.topics = options.topics ?? new TopicBindings(ctx);
     this.settings = telegramSettings(ctx.settings);
     this.state = readPending(ctx.home);
     if (ctx.signal.aborted) this.controller.abort();
@@ -405,13 +409,13 @@ export class PendingSender implements PendingResponder {
       if (!this.answerable(item)) continue;
       waiting.add(itemKey(item));
       const targets = await this.targetsOf(item);
-      for (const chatId of targets) await this.migrate(item, chatId);
-      const fresh = targets.filter((chatId) => !this.wasSent(item, chatId));
+      for (const target of targets) await this.migrate(item, target);
+      const fresh = targets.filter((target) => !this.wasSent(item, target));
       if (fresh.length === 0) continue;
       const messages = await this.build(item);
-      for (const chatId of fresh) {
+      for (const target of fresh) {
         if (this.stopped) return;
-        await this.sendMissing(item, chatId, messages);
+        await this.sendMissing(item, target, messages);
       }
     }
     for (const [key, sent] of Object.entries(this.state)) {
@@ -474,13 +478,14 @@ export class PendingSender implements PendingResponder {
    * Holds the pending pass until `/pending`'s count line went; the deadline lets
    * it go and sends the items when that line never comes, so no chat stays shut.
    */
-  private hold(target: number, items: readonly PlannedItem[], release: () => void): void {
+  private hold(target: TelegramTarget, items: readonly PlannedItem[], release: () => void): void {
     const deadline = new AbortController();
-    this.held.set(target, { items, release, deadline });
+    const key = targetKey(target);
+    this.held.set(key, { items, release, deadline });
     void this.wait(HOLD_MS, deadline.signal).then(
       () => {
         // A line that came aborted the deadline; only a live hold reaches here.
-        if (this.held.get(target)?.deadline !== deadline) return;
+        if (this.held.get(key)?.deadline !== deadline) return;
         void this.show(target).catch(() => undefined);
       },
       () => undefined,
@@ -489,31 +494,33 @@ export class PendingSender implements PendingResponder {
 
   /** Lets go of every held count line, as stopping does; their items wait for another pass. */
   private releaseHeld(): void {
-    for (const [target, held] of this.held) {
-      this.held.delete(target);
+    for (const [key, held] of this.held) {
+      this.held.delete(key);
       held.deadline.abort();
       held.release();
     }
   }
 
   /** Sends the item messages prepared for this chat, after `/pending`'s count line. */
-  async show(target: number): Promise<void> {
-    const held = this.held.get(target);
-    this.held.delete(target);
+  async show(target: number | TelegramTarget): Promise<void> {
+    const at = asTarget(target);
+    const key = targetKey(at);
+    const held = this.held.get(key);
+    this.held.delete(key);
     held?.deadline.abort();
     if (held === undefined || held.items.length === 0) {
       held?.release();
       return;
     }
     try {
-      await this.sendPlanned(target, held.items);
+      await this.sendPlanned(at, held.items);
     } finally {
       held.release();
     }
   }
 
   /** Sends the item messages `/pending` prepared for one chat, skipping ones another pass already sent. */
-  private async sendPlanned(target: number, items: readonly PlannedItem[]): Promise<void> {
+  private async sendPlanned(target: TelegramTarget, items: readonly PlannedItem[]): Promise<void> {
     for (const entry of items) {
       if (this.stopped) return;
       await this.sendMissing(entry.item, target, entry.messages);
@@ -524,10 +531,10 @@ export class PendingSender implements PendingResponder {
    * Moves a message sent before a form was asked question by question to its
    * new shape, so an old message with action buttons is not left answering it.
    */
-  private async migrate(item: PendingItem, chatId: number): Promise<void> {
+  private async migrate(item: PendingItem, target: TelegramTarget): Promise<void> {
     const form = formOf(item);
     if (form === undefined) return;
-    const key = stateKey(item, chatId);
+    const key = stateKey(item, target);
     const sent = this.state[key];
     if (sent === undefined || sent.answered !== undefined) return;
     if (form.length > 1) {
@@ -540,7 +547,7 @@ export class PendingSender implements PendingResponder {
     if (message === undefined) return;
     try {
       await this.api.editMessage({
-        chatId,
+        chatId: target.chatId,
         messageId: sent.messageId,
         text: message.text,
         signal: this.controller.signal,
@@ -557,29 +564,29 @@ export class PendingSender implements PendingResponder {
     });
   }
 
-  private wasSent(item: PendingItem, chatId: number): boolean {
-    return keysOf(item, chatId).every((key) => {
+  private wasSent(item: PendingItem, target: TelegramTarget): boolean {
+    return keysOf(item, target).every((key) => {
       const sent = this.state[key];
       return sent !== undefined && sent.answered === undefined;
     });
   }
 
   /** Sends the item's messages this chat does not have yet, in order; a failed one stops the rest. */
-  private async sendMissing(item: PendingItem, chatId: number, messages: readonly ItemMessage[]): Promise<void> {
-    const keys = keysOf(item, chatId);
+  private async sendMissing(item: PendingItem, target: TelegramTarget, messages: readonly ItemMessage[]): Promise<void> {
+    const keys = keysOf(item, target);
     for (const [index, message] of messages.entries()) {
       const key = keys[index];
       const sent = key === undefined ? undefined : this.state[key];
       if (key === undefined || (sent !== undefined && sent.answered === undefined)) continue;
-      if (this.stopped || !(await this.send(key, item, chatId, message))) return;
+      if (this.stopped || !(await this.send(key, item, target, message))) return;
     }
   }
 
   /** The Telegram chat a bound chat sends `/pending` to. */
-  private async chatTarget(chatId: string): Promise<number | undefined> {
+  private async chatTarget(chatId: string): Promise<TelegramTarget | undefined> {
     const stored = await this.ctx.store.get(CHAT_TYPE, chatId);
     if (stored === undefined) return undefined;
-    return telegramChatsOf(chatData(stored.data).channels)[0];
+    return telegramTargetsOf(chatData(stored.data).channels)[0];
   }
 
   /** An item a person can answer here: it names a question, or an object to act on. */
@@ -593,21 +600,25 @@ export class PendingSender implements PendingResponder {
    * The Telegram chats an item goes to: those bound to its chat or to a chat it
    * covers (ADR 0014 D8), and every listed user when its plugin is listed.
    */
-  private async targetsOf(item: PendingItem): Promise<readonly number[]> {
-    const targets = new Set<number>();
+  private async targetsOf(item: PendingItem): Promise<readonly TelegramTarget[]> {
+    const targets = new Map<string, TelegramTarget>();
+    const add = (target: TelegramTarget): void => {
+      if (this.topics.isGone(target)) return;
+      targets.set(targetKey(target), target);
+    };
     for (const key of [item.object, ...(item.covers ?? [])]) {
       if (key?.startsWith("chat:") !== true) continue;
       const stored = await this.ctx.store.get(CHAT_TYPE, key.slice("chat:".length));
       if (stored !== undefined) {
-        for (const chatId of telegramChatsOf(chatData(stored.data).channels)) targets.add(chatId);
+        for (const target of telegramTargetsOf(chatData(stored.data).channels)) add(target);
       }
     }
     const listed = this.settings.pending;
     const ofListed =
       item.actions.some((action) => listed.includes(action.plugin)) ||
       (item.kind === "standing" && listed.includes(item.flow));
-    if (ofListed) for (const user of this.settings.users) targets.add(user);
-    return [...targets];
+    if (ofListed) for (const user of this.settings.users) add({ chatId: user });
+    return [...targets.values()];
   }
 
   /** The messages of an item and what each offers; none when there is nothing to offer. */
@@ -689,7 +700,8 @@ export class PendingSender implements PendingResponder {
   }
 
   /** Sends one message of an item and remembers it under `key`; false when it did not go. */
-  private async send(key: string, item: PendingItem, chatId: number, message: ItemMessage): Promise<boolean> {
+  private async send(key: string, item: PendingItem, target: TelegramTarget, message: ItemMessage): Promise<boolean> {
+    if (this.topics.isGone(target)) return false;
     const { text, options, secret, question } = message;
     const keyboard: InlineButton[][] = [];
     options.forEach((option, index) => {
@@ -698,21 +710,24 @@ export class PendingSender implements PendingResponder {
     let messageId: number;
     try {
       messageId = await this.api.sendMessage({
-        chatId,
+        chatId: target.chatId,
         text,
         ...(keyboard.length === 0 ? {} : { keyboard }),
+        ...(target.threadId === undefined ? {} : { messageThreadId: target.threadId }),
         signal: this.controller.signal,
       });
     } catch (error) {
       if (this.stopped) return false;
-      await this.ctx.logger.write(`could not send pending item ${item.runId} to ${chatId}: ${messageOf(error)}`);
+      if (await this.topics.refused(target, error)) return false;
+      await this.ctx.logger.write(`could not send pending item ${item.runId} to ${targetKey(target)}: ${messageOf(error)}`);
       return false;
     }
     this.remember(key, {
       runId: item.runId,
       ...(item.waitId === undefined ? {} : { waitId: item.waitId }),
       ...(item.object === undefined ? {} : { object: item.object }),
-      chatId,
+      chatId: target.chatId,
+      ...(target.threadId === undefined ? {} : { threadId: target.threadId }),
       messageId,
       text,
       options,
@@ -798,7 +813,12 @@ export class PendingSender implements PendingResponder {
    */
   private async give(key: string, sent: SentItem, answer: AskQuestionAnswer, actor: Actor): Promise<string | undefined> {
     const others = this.copiesOf(sent).flatMap(([other, copy]) =>
-      other !== key && copy.chatId === sent.chatId && copy.given !== undefined ? [copy.given] : [],
+      other !== key &&
+      copy.chatId === sent.chatId &&
+      (copy.threadId ?? undefined) === (sent.threadId ?? undefined) &&
+      copy.given !== undefined
+        ? [copy.given]
+        : [],
     );
     const answers = [...others, answer];
     if (answers.length < (sent.question?.parts ?? 1)) {
@@ -855,11 +875,20 @@ export class PendingSender implements PendingResponder {
     writePending(this.ctx.home, this.state);
   }
 
-  private find(chatId: number, messageId: number): { readonly key: string; readonly sent: SentItem } | undefined {
+  private find(target: TelegramTarget, messageId: number): { readonly key: string; readonly sent: SentItem } | undefined {
     for (const [key, sent] of Object.entries(this.state)) {
-      if (sent.chatId === chatId && sent.messageId === messageId) return { key, sent };
+      if (sent.chatId !== target.chatId || sent.messageId !== messageId) continue;
+      if ((sent.threadId ?? undefined) === (target.threadId ?? undefined)) return { key, sent };
     }
     return undefined;
+  }
+
+  // The Telegram target a message of a person or a tap belongs to.
+  private targetOf(message: { readonly chat: { readonly id: number }; readonly message_thread_id?: number | undefined }): TelegramTarget {
+    return {
+      chatId: message.chat.id,
+      ...(message.message_thread_id === undefined ? {} : { threadId: message.message_thread_id }),
+    };
   }
 
   private listed(userId: number | undefined): userId is number {
@@ -873,8 +902,9 @@ export class PendingSender implements PendingResponder {
       await this.tell(callback.id, undefined);
       return false;
     }
+    const target = this.targetOf(message);
     return this.exclusive(async () => {
-      const found = this.find(message.chat.id, message.message_id);
+      const found = this.find(target, message.message_id);
       if (found === undefined) {
         await this.tell(callback.id, undefined);
         return false;
@@ -918,7 +948,7 @@ export class PendingSender implements PendingResponder {
       }
       if (refusal === undefined && pending) {
         await this.tell(callback.id, undefined);
-        await this.say(sent.chatId, value);
+        await this.say({ chatId: sent.chatId, ...(sent.threadId === undefined ? {} : { threadId: sent.threadId }) }, value);
       } else if (refusal === undefined) {
         await this.settle(key, sent, option.label);
         await this.settleSiblings(key, option.label);
@@ -936,15 +966,16 @@ export class PendingSender implements PendingResponder {
     const to = message.reply_to_message?.message_id;
     if (to === undefined) return false;
     const text = (message.text ?? message.caption ?? "").trim();
+    const target = this.targetOf(message);
     return this.exclusive(async () => {
-      const found = this.find(message.chat.id, to);
+      const found = this.find(target, to);
       if (found === undefined || !this.listed(message.from?.id)) return false;
       const { key, sent } = found;
       // Open or closed, what answers a secret question goes nowhere else. A
       // file's caption holds the secret, and an uncaptioned file is still sent
       // to the question, so the secret question is checked before the words.
       if (sent.secret === true) {
-        await this.say(message.chat.id, SECRET_DROPPED);
+        await this.say(target, SECRET_DROPPED);
         return "withheld";
       }
       // A file with no caption, or any empty reply, is an ordinary message.
@@ -953,7 +984,12 @@ export class PendingSender implements PendingResponder {
       // A reply to an item with nothing to say in a reply is an ordinary message.
       if (noted.length === 0 && sent.question?.freeText !== true) return false;
       const reply = (words: string): Promise<number> =>
-        this.api.sendMessage({ chatId: message.chat.id, text: words, signal: this.controller.signal });
+        this.api.sendMessage({
+          chatId: target.chatId,
+          text: words,
+          ...(target.threadId === undefined ? {} : { messageThreadId: target.threadId }),
+          signal: this.controller.signal,
+        });
       const earlier = answeredAlready(sent);
       if (earlier !== undefined) {
         await reply(`already answered: ${earlier}`).catch(() => undefined);
@@ -1010,15 +1046,21 @@ export class PendingSender implements PendingResponder {
   }
 
   /** Sends an action's text to one chat, split to Telegram's size. */
-  private async say(chatId: number, value: unknown): Promise<void> {
-    if (typeof value !== "string" || value.length === 0) return;
+  private async say(target: TelegramTarget, value: unknown): Promise<void> {
+    if (typeof value !== "string" || value.length === 0 || this.topics.isGone(target)) return;
     for (const chunk of telegramChunks(value)) {
       try {
         // Plain text: Telegram never refuses it for its markup.
-        await this.api.sendMessage({ chatId, text: chunk.plain, signal: this.controller.signal });
+        await this.api.sendMessage({
+          chatId: target.chatId,
+          text: chunk.plain,
+          ...(target.threadId === undefined ? {} : { messageThreadId: target.threadId }),
+          signal: this.controller.signal,
+        });
       } catch (error) {
+        if (await this.topics.refused(target, error)) return;
         if (this.stopped) return;
-        await this.ctx.logger.write(`could not send an action's text to ${chatId}: ${messageOf(error)}`);
+        await this.ctx.logger.write(`could not send an action's text to ${targetKey(target)}: ${messageOf(error)}`);
         return;
       }
     }

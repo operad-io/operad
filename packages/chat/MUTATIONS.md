@@ -950,3 +950,9 @@ The blank lines above are part of this file at the check base; rows are append-o
 | T-0983-M19 | packages/chat/src/attach.ts | only the link-resolved path was judged, against deny entries as written | `chat attach refusals > a deny entry that is a link refuses the file behind it, and a link into a denied folder refuses too` (`packages/chat/test/attach-command.test.ts`) |
 | T-0983-M20 | packages/chat/src/model.ts | a handover transcript listed the files an earlier reply attached | `an attached file stays out of the model's context > a handover transcript does not carry the file an earlier reply attached` (`packages/chat/test/attach-command.test.ts`) |
 | T-0983-M21 | packages/chat/src/reply.ts | a routine's run was told nothing about the attach command in its first prompt | `chat attach refusals > a routine's run is told about the command in its first prompt` (`packages/chat/test/attach-command.test.ts`) |
+
+## T-0986 — the main chat has no topic thread
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0986-M5 | packages/chat/src/model.ts | a topic chat counted as a chat bound to Telegram, so the main chat became the newest topic | `a private chat with topics > the main chat is the one with no thread, never a topic` (`packages/telegram/test/topics.test.ts`) |

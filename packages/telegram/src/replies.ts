@@ -22,8 +22,10 @@ import { BotApiError, type BotApi, type SendFileRequest } from "./api.ts";
 import { fileBaseName, goneLine, isPhoto, refusedLine, telegramCaption } from "./attachments.ts";
 import { TelegramEvents, type TelegramEvent } from "./events.ts";
 import { telegramChunks, type TelegramChunk } from "./format.ts";
-import { TELEGRAM_SOURCE } from "./source.ts";
 import { readSent, writeSent, pruneSent, SENT_STATE_MARGIN_MS, type SentRecord, type SentState } from "./state.ts";
+import { TELEGRAM_SOURCE, TopicBindings, telegramTargetsOf, type TelegramTarget } from "./targets.ts";
+
+export { telegramChatsOf } from "./targets.ts";
 
 /** How a failed send is tried again. */
 export interface RetryPolicy {
@@ -45,6 +47,8 @@ export interface ReplySenderOptions {
   readonly clock?: (() => number) | undefined;
   readonly wait: (ms: number, signal: AbortSignal) => Promise<void>;
   readonly retry?: RetryPolicy | undefined;
+  /** The topic bindings, shared by every sender of this plugin run. */
+  readonly topics?: TopicBindings | undefined;
 }
 
 /** One thing to send: a reply, or the line that says a reply failed. */
@@ -55,17 +59,6 @@ interface Outgoing {
   readonly text: string;
   /** The files it carries, sent after its text, in this order. */
   readonly attachments: readonly Attachment[];
-}
-
-/** The Telegram chat ids a chat is bound to. */
-export function telegramChatsOf(channels: readonly string[]): readonly number[] {
-  const found: number[] = [];
-  for (const channel of channels) {
-    if (!channel.startsWith(`${TELEGRAM_SOURCE}:`)) continue;
-    const id = Number(channel.slice(TELEGRAM_SOURCE.length + 1));
-    if (Number.isInteger(id)) found.push(id);
-  }
-  return found;
 }
 
 /** A chunk that was tried and not taken: how many sends it took, and the last refusal. */
@@ -85,6 +78,7 @@ export class ReplySender {
   private readonly clock: () => number;
   private readonly wait: (ms: number, signal: AbortSignal) => Promise<void>;
   private readonly retry: RetryPolicy;
+  private readonly topics: TopicBindings;
   private readonly controller = new AbortController();
   private readonly queues = new Map<string, Promise<void>>();
   /** At most one sweep waits behind the one running for each chat. */
@@ -100,6 +94,7 @@ export class ReplySender {
     this.clock = options.clock ?? ctx.clock;
     this.wait = options.wait;
     this.retry = options.retry ?? DEFAULT_RETRY;
+    this.topics = options.topics ?? new TopicBindings(ctx);
     const existing = readSent(ctx.home);
     this.state = existing ?? { since: this.clock(), sent: {} };
     if (existing === undefined) writeSent(ctx.home, this.state);
@@ -144,7 +139,7 @@ export class ReplySender {
     do {
       const page = await this.ctx.store.list(CHAT_TYPE, { ...(cursor === undefined ? {} : { cursor }) });
       for (const object of page.objects) {
-        if (telegramChatsOf(chatData(object.data).channels).length > 0) ids.push(object.id);
+        if (telegramTargetsOf(chatData(object.data).channels).length > 0) ids.push(object.id);
       }
       cursor = page.next;
     } while (cursor !== undefined);
@@ -181,9 +176,9 @@ export class ReplySender {
     if (this.stopped) return;
     const stored = await this.ctx.store.get(CHAT_TYPE, chatId);
     if (stored === undefined) return;
-    const targets = telegramChatsOf(chatData(stored.data).channels);
+    const targets = telegramTargetsOf(chatData(stored.data).channels);
     const target = targets[0];
-    if (target === undefined) return;
+    if (target === undefined || this.topics.isGone(target)) return;
     const outgoing: Outgoing[] = [];
     for (const message of allMessages(this.ctx.store, chatId)) {
       if (message.role === "delivery" && message.delivery !== undefined) {
@@ -235,9 +230,10 @@ export class ReplySender {
     chatId: string,
     key: string,
     message: Outgoing,
-    target: number,
+    target: TelegramTarget,
     record: SentRecord | undefined,
   ): Promise<void> {
+    if (this.topics.isGone(target)) return;
     const chunks = telegramChunks(message.text);
     let sent = record?.chunks ?? 0;
     let files = record?.files ?? 0;
@@ -250,8 +246,20 @@ export class ReplySender {
         id = await this.sendChunk(target, chunk);
       } catch (error) {
         if (this.stopped) return;
+        const last = error instanceof SendGaveUp ? error.last : error;
+        if (await this.topics.refused(target, last)) {
+          this.remember(key, {
+            chunks: sent,
+            ...(files === 0 ? {} : { files }),
+            ...(telegramId === undefined ? {} : { telegramId }),
+            done: true,
+            failed: true,
+            at: message.at,
+          });
+          return;
+        }
         const tries = error instanceof SendGaveUp ? error.tries : 1;
-        await this.giveUp(chatId, message, sent, chunks.length, tries, error instanceof SendGaveUp ? error.last : error);
+        await this.giveUp(chatId, message, sent, chunks.length, tries, last);
         this.remember(key, {
           chunks: sent,
           ...(files === 0 ? {} : { files }),
@@ -277,7 +285,19 @@ export class ReplySender {
       if (this.stopped) return;
       const file = message.attachments[files];
       if (file === undefined) break;
-      if ((await this.sendFile(target, file)) === "stopped") return;
+      const outcome = await this.sendFile(target, file);
+      if (outcome === "stopped") return;
+      if (outcome === "gone") {
+        this.remember(key, {
+          chunks: sent,
+          files,
+          ...(telegramId === undefined ? {} : { telegramId }),
+          done: true,
+          failed: true,
+          at: message.at,
+        });
+        return;
+      }
       files += 1;
       this.remember(key, {
         chunks: sent,
@@ -303,7 +323,8 @@ export class ReplySender {
    * way a chunk of the text is; only a stop is left unrecorded, so the next run
    * tries that file.
    */
-  private async sendFile(target: number, file: Attachment): Promise<"sent" | "stopped"> {
+  private async sendFile(target: TelegramTarget, file: Attachment): Promise<"sent" | "stopped" | "gone"> {
+    if (this.topics.isGone(target)) return "gone";
     let bytes: Uint8Array;
     try {
       bytes = await readFile(file.path);
@@ -314,11 +335,12 @@ export class ReplySender {
     if (this.stopped) return "stopped";
     const caption = telegramCaption(file.caption);
     const request: SendFileRequest = {
-      chatId: target,
+      chatId: target.chatId,
       name: fileBaseName(file.name),
       bytes,
       type: file.type,
       ...(caption === undefined ? {} : { caption }),
+      ...(target.threadId === undefined ? {} : { messageThreadId: target.threadId }),
       signal: this.controller.signal,
     };
     const photo = isPhoto(file.type, bytes.byteLength);
@@ -328,6 +350,7 @@ export class ReplySender {
         return "sent";
       } catch (error) {
         if (this.stopped) return "stopped";
+        if (await this.topics.refused(target, error)) return "gone";
         const retryable = error instanceof BotApiError ? error.retryable : true;
         if (!retryable || attempt >= this.retry.attempts) {
           await this.log(`could not send the file ${fileBaseName(file.name)}; gave up after ${attempt} ${attempt === 1 ? "try" : "tries"}: ${messageOf(error)}`);
@@ -358,22 +381,28 @@ export class ReplySender {
   }
 
   /** The one line a file that did not go leaves in the chat, in plain text. */
-  private async sendFileLine(target: number, text: string): Promise<"sent" | "stopped"> {
+  private async sendFileLine(target: TelegramTarget, text: string): Promise<"sent" | "stopped" | "gone"> {
     try {
       await this.sendPlain(target, text);
       return "sent";
     } catch (error) {
       if (this.stopped) return "stopped";
+      if (await this.topics.refused(target, error)) return "gone";
       await this.log(`could not say that a file did not go: ${messageOf(error)}`);
       return "sent";
     }
   }
 
   /** One short plain-text line, retried on failure the way a chunk is. */
-  private async sendPlain(target: number, text: string): Promise<number> {
+  private async sendPlain(target: TelegramTarget, text: string): Promise<number> {
     for (let attempt = 1; ; attempt += 1) {
       try {
-        return await this.api.sendMessage({ chatId: target, text, signal: this.controller.signal });
+        return await this.api.sendMessage({
+          chatId: target.chatId,
+          text,
+          ...(target.threadId === undefined ? {} : { messageThreadId: target.threadId }),
+          signal: this.controller.signal,
+        });
       } catch (error) {
         if (this.stopped) throw error;
         const retryable = error instanceof BotApiError ? error.retryable : true;
@@ -387,14 +416,15 @@ export class ReplySender {
   }
 
   /** One chunk: HTML first, plain text when Telegram cannot read the markup, retried on failure. */
-  private async sendChunk(target: number, chunk: TelegramChunk): Promise<number> {
+  private async sendChunk(target: TelegramTarget, chunk: TelegramChunk): Promise<number> {
     let plain = false;
     for (let attempt = 1; ; attempt += 1) {
       try {
         return await this.api.sendMessage({
-          chatId: target,
+          chatId: target.chatId,
           text: plain ? chunk.plain : chunk.html,
           ...(plain ? {} : { parseMode: "HTML" as const }),
+          ...(target.threadId === undefined ? {} : { messageThreadId: target.threadId }),
           signal: this.controller.signal,
         });
       } catch (error) {

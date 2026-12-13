@@ -233,6 +233,7 @@ export function update(
   chatId: number,
   text: string,
   type = "private",
+  threadId?: number,
 ): TelegramUpdate {
   return {
     update_id: updateId,
@@ -242,26 +243,71 @@ export function update(
       chat: { id: chatId, type },
       from: { id: userId },
       text,
+      ...(threadId === undefined ? {} : { message_thread_id: threadId, is_topic_message: true as const }),
+    },
+  };
+}
+
+// One service message of a topic's life.
+export function topicService(
+  updateId: number,
+  userId: number,
+  chatId: number,
+  threadId: number,
+  kind: "created" | "edited" | "closed" | "reopened",
+  name?: string,
+): TelegramUpdate {
+  return {
+    update_id: updateId,
+    message: {
+      message_id: updateId,
+      date: 1_700_000_000,
+      chat: { id: chatId, type: "private" },
+      from: { id: userId },
+      message_thread_id: threadId,
+      is_topic_message: true as const,
+      ...(kind === "created" ? { forum_topic_created: { name: name ?? "Topic" } } : {}),
+      ...(kind === "edited" ? { forum_topic_edited: name === undefined ? {} : { name } } : {}),
+      ...(kind === "closed" ? { forum_topic_closed: {} } : {}),
+      ...(kind === "reopened" ? { forum_topic_reopened: {} } : {}),
     },
   };
 }
 
 /** One tap on a button of the message `messageId` in the private chat `chatId`. */
-export function tap(updateId: number, userId: number, chatId: number, messageId: number, data: string): TelegramUpdate {
+export function tap(
+  updateId: number,
+  userId: number,
+  chatId: number,
+  messageId: number,
+  data: string,
+  threadId?: number,
+): TelegramUpdate {
   return {
     update_id: updateId,
     callback_query: {
       id: `cb-${updateId}`,
       from: { id: userId },
-      message: { message_id: messageId, chat: { id: chatId, type: "private" } },
+      message: {
+        message_id: messageId,
+        chat: { id: chatId, type: "private" },
+        ...(threadId === undefined ? {} : { message_thread_id: threadId }),
+      },
       data,
     },
   };
 }
 
 /** A reply from a person to the message `replyTo`. */
-export function replyUpdate(updateId: number, userId: number, chatId: number, text: string, replyTo: number): TelegramUpdate {
-  const base = update(updateId, userId, chatId, text);
+export function replyUpdate(
+  updateId: number,
+  userId: number,
+  chatId: number,
+  text: string,
+  replyTo: number,
+  threadId?: number,
+): TelegramUpdate {
+  const base = update(updateId, userId, chatId, text, "private", threadId);
   if (base.message === undefined) return base;
   return { ...base, message: { ...base.message, reply_to_message: { message_id: replyTo } } };
 }

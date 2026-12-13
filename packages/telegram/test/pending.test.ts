@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CHAT_TYPE, allMessages, type ChatCommand } from "@operad-io/chat";
+import { CHAT_TYPE, allMessages, chatData, type ChatCommand } from "@operad-io/chat";
 import {
   ViewError,
   type ClientApi,
@@ -19,6 +19,7 @@ import {
   createTelegramPlugin,
   prunePending,
   readPending,
+  telegramChannel,
   telegramPendingPath,
   writePending,
   type CommandResponder,
@@ -26,7 +27,7 @@ import {
   type PendingState,
   type SentItem,
 } from "../src/index.ts";
-import { FakeApi, createTelegramWorld, replyUpdate, tap, update, type TelegramWorld } from "./support.ts";
+import { FakeApi, createTelegramWorld, replyUpdate, tap, topicService, update, type TelegramWorld } from "./support.ts";
 
 const roots: string[] = [];
 
@@ -1637,7 +1638,7 @@ describe("the pending command", () => {
       handleCallback: async () => false,
       handleReply: async () => false,
       show: async (target) => {
-        shown.push(target);
+        shown.push(typeof target === "number" ? target : target.chatId);
         await sender.show(target);
       },
     };
@@ -1705,4 +1706,55 @@ describe("the pending command", () => {
     expect((await w.store.list(CHAT_TYPE)).objects).toHaveLength(1);
     await w.close();
   });
+  test("a pending item of a topic goes there, and its tap and reply answer it in that topic", async () => {
+    const { w, api, client, sender, source } = await setup({ wait: async () => undefined });
+    api.updates = [
+      topicService(101, 42, 555, 7, "created", "Ideas"),
+      update(102, 42, 555, "hello topic", "private", 7),
+    ];
+    await source.poll();
+    api.sent.length = 0;
+    const topic = (await w.store.list(CHAT_TYPE)).objects.find((object) =>
+      chatData(object.data).channels.includes(telegramChannel(555, 7)),
+    );
+    if (topic === undefined) throw new Error("no topic chat was opened");
+
+    client.items = [
+      item({
+        runId: "bot:t1",
+        kind: "standing",
+        prompt: "Merge?",
+        object: "task:t1",
+        actions: [ACT_MERGE],
+        covers: [`chat:${topic.id}`],
+      }),
+    ];
+    await sender.sync();
+    expect(api.sent[0]).toMatchObject({ chatId: 555, messageThreadId: 7 });
+    const card = 9_000 + api.sent.length;
+
+    api.updates = [tap(201, 42, 555, card, "o:0", 7)];
+    await source.poll();
+    expect(client.acts.map((act) => act.name)).toEqual(["dev:merge"]);
+    expect(api.edits.at(-1)?.text).toEndWith("answered: merge");
+
+    client.items = [
+      item({
+        runId: "bot:t2",
+        kind: "standing",
+        prompt: "Reject?",
+        object: "task:t2",
+        actions: [ACT_REJECT],
+        covers: [`chat:${topic.id}`],
+      }),
+    ];
+    await sender.sync();
+    const noted = 9_000 + api.sent.length;
+    api.updates = [replyUpdate(202, 42, 555, "not this one", noted, 7)];
+    await source.poll();
+    expect(client.acts.at(-1)).toMatchObject({ name: "dev:reject", note: "not this one" });
+    expect(api.edits.at(-1)?.text).toEndWith("answered: reject");
+    await w.close();
+  });
+
 });

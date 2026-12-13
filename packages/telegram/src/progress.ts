@@ -20,7 +20,7 @@ import { messageOf, type SourceContext } from "@operad-io/engine";
 import { BotApiError, type BotApi } from "./api.ts";
 import { TelegramEvents, type TelegramEvent } from "./events.ts";
 import { progressStatusLine, telegramProgress, type TelegramChunk } from "./format.ts";
-import { telegramChatsOf } from "./replies.ts";
+import { TopicBindings, telegramTargetsOf, type TelegramTarget } from "./targets.ts";
 import { delay } from "./source.ts";
 import { readProgress, writeProgress, type ProgressRecord, type ProgressState } from "./state.ts";
 
@@ -39,12 +39,14 @@ export interface ProgressSenderOptions {
   readonly intervalMs?: number | undefined;
   /** Waits `ms` unless `signal` aborts first; a test gives one it moves itself. */
   readonly wait?: ((ms: number, signal: AbortSignal) => Promise<void>) | undefined;
+  /** The topic bindings, shared by every sender of this plugin run. */
+  readonly topics?: TopicBindings | undefined;
 }
 
 /** One chat's progress message and when it may next be changed. */
 interface ChatProgress {
-  /** The Telegram chat this bound chat writes to. */
-  readonly target: number;
+  /** The Telegram chat and topic thread this bound chat writes to. */
+  readonly target: TelegramTarget;
   messageId: number | undefined;
   /** The reduced Markdown last taken by Telegram, so an unchanged text is not edited. */
   text: string | undefined;
@@ -74,6 +76,7 @@ export class ProgressSender {
   private readonly clock: () => number;
   private readonly intervalMs: number;
   private readonly wait: (ms: number, signal: AbortSignal) => Promise<void>;
+  private readonly topics: TopicBindings;
   private readonly controller = new AbortController();
   private readonly chats = new Map<string, ChatProgress>();
   private readonly working = new Map<string, Promise<void>>();
@@ -96,6 +99,7 @@ export class ProgressSender {
     this.clock = options.clock ?? ctx.clock;
     this.intervalMs = options.intervalMs ?? PROGRESS_INTERVAL_MS;
     this.wait = options.wait ?? delay;
+    this.topics = options.topics ?? new TopicBindings(ctx);
     this.state = readProgress(ctx.home);
     if (ctx.signal.aborted) this.controller.abort();
     else ctx.signal.addEventListener("abort", () => this.controller.abort(), { once: true });
@@ -180,7 +184,7 @@ export class ProgressSender {
   }
 
   /** Creates a chat's state only once its binding, and so its Telegram chat, is known. */
-  private chatOf(chatId: string, target: number): ChatProgress {
+  private chatOf(chatId: string, target: TelegramTarget): ChatProgress {
     const existing = this.chats.get(chatId);
     if (existing !== undefined) return existing;
     const created: ChatProgress = {
@@ -225,8 +229,8 @@ export class ProgressSender {
   private async bindAndPump(chatId: string): Promise<void> {
     const stored = await this.ctx.store.get(CHAT_TYPE, chatId);
     if (this.stopped) return;
-    const target = stored === undefined ? undefined : telegramChatsOf(chatData(stored.data).channels)[0];
-    if (target === undefined) {
+    const target = stored === undefined ? undefined : telegramTargetsOf(chatData(stored.data).channels)[0];
+    if (target === undefined || this.topics.isGone(target)) {
       this.unbound.add(chatId);
       this.pendingLive.delete(chatId);
       this.probes.delete(chatId);
@@ -410,9 +414,10 @@ export class ProgressSender {
       try {
         if (creating) {
           chat.messageId = await this.api.sendMessage({
-            chatId: target,
+            chatId: target.chatId,
             text: plain ? chunk.plain : chunk.html,
             ...(plain ? {} : { parseMode: "HTML" as const }),
+            ...(target.threadId === undefined ? {} : { messageThreadId: target.threadId }),
             signal: this.controller.signal,
           });
           creating = false;
@@ -420,7 +425,7 @@ export class ProgressSender {
           const messageId = chat.messageId;
           if (messageId === undefined) return;
           await this.api.editMessage({
-            chatId: target,
+            chatId: target.chatId,
             messageId,
             text: plain ? chunk.plain : chunk.html,
             ...(plain ? {} : { parseMode: "HTML" as const }),
@@ -430,10 +435,14 @@ export class ProgressSender {
         const messageId = chat.messageId;
         if (messageId === undefined) return;
         chat.text = chunk.html;
-        this.remember(chatId, { target, messageId, text: chunk.html });
+        this.remember(chatId, { target: target.chatId, messageId, text: chunk.html });
         return;
       } catch (error) {
         if (this.stopped) return;
+        if (await this.topics.refused(target, error)) {
+          await this.finish(chatId, chat, false);
+          return;
+        }
         if (error instanceof BotApiError && error.badMarkup && !plain) {
           plain = true;
           attempt -= 1;
@@ -466,7 +475,7 @@ export class ProgressSender {
       }
     }
     try {
-      await this.api.deleteMessage({ chatId: target, messageId, signal: this.controller.signal });
+      await this.api.deleteMessage({ chatId: target.chatId, messageId, signal: this.controller.signal });
     } catch (error) {
       if (this.stopped) return;
       await this.log(`could not delete the progress message of chat ${chatId}: ${messageOf(error)}`);

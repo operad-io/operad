@@ -520,4 +520,40 @@ describe("a command in a Telegram chat", () => {
     expect(allMessages(w.store, chat)).toHaveLength(1);
     await w.close();
   });
+  test("a command typed in a topic answers in that topic", async () => {
+    const w = await world();
+    const api = new FakeApi();
+    const { source } = rig(w, api);
+    api.updates = [update(100, 42, 555, "hello", "private", 7)];
+    await source.poll();
+    api.sent.length = 0;
+
+    api.updates = [update(101, 42, 555, "/help", "private", 7)];
+    await source.poll();
+    const answer = api.sent.at(-1);
+    expect(answer).toMatchObject({ chatId: 555, messageThreadId: 7 });
+    expect(answer?.text.length ?? 0).toBeGreaterThan(0);
+    await w.close();
+  });
+
+  test("a command keyboard in a topic keeps its tap in that topic", async () => {
+    const MODELS = ["m0", "m1"] as const;
+    const w = await world({ users: [42], models: MODELS });
+    const api = new FakeApi();
+    const { source } = rig(w, api);
+    api.updates = [update(100, 42, 555, "hello", "private", 7)];
+    await source.poll();
+    api.sent.length = 0;
+
+    api.updates = [update(101, 42, 555, "/model", "private", 7)];
+    await source.poll();
+    expect(api.sent[0]).toMatchObject({ chatId: 555, messageThreadId: 7 });
+    expect(api.sent[0]?.keyboard?.flat().map((button) => button.text)).toEqual(["m0", "m1"]);
+
+    api.updates = [tap(102, 42, 555, 9_001, "c:0", 7)];
+    await source.poll();
+    expect(api.edits.at(-1)?.text).toEndWith("chosen: m0");
+    await w.close();
+  });
+
 });

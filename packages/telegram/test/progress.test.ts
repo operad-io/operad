@@ -140,12 +140,13 @@ interface Fixture {
 /** A world with one chat bound to Telegram chat 555, and a client the test drives. */
 async function setup(
   makeWait?: (clock: FakeClock) => (ms: number, signal: AbortSignal) => Promise<void>,
+  threadId?: number,
 ): Promise<Fixture> {
   const root = await mkdtemp(join(tmpdir(), "telegram-progress-"));
   roots.push(root);
   const w = await createTelegramWorld({ root, users: [42] });
   const api = new FakeApi();
-  api.updates = [update(100, 42, 555, "hello")];
+  api.updates = [update(100, 42, 555, "hello", "private", threadId)];
   await new TelegramSource(w.ctx, { api }).poll();
   const chat = (await w.store.list(CHAT_TYPE)).objects[0]?.id;
   if (chat === undefined) throw new Error("no chat was opened");
@@ -227,6 +228,15 @@ describe("the progress message of a reply", () => {
     expect(calls[0]?.body).toMatchObject({ chat_id: 555, message_id: 7, text: "<b>x</b>", parse_mode: "HTML" });
     expect(calls[1]?.url.endsWith("/deleteMessage")).toBe(true);
     expect(calls[1]?.body).toEqual({ chat_id: 555, message_id: 7 });
+  });
+
+  test("a topic chat writes its progress into its thread", async () => {
+    const f = await setup(undefined, 7);
+    f.client.tail = "partial";
+    await f.progress.syncChat(f.chat);
+    await f.api.until(() => f.api.sent.length >= 1);
+    expect(f.api.sent[0]).toMatchObject({ chatId: 555, messageThreadId: 7, text: "partial" });
+    await f.stop();
   });
 
   test("nothing is sent before the first text, and an unfinished code fence is closed", async () => {

@@ -382,3 +382,13 @@ T-0588 added the `bot-tidy` type, which stores one object per bot under the bot'
 | T-0984-M12 | packages/telegram/src/replies.ts | a file Telegram refused got no line in the chat, so the person was told nothing | `the files a reply or a delivery carries > a file Telegram refuses or one no longer on disk gets one line naming its base name only, and the others still go` |
 | T-0984-M13 | packages/telegram/src/attachments.ts | an image over the 10 MB limit was still sent as a photo | `the files a reply or a delivery carries > follow the text in order: an image up to 10 MB as a photo, anything else as a document, the caption plain text cut to 1024` |
 | T-0984-M14 | packages/telegram/src/replies.ts | a file send that could be retried was given up on at once, so no wait happened and the file never went | `the files a reply or a delivery carries > a file send that can be retried is tried again after the waits the clock gives, and waits as long as Telegram asked` |
+
+## T-0986 — a topic is a chat of its own
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0986-M1 | packages/telegram/src/source.ts | a topic message used the user's own channel instead of the chat and thread pair | `a private chat with topics > each topic opens one chat named by its service message, and the service messages open none` |
+| T-0986-M2 | packages/telegram/src/source.ts | the topic-created service message did not give the new chat its title | `a private chat with topics > each topic opens one chat named by its service message, and the service messages open none` |
+| T-0986-M3 | packages/telegram/src/replies.ts | a reply chunk did not carry its topic's thread, so it went to the user's own chat | `a private chat with topics > two topics reply at the same time into their own thread` |
+| T-0986-M4 | packages/telegram/src/targets.ts | a gone topic was logged but its binding was left on the operad chat | `a private chat with topics > a topic Telegram reports gone loses its binding, stays open, and its next message opens a new chat` |
+| T-0986-M6 | packages/telegram/src/pending.ts | a pending item of a topic was sent without its thread | `the pending command > a pending item of a topic goes there, and its tap and reply answer it in that topic` |
