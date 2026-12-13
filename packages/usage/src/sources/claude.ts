@@ -86,6 +86,8 @@ export function createClaudeSource(ask: ClaudeUsageAsk): Source {
   return {
     id: "claude",
     title: "Claude",
+    // The plan is part of the row a person reads, as with no other source.
+    titleOf: (snapshot) => (snapshot.plan === undefined ? "Claude" : `Claude ${snapshot.plan}`),
     available: (env) => Promise.resolve(commandExists(env.claudeCommand)),
     read: async (env) => {
       try {

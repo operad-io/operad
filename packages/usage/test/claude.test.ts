@@ -10,12 +10,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { findProgram, listEnvCarriers } from "@operad-io/engine/platform";
+import { isRecord } from "@operad-io/engine";
 import { alive, cleanup, memoryStore, waitForGone } from "@operad-io/engine/testing";
 import {
   CLAUDE_SESSION_MARKER,
   ClaudeAskError,
   SOURCES,
   SUBSCRIPTION_TYPE,
+  USAGE_COMMAND,
   askClaudeUsage,
   claudeSdkEntry,
   createClaudeAsk,
@@ -24,7 +26,10 @@ import {
   parseClaudeUsage,
   stopClaudeSession,
   usageLine,
+  usageReport,
   type ClaudeSession,
+  type Snapshot,
+  type Source,
   type SourceEnv,
 } from "../src/index.ts";
 import { claude } from "../src/sources/claude.ts";
@@ -76,6 +81,14 @@ const ANSWER = {
 describe("the answer becomes the plan and its windows", () => {
   test("the plugin reads Claude among its subscriptions", () => {
     expect(SOURCES.find((source) => source.id === "claude")?.title).toBe("Claude");
+  });
+
+  test("the Claude title names the plan the answer gives, and nothing more", () => {
+    expect(claude.titleOf?.(parseClaudeUsage(ANSWER))).toBe("Claude max");
+    expect(claude.titleOf?.(parseClaudeUsage({ subscription_type: "pro", rate_limits_available: false }))).toBe(
+      "Claude pro",
+    );
+    expect(claude.titleOf?.(parseClaudeUsage({ rate_limits_available: false }))).toBe("Claude");
   });
   test("the plan and each window, with what is left and when it resets", () => {
     expect(parseClaudeUsage(ANSWER)).toEqual({
@@ -262,7 +275,10 @@ describe("the session is started once and closed", () => {
     expect(counts.starts).toBe(2);
     expect(counts.closes).toBe(2);
     const stored = await store.get(SUBSCRIPTION_TYPE, "claude");
-    expect(stored?.data).toMatchObject({ title: "Claude", plan: "max" });
+    expect(stored?.data).toMatchObject({ title: "Claude max", plan: "max" });
+    expect(await usageReport(store, envWith(), now, [source])).toBe(
+      "Claude max: ok · 5h 95% left · 7d 43% left · Sonnet 7d 80% left · Fable 7d 51% left",
+    );
   });
 
   test("the home's claude install is the SDK loaded, with no prompt and skipBehaviors", async () => {
@@ -287,11 +303,16 @@ describe("the session is started once and closed", () => {
       [
         'import { spawn } from "node:child_process";',
         "export const calls = [];",
+        "export let promptFirst;",
         "export function query(params) {",
         "  const child = spawn(process.execPath, [\"-e\", \"await Bun.sleep(30_000)\"], {",
         "    env: params.options.env,",
         '    stdio: "ignore",',
         "  });",
+        "  promptFirst =",
+        '    typeof params.prompt === "string"',
+        '      ? Promise.resolve({ type: "user", content: params.prompt })',
+        "      : params.prompt[Symbol.asyncIterator]().next();",
         "  calls.push({",
         "    prompt: typeof params.prompt,",
         "    options: params.options,",
@@ -324,11 +345,16 @@ describe("the session is started once and closed", () => {
         skipBehaviors?: boolean;
         closed?: boolean;
       }[];
+      promptFirst?: Promise<unknown>;
     };
     const start = loaded.calls[0];
     expect(start?.prompt).toBe("object");
     expect(start?.options?.["persistSession"]).toBe(false);
     expect(start?.options?.["tools"]).toEqual([]);
+    // The prompt is an async iterable that never yields: a sentinel that is
+    // ready at once wins the race when nothing was sent to a model.
+    expect(loaded.promptFirst).toBeDefined();
+    expect(await Promise.race([loaded.promptFirst, Promise.resolve("no prompt")])).toBe("no prompt");
     expect(loaded.calls.slice(1)).toEqual([{ skipBehaviors: true }, { closed: true }]);
     expect(start?.marker).toBeString();
     try {
@@ -364,6 +390,43 @@ describe("the session is started once and closed", () => {
     } finally {
       if (alive(pid)) child.kill("SIGKILL");
     }
+  });
+
+  test("each plugin entry point gives the source the home the SDK is installed in", async () => {
+    const home = join(scratch, "sdk-home");
+    const seen: (string | undefined)[] = [];
+    const snapshot: Snapshot = { windows: [{ label: "5h", usedPercent: 10 }] };
+    const source: Source = {
+      id: "claude",
+      title: "Claude",
+      available: () => Promise.resolve(true),
+      read: () => Promise.resolve(snapshot),
+    };
+    const plugin = createUsagePlugin({
+      sources: [source],
+      env: (_settings, given) => {
+        seen.push(given);
+        return envWith();
+      },
+      now: () => 1_000,
+    });
+    const store = memoryStore();
+    const prepare = plugin.objects?.[0]?.prepare;
+    if (prepare === undefined) throw new Error("the plugin declares prepare");
+    await prepare({ store, home, settings: { refreshMinutes: 15 } } as never);
+    const tick = plugin.onTick;
+    if (tick === undefined) throw new Error("the plugin declares a tick");
+    await tick({ store, home, settings: { refreshMinutes: 15 }, logger: { write: () => undefined } } as never);
+    await drain();
+    const object = await store.get(SUBSCRIPTION_TYPE, "claude");
+    if (object === undefined) throw new Error("the tick stored the subscription");
+    const views = plugin.views?.[SUBSCRIPTION_TYPE];
+    if (views === undefined) throw new Error("the plugin declares views");
+    await views.load({ store, home, settings: {} } as never, object);
+    const action = plugin.actions?.find((candidate) => candidate.name === USAGE_COMMAND);
+    if (action === undefined) throw new Error("the plugin declares /usage");
+    await action.run({ store, home, settings: {} } as never, {});
+    expect(seen).toEqual([home, home, home, home]);
   });
 });
 
@@ -431,9 +494,14 @@ async function waitForNoClaude(timeoutMs: number): Promise<void> {
 
 const realCommand = realClaude();
 
-test.skipIf(realCommand === undefined)("a real claude answers its usage and leaves no claude behind", async () => {
+test.skipIf(realCommand === undefined)("a real claude answers its usage, spends nothing, and leaves no claude behind", async () => {
   const command = realCommand ?? "claude";
-  const snapshot = await claude.read(envWith({ claudeCommand: command, timeoutMs: 20_000 }));
+  const answer = await askClaudeUsage(command, 20_000, undefined);
+  if (!isRecord(answer) || !isRecord(answer["session"])) throw new Error("the real claude gave no session totals");
+  // A reading that sent a prompt would report the model's work here.
+  expect(answer["session"]["total_cost_usd"]).toBe(0);
+  expect(answer["session"]["model_usage"]).toEqual({});
+  const snapshot = parseClaudeUsage(answer);
   expect(snapshot.error).toBeUndefined();
   expect(snapshot.plan).toBeDefined();
   expect(snapshot.windows.length).toBeGreaterThan(0);

@@ -100,9 +100,8 @@ export function snapshotOf(object: StoredObject): Snapshot | undefined {
 }
 
 function dataOf(source: Source, snapshot: Snapshot | undefined, checkedAt?: number): Record<string, unknown> {
-  return snapshot === undefined
-    ? { title: source.title, read: false }
-    : { title: source.title, read: true, ...snapshot, checkedAt };
+  if (snapshot === undefined) return { title: source.title, read: false };
+  return { title: source.titleOf?.(snapshot) ?? source.title, read: true, ...snapshot, checkedAt };
 }
 
 /** A reading without the time it was made, to tell whether it says something new. */
