@@ -217,6 +217,7 @@ test("a logout failure reaches the CLI and is tried again on a later pass", asyn
   expect(message).toContain("Tailscale could not log this device out of the control server, so its state was kept");
   expect(message).toContain("the control server is unreachable");
   expect(binding.node.logoutCount).toBe(1);
+  expect(binding.node.closeCount).toBe(1);
   expect(existsSync(controlRequestPath(home))).toBe(true);
   expect(existsSync(join(home, "tailscale", "tailscaled.state"))).toBe(true);
   const kept = nodeDataOf((await store.get(NODE_TYPE, NODE_ID))?.data);

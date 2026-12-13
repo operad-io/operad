@@ -42,10 +42,10 @@ The plugin's page has these actions:
 | `logout` | Turns the device off, logs it out and removes its state, so the next start is a new device. |
 
 If the running `serve` cannot log the device out, `logout` says why and keeps
-its state; the request is tried again later, until it succeeds or the device is
-turned on again. An action in another process waits a few seconds for the
-running source's answer: without one it says the logout is still pending
-instead of saying the device was forgotten.
+its saved state; the device turns off and the request is tried again later,
+until it succeeds or the device is turned on again. An action in another process
+waits a few seconds for the running source's answer: without one it says the
+logout is still pending instead of saying the device was forgotten.
 
 The status section shows the state (`stopped`, `needs login` or `running`), the
 tailnet name, this device's tailnet name and address, and the URL a client uses.

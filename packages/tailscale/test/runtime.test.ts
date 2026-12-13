@@ -423,6 +423,20 @@ test("a logout request left by another process reaches the running source", asyn
   expect(nodeDataOf((await r.store.get(NODE_TYPE, NODE_ID))?.data).state).toBe("stopped");
 });
 
+test("turning the node on by its setting cancels a pending logout", async () => {
+  const { rig: r, started } = rig({ values: { enabled: false } });
+  await started;
+  writeControlRequest(r.home, "logout");
+  await r.runtime.sync(
+    settings({ enabled: true, hostname: "operad-new", allowUsers: ["other@example.com"] }),
+  );
+  expect(existsSync(controlRequestPath(r.home))).toBe(false);
+  expect(r.node.logoutCount).toBe(0);
+  expect(r.binding.options[0]?.hostname).toBe("operad-new");
+  expect(nodeDataOf((await r.store.get(NODE_TYPE, NODE_ID))?.data).state).toBe("running");
+  await r.runtime.stop();
+});
+
 test("a failed logout keeps the node and leaves a request for a later pass", async () => {
   const { rig: r, started } = rig();
   await started;

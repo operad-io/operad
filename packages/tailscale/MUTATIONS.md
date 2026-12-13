@@ -105,3 +105,11 @@ later change removed. Their behaviour is guarded by the current row named:
 | T-1000-M4 | packages/tailscale/src/runtime.ts | a failed logout was not recorded in the node's status note | `a logout failure reaches the CLI and is tried again on a later pass` |
 | T-1000-M5 | packages/tailscale/src/runtime.ts | a failed logout in the serve process left no request to retry | `a failed logout keeps the node and leaves a request for a later pass` |
 | T-1000-M6 | packages/tailscale/src/index.ts | turning the node on again did not cancel a pending logout | `turning the node on again cancels a pending logout` |
+
+## T-1000 rework — a kept logout after reload and settings edits
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-1000-M7 | packages/tailscale/src/runtime.ts | a logout with no open node deleted the state instead of opening the stored node to log it out | `a logout failure reaches the CLI and is tried again on a later pass` |
+| T-1000-M8 | packages/tailscale/src/runtime.ts | a failed control request made `sync` return before applying `off`, so the node kept running | `a logout failure reaches the CLI and is tried again on a later pass` |
+| T-1000-M9 | packages/tailscale/src/runtime.ts | turning the device on by its setting left a pending logout to run on the next pass | `turning the node on by its setting cancels a pending logout` |
