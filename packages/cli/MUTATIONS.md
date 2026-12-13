@@ -956,3 +956,10 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 | T-0981-M2 | packages/cli/src/defaults.ts | `agy` was left out of `HARNESS_PLUGINS`, so its module was named `@operad-io/agy` | `plugins the CLI offers > agy (@operad-io/harness-agy) is a dependency of the CLI and resolves from it` (`packages/cli/test/plugin-resolve.test.ts`) |
 | T-0981-M3 | packages/cli/package.json | the CLI no longer depended on `@operad-io/harness-agy` | `plugins the CLI offers > agy (@operad-io/harness-agy) is a dependency of the CLI and resolves from it` (`packages/cli/test/plugin-resolve.test.ts`) |
 | T-0981-M4 | packages/cli/src/doctor.ts | `agy` had no own sign-in command, so doctor said to sign in to it instead of naming `agy login` | `operad doctor > agy's own sign-in command is named for an agent its check does not mark as not ready` (`packages/cli/test/doctor.test.ts`) |
+
+## T-0989 — the usage plugin ships with operad
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0989-M20 | packages/cli/src/defaults.ts | `usage` was left out of `OPTIONAL_PLUGINS`, so `plugin enable` no longer offered it | `the distribution's defaults > a new home leaves usage off, and plugin enable offers it` (`packages/cli/test/plugin-resolve.test.ts`) |
+| T-0989-M21 | packages/cli/src/defaults.ts | `usage` was put into `NEW_HOME_PLUGINS`, so a new home turned it on | `the distribution's defaults > a new home leaves usage off, and plugin enable offers it` (`packages/cli/test/plugin-resolve.test.ts`) |

@@ -1,0 +1,8 @@
+#!/usr/bin/env bun
+// A stand-in for a `codex app-server` that never answers and ignores TERM:
+// only the group's KILL after the grace may end it.
+const at = process.argv.indexOf("--pid-file");
+const pidFile = at >= 0 ? process.argv[at + 1] : undefined;
+if (pidFile !== undefined) await Bun.write(pidFile, `${process.pid}\n`);
+process.on("SIGTERM", () => {});
+await Bun.sleep(5_000);

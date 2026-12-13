@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "rootDir": ".", "outDir": "../../.tsbuild/usage" },
+  "include": ["package.json", "src", "test"],
+  "references": [{ "path": "../engine" }]
+}

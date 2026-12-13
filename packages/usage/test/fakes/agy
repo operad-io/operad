@@ -1,0 +1,7 @@
+#!/bin/sh
+# A stand-in for `agy`: prints what agy 1.5.30 prints for `usage`.
+if [ "$1" != "usage" ]; then echo "unknown subcommand $1" >&2; exit 2; fi
+printf 'Gemini Models\tWeekly Limit Remaining\t99%%\t2026-12-20T00:52:28Z\n'
+printf 'Gemini Models\tFive Hour Limit Remaining\t97%%\t2026-12-13T05:52:28Z\n'
+printf 'Claude and GPT models\tWeekly Limit Remaining\t100%%\t\n'
+printf 'Claude and GPT models\tFive Hour Limit Remaining\t0%%\t\n'

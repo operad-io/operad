@@ -169,7 +169,7 @@ describe("the read tool and operad's docs", () => {
   });
 
   test("the page named for each plugin operad ships exists", () => {
-    const shipped = ["agy", "bot", "chat", "claude", "codex", "dev", "memory", "pi", "pool", "telegram", "terminal"];
+    const shipped = ["agy", "bot", "chat", "claude", "codex", "dev", "memory", "pi", "pool", "telegram", "terminal", "usage"];
     for (const plugin of shipped) {
       const address = pluginDocs(plugin);
       expect(address).not.toBe("operad-docs:index.md");

@@ -13,6 +13,7 @@
     { "path": "../harness/pi" },
     { "path": "../source-cron" },
     { "path": "../mcp" },
+    { "path": "../usage" },
     { "path": "../test-support" }
   ]
 }

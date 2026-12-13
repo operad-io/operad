@@ -1,0 +1,416 @@
+import { afterAll, beforeEach, expect, test } from "bun:test";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
+import { alive, cleanup, memoryStore, waitForGone, waitForPid } from "@operad-io/engine/testing";
+import {
+  SUBSCRIPTION_TYPE,
+  USAGE_SECTION,
+  USAGE_SETTINGS,
+  createUsagePlugin,
+  envOf,
+  forgetReadings,
+  parseAgyUsage,
+  parseCodexRateLimits,
+  parseOpencodeGoUsage,
+  refreshSource,
+  syncSubscriptions,
+  untilText,
+  usageMarkdown,
+  type Snapshot,
+  type Source,
+  type SourceEnv,
+} from "../src/index.ts";
+import { agy } from "../src/sources/agy.ts";
+import { codex } from "../src/sources/codex.ts";
+import { opencodeGo } from "../src/sources/opencode-go.ts";
+
+const fakes = join(import.meta.dir, "fakes");
+const scratch = mkdtempSync(join(tmpdir(), "usage-test-"));
+const KEY = "sk-test-do-not-leak";
+const authFile = join(scratch, "auth.json");
+writeFileSync(authFile, JSON.stringify({ "opencode-go": { type: "api_key", key: KEY } }));
+
+/** Lets the promises a tick started settle, without waiting on a clock. */
+const drain = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+afterAll(async () => {
+  rmSync(scratch, { recursive: true, force: true });
+  await cleanup();
+});
+beforeEach(forgetReadings);
+
+function envWith(overrides: Partial<SourceEnv> = {}): SourceEnv {
+  return {
+    agyCommand: join(fakes, "agy"),
+    codexCommand: join(fakes, "codex"),
+    piAuthFile: authFile,
+    opencodeGoUrl: "https://example.invalid/usage",
+    fetch: (() => Promise.reject(new Error("no network in a test"))) as unknown as typeof fetch,
+    timeoutMs: 10_000,
+    ...overrides,
+  };
+}
+
+function answering(status: number, body: unknown, seen?: (request: { url: string; authorization: string | null }) => void): typeof fetch {
+  return ((url: string, init?: RequestInit) => {
+    seen?.({ url, authorization: new Headers(init?.headers).get("authorization") });
+    return Promise.resolve(new Response(JSON.stringify(body), { status }));
+  }) as unknown as typeof fetch;
+}
+
+test("the plugin is named usage and its one section is Usage", () => {
+  const plugin = createUsagePlugin();
+  expect(plugin.name).toBe("usage");
+  expect(plugin.kind).toBe("domain");
+  expect(plugin.objects?.[0]?.name).toBe(SUBSCRIPTION_TYPE);
+  expect(plugin.views?.[SUBSCRIPTION_TYPE]?.sections()).toEqual([{ id: USAGE_SECTION, title: "Usage" }]);
+});
+
+test("the schema file in the package says what the plugin's settings schema says", () => {
+  const strip = (value: unknown): unknown =>
+    Array.isArray(value)
+      ? value.map(strip)
+      : typeof value === "object" && value !== null
+        ? Object.fromEntries(
+            Object.entries(value)
+              .filter(([key]) => key !== "editable")
+              .map(([key, item]) => [key, strip(item)]),
+          )
+        : value;
+  const file = JSON.parse(
+    readFileSync(join(import.meta.dir, "..", "usage.schema.json"), "utf8"),
+  ) as Record<string, unknown>;
+  const { $schema, $id, title, description, ...schema } = file;
+  expect([typeof $schema, typeof $id, typeof title, typeof description]).toEqual(["string", "string", "string", "string"]);
+  expect(schema).toEqual(strip(USAGE_SETTINGS) as Record<string, unknown>);
+});
+
+test("the settings say which programs, file and OpenCode address are used", () => {
+  const defaults = envOf({});
+  expect({
+    agyCommand: defaults.agyCommand,
+    codexCommand: defaults.codexCommand,
+    opencodeGoUrl: defaults.opencodeGoUrl,
+    timeoutMs: defaults.timeoutMs,
+  }).toEqual({
+    agyCommand: "agy",
+    codexCommand: "codex",
+    opencodeGoUrl: "https://opencode.ai/zen/go/v1/usage",
+    timeoutMs: 20_000,
+  });
+  expect(defaults.piAuthFile).toBe(join(homedir(), ".pi/agent/auth.json"));
+  const given = envOf({ agyCommand: "/opt/agy", codexCommand: "/opt/codex", piAuthFile: "~/keys/auth.json" });
+  expect([given.agyCommand, given.codexCommand, given.piAuthFile]).toEqual([
+    "/opt/agy",
+    "/opt/codex",
+    join(homedir(), "keys/auth.json"),
+  ]);
+});
+
+test("agy usage becomes one window per line, as what is used", async () => {
+  const snapshot = await agy.read(envWith());
+  expect(snapshot.error).toBeUndefined();
+  expect(snapshot.windows).toEqual([
+    { label: "7d", group: "Gemini Models", usedPercent: 1, resetsAt: Date.parse("2026-12-20T00:52:28Z") },
+    { label: "5h", group: "Gemini Models", usedPercent: 3, resetsAt: Date.parse("2026-12-13T05:52:28Z") },
+    { label: "7d", group: "Claude and GPT models", usedPercent: 0 },
+    { label: "5h", group: "Claude and GPT models", usedPercent: 100 },
+  ]);
+});
+
+test("an agy line that is not a limit is left out", () => {
+  expect(parseAgyUsage("hello\nA\tB\tsoon\t\n")).toEqual([]);
+});
+
+test("an agy that fails gives its first error line and no numbers", async () => {
+  const snapshot = await agy.read(envWith({ agyCommand: join(fakes, "agy-signed-out") }));
+  expect(snapshot.windows).toEqual([]);
+  expect(snapshot.error).toBe("agy usage: not signed in; run agy login");
+});
+
+test("a command that is not on the machine is not a subscription", async () => {
+  expect(await agy.available(envWith({ agyCommand: join(fakes, "missing") }))).toBe(false);
+  expect(await agy.available(envWith())).toBe(true);
+});
+
+test("codex app-server's rate limits become the plan and two windows", async () => {
+  const snapshot = await codex.read(envWith());
+  expect(snapshot).toEqual({
+    plan: "plus",
+    windows: [
+      { label: "5h", usedPercent: 0, resetsAt: 1797152609000 },
+      { label: "7d", usedPercent: 33, resetsAt: 1797655112000 },
+    ],
+  });
+});
+
+test("a codex app-server that ignores TERM is stopped by the group's KILL", async () => {
+  const pidFile = join(scratch, "stubborn.pid");
+  const wrapper = join(scratch, "codex-stubborn-wrapper");
+  writeFileSync(wrapper, `#!/bin/sh\nexec "${join(fakes, "codex-stubborn")}" --pid-file "${pidFile}" "$@"\n`);
+  chmodSync(wrapper, 0o755);
+  const started = Date.now();
+  // The reading and the start event are watched together: the timeout must not
+  // run out before the fake has started and written its pid.
+  const reading = codex.read(envWith({ codexCommand: wrapper, timeoutMs: 2_000 }));
+  const pid = await waitForPid(pidFile);
+  expect(alive(pid)).toBe(true);
+  const snapshot = await reading;
+  const elapsed = Date.now() - started;
+  expect(snapshot.error).toBe("codex app-server took too long");
+  await waitForGone(pid, 2_000);
+  expect(elapsed).toBeLessThan(4_000);
+});
+
+test("a codex window is limited only when codex says the limit is reached", () => {
+  const full = { usedPercent: 100, windowDurationMins: 300, resetsAt: 1 };
+  expect(parseCodexRateLimits({ rateLimits: { primary: full, rateLimitReachedType: "primary" } }).windows[0]?.limited).toBe(true);
+  expect(parseCodexRateLimits({ rateLimits: { primary: full, rateLimitReachedType: null } }).windows[0]?.limited).toBeUndefined();
+  expect(parseCodexRateLimits({}).error).toBe("codex gave no rate limits");
+});
+
+test("OpenCode Go is asked with pi's key and answers three windows", async () => {
+  const requests: { url: string; authorization: string | null }[] = [];
+  const body = {
+    usage: {
+      rolling: { status: "ok", percent: 2, resetsAt: "2026-12-13T05:00:00Z" },
+      weekly: { status: "rate-limited", percent: 100, resetsAt: "2026-12-20T00:00:00Z" },
+      monthly: { status: "ok", percent: 0, resetsAt: "2027-01-10T00:00:00Z" },
+    },
+  };
+  const snapshot = await opencodeGo.read(envWith({ fetch: answering(200, body, (request) => requests.push(request)) }));
+  expect(requests).toEqual([{ url: "https://example.invalid/usage", authorization: `Bearer ${KEY}` }]);
+  expect(snapshot.windows).toEqual([
+    { label: "5h", usedPercent: 2, resetsAt: Date.parse("2026-12-13T05:00:00Z") },
+    { label: "7d", usedPercent: 100, resetsAt: Date.parse("2026-12-20T00:00:00Z"), limited: true },
+    { label: "30d", usedPercent: 0, resetsAt: Date.parse("2027-01-10T00:00:00Z") },
+  ]);
+});
+
+test("an OpenCode Go refusal says which one, and no error ever holds the key", async () => {
+  const errors = [
+    (await opencodeGo.read(envWith({ fetch: answering(401, {}) }))).error,
+    (await opencodeGo.read(envWith({ fetch: answering(403, {}) }))).error,
+    (await opencodeGo.read(envWith({ fetch: answering(500, {}) }))).error,
+    (await opencodeGo.read(envWith({ fetch: (() => Promise.reject(new Error(`boom ${KEY}`))) as unknown as typeof fetch }))).error,
+    parseOpencodeGoUsage({ nothing: true }).error,
+  ];
+  expect(errors).toEqual([
+    "OpenCode Go refused the key pi holds",
+    "this OpenCode key has no Go plan",
+    "OpenCode Go answered 500",
+    "OpenCode Go could not be reached",
+    "OpenCode Go answered in a shape this plugin does not know",
+  ]);
+  expect(errors.join("\n")).not.toContain(KEY);
+});
+
+test("without a key in pi's file there is no OpenCode Go subscription", async () => {
+  const empty = join(scratch, "empty.json");
+  writeFileSync(empty, JSON.stringify({ openai: { type: "oauth" } }));
+  expect(await opencodeGo.available(envWith({ piAuthFile: empty }))).toBe(false);
+  expect(await opencodeGo.available(envWith({ piAuthFile: join(scratch, "none.json") }))).toBe(false);
+  expect(await opencodeGo.available(envWith())).toBe(true);
+});
+
+function fakeSource(id: string, state: { available: boolean; snapshot: Snapshot; reads: number }): Source {
+  return {
+    id,
+    title: `Fake ${id}`,
+    available: () => Promise.resolve(state.available),
+    read: () => {
+      state.reads += 1;
+      return Promise.resolve(state.snapshot);
+    },
+  };
+}
+
+test("a subscription on the machine gets an object, and loses it when it is gone", async () => {
+  const store = memoryStore();
+  const state = { available: true, snapshot: { windows: [] }, reads: 0 };
+  const source = fakeSource("a", state);
+  await syncSubscriptions(store, envWith(), [source]);
+  expect((await store.get(SUBSCRIPTION_TYPE, "a"))?.data).toEqual({ title: "Fake a", read: false });
+  expect(state.reads).toBe(0);
+  state.available = false;
+  await syncSubscriptions(store, envWith(), [source]);
+  expect(await store.get(SUBSCRIPTION_TYPE, "a")).toBeUndefined();
+});
+
+test("a reading is stored when it changed, and a fresh one is not read again", async () => {
+  const store = memoryStore();
+  const state = { available: true, snapshot: { windows: [{ label: "5h", usedPercent: 10 }] } as Snapshot, reads: 0 };
+  const source = fakeSource("a", state);
+  await refreshSource(store, source, envWith(), 1_000_000);
+  const first = await store.get(SUBSCRIPTION_TYPE, "a");
+  // Within the minute: the reading is reused.
+  await refreshSource(store, source, envWith(), 1_030_000);
+  expect(state.reads).toBe(1);
+  // Later, with the same numbers: read again, no new version.
+  await refreshSource(store, source, envWith(), 1_100_000);
+  expect(state.reads).toBe(2);
+  expect((await store.get(SUBSCRIPTION_TYPE, "a"))?.version).toBe(first?.version);
+  // Later, with new numbers: a new version.
+  state.snapshot = { windows: [{ label: "5h", usedPercent: 20 }] };
+  await refreshSource(store, source, envWith(), 1_200_000);
+  const changed = await store.get(SUBSCRIPTION_TYPE, "a");
+  expect(changed?.version).not.toBe(first?.version);
+  expect(changed?.data.windows).toEqual([{ label: "5h", usedPercent: 20 }]);
+  // A quarter of an hour on, unchanged: stored again, so its time stays near.
+  await refreshSource(store, source, envWith(), 1_200_000 + 15 * 60_000);
+  const touched = await store.get(SUBSCRIPTION_TYPE, "a");
+  expect(touched?.version).not.toBe(changed?.version);
+  expect(touched?.data.checkedAt).toBe(1_200_000 + 15 * 60_000);
+});
+
+test("the first list of a command reads what was never read or is older than the interval", async () => {
+  const store = memoryStore();
+  const state = { available: true, snapshot: { windows: [{ label: "5h", usedPercent: 10 }] } as Snapshot, reads: 0 };
+  let now = 1_000_000;
+  const plugin = createUsagePlugin({ sources: [fakeSource("a", state)], env: () => envWith(), now: () => now });
+  const prepare = plugin.objects?.[0]?.prepare;
+  if (prepare === undefined) throw new Error("the type declares prepare");
+  const ctx = { store, home: scratch, settings: { refreshMinutes: 15 } };
+  await prepare(ctx);
+  expect(state.reads).toBe(1);
+  expect((await store.get(SUBSCRIPTION_TYPE, "a"))?.data.windows).toEqual([{ label: "5h", usedPercent: 10 }]);
+  // Another command (a new process) inside the interval reads nothing.
+  forgetReadings();
+  now += 14 * 60_000;
+  await prepare(ctx);
+  expect(state.reads).toBe(1);
+  // Past the interval it reads again.
+  forgetReadings();
+  now += 60_000;
+  await prepare(ctx);
+  expect(state.reads).toBe(2);
+  // With the interval off, a subscription already read is left alone.
+  forgetReadings();
+  now += 24 * 3_600_000;
+  await prepare({ ...ctx, settings: { refreshMinutes: 0 } });
+  expect(state.reads).toBe(2);
+});
+
+test("the row and the page say what is left, and a tick refreshes on its interval", async () => {
+  const store = memoryStore();
+  const state = {
+    available: true,
+    snapshot: { plan: "plus", windows: [{ label: "5h", usedPercent: 40, resetsAt: 2 * 3_600_000 + 14 * 60_000 }] } as Snapshot,
+    reads: 0,
+  };
+  let now = 0;
+  const plugin = createUsagePlugin({ sources: [fakeSource("a", state)], env: () => envWith(), now: () => now });
+  const views = plugin.views?.[SUBSCRIPTION_TYPE];
+  const tick = plugin.onTick;
+  if (views === undefined || tick === undefined) throw new Error("the plugin declares views and a tick");
+  const logged: string[] = [];
+  const ctx = { store, settings: { refreshMinutes: 15 }, logger: { write: (line: string) => logged.push(line) } } as never;
+
+  await tick(ctx);
+  await drain();
+  expect(state.reads).toBe(1);
+  const object = await store.get(SUBSCRIPTION_TYPE, "a");
+  if (object === undefined) throw new Error("the tick stored the subscription");
+  expect(views.row(object)).toEqual({ id: "a", title: "Fake a", state: "ok", note: "5h 60% left" });
+
+  // Before the interval: nothing. After it: one more reading.
+  now = 14 * 60_000;
+  await tick(ctx);
+  await drain();
+  expect(state.reads).toBe(1);
+  now = 15 * 60_000;
+  await tick(ctx);
+  await drain();
+  expect(state.reads).toBe(2);
+
+  // Opening the page reads again once the last reading is old.
+  now = 20 * 60_000;
+  state.snapshot = { windows: [{ label: "5h", usedPercent: 100, limited: true }] };
+  const page = await views.load(ctx, object);
+  expect(state.reads).toBe(3);
+  expect(page.markdown).toContain("| 5h | 100% | 0% (limit reached) |");
+  const limited = await store.get(SUBSCRIPTION_TYPE, "a");
+  if (limited === undefined) throw new Error("the page stored the reading");
+  expect(views.row(limited).state).toBe("limited");
+  expect(logged).toEqual([]);
+});
+
+test("a subscription with no reading is unknown, and says why when it could not be read", async () => {
+  const store = memoryStore();
+  const views = createUsagePlugin().views?.[SUBSCRIPTION_TYPE];
+  if (views === undefined) throw new Error("the plugin declares views");
+  await store.put(SUBSCRIPTION_TYPE, "a", { title: "Fake a", read: false }, "test");
+  const unread = await store.get(SUBSCRIPTION_TYPE, "a");
+  if (unread === undefined) throw new Error("the object was stored");
+  expect(views.row(unread)).toEqual({ id: "a", title: "Fake a", state: "unknown" });
+  await store.put(SUBSCRIPTION_TYPE, "b", { title: "Fake b", read: true, windows: [], error: "not signed in" }, "test");
+  const failed = await store.get(SUBSCRIPTION_TYPE, "b");
+  if (failed === undefined) throw new Error("the object was stored");
+  expect(views.row(failed)).toEqual({ id: "b", title: "Fake b", state: "unknown", note: "not signed in" });
+});
+
+test("a tick starts no second reading while one runs", async () => {
+  const store = memoryStore();
+  const held: { release?: () => void } = {};
+  const state = { reads: 0 };
+  const source: Source = {
+    id: "a",
+    title: "Fake a",
+    available: () => Promise.resolve(true),
+    read: () =>
+      new Promise((resolve) => {
+        state.reads += 1;
+        held.release = () => resolve({ windows: [{ label: "5h", usedPercent: 10 }] });
+      }),
+  };
+  let now = 0;
+  const plugin = createUsagePlugin({ sources: [source], env: () => envWith(), now: () => now });
+  const tick = plugin.onTick;
+  if (tick === undefined) throw new Error("the plugin declares a tick");
+  const ctx = { store, settings: { refreshMinutes: 1 }, logger: { write: () => undefined } } as never;
+  await tick(ctx);
+  await drain();
+  expect(state.reads).toBe(1);
+  // The first reading still runs: a tick at the next interval starts nothing.
+  now = 60_000;
+  await tick(ctx);
+  await drain();
+  expect(state.reads).toBe(1);
+  held.release?.();
+  await drain();
+  // Once it ended, the next interval reads again.
+  now = 120_000;
+  await tick(ctx);
+  await drain();
+  expect(state.reads).toBe(2);
+  held.release?.();
+  await drain();
+});
+
+test("refreshMinutes 0 turns the tick off", async () => {
+  const state = { available: true, snapshot: { windows: [] } as Snapshot, reads: 0 };
+  const plugin = createUsagePlugin({ sources: [fakeSource("a", state)], env: () => envWith(), now: () => 5 });
+  await plugin.onTick?.({ store: memoryStore(), settings: { refreshMinutes: 0 }, logger: { write: () => undefined } } as never);
+  await drain();
+  expect(state.reads).toBe(0);
+});
+
+test("the table names the plan, the reset and how long until it", () => {
+  const snapshot: Snapshot = {
+    plan: "plus",
+    windows: [{ label: "7d", group: "Gemini Models", usedPercent: 1, resetsAt: Date.parse("2026-12-20T00:52:00Z") }],
+  };
+  expect(usageMarkdown("Antigravity", snapshot, Date.parse("2026-12-16T20:52:00Z"))).toBe(
+    [
+      "Plan: plus",
+      "",
+      "| Window | Used | Left | Resets |",
+      "|---|---|---|---|",
+      "| Gemini Models 7d | 1% | 99% | 2026-12-20 00:52 UTC (in 3d 4h) |",
+    ].join("\n"),
+  );
+  expect(usageMarkdown("Antigravity", undefined, 0)).toBe("No reading of Antigravity yet.");
+  expect(untilText(9 * 60_000, 0)).toBe("9m");
+  expect(untilText(0, 5)).toBe("");
+});
