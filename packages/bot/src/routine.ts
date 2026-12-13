@@ -43,6 +43,7 @@ import {
   type ScheduledPrompt,
 } from "./schedule.ts";
 import { agentHostOf } from "./routine-agent.ts";
+import { CHECK_ARG_SCHEMA, checkCommandLine } from "./routine-check.ts";
 
 /** What the built-in memory tidy is called. */
 export const DREAMING_NAME = "Dreaming";
@@ -116,6 +117,7 @@ function routineRow(object: StoredObject): ObjectRow {
     ...(builtin
       ? {}
       : { prompt: entry.prompt, agent: entry.agent ?? null, model: entry.model ?? null, effort: entry.effort ?? null }),
+    ...(entry.check === undefined ? {} : { check: entry.check as unknown as JsonValue }),
   };
   return {
     id: object.id,
@@ -153,14 +155,24 @@ function pageRuns(object: StoredObject): readonly RoutineRun[] {
   return [...(entry?.runs ?? [])].sort((left, right) => right.at - left.at).slice(0, RUN_SECTIONS);
 }
 
+/** What a run's page says its check did. */
+function runCheckLine(run: RoutineRun): string | undefined {
+  if (run.check === "quiet") return "Check first: skipped the agent.";
+  if (run.check === "output") return "Check first: gave output.";
+  if (run.check === "failed") return "Check first: failed.";
+  return undefined;
+}
+
 /** A run's page starts with its label and its internal id, which a label leaves out. */
 function withRunHeading(run: RoutineRun, content: SectionContent): SectionContent {
   // A run that could not start has no record and only a made-up id; it is not shown.
-  const id = run.id.startsWith("failed-") ? "" : ` · ${markdownCode(run.id)}`;
+  const id = run.id.startsWith("failed-") || run.id.startsWith("check-") ? "" : ` · ${markdownCode(run.id)}`;
   const heading = `**${runLabel(run)}**${id}`;
+  const check = runCheckLine(run);
+  const intro = check === undefined ? heading : `${heading}\n\n${check}`;
   return {
     ...content,
-    markdown: content.markdown.trim() === "" ? heading : `${heading}\n\n${content.markdown}`,
+    markdown: content.markdown.trim() === "" ? intro : `${intro}\n\n${content.markdown}`,
   };
 }
 
@@ -219,6 +231,11 @@ function pageMarkdown(object: StoredObject, settings?: BotSettings): string {
   lines.push(
     `Schedule: ${markdownCode(entry.schedule)} (${zone()})${entry.paused ? ", paused" : next === null ? "" : `, next run ${localStamp(next)}`}`,
   );
+  if (entry.check !== undefined) {
+    lines.push(
+      `Check first: ${markdownCode(checkCommandLine(entry.check))} (stops after ${String(entry.check.timeoutSecs)}s)`,
+    );
+  }
   const result = lastResultOf(entry);
   if (result !== null) lines.push(`Last result: ${result}${entry.last?.result === undefined ? "" : ` — ${markdownText(entry.last.result)}`}`);
   const runs = entry.runs ?? [];
@@ -484,6 +501,7 @@ const editArgs: ActionArgsSchema = {
     agent: { type: "string", description: "The agent a run uses; an empty value clears it, and the bot's agent is used." },
     model: { type: "string", description: "The model a run uses, one the routine's agent lists; an empty value clears it." },
     effort: { type: "string", description: "The effort a run uses; an empty value clears it." },
+    check: CHECK_ARG_SCHEMA,
   },
   additionalProperties: false,
 };

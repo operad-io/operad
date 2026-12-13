@@ -79,6 +79,7 @@ import {
   type ScheduleChange,
   type ScheduledPrompt,
 } from "./schedule.ts";
+import { checkCommandLine, checkFromCommand, checkFromInput, type RoutineCheck } from "./routine-check.ts";
 import { agentHostOf, checkRoutineAgent, withNote, type AgentHost } from "./routine-agent.ts";
 
 /** The object type of a proposal. It is internal: a person sees its pending item. */
@@ -578,6 +579,7 @@ function scheduleLines(entry: ScheduledPrompt, words: string | undefined): strin
     `- Agent: ${entry.agent ?? "the bot's agent"}`,
     `- Model: ${entry.model ?? "the bot's model"}`,
     `- Effort: ${entry.effort ?? "the bot's effort"}`,
+    `- Check first: ${entry.check === undefined ? "none" : `${checkCommandLine(entry.check)} (timeout ${String(entry.check.timeoutSecs)}s)`}`,
     ...(entry.paused ? ["- Paused: yes"] : []),
   ];
 }
@@ -839,6 +841,8 @@ export interface ScheduleProposalInput {
   readonly agent?: string | undefined;
   readonly model?: string | undefined;
   readonly effort?: string | undefined;
+  /** A check object sets it, null clears it, and leaving it out keeps it. */
+  readonly check?: RoutineCheck | null | undefined;
 }
 
 function optionalText(value: string | undefined): string | undefined {
@@ -876,7 +880,8 @@ export async function proposeSchedule(
       input.prompt !== undefined ||
       input.agent !== undefined ||
       input.model !== undefined ||
-      input.effort !== undefined)
+      input.effort !== undefined ||
+      input.check !== undefined)
   ) {
     throw new BotError(
       "removing a routine takes only its name and, optionally, the schedule in words",
@@ -898,6 +903,7 @@ export async function proposeSchedule(
     const agent = optionalText(input.agent)?.trim();
     const model = optionalText(input.model);
     const effort = optionalText(input.effort);
+    const check = input.check === undefined || input.check === null ? undefined : checkFromInput(input.check);
     after = {
       name,
       schedule: checkSchedule(input.schedule),
@@ -905,6 +911,7 @@ export async function proposeSchedule(
       ...(agent === undefined ? {} : { agent }),
       ...(model === undefined ? {} : { model }),
       ...(effort === undefined ? {} : { effort }),
+      ...(check === undefined ? {} : { check }),
       paused: false,
     };
   } else if (input.action === "edit" && current !== undefined) {
@@ -913,10 +920,11 @@ export async function proposeSchedule(
       input.prompt === undefined &&
       input.agent === undefined &&
       input.model === undefined &&
-      input.effort === undefined
+      input.effort === undefined &&
+      input.check === undefined
     ) {
       throw new BotError(
-        "editing a routine needs a field to change: --schedule, --prompt, --agent, --model or --effort",
+        "editing a routine needs a field to change: --schedule, --prompt, --agent, --model, --effort or --check",
       );
     }
     const schedule = input.schedule === undefined ? current.schedule : checkSchedule(input.schedule);
@@ -925,6 +933,12 @@ export async function proposeSchedule(
     const agent = input.agent === undefined ? current.agent : optionalText(input.agent)?.trim();
     const model = input.model === undefined ? current.model : optionalText(input.model);
     const effort = input.effort === undefined ? current.effort : optionalText(input.effort);
+    const check =
+      input.check === undefined
+        ? current.check
+        : input.check === null
+          ? undefined
+          : checkFromInput(input.check);
     after = {
       name,
       schedule,
@@ -932,6 +946,7 @@ export async function proposeSchedule(
       ...(agent === undefined ? {} : { agent }),
       ...(model === undefined ? {} : { model }),
       ...(effort === undefined ? {} : { effort }),
+      ...(check === undefined ? {} : { check }),
       paused: current.paused,
       ...(schedule === current.schedule
         ? current.last === undefined
@@ -1354,7 +1369,7 @@ export async function runPluginCommand(ctx: CommandContext, argv: readonly strin
 
 /** The usage line shared by the parser's refusals. */
 const SCHEDULE_USAGE =
-  "usage: operad bot schedule <bot> add|edit|remove <name> [--words <text>] [--schedule <cron>] [--prompt <text>] [--agent <agent>] [--model <model>] [--effort <effort>]";
+  "usage: operad bot schedule <bot> add|edit|remove <name> [--words <text>] [--schedule <cron>] [--prompt <text>] [--agent <agent>] [--model <model>] [--effort <effort>] [--check <json>]";
 
 /** Parses the `bot schedule` command: what the chat's agent calls to propose an entry. */
 export async function runScheduleCommand(
@@ -1368,6 +1383,7 @@ export async function runScheduleCommand(
   let agent: string | undefined;
   let model: string | undefined;
   let effort: string | undefined;
+  let check: RoutineCheck | null | undefined;
   for (let at = 0; at < argv.length; at += 1) {
     const word = argv[at];
     if (word === undefined) continue;
@@ -1377,7 +1393,8 @@ export async function runScheduleCommand(
       word === "--prompt" ||
       word === "--agent" ||
       word === "--model" ||
-      word === "--effort"
+      word === "--effort" ||
+      word === "--check"
     ) {
       const value = argv[at + 1];
       if (value === undefined) throw new BotError(`bot schedule: ${word} needs a value`);
@@ -1386,7 +1403,8 @@ export async function runScheduleCommand(
       else if (word === "--prompt") prompt = value;
       else if (word === "--agent") agent = value;
       else if (word === "--model") model = value;
-      else effort = value;
+      else if (word === "--effort") effort = value;
+      else check = checkFromCommand(value);
       at += 1;
       continue;
     }
@@ -1415,6 +1433,7 @@ export async function runScheduleCommand(
     agent,
     model,
     effort,
+    ...(check === undefined ? {} : { check }),
   }, await proposalOrigin(ctx), agentHostOf(ctx));
 }
 
