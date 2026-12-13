@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CHAT_TYPE, COMMAND_FACT, allMessages, chatData } from "@operad-io/chat";
+import { CHAT_TYPE, COMMAND_FACT, RUN_FACT, allMessages, chatData, chatRef, readChat, writingReply } from "@operad-io/chat";
 import { definePlugin } from "@operad-io/engine";
 import { createUsagePlugin, envOf, type Source } from "@operad-io/usage";
 import {
@@ -269,7 +269,7 @@ describe("the bot's command menu", () => {
 describe("a command in a Telegram chat", () => {
   const MODELS = ["m0", "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9"] as const;
 
-  test("/usage answers with the subscriptions' lines and leaves one transcript entry", async () => {
+  test("/usage answers while a reply is being written and leaves one transcript entry", async () => {
     const fake: Source = {
       id: "fake",
       title: "Fake",
@@ -285,6 +285,11 @@ describe("a command in a Telegram chat", () => {
     const chat = await bound(w, api, source);
     await w.store.put("subscription", "fake", { title: "Fake", read: true, windows: [{ label: "5h", usedPercent: 10 }] }, "test");
 
+    // A reply is being written: its run began and has not ended.
+    await w.store.append({ type: RUN_FACT, object: chatRef(chat), cause: "test", data: { runId: "run-writing" } });
+    const read = readChat(w.store, chat);
+    expect(writingReply(read.facts, read.messages, read.entries)?.runId).toBe("run-writing");
+
     api.updates = [update(100, 42, 555, "/usage")];
     await source.poll();
     expect(api.sent.at(-1)?.text).toBe("Fake: ok · 5h 60% left");
@@ -295,6 +300,9 @@ describe("a command in a Telegram chat", () => {
     expect(entries[0]?.data).toMatchObject({ command: "/usage", ok: true, outcome: "Fake: ok · 5h 60% left" });
     // A command is no message and starts no reply: the chat still holds only its first message.
     expect(allMessages(w.store, chat)).toHaveLength(1);
+    // It runs while the reply is being written, so the reply is still the one it was.
+    const after = readChat(w.store, chat);
+    expect(writingReply(after.facts, after.messages, after.entries)?.runId).toBe("run-writing");
     await w.close();
   });
 
