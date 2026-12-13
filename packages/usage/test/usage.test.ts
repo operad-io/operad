@@ -18,7 +18,6 @@ import {
   refreshSource,
   syncSubscriptions,
   untilText,
-  usageLine,
   usageMarkdown,
   usageReport,
   type Snapshot,
