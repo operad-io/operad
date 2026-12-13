@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { findProgram, listEnvCarriers } from "@operad-io/engine/platform";
-import { alive, memoryStore, waitForGone } from "@operad-io/engine/testing";
+import { alive, cleanup, memoryStore, waitForGone } from "@operad-io/engine/testing";
 import {
   CLAUDE_SESSION_MARKER,
   ClaudeAskError,
@@ -34,8 +34,9 @@ const fakeClaude = join(scratch, "claude");
 writeFileSync(fakeClaude, "#!/bin/sh\nexit 0\n");
 chmodSync(fakeClaude, 0o755);
 
-afterAll(() => {
+afterAll(async () => {
   rmSync(scratch, { recursive: true, force: true });
+  await cleanup();
 });
 
 /** Lets the promises a tick started settle, without waiting on a clock. */
