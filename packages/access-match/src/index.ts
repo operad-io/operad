@@ -117,19 +117,26 @@ export function withAccessLevel<T extends AccessProfile>(
   } as T & { readonly level: AccessLevel };
 }
 
-/** What a chat keeps in its live-level file: the profile without a level, and the level now in force. */
+/** What a chat keeps in its live-level file: the profile without a level, the level now in force, and the folder the reply runs in. */
 export interface LiveAccessFile {
   readonly access: Readonly<Record<string, unknown>>;
   readonly level: AccessLevel;
+  /** The folder the reply is running in now, when the writer knew it. */
+  readonly cwd?: string | undefined;
 }
 
 function liveAccessFileOf(value: unknown): LiveAccessFile | undefined {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
   const access: unknown = Reflect.get(value, "access");
   const level: unknown = Reflect.get(value, "level");
+  const cwd: unknown = Reflect.get(value, "cwd");
   if (typeof access !== "object" || access === null || Array.isArray(access)) return undefined;
   if (!isAccessLevel(level)) return undefined;
-  return { access: access as Readonly<Record<string, unknown>>, level };
+  return {
+    access: access as Readonly<Record<string, unknown>>,
+    level,
+    ...(typeof cwd === "string" && cwd.length > 0 ? { cwd } : {}),
+  };
 }
 
 /** The live-level file at `path`, or undefined when it is absent or unreadable. */
@@ -180,26 +187,28 @@ export function liveAccess<T extends AccessProfile>(profile: T): T & AccessProfi
   } as T & AccessProfile;
 }
 
-/** Writes the base profile and the level now in force, replacing the file whole. */
+/** Writes the base profile and the level now in force, and the folder when given, replacing the file whole. */
 export async function writeLiveAccess(
   path: string,
   access: Readonly<Record<string, unknown>>,
   level: AccessLevel,
+  cwd?: string | undefined,
 ): Promise<void> {
   await writeJsonAtomic(
     path,
-    { access, level },
+    { access, level, ...(cwd === undefined ? {} : { cwd }) },
     { space: 2, newline: false, mode: 0o600 },
   );
 }
 
-/** Changes only the level of a live-level file, keeping the base profile it already holds. */
+/** Changes only the level of a live-level file, keeping the base profile and folder it already holds. */
 export async function updateLiveAccessLevel(
   path: string,
   level: AccessLevel,
   fallback: Readonly<Record<string, unknown>> = {},
 ): Promise<void> {
-  await writeLiveAccess(path, readLiveAccess(path)?.access ?? fallback, level);
+  const existing = readLiveAccess(path);
+  await writeLiveAccess(path, existing?.access ?? fallback, level, existing?.cwd);
 }
 
 /** A one-time permission for the exact call a person was asked about. */

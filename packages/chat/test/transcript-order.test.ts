@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import type { SectionContent, StepContext, ViewContext } from "@operad-io/engine";
 import { allEntries, allMessages, chatViews, ENTRY_FACT, RUN_FACT } from "../src/index.ts";
-import { cleanupRoots, reply, rig } from "./support.ts";
+import { cleanupRoots, firstPrompt, reply, rig } from "./support.ts";
 
 afterAll(cleanupRoots);
 
@@ -254,7 +254,7 @@ describe("the transcript places a message sent during a reply by its time", () =
     expect((await r.round(chat)).result).toBe("more");
     expect(r.calls[0]?.params.inbox).toBeUndefined();
     expect((await r.round(chat)).result).toBe("done");
-    expect(r.calls.map((call) => call.params.prompt)).toEqual(["first question", "second question"]);
+    expect(r.calls.map((call) => call.params.prompt)).toEqual([firstPrompt(chat, "first question"), "second question"]);
 
     const stored = await view(r, chat, { running: false });
     inOrder(stored.markdown, [

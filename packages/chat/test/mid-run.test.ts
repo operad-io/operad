@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { attachmentDir } from "@operad-io/engine";
 import { allMessages, chatFacts, unanswered } from "../src/index.ts";
-import { cleanupRoots, reply, rig } from "./support.ts";
+import { cleanupRoots, firstPrompt, reply, rig } from "./support.ts";
 
 afterAll(cleanupRoots);
 
@@ -163,7 +163,7 @@ describe("a message that arrives while a chat reply is being written", () => {
 
     const second = await r.round(chat);
     expect(second.result).toBe("done");
-    expect(r.calls.map((call) => call.params.prompt)).toEqual(["first", "late"]);
+    expect(r.calls.map((call) => call.params.prompt)).toEqual([firstPrompt(chat, "first"), "late"]);
     const messages = allMessages(r.store, chat);
     const users = messages.filter((message) => message.role === "user");
     expect(assistantReplyTo(r, chat)).toEqual([
@@ -212,7 +212,7 @@ describe("a message that arrives while a chat reply is being written", () => {
 
     const second = await r.round(chat);
     expect(second.result).toBe("done");
-    expect(r.calls.map((call) => call.params.prompt)).toEqual(["first", "late"]);
+    expect(r.calls.map((call) => call.params.prompt)).toEqual([firstPrompt(chat, "first"), "late"]);
     expect(unanswered(allMessages(r.store, chat))).toEqual([]);
   });
 
@@ -237,7 +237,7 @@ describe("a message that arrives while a chat reply is being written", () => {
     expect(r.calls[0]?.params.inbox).toBeUndefined();
     const two = await r.round(chat);
     expect(two.result).toBe("done");
-    expect(r.calls.map((call) => call.params.prompt)).toEqual(["first", "second"]);
+    expect(r.calls.map((call) => call.params.prompt)).toEqual([firstPrompt(chat, "first"), "second"]);
     expect(unanswered(allMessages(r.store, chat))).toEqual([]);
   });
 
@@ -275,7 +275,7 @@ describe("a message that arrives while a chat reply is being written", () => {
     expect(assistantReplyTo(r, chat)[0]).toHaveLength(1);
 
     expect((await r.round(chat)).result).toBe("done");
-    expect(r.calls.map((call) => call.params.prompt)).toEqual(["first", "second"]);
+    expect(r.calls.map((call) => call.params.prompt)).toEqual([firstPrompt(chat, "first"), "second"]);
     expect(unanswered(allMessages(r.store, chat), chatFacts(r.store, chat))).toEqual([]);
   });
 
@@ -323,7 +323,7 @@ describe("a message that arrives while a chat reply is being written", () => {
     expect(unanswered(allMessages(r.store, chat)).map((message) => message.text)).toEqual(["second"]);
 
     expect((await r.round(chat)).result).toBe("done");
-    expect(r.calls.map((call) => call.params.prompt)).toEqual(["first", "second"]);
+    expect(r.calls.map((call) => call.params.prompt)).toEqual([firstPrompt(chat, "first"), "second"]);
     expect(unanswered(allMessages(r.store, chat), chatFacts(r.store, chat))).toEqual([]);
   });
 
@@ -356,7 +356,7 @@ describe("a message that arrives while a chat reply is being written", () => {
     expect(left.map((message) => message.text)).toEqual(["first"]);
 
     expect((await r.round(chat)).result).toBe("done");
-    expect(r.calls[1]?.params.prompt).toBe("first");
+    expect(r.calls[1]?.params.prompt).toBe(firstPrompt(chat, "first"));
   });
 
   test("a message delivered before a stop is answered, so a retry does not repeat it", async () => {
@@ -385,7 +385,7 @@ describe("a message that arrives while a chat reply is being written", () => {
     expect(left.map((message) => message.text)).toEqual(["first"]);
 
     expect((await r.round(chat)).result).toBe("done");
-    expect(r.calls[1]?.params.prompt).toBe("first");
+    expect(r.calls[1]?.params.prompt).toBe(firstPrompt(chat, "first"));
   });
 
   test("a message delivered before a wait is answered, so the resumed reply does not repeat it", async () => {
@@ -414,7 +414,7 @@ describe("a message that arrives while a chat reply is being written", () => {
     expect(left.map((message) => message.text)).toEqual(["first"]);
 
     expect((await r.round(chat)).result).toBe("done");
-    expect(r.calls[1]?.params.prompt).toBe("first");
+    expect(r.calls[1]?.params.prompt).toBe(firstPrompt(chat, "first"));
   });
 
   test("a message with an image waits for the next round, where the image reaches the agent as an image", async () => {

@@ -113,7 +113,7 @@ export class ReplySender {
     const initial = this.sweepAll().catch((error: unknown) => this.log(`could not send replies: ${messageOf(error)}`));
     this.watching = (async () => {
       await initial;
-      if (this.stopped) return;
+      if (this.stopping) return;
       this.following = local?.start({
         replies: (event) => this.handleEvent(event),
       });
@@ -128,6 +128,11 @@ export class ReplySender {
         await Promise.all([...this.queues.values()]);
       },
     };
+  }
+
+  /** A stop, or the context's abort, ends the sending and leaves the rest for the next run. */
+  private get stopping(): boolean {
+    return this.stopped || this.controller.signal.aborted;
   }
 
   /** One stored change of a chat, as the plugin's one event loop hands it over. */
@@ -154,7 +159,7 @@ export class ReplySender {
     // done records behind it go without risking a message written around the
     // boundary.
     const since = Math.max(this.state.since, startedAt - SENT_STATE_MARGIN_MS);
-    if (this.stopped || since <= this.state.since) return;
+    if (this.stopping || since <= this.state.since) return;
     this.state = pruneSent({ since, sent: this.state.sent });
     writeSent(this.ctx.home, this.state);
   }
@@ -178,7 +183,7 @@ export class ReplySender {
   }
 
   private async sweep(chatId: string): Promise<void> {
-    if (this.stopped) return;
+    if (this.stopping) return;
     const stored = await this.ctx.store.get(CHAT_TYPE, chatId);
     if (stored === undefined) return;
     const targets = telegramChatsOf(chatData(stored.data).channels);
@@ -222,7 +227,7 @@ export class ReplySender {
     }
     outgoing.sort((left, right) => left.sequence - right.sequence);
     for (const item of outgoing) {
-      if (this.stopped) return;
+      if (this.stopping) return;
       if (item.at < this.state.since) continue;
       const key = `${chatId}/${item.id}`;
       const record = this.state.sent[key];
@@ -242,6 +247,7 @@ export class ReplySender {
     let sent = record?.chunks ?? 0;
     let files = record?.files ?? 0;
     let telegramId = record?.telegramId;
+    let failed = record?.failed === true;
     while (sent < chunks.length) {
       const chunk = chunks[sent];
       if (chunk === undefined) break;
@@ -249,18 +255,22 @@ export class ReplySender {
       try {
         id = await this.sendChunk(target, chunk);
       } catch (error) {
-        if (this.stopped) return;
+        if (this.stopping) return;
         const tries = error instanceof SendGaveUp ? error.tries : 1;
         await this.giveUp(chatId, message, sent, chunks.length, tries, error instanceof SendGaveUp ? error.last : error);
+        // The text is not tried again, but the files it carries still go: losing
+        // them because the words failed would drop the reply's content.
+        sent = chunks.length;
+        failed = true;
         this.remember(key, {
           chunks: sent,
           ...(files === 0 ? {} : { files }),
           ...(telegramId === undefined ? {} : { telegramId }),
-          done: true,
+          done: files >= message.attachments.length,
           failed: true,
           at: message.at,
         });
-        return;
+        break;
       }
       sent += 1;
       telegramId = id;
@@ -269,21 +279,23 @@ export class ReplySender {
         ...(files === 0 ? {} : { files }),
         telegramId,
         done: sent >= chunks.length && files >= message.attachments.length,
+        ...(failed ? { failed: true } : {}),
         at: message.at,
       });
     }
     // The files follow the text, in order; a reply with no text sends them alone.
     while (files < message.attachments.length) {
-      if (this.stopped) return;
+      if (this.stopping) return;
       const file = message.attachments[files];
       if (file === undefined) break;
-      if ((await this.sendFile(target, file)) === "stopped") return;
+      if ((await this.sendFile(target, file, chatId, key, files)) === "stopped") return;
       files += 1;
       this.remember(key, {
         chunks: sent,
         files,
         ...(telegramId === undefined ? {} : { telegramId }),
         done: files >= message.attachments.length,
+        ...(failed ? { failed: true } : {}),
         at: message.at,
       });
     }
@@ -292,6 +304,7 @@ export class ReplySender {
       ...(files === 0 ? {} : { files }),
       ...(telegramId === undefined ? {} : { telegramId }),
       done: true,
+      ...(failed ? { failed: true } : {}),
       at: message.at,
     });
   }
@@ -303,15 +316,21 @@ export class ReplySender {
    * way a chunk of the text is; only a stop is left unrecorded, so the next run
    * tries that file.
    */
-  private async sendFile(target: number, file: Attachment): Promise<"sent" | "stopped"> {
+  private async sendFile(
+    target: number,
+    file: Attachment,
+    chatId: string,
+    key: string,
+    index: number,
+  ): Promise<"sent" | "stopped"> {
     let bytes: Uint8Array;
     try {
       bytes = await readFile(file.path);
     } catch {
       await this.log(`the file ${fileBaseName(file.name)} of a reply is no longer there`);
-      return this.sendFileLine(target, goneLine(file.name));
+      return this.sendFileLine(target, goneLine(file.name), file.name, chatId, key, index);
     }
-    if (this.stopped) return "stopped";
+    if (this.stopping) return "stopped";
     const caption = telegramCaption(file.caption);
     const request: SendFileRequest = {
       chatId: target,
@@ -327,16 +346,16 @@ export class ReplySender {
         await this.sendFileOnce(request, photo);
         return "sent";
       } catch (error) {
-        if (this.stopped) return "stopped";
+        if (this.stopping) return "stopped";
         const retryable = error instanceof BotApiError ? error.retryable : true;
         if (!retryable || attempt >= this.retry.attempts) {
           await this.log(`could not send the file ${fileBaseName(file.name)}; gave up after ${attempt} ${attempt === 1 ? "try" : "tries"}: ${messageOf(error)}`);
-          return this.sendFileLine(target, refusedLine(file.name));
+          return this.sendFileLine(target, refusedLine(file.name), file.name, chatId, key, index);
         }
         const backoff = Math.min(this.retry.maxMs, this.retry.baseMs * 2 ** (attempt - 1));
         const asked = error instanceof BotApiError && error.retryAfterSecs !== undefined ? error.retryAfterSecs * 1_000 : 0;
         await this.wait(Math.max(backoff, asked), this.controller.signal);
-        if (this.stopped) return "stopped";
+        if (this.stopping) return "stopped";
       }
     }
   }
@@ -350,7 +369,7 @@ export class ReplySender {
     try {
       await this.api.sendPhoto(request);
     } catch (error) {
-      if (this.stopped) throw error;
+      if (this.stopping) throw error;
       // A photo Telegram refuses with a 400 is sent once more as a document.
       if (!(error instanceof BotApiError) || error.status !== 400) throw error;
       await this.api.sendDocument(request);
@@ -358,13 +377,30 @@ export class ReplySender {
   }
 
   /** The one line a file that did not go leaves in the chat, in plain text. */
-  private async sendFileLine(target: number, text: string): Promise<"sent" | "stopped"> {
+  private async sendFileLine(
+    target: number,
+    text: string,
+    name: string,
+    chatId: string,
+    key: string,
+    index: number,
+  ): Promise<"sent" | "stopped"> {
     try {
       await this.sendPlain(target, text);
       return "sent";
     } catch (error) {
-      if (this.stopped) return "stopped";
-      await this.log(`could not say that a file did not go: ${messageOf(error)}`);
+      if (this.stopping) return "stopped";
+      // The line could not be sent, so the file was neither sent nor named in
+      // the chat; the failure is still recorded where an operator looks.
+      const summary = `could not say that the file ${fileBaseName(name)} did not go: ${messageOf(error)}`;
+      await this.log(summary);
+      await this.ctx.emit({
+        source: TELEGRAM_SOURCE,
+        type: SEND_FAILED_EVENT,
+        key: `${SEND_FAILED_EVENT}:${key}:file:${index}`,
+        object: `chat:${chatId}`,
+        summary,
+      });
       return "sent";
     }
   }
@@ -375,13 +411,13 @@ export class ReplySender {
       try {
         return await this.api.sendMessage({ chatId: target, text, signal: this.controller.signal });
       } catch (error) {
-        if (this.stopped) throw error;
+        if (this.stopping) throw error;
         const retryable = error instanceof BotApiError ? error.retryable : true;
         if (!retryable || attempt >= this.retry.attempts) throw error;
         const backoff = Math.min(this.retry.maxMs, this.retry.baseMs * 2 ** (attempt - 1));
         const asked = error instanceof BotApiError && error.retryAfterSecs !== undefined ? error.retryAfterSecs * 1_000 : 0;
         await this.wait(Math.max(backoff, asked), this.controller.signal);
-        if (this.stopped) throw error;
+        if (this.stopping) throw error;
       }
     }
   }
@@ -398,7 +434,7 @@ export class ReplySender {
           signal: this.controller.signal,
         });
       } catch (error) {
-        if (this.stopped) throw error;
+        if (this.stopping) throw error;
         if (error instanceof BotApiError && error.badMarkup && !plain) {
           plain = true;
           attempt -= 1;
@@ -409,7 +445,7 @@ export class ReplySender {
         const backoff = Math.min(this.retry.maxMs, this.retry.baseMs * 2 ** (attempt - 1));
         const asked = error instanceof BotApiError && error.retryAfterSecs !== undefined ? error.retryAfterSecs * 1_000 : 0;
         await this.wait(Math.max(backoff, asked), this.controller.signal);
-        if (this.stopped) throw error;
+        if (this.stopping) throw error;
       }
     }
   }

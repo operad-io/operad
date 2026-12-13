@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHAT_TYPE, ENTRY_FACT, MESSAGE_FACT, chatRef, pendingMarkdown, withPending } from "@operad-io/chat";
@@ -203,6 +203,27 @@ async function appendFailure(f: Fixture, text: string): Promise<void> {
     type: ENTRY_FACT,
     object: chatRef(f.chat),
     data: { runId: "run-progress-failure", kind: "failure", text },
+  });
+}
+
+/** Records the reply the chat's user message waits for, carrying files. */
+async function appendReplyWithFiles(
+  f: Fixture,
+  text: string,
+  attachments: readonly { path: string; name: string; type: string; size: number }[],
+): Promise<void> {
+  counter += 1;
+  await f.w.ctx.facts.append({
+    type: MESSAGE_FACT,
+    object: chatRef(f.chat),
+    data: {
+      id: `m-progress-${counter}`,
+      role: "assistant",
+      from: { via: "agent", id: "default" },
+      text,
+      attachments,
+      source: { kind: "agent", ref: null },
+    },
   });
 }
 
@@ -443,7 +464,7 @@ describe("the progress message of a reply", () => {
     await f.stop();
   });
 
-  test("the final reply is a new message and the progress message is deleted after it", async () => {
+  test("the final reply is a new message and the progress message goes as it does", async () => {
     const f = await setup();
     f.client.tail = "partial";
     await f.progress.syncChat(f.chat);
@@ -453,9 +474,80 @@ describe("the progress message of a reply", () => {
     await appendReply(f, "the answer");
     f.clock.advance(PROGRESS_INTERVAL_MS);
     f.client.announce(f.chat);
-    await f.api.until(() => f.api.deleted.length >= 1);
+    await f.api.until(() => f.api.sent.some((request) => request.text === "the answer") && f.api.deleted.length >= 1);
     expect(f.api.sent.map((request) => request.text)).toEqual(["partial", "the answer"]);
     expect(f.api.deleted[0]).toMatchObject({ chatId: 555, messageId: progressId });
+    await f.stop();
+  });
+
+  test("the progress message goes before the final reply's files are uploaded", async () => {
+    const f = await setup();
+    f.client.tail = "partial";
+    await f.progress.syncChat(f.chat);
+    await f.api.until(() => f.api.sent.length >= 1);
+    const progressId = 9_000 + f.api.sent.length;
+
+    const path = join(f.w.root, "report.pdf");
+    await writeFile(path, "a report");
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let started: () => void = () => undefined;
+    const began = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    f.api.beforeFile = async () => {
+      started();
+      await held;
+    };
+    await appendReplyWithFiles(f, "the answer", [{ path, name: "report.pdf", type: "application/pdf", size: 8 }]);
+    f.clock.advance(PROGRESS_INTERVAL_MS);
+    f.client.announce(f.chat);
+    await began;
+
+    // The final text is up and its file is still uploading: the progress message is gone.
+    expect(f.api.sent.map((request) => request.text)).toContain("the answer");
+    expect(f.api.deleted[0]).toMatchObject({ chatId: 555, messageId: progressId });
+    release();
+    await f.api.until(() => f.api.sentFiles.length >= 1);
+    await f.stop();
+  });
+
+  test("the progress message goes before the files upload when the reply side is told first", async () => {
+    const f = await setup();
+    f.client.tail = "partial";
+    await f.progress.syncChat(f.chat);
+    await f.api.until(() => f.api.sent.length >= 1);
+    const progressId = 9_000 + f.api.sent.length;
+
+    const path = join(f.w.root, "report.pdf");
+    await writeFile(path, "a report");
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let started: () => void = () => undefined;
+    const began = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    f.api.beforeFile = async () => {
+      started();
+      await held;
+    };
+    await appendReplyWithFiles(f, "the answer", [{ path, name: "report.pdf", type: "application/pdf", size: 8 }]);
+
+    f.clock.advance(PROGRESS_INTERVAL_MS);
+    // The plugin tells the reply side first, then the progress side for a stored change.
+    f.replies.handleEvent({ id: f.chat });
+    f.progress.handleEvent({ id: f.chat });
+    await began;
+
+    // The file upload is held; the progress message must already be gone.
+    await f.api.until(() => f.api.deleted.length >= 1);
+    expect(f.api.deleted[0]).toMatchObject({ chatId: 555, messageId: progressId });
+    release();
+    await f.api.until(() => f.api.sentFiles.length >= 1);
     await f.stop();
   });
 
@@ -556,7 +648,7 @@ describe("the progress message of a reply", () => {
     await appendReply(f, "the answer");
     f.clock.advance(PROGRESS_INTERVAL_MS);
     f.client.announce(f.chat);
-    await f.api.until(() => f.api.deleted.length >= 1);
+    await f.api.until(() => f.api.sent.some((request) => request.text === "the answer") && f.api.deleted.length >= 1);
     expect(f.api.sent.map((request) => request.text)).toEqual(["partial", "the answer"]);
     expect(f.api.deleted[0]).toMatchObject({ chatId: 555, messageId: progressId });
     await f.stop();

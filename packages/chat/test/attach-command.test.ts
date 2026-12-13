@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { definePlugin, type PluginStepResult } from "@operad-io/engine";
 import { attachmentDir, attachmentUrl, messageOf, MAX_UPLOAD_BYTES } from "@operad-io/engine";
 import {
   AGENT_FACT,
@@ -135,6 +136,132 @@ describe("chat attach while a reply is being written", () => {
     await r.round(chat);
     const stored = allMessages(r.store, chat).find((item) => item.role === "assistant")?.attachments[0];
     expect(stored?.name).toBe("report.md");
+    expect(readFileSync(stored?.path ?? "", "utf8")).toBe("the new one");
+  });
+
+  test("a file attached after the harness returns still rides on the reply", async () => {
+    let r: Rig;
+    let chat = "";
+    let source = "";
+    const settings = definePlugin({
+      name: "settings",
+      kind: "domain",
+      version: "0.0.0",
+      steps: [
+        {
+          name: "refresh",
+          results: ["done", "failed"],
+          run(): PluginStepResult {
+            return {
+              result: "done",
+              data: { cwd: r.root, access: {}, skills: [], after: "settings/record" },
+            };
+          },
+        },
+        {
+          name: "record",
+          results: ["done", "failed"],
+          async run(): Promise<PluginStepResult> {
+            // The harness has returned; the command still takes the file.
+            await attach(r, chat, ["--file", source]);
+            return { result: "done", data: {} };
+          },
+        },
+      ],
+    });
+    r = await rig(() => reply("here"), undefined, undefined, "fake", [settings]);
+    chat = await r.chat({ refresh: "settings/refresh", accessLevel: "full" });
+    source = fileAt(r, "late.txt");
+    await r.say(chat, "go");
+    await r.round(chat);
+
+    const message = allMessages(r.store, chat).find((item) => item.role === "assistant");
+    expect(message?.attachments.map((file) => file.name)).toEqual(["late.txt"]);
+  });
+
+  test("a file's type is its own, not another file's metadata beside it", async () => {
+    let during: (() => Promise<string>) | undefined;
+    const r = await rig(async () => {
+      await during?.();
+      return reply("here it is");
+    });
+    const chat = await r.chat();
+    const dir = join(r.root, "files");
+    mkdirSync(dir, { recursive: true });
+    const source = join(dir, "notes.bin");
+    writeFileSync(source, "data");
+    writeFileSync(join(dir, ".meta.json"), JSON.stringify({ name: "other.png", type: "image/png", size: 4 }));
+    during = async () => (await attach(r, chat, ["--file", source])).line;
+    await r.say(chat, "send it");
+    await r.round(chat);
+    const stored = allMessages(r.store, chat).find((item) => item.role === "assistant")?.attachments[0];
+    expect(stored?.type).toBe("application/octet-stream");
+  });
+
+  test("a nested git deny holds under a symlinked working directory", async () => {
+    let r: Rig;
+    let chat = "";
+    let asked = "";
+    r = await rig(async () => {
+      try {
+        await attach(r, chat, ["--file", asked]);
+        return reply("it went");
+      } catch (error) {
+        return reply(`refused: ${messageOf(error)}`);
+      }
+    });
+    const real = join(r.root, "real");
+    mkdirSync(join(real, "sub", ".git"), { recursive: true });
+    writeFileSync(join(real, "sub", ".git", "config"), "secret");
+    symlinkSync(real, join(r.root, "link"));
+    chat = await r.chat({ cwd: join(r.root, "link"), access: { denyPaths: [".git/config"] }, accessLevel: "full" });
+    asked = join(real, "sub", ".git", "config");
+    await r.say(chat, "send it");
+    await r.round(chat);
+    expect(allMessages(r.store, chat).find((item) => item.role === "assistant")?.text).toContain("may not read");
+  });
+
+  test("a relative path resolves against the folder the reply runs in now, not the chat's own", async () => {
+    let during: (() => Promise<string>) | undefined;
+    let r: Rig;
+    let chat = "";
+    const settings = definePlugin({
+      name: "settings",
+      kind: "domain",
+      version: "0.0.0",
+      steps: [
+        {
+          name: "refresh",
+          results: ["done", "failed"],
+          run(): PluginStepResult {
+            return { result: "done", data: { cwd: join(r.root, "live"), access: {}, skills: [] } };
+          },
+        },
+      ],
+    });
+    r = await rig(
+      async () => {
+        await during?.();
+        return reply("here it is");
+      },
+      undefined,
+      undefined,
+      "fake",
+      [settings],
+    );
+    mkdirSync(join(r.root, "live"), { recursive: true });
+    mkdirSync(join(r.root, "stale"), { recursive: true });
+    writeFileSync(join(r.root, "live", "report.md"), "the new one");
+    writeFileSync(join(r.root, "stale", "report.md"), "the stale one");
+    chat = await r.chat({
+      cwd: join(r.root, "stale"),
+      refresh: "settings/refresh",
+      accessLevel: "full",
+    });
+    during = async () => (await attach(r, chat, ["--file", "report.md"])).line;
+    await r.say(chat, "send the report");
+    await r.round(chat);
+    const stored = allMessages(r.store, chat).find((item) => item.role === "assistant")?.attachments[0];
     expect(readFileSync(stored?.path ?? "", "utf8")).toBe("the new one");
   });
 

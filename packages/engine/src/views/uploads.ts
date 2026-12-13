@@ -74,7 +74,10 @@ export function attachmentDir(home: string, type: string, id: string): string {
 export function storedType(path: string): string | undefined {
   try {
     const raw: unknown = JSON.parse(readFileSync(join(dirname(path), STORED_META), "utf8"));
-    return isRecord(raw) && typeof raw.type === "string" && raw.type.length > 0 ? raw.type : undefined;
+    // The meta belongs to the file it names; another file's meta beside this
+    // one says nothing about this file's type.
+    if (!isRecord(raw) || raw.name !== basename(path)) return undefined;
+    return typeof raw.type === "string" && raw.type.length > 0 ? raw.type : undefined;
   } catch {
     return undefined;
   }

@@ -21,7 +21,7 @@ describe("a chat's live access level", () => {
     const directory = join(root, "chat");
     const file = join(directory, "access.json");
     const base = { denyCommands: ["rm"], denyPaths: [directory] };
-    await writeLiveAccess(file, base, "full");
+    await writeLiveAccess(file, base, "full", root);
     const start = withAccessLevel(base, "full");
     const withFile = { ...start, levelFile: file };
 
@@ -29,6 +29,8 @@ describe("a chat's live access level", () => {
     expect(match(liveAccess(withFile), { tool: "write", input: { path: join(root, "a.ts") }, cwd: root }).allow).toBe(true);
 
     await updateLiveAccessLevel(file, "ask");
+    // The folder the reply runs in stays when only the level changes.
+    expect(readLiveAccess(file)?.cwd).toBe(root);
     const current = liveAccess(withFile);
     expect(current.level).toBe("ask");
     expect(current.denyCommands).toContain("rm");

@@ -585,6 +585,38 @@ describe("the Bot API file sends", () => {
     expect(document.name).toBe("b.txt");
   });
 
+  test("a file transfer has its own time limit, and an upload that ended by it is not retried", async () => {
+    const seen: number[] = [];
+    const uploadLimit = new AbortController();
+    const api = createBotApi({
+      token: new Secret("1:T"),
+      timeoutSignal: (ms) => {
+        seen.push(ms);
+        return ms === 30_000 ? new AbortController().signal : uploadLimit.signal;
+      },
+      fetch: async (url, init) => {
+        if (url.endsWith("/sendDocument")) {
+          return new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+            uploadLimit.abort();
+          });
+        }
+        return new Response(JSON.stringify({ ok: true, result: { message_id: 9 } }), { status: 200 });
+      },
+    });
+    const error = await api
+      .sendDocument({ chatId: 1, name: "x.txt", bytes: new Uint8Array(), type: "text/plain" })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(BotApiError);
+    if (!(error instanceof BotApiError)) throw error;
+    expect(error.retryable).toBe(false);
+    expect(error.message).toContain("upload took too long");
+
+    await api.sendMessage({ chatId: 1, text: "hi" });
+    await api.downloadFile({ filePath: "documents/a.txt" });
+    expect(seen).toEqual([300_000, 30_000, 300_000]);
+  });
+
   test("a refused file send never puts the token into its error, and carries the status", async () => {
     const token = "999:FILE-SECRET";
     const api = createBotApi({

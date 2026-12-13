@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PluginRegistry, definePlugin, type PluginStepResult } from "@operad-io/engine";
 import { chatData, createChatPlugin } from "../src/index.ts";
-import { cleanupRoots, fakeHarness, reply, rig, type Call } from "./support.ts";
+import { cleanupRoots, fakeHarness, firstPrompt, reply, rig, type Call } from "./support.ts";
 
 afterAll(cleanupRoots);
 
@@ -403,6 +403,6 @@ describe("the notes on a bot chat's message", () => {
     const chat = await r.chat({ refresh: "settings/refresh" });
     await r.say(chat, "hello");
     await r.round(chat);
-    expect(r.calls[0]?.params.prompt).toBe("hello");
+    expect(r.calls[0]?.params.prompt).toBe(firstPrompt(chat, "hello"));
   });
 });
