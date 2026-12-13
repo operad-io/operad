@@ -25,3 +25,15 @@ the row fields.
 | T-0989-M17 | packages/usage/src/render.ts | the Usage table left out the reset time and how long until it | `the table names the plan, the reset and how long until it` |
 | T-0989-M18 | packages/usage/usage.schema.json | the schema file lost `refreshMinutes`' default, so it no longer said what the plugin's schema says | `the schema file in the package says what the plugin's settings schema says` |
 | T-0989-M19 | packages/usage/src/index.ts | the section was titled `Use` instead of `Usage` | `the plugin is named usage and its one section is Usage` |
+
+## T-0989 rework — review follow-ups
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0989-M23 | packages/usage/src/sources/codex.ts | the plan Codex reports was left out of the snapshot | `codex app-server's rate limits become the plan and two windows` |
+| T-0989-M24 | packages/usage/src/sources/codex.ts | the request for `account/rateLimits/read` was not sent, so no reading ever answered | `codex app-server's rate limits become the plan and two windows` |
+| T-0989-M25 | packages/usage/src/sources/codex.ts | the reading resolved without stopping the process group, so a `codex app-server` that ignores TERM stayed alive | `a codex app-server that ignores TERM is stopped by the group's KILL` |
+| T-0989-M26 | packages/usage/src/sources/opencode-go.ts | the request carried no `Authorization` header, so pi's key was not used | `OpenCode Go is asked with pi's key and answers three windows` |
+| T-0989-M27 | packages/usage/src/render.ts | a subscription with no reading was `ok` instead of `unknown` | `a subscription with no reading is unknown, and says why when it could not be read` |
+| T-0989-M28 | packages/usage/src/index.ts | opening the Usage section showed the stored reading instead of reading the subscription again | `the row and the page say what is left, and a tick refreshes on its interval` |
+| T-0989-M29 | packages/usage/src/index.ts | the OpenCode address was another host, so pi's key would be sent elsewhere | `the settings say which programs, file and OpenCode address are used` |
