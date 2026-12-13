@@ -25,6 +25,13 @@ import {
   SCHEDULE_RECENT_MAX,
 } from "../src/schedule.ts";
 import { editRoutine, findRoutine, ROUTINE_TYPE, scheduledPromptOf } from "../src/index.ts";
+import {
+  CHECK_DEFAULT_TIMEOUT_SECS,
+  CHECK_OUTPUT_BYTES,
+  checkCommandLine,
+  checkFromInput,
+  runRoutineCheck,
+} from "../src/routine-check.ts";
 import { closeOldScheduledChats, routineMarkdown } from "../src/routine.ts";
 import { cleanupRoots, rig } from "./support.ts";
 
@@ -1406,6 +1413,7 @@ describe("a routine's check", () => {
       await source.begin();
       clock.value = Date.parse("2026-01-01T00:01:10Z");
       await source.poll();
+      await source.settled();
 
       expect(await chats(r)).toHaveLength(0);
       const entry = (await routinesOf(r.store, "default")).find((item) => item.name === "Morning");
@@ -1444,6 +1452,7 @@ describe("a routine's check", () => {
       await source.begin();
       clock.value = Date.parse("2026-01-01T00:01:10Z");
       await source.poll();
+      await source.settled();
 
       const id = (await chats(r))[0];
       if (id === undefined) throw new Error("no run");
@@ -1487,6 +1496,7 @@ describe("a routine's check", () => {
       await source.begin();
       clock.value = Date.parse("2026-01-01T00:01:10Z");
       await source.poll();
+      await source.settled();
 
       expect(await chats(r)).toHaveLength(0);
       expect(notices).toHaveLength(1);
@@ -1521,6 +1531,7 @@ describe("a routine's check", () => {
       await source.begin();
       clock.value = Date.parse("2026-01-01T00:01:10Z");
       await source.poll();
+      await source.settled();
 
       expect(await chats(r)).toHaveLength(0);
       expect(notices).toHaveLength(1);
@@ -1551,10 +1562,10 @@ describe("a routine's check", () => {
       });
       await source.begin();
       clock.value = Date.parse("2026-01-01T00:01:10Z");
-      const polling = source.poll();
+      await source.poll();
       await waitForFile(marker);
       expect(processClock.fireTimeouts()).toBe(1);
-      await polling;
+      await source.settled();
 
       expect(await chats(r)).toHaveLength(0);
       expect(notices).toHaveLength(1);
@@ -1576,7 +1587,7 @@ describe("a routine's check", () => {
       "--words",
       "every morning at 8",
       "--check",
-      JSON.stringify({ command: ["scripts/check.sh", "--fast"], timeoutSecs: 45 }),
+      JSON.stringify({ command: ["/bin/sh", "-c", "rm *.log *.tmp"], timeoutSecs: 45 }),
     ]);
     expect((await routinesOf(r.store, "default"))[0]?.check).toBeUndefined();
     const id = (await r.registry.standing())[0]?.object?.id;
@@ -1584,13 +1595,15 @@ describe("a routine's check", () => {
     const views = createViews({ registry: r.registry, store: r.store, onLog: () => undefined });
     try {
       const review = await views.section(`${PROPOSAL_TYPE}:${id}`, "review", undefined, { full: true });
-      expect(review.markdown).toContain("Check first: scripts/check.sh --fast (timeout 45s)");
+      const command = checkCommandLine({ command: ["/bin/sh", "-c", "rm *.log *.tmp"], timeoutSecs: 45 });
+      expect(review.markdown).toContain(`Check first: ${markdownCode(command)} (timeout 45s)`);
+      expect(review.markdown).not.toContain("Check first: /bin/sh -c \"rm *.log *.tmp\"");
     } finally {
       views.close();
     }
     await r.act(PROPOSAL_TYPE, id, "bot/approve");
     expect((await routinesOf(r.store, "default"))[0]?.check).toEqual({
-      command: ["scripts/check.sh", "--fast"],
+      command: ["/bin/sh", "-c", "rm *.log *.tmp"],
       timeoutSecs: 45,
     });
   });
@@ -1605,6 +1618,199 @@ describe("a routine's check", () => {
       command: ["scripts/check.sh", "--fast"],
       timeoutSecs: 12,
     });
+  });
+
+  test("a person's edit clears a check with an empty object or empty text", async () => {
+    const r = await rig();
+    await add(r, {
+      name: "Morning",
+      schedule: "0 8 * * *",
+      prompt: "At eight.",
+      check: { command: ["scripts/check.sh"], timeoutSecs: 12 },
+    });
+    await r.act("bot-routine", "RT-0001", "bot/edit", { check: {} });
+    expect((await routinesOf(r.store, "default"))[0]?.check).toBeUndefined();
+    await r.act("bot-routine", "RT-0001", "bot/edit", {
+      check: { command: ["scripts/check.sh"], timeoutSecs: 12 },
+    });
+    await r.act("bot-routine", "RT-0001", "bot/edit", { check: "" });
+    expect((await routinesOf(r.store, "default"))[0]?.check).toBeUndefined();
+  });
+
+  test("a bot's --check \"\" clears a check when the proposal is approved", async () => {
+    const r = await rig();
+    await add(r, {
+      name: "Morning",
+      schedule: "0 8 * * *",
+      prompt: "At eight.",
+      check: { command: ["scripts/check.sh"], timeoutSecs: 12 },
+    });
+    await r.command("bot", "schedule", [
+      "default",
+      "edit",
+      "Morning",
+      "--words",
+      "every morning at 8",
+      "--check",
+      "",
+    ]);
+    const id = (await r.registry.standing())[0]?.object?.id;
+    if (id === undefined) throw new Error("no proposal item");
+    expect((await routinesOf(r.store, "default"))[0]?.check).toEqual({
+      command: ["scripts/check.sh"],
+      timeoutSecs: 12,
+    });
+    await r.act(PROPOSAL_TYPE, id, "bot/approve");
+    expect((await routinesOf(r.store, "default"))[0]?.check).toBeUndefined();
+  });
+
+  test("a relative program is resolved and run in the bot's working directory", async () => {
+    const r = await rig();
+    const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });
+    const notices: ScheduleNotice[] = [];
+    const clock = { value: Date.parse("2026-01-01T00:00:30Z") };
+    const source = sourceFor(r, views as unknown as ClientApi, clock, notices);
+    try {
+      const cwd = await botCwd(r);
+      scriptIn(cwd, "relative-check.sh", "pwd");
+      await add(r, {
+        name: "Morning",
+        schedule: "* * * * *",
+        prompt: "Collect the news.",
+        check: { command: ["relative-check.sh"] },
+      });
+      await source.begin();
+      clock.value = Date.parse("2026-01-01T00:01:10Z");
+      await source.poll();
+      await source.settled();
+
+      const id = (await chats(r))[0];
+      if (id === undefined) throw new Error("no run");
+      expect(allMessages(r.store, id)[0]?.text).toContain(cwd);
+    } finally {
+      views.close();
+    }
+  });
+
+  test("a check reads at most 64 KB of its stdout", async () => {
+    const r = await rig();
+    const path = scriptIn(r.root, "large-check.sh", "head -c 70000 /dev/zero | tr '\\0' 'x'");
+    const outcome = await runRoutineCheck({
+      check: { command: [path], timeoutSecs: 30 },
+      cwd: r.root,
+      routine: "Morning",
+      plannedAt: Date.parse("2026-01-01T00:01:00Z"),
+    });
+    expect(outcome.status).toBe("output");
+    if (outcome.status !== "output") throw new Error("no output");
+    expect(outcome.output.length).toBe(CHECK_OUTPUT_BYTES);
+  });
+
+  test("a check's timeout defaults to 30 seconds and stays within 1 to 120", () => {
+    const command = ["/bin/true"];
+    expect(checkFromInput({ command })?.timeoutSecs).toBe(CHECK_DEFAULT_TIMEOUT_SECS);
+    expect(checkFromInput({ command, timeoutSecs: 1 })?.timeoutSecs).toBe(1);
+    expect(checkFromInput({ command, timeoutSecs: 120 })?.timeoutSecs).toBe(120);
+    expect(() => checkFromInput({ command, timeoutSecs: 0 })).toThrow("1 to 120");
+    expect(() => checkFromInput({ command, timeoutSecs: 121 })).toThrow("1 to 120");
+  });
+
+  test("run now runs the check before the agent", async () => {
+    const r = await rig();
+    const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });
+    const notices: ScheduleNotice[] = [];
+    const clock = { value: Date.parse("2026-01-01T00:00:30Z") };
+    const source = sourceFor(r, views as unknown as ClientApi, clock, notices);
+    try {
+      const cwd = await botCwd(r);
+      const marker = join(cwd, "run-now-check");
+      const path = scriptIn(cwd, "run-now-check.sh", `touch '${marker}'; exit 0`);
+      await add(r, {
+        name: "Morning",
+        schedule: "0 8 * * *",
+        prompt: "Collect the news.",
+        check: { command: [path] },
+      });
+      await source.begin();
+      await r.act("bot", "default", "bot/schedule-run-now", { name: "Morning" });
+      await source.poll();
+      await waitForFile(marker);
+      await source.settled();
+
+      expect(await chats(r)).toHaveLength(0);
+      const entry = (await routinesOf(r.store, "default")).find((item) => item.name === "Morning");
+      expect(entry?.runNow).toBeUndefined();
+      expect(entry?.runs?.at(-1)).toMatchObject({ status: "quiet", check: "quiet" });
+    } finally {
+      views.close();
+    }
+  });
+
+  test("a catch-up firing runs the check", async () => {
+    const r = await rig();
+    const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });
+    const notices: ScheduleNotice[] = [];
+    const clock = { value: Date.parse("2026-01-01T00:00:30Z") };
+    const source = sourceFor(r, views as unknown as ClientApi, clock, notices);
+    try {
+      const path = scriptIn(await botCwd(r), "catch-up-check.sh", "printf 'caught up'");
+      await add(r, {
+        name: "Morning",
+        schedule: "* * * * *",
+        prompt: "Collect the news.",
+        check: { command: [path] },
+      });
+      await source.begin();
+      clock.value = Date.parse("2026-01-01T00:05:10Z");
+      await source.poll();
+      await source.settled();
+
+      const id = (await chats(r))[0];
+      if (id === undefined) throw new Error("no catch-up run");
+      expect(allMessages(r.store, id)[0]?.text).toContain("caught up");
+      const entry = (await routinesOf(r.store, "default")).find((item) => item.name === "Morning");
+      expect(entry?.last?.skippedEarlier).toBe(true);
+    } finally {
+      views.close();
+    }
+  });
+
+  test("a slow check does not hold another routine back", async () => {
+    const r = await rig();
+    const views = createViews({ registry: r.registry, store: r.store, home: r.home, onLog: () => undefined });
+    const notices: ScheduleNotice[] = [];
+    const clock = { value: Date.parse("2026-01-01T00:00:30Z") };
+    const source = sourceFor(r, views as unknown as ClientApi, clock, notices);
+    const cwd = await botCwd(r);
+    const marker = join(cwd, "slow-check-started");
+    const release = join(cwd, "slow-check-go");
+    const path = scriptIn(
+      cwd,
+      "blocking-check.sh",
+      `touch '${marker}'; while [ ! -e '${release}' ]; do sleep 0.01; done; printf 'slow output'`,
+    );
+    try {
+      await add(r, {
+        name: "Slow",
+        schedule: "* * * * *",
+        prompt: "Slow prompt.",
+        check: { command: [path], timeoutSecs: 5 },
+      });
+      await add(r, { name: "Fast", schedule: "* * * * *", prompt: "Fast prompt." });
+      await source.begin();
+      clock.value = Date.parse("2026-01-01T00:01:10Z");
+      await source.poll();
+      await waitForFile(marker);
+
+      const whileBlocked = await chats(r);
+      expect(whileBlocked).toHaveLength(1);
+      expect((await r.store.get(CHAT_TYPE, whileBlocked[0] ?? ""))?.data.title).toContain("Fast");
+    } finally {
+      writeFileSync(release, "");
+      await source.settled();
+      views.close();
+    }
+    expect(await chats(r)).toHaveLength(2);
   });
 });
 

@@ -151,7 +151,7 @@ same schedule in words and the prompt; `edit` needs a field to change and the
 schedule in words; `remove` takes the name and the schedule in words. An empty
 `--agent ""`, `--model ""` or `--effort ""` clears that field. `--check` takes
 the command array or an object with `command` and `timeoutSecs` as JSON; an empty
-value clears the check. An agent or model
+value clears the check. An edit action clears it with an empty object. An agent or model
 that could not run is refused (`checkRoutineAgent`). The proposal shows the name,
 the schedule in words and as cron, the prompt, the agent, the model, the effort
 and the whole check command, and no

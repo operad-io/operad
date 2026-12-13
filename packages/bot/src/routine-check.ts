@@ -31,27 +31,42 @@ export const CHECK_PLANNED_ENV = "OPERAD_ROUTINE_PLANNED_AT";
 
 /** The argument a client shows for a routine's check. */
 export const CHECK_ARG_SCHEMA: ActionArgSchema = {
-  type: "object",
   title: "Check first",
   description:
-    "先检查. A command to run before the agent at every firing. Exit 0 with no output starts no agent; exit 0 with output gives it to the agent as data; any other exit, a timeout or a missing program is a failed run.",
-  properties: {
-    command: {
-      type: "array",
-      items: { type: "string" },
-      minItems: 1,
-      description:
-        "The program and its arguments. The program is a file path relative to the bot's working directory, or absolute; there is no shell and no PATH lookup.",
+    "先检查. A command to run before the agent at every firing. Exit 0 with no output starts no agent; exit 0 with output gives it to the agent as data; any other exit, a timeout or a missing program is a failed run. An empty object or empty text clears the check.",
+  oneOf: [
+    {
+      type: "object",
+      properties: {
+        command: {
+          type: "array",
+          items: { type: "string" },
+          minItems: 1,
+          description:
+            "The program and its arguments. The program is a file path relative to the bot's working directory, or absolute; there is no shell and no PATH lookup.",
+        },
+        timeoutSecs: {
+          type: "integer",
+          minimum: 1,
+          maximum: 120,
+          description: "How long the command may run, in seconds; 30 when left out.",
+        },
+      },
+      required: ["command"],
+      additionalProperties: false,
     },
-    timeoutSecs: {
-      type: "integer",
-      minimum: 1,
-      maximum: 120,
-      description: "How long the command may run, in seconds; 30 when left out.",
+    {
+      type: "object",
+      description: "An empty object clears the check.",
+      properties: {},
+      additionalProperties: false,
     },
-  },
-  required: ["command"],
-  additionalProperties: false,
+    {
+      type: "string",
+      maxLength: 0,
+      description: "Empty text clears the check.",
+    },
+  ],
 };
 
 /** What a routine runs before its agent starts. */
@@ -97,6 +112,8 @@ export function routineCheckOf(value: unknown): RoutineCheck | undefined {
 /** A check a person or a proposal gives; a bad one is refused with the reason. */
 export function checkFromInput(value: unknown): RoutineCheck | undefined {
   if (value === undefined || value === null) return undefined;
+  if (typeof value === "string" && value.trim().length === 0) return undefined;
+  if (isRecord(value) && Object.keys(value).length === 0) return undefined;
   if (!isRecord(value)) throw new BotError("a routine's check must be an object with `command` and `timeoutSecs`");
   const command = value.command;
   if (!Array.isArray(command) || command.length === 0) {

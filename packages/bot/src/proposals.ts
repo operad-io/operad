@@ -74,6 +74,7 @@ import {
   applyScheduleChange,
   checkPromptName,
   checkSchedule,
+  markdownCode,
   scheduleChangeOf,
   routinesOf,
   type ScheduleChange,
@@ -579,7 +580,7 @@ function scheduleLines(entry: ScheduledPrompt, words: string | undefined): strin
     `- Agent: ${entry.agent ?? "the bot's agent"}`,
     `- Model: ${entry.model ?? "the bot's model"}`,
     `- Effort: ${entry.effort ?? "the bot's effort"}`,
-    `- Check first: ${entry.check === undefined ? "none" : `${checkCommandLine(entry.check)} (timeout ${String(entry.check.timeoutSecs)}s)`}`,
+    `- Check first: ${entry.check === undefined ? "none" : `${markdownCode(checkCommandLine(entry.check))} (timeout ${String(entry.check.timeoutSecs)}s)`}`,
     ...(entry.paused ? ["- Paused: yes"] : []),
   ];
 }
