@@ -224,3 +224,5 @@ and the row fields.
 | T-0952-M1 | packages/access-match/src/index.ts | the git-directory write refusal counted only paths below the working directory | `a write to a git directory outside the working directory is refused below full` |
 | T-0952-M2 | packages/access-match/src/index.ts | a deny compared paths with letter case, so a differently cased path passed | `a deny compares a path the way the disk reads it` |
 | T-0952-M3 | packages/access-match/src/index.ts | a path named only as an exclusion counted as a write to `.git` | `a path named only as an exclusion is not a write to it` |
+| T-0987-M1 | packages/access-match/src/index.ts | the live file did not keep the folder the reply runs in | `a relative path resolves against the folder the reply runs in now, not the chat's own` (`packages/chat/test/attach-command.test.ts`) |
+| T-0987-M2 | packages/access-match/src/index.ts | a change of level dropped the folder the reply runs in | `is read again from its file, so a lowered level asks the next call` (`packages/access-match/test/live-access.test.ts`) |

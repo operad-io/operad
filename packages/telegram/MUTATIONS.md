@@ -382,3 +382,20 @@ T-0588 added the `bot-tidy` type, which stores one object per bot under the bot'
 | T-0984-M12 | packages/telegram/src/replies.ts | a file Telegram refused got no line in the chat, so the person was told nothing | `the files a reply or a delivery carries > a file Telegram refuses or one no longer on disk gets one line naming its base name only, and the others still go` |
 | T-0984-M13 | packages/telegram/src/attachments.ts | an image over the 10 MB limit was still sent as a photo | `the files a reply or a delivery carries > follow the text in order: an image up to 10 MB as a photo, anything else as a document, the caption plain text cut to 1024` |
 | T-0984-M14 | packages/telegram/src/replies.ts | a file send that could be retried was given up on at once, so no wait happened and the file never went | `the files a reply or a delivery carries > a file send that can be retried is tried again after the waits the clock gives, and waits as long as Telegram asked` |
+
+## T-0987 — the file follow-ups the reviews found
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0987-M1 | packages/telegram/src/api.ts | a file transfer used the 30 second send limit | `a file transfer has its own time limit, and an upload that ended by it is not retried` (`packages/telegram/test/telegram.test.ts`) |
+| T-0987-M2 | packages/telegram/src/api.ts | a timed-out file upload was retried | `a file transfer has its own time limit, and an upload that ended by it is not retried` (`packages/telegram/test/telegram.test.ts`) |
+| T-0987-M3 | packages/telegram/src/files.ts | a failed getFile or download was logged nowhere | `a getFile or download that fails is logged with why` (`packages/telegram/test/files.test.ts`) |
+| T-0987-M4 | packages/telegram/src/source.ts | a file's line went out before its message was recorded, so a re-read sent it twice | `a line about a file is not sent again when a stop makes the update be read again` (`packages/telegram/test/files.test.ts`) |
+| T-0987-M5 | packages/telegram/src/source.ts | the album wait ended on another chat's update alone | `the album wait does not end on another chat's update alone` (`packages/telegram/test/files.test.ts`) |
+| T-0987-M6 | packages/telegram/src/source.ts | an album's handled items were not remembered, so a partial re-read wrote a second message | `a later read of some of an album's items writes no second message when its chat is closed` (`packages/telegram/test/files.test.ts`) |
+| T-0987-M7 | packages/telegram/src/source.ts | a file whose caption answered an item was dropped with no line to the person | `a file whose caption answers a note is not passed on, and the person is told` (`packages/telegram/test/pending.test.ts`) |
+| T-0987-M8 | packages/telegram/src/replies.ts | an aborted context did not count as a stop, so a file was marked handled | `an abort of the context leaves the file for the next run, without a line` (`packages/telegram/test/replies.test.ts`) |
+| T-0987-M9 | packages/telegram/src/replies.ts | a file's failure line that could not be sent left no send_failed event | `a file's refusal line that cannot be sent is recorded as a send_failed event` (`packages/telegram/test/replies.test.ts`) |
+| T-0987-M10 | packages/telegram/src/replies.ts | a text that gave up dropped the reply's files | `a text that gives up still sends the reply's files` (`packages/telegram/test/replies.test.ts`) |
+| T-0987-M11 | packages/telegram/src/replies.ts | an attachment's path went to Telegram as the file name | `a file name that holds a path goes to Telegram and into the lines as its base name only` (`packages/telegram/test/replies.test.ts`) |
+| T-0987-M12 | packages/telegram/src/progress.ts | the progress message was deleted only after the files were uploaded | `the progress message goes before the final reply's files are uploaded` (`packages/telegram/test/progress.test.ts`) |
