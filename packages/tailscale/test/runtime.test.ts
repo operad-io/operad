@@ -7,6 +7,7 @@ import type { ActionContext, SourceContext, StandingContext, TickContext } from 
 import { createTailscalePlugin, runtimeFor } from "../src/index.ts";
 import type { TailscaleBinding } from "../src/binding.ts";
 import {
+  controlRequestPath,
   runtimeIsLive,
   runtimeMarkerPath,
   tailnetUrlFor,
@@ -420,6 +421,38 @@ test("a logout request left by another process reaches the running source", asyn
   expect(r.node.logoutCount).toBe(1);
   expect(r.node.closeCount).toBe(1);
   expect(nodeDataOf((await r.store.get(NODE_TYPE, NODE_ID))?.data).state).toBe("stopped");
+});
+
+test("turning the node on by its setting cancels a pending logout", async () => {
+  const { rig: r, started } = rig({ values: { enabled: false } });
+  await started;
+  writeControlRequest(r.home, "logout");
+  await r.runtime.sync(
+    settings({ enabled: true, hostname: "operad-new", allowUsers: ["other@example.com"] }),
+  );
+  expect(existsSync(controlRequestPath(r.home))).toBe(false);
+  expect(r.node.logoutCount).toBe(0);
+  expect(r.binding.options[0]?.hostname).toBe("operad-new");
+  expect(nodeDataOf((await r.store.get(NODE_TYPE, NODE_ID))?.data).state).toBe("running");
+  await r.runtime.stop();
+});
+
+test("a failed logout keeps the node and leaves a request for a later pass", async () => {
+  const { rig: r, started } = rig();
+  await started;
+  mkdirSync(join(r.home, "tailscale"), { recursive: true });
+  writeFileSync(join(r.home, "tailscale", "tailscaled.state"), "node");
+  r.node.logoutFailures = 1;
+  await expect(r.runtime.logout()).rejects.toThrow("state was kept");
+  expect(r.node.closeCount).toBe(0);
+  expect(nodeDataOf((await r.store.get(NODE_TYPE, NODE_ID))?.data).state).toBe("running");
+  expect(existsSync(controlRequestPath(r.home))).toBe(true);
+  expect(existsSync(join(r.home, "tailscale", "tailscaled.state"))).toBe(true);
+  await r.runtime.sync(settings({ enabled: false }));
+  expect(r.node.logoutCount).toBe(2);
+  expect(existsSync(controlRequestPath(r.home))).toBe(false);
+  expect(nodeDataOf((await r.store.get(NODE_TYPE, NODE_ID))?.data).state).toBe("stopped");
+  await r.runtime.stop();
 });
 
 test("the node object is made when a list is read before any serve", async () => {
