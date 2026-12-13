@@ -306,6 +306,7 @@ export class ReplySender {
     try {
       bytes = await readFile(file.path);
     } catch {
+      await this.log(`the file ${fileBaseName(file.name)} of a reply is no longer there`);
       return this.sendFileLine(target, goneLine(file.name));
     }
     if (this.stopped) return "stopped";
@@ -331,8 +332,9 @@ export class ReplySender {
       } else {
         await this.api.sendDocument(request);
       }
-    } catch {
+    } catch (error) {
       if (this.stopped) return "stopped";
+      await this.log(`could not send the file ${fileBaseName(file.name)}: ${messageOf(error)}`);
       return this.sendFileLine(target, refusedLine(file.name));
     }
     return "sent";

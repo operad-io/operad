@@ -615,6 +615,42 @@ describe("the files a reply or a delivery carries", () => {
     await w.close();
   });
 
+  test("a refused file leaves no host path and nothing of the token in a message, fact or log", async () => {
+    const { w, chat } = await bound();
+    const token = "123456:SECRET-TOKEN";
+    const bodies: string[] = [];
+    const api = createBotApi({
+      token: new Secret(token),
+      fetch: async (url, init) => {
+        if (typeof init?.body === "string") bodies.push(init.body);
+        if (url.endsWith("/sendDocument")) {
+          return new Response(JSON.stringify({ ok: false, description: `Bad Request: cannot take ${url}` }), {
+            status: 400,
+          });
+        }
+        return new Response(JSON.stringify({ ok: true, result: { message_id: 5 } }), { status: 200 });
+      },
+    });
+    const bad = await attached(w, "secret.txt", "x", "text/plain");
+    const gone = { path: join(w.home, "attachments", "gone.txt"), name: "gone.txt", type: "text/plain", size: 1 };
+    await reply(w, chat, "two files", "assistant", { attachments: [bad, gone] });
+    await new ReplySender(w.ctx, { api, wait: instant }).sweepAll();
+
+    expect(bodies.map((body) => JSON.parse(body).text)).toEqual([
+      "two files",
+      "secret.txt could not be sent.",
+      "gone.txt is no longer there; it was not sent.",
+    ]);
+    const log = readFileSync(join(w.storeRoot, "logs", "telegram", "source.log"), "utf8");
+    const seen = JSON.stringify([bodies, log, readSent(w.home)]);
+    expect(log).toContain("could not send the file secret.txt");
+    expect(log).toContain("the file gone.txt of a reply is no longer there");
+    expect(seen).not.toContain(token);
+    expect(seen).not.toContain(w.home);
+    expect(seen).not.toContain(w.root);
+    await w.close();
+  });
+
   test("a delivery's files follow its text under the header", async () => {
     const { w, chat } = await bound();
     const api = new FakeApi();
