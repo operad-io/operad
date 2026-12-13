@@ -202,10 +202,10 @@ export class TelegramSource {
       try {
         if (key === undefined) {
           await this.handle(update);
-          if (!blocked) confirmed = update.update_id + 1;
+          if (!blocked) confirmed = Math.max(confirmed, update.update_id + 1);
         } else if (seenAlbums.has(key)) {
           // This item went with the album at its first update.
-          if (!blocked) confirmed = update.update_id + 1;
+          if (!blocked) confirmed = Math.max(confirmed, update.update_id + 1);
         } else {
           seenAlbums.add(key);
           await this.wait(ALBUM_QUIET_MS, this.controller.signal);
@@ -213,7 +213,7 @@ export class TelegramSource {
           await this.handleMedia(group);
           // The album's later items are handled with this one; they are
           // confirmed as the loop reaches them, so a failure stays retried.
-          if (!blocked) confirmed = update.update_id + 1;
+          if (!blocked) confirmed = Math.max(confirmed, update.update_id + 1);
         }
       } catch (error) {
         blocked = true;

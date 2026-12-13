@@ -349,3 +349,4 @@ T-0588 added the `bot-tidy` type, which stores one object per bot under the bot'
 | T-0982-M8 | packages/telegram/src/api.ts | a failed download put the token into its error | `the Bot API file URL > a failed getFile and a failed download hide the token` |
 | T-0982-M9 | packages/telegram/src/source.ts | a resent update downloaded its file and wrote a second message | `a file in a private message > a resent update with a file is not downloaded or written again` |
 | T-0982-M10 | packages/telegram/src/source.ts | a message whose only file failed still opened a chat | `a file in a private message > a file over the limit with no caption opens no chat` |
+| T-0982-M11 | packages/telegram/src/source.ts | an album item later in update order moved the confirmed offset back, so it would be read again | `a file in a private message > an album is one message with every item in message id order and the caption of the item that has one` |

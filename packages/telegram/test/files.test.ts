@@ -147,6 +147,7 @@ describe("a file in a private message", () => {
     expect(message.attachments.map((file) => file.name)).toEqual(["first.pdf", "second.pdf"]);
     expect(message.attachments.map((file) => readFileSync(file.path, "utf8"))).toEqual(["first", "second"]);
     expect(api.reactions.map((reaction) => reaction.messageId)).toEqual([100, 101]);
+    expect(readFileSync(join(w.home, "telegram", "state.json"), "utf8")).toContain("102");
     await w.close();
   });
 
