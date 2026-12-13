@@ -16,7 +16,7 @@ import { basename, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CHAT_TYPE, MESSAGE_EVENT, mainChatOf, levelRefusal, agentConditionals, type AgentChoices, type ScheduledChat, chatData, createChat, sendMessage, startingEffort, startingModel, titleFromMessage } from "@operad-io/chat";
 import { definePlugin, isRecord, modelIds, type ActionArgSchema, type ActionArgsSchema, type ActionTypeDefinition, type HarnessCapabilities, type HarnessEfforts, type HarnessModelInfo, type HarnessModels, type JsonValue, type ObjectRow, type ObjectStore, type ObjectViews, type PluginStepResult, type SectionContent, type StepContext, type StoredObject } from "@operad-io/engine";
-import { noAgent } from "./no-agent.ts";
+import { noAgentChosen } from "./no-agent.ts";
 import {
   BOT_SETTINGS,
   DEFAULT_BOT,
@@ -273,7 +273,9 @@ export async function openChat(input: OpenChat): Promise<string> {
       ...choiceReaders(input),
     }));
   if (harness === undefined) {
-    throw new BotError(noAgent(input.missingAgents, "no agent is loaded; load one to chat with the bot"));
+    throw new BotError(
+      noAgentChosen(input.harnesses, input.missingAgents, "no agent is loaded; load one to chat with the bot"),
+    );
   }
   if (!input.harnesses.includes(harness)) {
     throw new BotError(agentRefusal(harness, input.harnesses, input.missingAgents));
@@ -485,7 +487,7 @@ const createAction: ActionTypeDefinition = {
   async why(object, env) {
     if (object.data.removed === true) return `bot ${object.id} is no longer in the settings`;
     if ((env.harnesses ?? []).length === 0) {
-      return noAgent(env.missingAgents, "no agent is loaded; load one to create a bot");
+      return noAgentChosen(env.harnesses ?? [], env.missingAgents, "no agent is loaded; load one to create a bot");
     }
     return undefined;
   },
@@ -571,7 +573,7 @@ const chatAction: ActionTypeDefinition = {
     if (object.data.removed === true) return `bot ${object.id} is no longer in the settings`;
     if (typeof object.data.problem === "string") return `bot ${object.id}: ${object.data.problem}`;
     if ((env.harnesses ?? []).length === 0) {
-      return `bot ${object.id}: ${noAgent(env.missingAgents, "no agent is loaded; load one to chat with it")}`;
+      return `bot ${object.id}: ${noAgentChosen(env.harnesses ?? [], env.missingAgents, "no agent is loaded; load one to chat with it")}`;
     }
     return undefined;
   },
@@ -651,7 +653,7 @@ const setupDevAction: ActionTypeDefinition = {
     if (object.data.removed === true) return `bot ${object.id} is no longer in the settings`;
     if (typeof object.data.problem === "string") return `bot ${object.id}: ${object.data.problem}`;
     if ((env.harnesses ?? []).length === 0) {
-      return `bot ${object.id}: ${noAgent(env.missingAgents, "no agent is loaded; load one to chat with it")}`;
+      return `bot ${object.id}: ${noAgentChosen(env.harnesses ?? [], env.missingAgents, "no agent is loaded; load one to chat with it")}`;
     }
     return undefined;
   },
