@@ -30,6 +30,16 @@ export function noteOf(snapshot: Snapshot | undefined): string | undefined {
   return snapshot.windows.map((window) => `${nameOf(window)} ${100 - window.usedPercent}% left`).join(" · ");
 }
 
+/**
+ * One line a chat reads for a subscription: its title, the row's state and what
+ * is left in each window, in the row's own words. `/usage` joins these lines.
+ */
+export function usageLine(title: string, snapshot: Snapshot | undefined): string {
+  const state = stateOf(snapshot);
+  const note = noteOf(snapshot);
+  return note === undefined || note.trim().length === 0 ? `${title}: ${state}` : `${title}: ${state} · ${note}`;
+}
+
 /** The section: one line of plan, then a table with a row per window. */
 export function usageMarkdown(title: string, snapshot: Snapshot | undefined, now: number): string {
   if (snapshot === undefined) return `No reading of ${title} yet.`;

@@ -21,6 +21,26 @@ could not be read; in `unknown` the row also says why. Opening a subscription
 gives the plan, when its provider names one, and a table with the used share,
 the left share and when each window resets.
 
+## `/usage` in a chat
+
+Type `/usage` in any chat, from any client. It answers with a few short lines in
+the same order and words as the rows above, each with the subscription's state
+and what is left in its windows:
+
+```
+Antigravity: ok · Gemini Models 7d 99% left · Gemini Models 5h 97% left
+Codex: ok · 5h 100% left · 7d 67% left
+OpenCode Go: ok · 5h 92% left · 7d 53% left · 30d 30% left
+```
+
+A reading older than a minute is read again first, as opening the subscription
+does. A subscription that cannot be read is `unknown` with the reason, and the
+other lines stay. With no subscription at all it answers in one line. It costs
+no model call, runs while a reply is being written, and leaves one entry in the
+chat's transcript. `/help` lists it, Telegram shows it under the message box,
+and a chat's input lists it after `/`; when the plugin is off, `/usage` is not a
+command and is sent as an ordinary message.
+
 ## Turn it on
 
 A new home leaves the `usage` plugin off. Turn it on with:

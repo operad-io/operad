@@ -37,3 +37,14 @@ the row fields.
 | T-0989-M27 | packages/usage/src/render.ts | a subscription with no reading was `ok` instead of `unknown` | `a subscription with no reading is unknown, and says why when it could not be read` |
 | T-0989-M28 | packages/usage/src/index.ts | opening the Usage section showed the stored reading instead of reading the subscription again | `the row and the page say what is left, and a tick refreshes on its interval` |
 | T-0989-M29 | packages/usage/src/index.ts | the OpenCode address was another host, so pi's key would be sent elsewhere | `the settings say which programs, file and OpenCode address are used` |
+
+## T-0990 — `/usage`
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0990-M1 | packages/usage/src/index.ts | the action lost its one-line `command`, so `/usage` was no command at all | `/usage is a chat command with a one-line description and no argument` |
+| T-0990-M2 | packages/usage/src/index.ts | `/usage` reversed the subscription list, so its lines no longer matched the Usage section's order | `/usage says each subscription's state and what is left, reading a stale one first` |
+| T-0990-M3 | packages/usage/src/index.ts | a reading that threw failed the whole answer instead of one `unknown` line with its reason | `/usage shows one failed source as unknown with its reason and keeps the others` |
+| T-0990-M4 | packages/usage/src/index.ts | with no subscription the answer was an empty line instead of the one line saying so | `/usage says so in one line when no subscription is set up` |
+| T-0990-M5 | packages/usage/src/index.ts | `/usage` reused every stored reading, so one older than the reuse window was never read again | `/usage says each subscription's state and what is left, reading a stale one first` |
+| T-0990-M6 | packages/usage/src/index.ts | a closed chat still offered `/usage` | `/usage is a chat command with a one-line description and no argument` |
