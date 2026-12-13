@@ -101,10 +101,15 @@ export function writeAlbum(home: string, key: string, max: number, at: number, b
 // One topic's name, kept when Telegram's service message gives it.
 export interface TopicName {
   readonly name: string;
+  /** When the name was last written; 0 for an entry from before it was kept. */
+  readonly at?: number | undefined;
 }
 
 // The names of the topics Telegram named, by Telegram chat and thread.
 export type TopicState = Readonly<Record<string, TopicName>>;
+
+/** How many topic names the state keeps, newest first. */
+export const RECENT_TOPICS_MAX = 64;
 
 export function telegramTopicsPath(home: string): string {
   return join(telegramStateDirectory(home), "topics.json");
@@ -125,7 +130,10 @@ export function readTopics(home: string): TopicState {
   const topics: Record<string, TopicName> = {};
   for (const [key, value] of Object.entries(parsed)) {
     if (isRecord(value) && typeof value.name === "string" && value.name.length > 0) {
-      topics[key] = { name: value.name };
+      topics[key] = {
+        name: value.name,
+        ...(typeof value.at === "number" && Number.isFinite(value.at) ? { at: value.at } : {}),
+      };
     }
   }
   return topics;
@@ -136,11 +144,16 @@ export function readTopicName(home: string, chatId: number, threadId: number): s
   return readTopics(home)[topicKey(chatId, threadId)]?.name;
 }
 
-// Remembers the name a topic's created or edited service message gives.
-export function writeTopicName(home: string, chatId: number, threadId: number, name: string): void {
+// Remembers the name a topic's created or edited service message gives, keeping
+// only the newest {@link RECENT_TOPICS_MAX} so the file cannot grow without bound.
+export function writeTopicName(home: string, chatId: number, threadId: number, name: string, at: number): void {
   if (name.length === 0) return;
   const state = readTopics(home);
-  writeJsonAtomicSync(telegramTopicsPath(home), { ...state, [topicKey(chatId, threadId)]: { name } });
+  const topics = { ...state, [topicKey(chatId, threadId)]: { name, at } };
+  const kept = Object.entries(topics)
+    .sort((left, right) => (right[1].at ?? 0) - (left[1].at ?? 0))
+    .slice(0, RECENT_TOPICS_MAX);
+  writeJsonAtomicSync(telegramTopicsPath(home), Object.fromEntries(kept));
 }
 
 /** The file the connected bot's username is in. */

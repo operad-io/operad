@@ -442,3 +442,17 @@ T-0588 added the `bot-tidy` type, which stores one object per bot under the bot'
 | T-0986-M23 | packages/telegram/src/source.ts | a no-thread album key gained an empty thread segment, changing the state file and missing older entries | `a file in a private message > an album is one message with every item in message id order and the caption of the item that has one` |
 | T-0986-M24 | packages/telegram/src/source.ts | the file-not-passed line of a topic was sent to the user's own chat | `pending items go to Telegram > the file-not-passed line of a topic stays in that topic` |
 | T-0986-M25 | packages/telegram/src/source.ts | a topic's file-failure line was sent to the user's own chat | `a file in a private message > a topic's file-failure line stays in its topic` |
+
+## T-0992 — the topic follow-ups the reviews found
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0992-M4 | packages/telegram/src/targets.ts | a new chat on a gone topic did not forget the gone marker, so it took no replies until a restart | `a private chat with topics > a new chat on a gone topic takes replies again in its thread` (`packages/telegram/test/topics.test.ts`) |
+| T-0992-M5 | packages/telegram/src/source.ts | an unlisted account's topic service message stored the topic name | `a private chat with topics > an unlisted account's topic service message stores no name, and the names stay bounded` (`packages/telegram/test/topics.test.ts`) |
+| T-0992-M6 | packages/telegram/src/state.ts | topic names were kept without a bound, so `topics.json` grew without end | `a private chat with topics > an unlisted account's topic service message stores no name, and the names stay bounded` (`packages/telegram/test/topics.test.ts`) |
+| T-0992-M7 | packages/telegram/src/pending.ts | a listed plugin's item kept its copy in a topic as well as its main-chat copies | `pending items go to Telegram > an item of a listed plugin that covers a topic goes only to the main chat` (`packages/telegram/test/pending.test.ts`) |
+| T-0992-M8 | packages/telegram/src/source.ts | a thread-not-found file line was only logged, so the gone binding stayed | `a file in a private message > a thread-not-found file line drops the topic binding instead of only logging` (`packages/telegram/test/files.test.ts`) |
+| T-0992-M9 | packages/telegram/src/source.ts | a file line was sent into a topic already known gone | `a file in a private message > a file line is not attempted into a topic already known gone` (`packages/telegram/test/files.test.ts`) |
+| T-0992-M10 | packages/telegram/src/source.ts | a thread-not-found file-not-passed line was only logged, so the gone binding stayed | `pending items go to Telegram > a thread-not-found file-not-passed line drops the topic binding` (`packages/telegram/test/pending.test.ts`) |
+| T-0992-M11 | packages/telegram/src/source.ts | a file-not-passed line was sent into a topic already known gone | `pending items go to Telegram > a file-not-passed line is not sent into a topic already known gone` (`packages/telegram/test/pending.test.ts`) |
+| T-0992-M12 | packages/telegram/src/progress.ts | a gone topic's progress message kept its id after a refused delete, so a later wake deleted it again | `the progress message of a reply > a progress message in a gone topic is deleted at most once` (`packages/telegram/test/progress.test.ts`) |
