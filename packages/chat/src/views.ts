@@ -109,7 +109,8 @@ function captionLine(caption: string): string {
 /** One attachment as a line: an image is shown as an image, another file as a link. */
 function attachmentMarkdown(file: Attachment, home: string | undefined): string {
   const target = destination(file.path, home);
-  const caption = file.caption === undefined ? "" : ` — ${captionLine(file.caption)}`;
+  const text = file.caption === undefined ? "" : captionLine(file.caption);
+  const caption = text.length === 0 ? "" : ` — ${text}`;
   if ((IMAGE_TYPES as readonly string[]).includes(file.type)) return `![${file.name}](${target})${caption}`;
   return `Attachment: [${file.name}](${target})${caption}`;
 }
