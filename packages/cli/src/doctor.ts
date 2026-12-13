@@ -99,6 +99,7 @@ export interface DoctorReport {
  * cover. Each was checked against that agent's `--help`.
  */
 const SIGN_IN: Readonly<Record<string, string>> = {
+  agy: "agy login",
   claude: "claude auth login",
   codex: "codex login",
   pi: "pi auth login <provider>",

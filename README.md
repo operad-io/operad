@@ -126,7 +126,7 @@ The packages are published under `@operad-io`. Most people install only `@operad
 | [`pool`](packages/pool) | workers shared by runs |
 | [`telegram`](packages/telegram) | chats and pending items in Telegram |
 | [`tui`](packages/tui), [`mcp`](packages/mcp) | the terminal client; the MCP server |
-| [`harness/claude`](packages/harness/claude), [`harness/codex`](packages/harness/codex), [`harness/pi`](packages/harness/pi) | the agents operad can run |
+| [`harness/claude`](packages/harness/claude), [`harness/codex`](packages/harness/codex), [`harness/pi`](packages/harness/pi), [`harness/agy`](packages/harness/agy) | the agents operad can run |
 | [`harness/process`](packages/harness/process) | helpers shared by the harnesses |
 | [`access-match`](packages/access-match), [`review-grading`](packages/review-grading) | access profiles for tool calls; review grading |
 

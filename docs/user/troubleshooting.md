@@ -22,7 +22,7 @@ for what waits, and `operad history <id>` for what a run did.
 | `operad: no run "<id>"` | `run-internal` named a run that does not exist. | This command is internal; start work through `serve` and `pending`. |
 | `operad: run "<id>": flow "<flow>" is not loaded` | The run uses a flow whose plugin is disabled or missing. | `operad plugin list`, enable the plugin, then `operad serve`. |
 | `operad: plugin "<name>" is disabled` | The command or action belongs to a disabled plugin. | `operad plugin enable <name>`. |
-| `operad: plugins.<name>: no such plugin` | `plugin enable` or `disable` named nothing the config knows. | Use a configured name, or a shipped plugin that is not in the config yet and that `plugin enable` can add: `shell`, `dev`, `pool`, `pi`, `claude`, `codex`, `telegram`, `terminal`, `cron`, and `bot` and `memory`. |
+| `operad: plugins.<name>: no such plugin` | `plugin enable` or `disable` named nothing the config knows. | Use a configured name, or a shipped plugin that is not in the config yet and that `plugin enable` can add: `shell`, `dev`, `pool`, `pi`, `claude`, `codex`, `agy`, `telegram`, `terminal`, `cron`, and `bot` and `memory`. |
 | `operad: cannot disable "<name>": run "<id>" (<step>) is active` | A run is using one of the plugin's steps. | Let that run finish, or cancel it, then disable the plugin. |
 | `operad: lock <path>: run <pid> is still alive` (exit 4) | Another process holds the home or a run lock. | Wait for it, or stop the `serve` that owns it with `operad serve stop`. |
 | `operad: secret set: no value was read` | The terminal or stdin gave no value. | Run it again and type the value, or pipe one line. |
@@ -139,7 +139,7 @@ for what waits, and `operad history <id>` for what a run did.
 | `task is <phase>; only proposed or ready tasks can change` | The task has started. | Change it before the first attempt. |
 | `there is no bot "<name>"` | The bot is not in `plugins.bot.settings.bots`. | Add it, then retry. |
 | `bot "<name>": a name is lowercase letters, digits, "-" and "_", and starts with a letter or digit` | The bot name is not allowed. | Rename it. |
-| `agent "<name>" is not loaded; the loaded ones are: …` | The bot's agent or `--agent` is not loaded. | `operad plugin enable <name>` (one of `claude`, `codex`, `pi`). |
+| `agent "<name>" is not loaded; the loaded ones are: …` | The bot's agent or `--agent` is not loaded. | `operad plugin enable <name>` (one of `claude`, `codex`, `pi`, `agy`). |
 | `MCP server "<name>": a name is lowercase letters, digits and "-", with single "_" between parts` | The server name is not allowed. | Rename it; `operad` is reserved for operad's own server. |
 | `"<spec>" is not pinned (<why>). Pin an exact version …` | A package command names a tag or range. | Write an exact version, as `name@1.2.3`. |
 | `a remote server (an address) cannot be registered yet; only a local one, a command with arguments` | The pasted entry is a URL. | Use a local command. |

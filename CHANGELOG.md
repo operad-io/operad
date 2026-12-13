@@ -7,6 +7,10 @@ the same version.
 
 ## [Unreleased]
 
+### Added
+
+- The `agy` harness ships with operad: `operad plugin enable agy` lets chats, routines and tasks use your own Google Antigravity CLI over ACP. A new home leaves it off, `operad init` and `operad doctor` look for it as they do for codex, and its setup guide walks through enabling it, installing Antigravity and logging in. A default chat or task never chooses `agy` ahead of `claude`, `codex` or `pi`.
+
 ## [0.6.2] - 2026-12-06
 
 operad itself is unchanged from 0.6.1; the change is in the desktop app, which

@@ -947,3 +947,12 @@ T-0849-M6 and T-0849-M7 name their test without its `, turned off` ending; T-085
 | T-0978-M6 | packages/cli/src/worker-times.ts | a value from the harness settings was reported as the default | `a time a harness setting gives is reported as the harness's, not the default` (`packages/cli/test/worker-times.test.ts`) |
 | T-0978-M7 | packages/cli/src/main.ts | doctor's worker list was not wired to the registered repositories | `operad doctor > a real home shows every registered repository's worker with its count` (`packages/cli/test/doctor.test.ts`) |
 | T-0978-M8 | packages/cli/src/main.ts | a section id that differs only in case picked the first section instead of the exact id | `operad presentation commands > show takes the exact section id when two differ only in case` (`packages/cli/test/presentation.test.ts`) |
+
+## T-0981 — the agy harness ships with operad
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0981-M1 | packages/cli/src/defaults.ts | `agy` was left out of `OPTIONAL_PLUGINS`, so `plugin enable` no longer offered it | `the distribution's defaults > a new home leaves agy off, and plugin enable offers it` (`packages/cli/test/plugin-resolve.test.ts`) |
+| T-0981-M2 | packages/cli/src/defaults.ts | `agy` was left out of `HARNESS_PLUGINS`, so its module was named `@operad-io/agy` | `plugins the CLI offers > agy (@operad-io/harness-agy) is a dependency of the CLI and resolves from it` (`packages/cli/test/plugin-resolve.test.ts`) |
+| T-0981-M3 | packages/cli/package.json | the CLI no longer depended on `@operad-io/harness-agy` | `plugins the CLI offers > agy (@operad-io/harness-agy) is a dependency of the CLI and resolves from it` (`packages/cli/test/plugin-resolve.test.ts`) |
+| T-0981-M4 | packages/cli/src/doctor.ts | `agy` had no own sign-in command, so doctor said to sign in to it instead of naming `agy login` | `operad doctor > agy's own sign-in command is named for an agent its check does not mark as not ready` (`packages/cli/test/doctor.test.ts`) |

@@ -7,6 +7,7 @@
  */
 
 import pkg from "../package.json" with { type: "json" };
+import { fileURLToPath } from "node:url";
 import { readProfile, type AccessProfile } from "@operad-io/access-match";
 import {
   definePlugin,
@@ -79,6 +80,9 @@ import { createAgySettingsDir, removeAgySettingsDir } from "./settings.ts";
 
 /** The name the plugin goes by in usage and limit keys. */
 const HARNESS = "agy";
+
+/** Setup Antigravity (ADR 0022 D14): the guide a bot follows for what the check reports missing. */
+const SETUP_GUIDE = fileURLToPath(new URL("../skills/setup/SKILL.md", import.meta.url));
 
 /** How long a cancel waits for Antigravity to answer `session/cancel`. */
 export const CANCEL_GRACE_MS = 10_000;
@@ -204,6 +208,7 @@ export function createAgyHarnessPlugin(options: AgyHarnessOptions = {}) {
       Bun.which("agy", { PATH: process.env.PATH ?? "" }) !== null
         ? undefined
         : "agy is not on PATH; install Google Antigravity, then run `agy login`",
+    guide: SETUP_GUIDE,
     settings: PLUGIN_SETTINGS,
     steps: [
       {

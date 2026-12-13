@@ -126,6 +126,17 @@ describe("the packages a publish needs", () => {
     }
   });
 
+  test("the CLI brings the agy harness, and the workspace publishes it", () => {
+    expect(manifestOf("cli").dependencies?.["@operad-io/harness-agy"]).toBe("workspace:*");
+    const workspace = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
+      workspaces?: readonly string[];
+      dependencies?: Readonly<Record<string, string>>;
+    };
+    expect(workspace.workspaces).toContain("packages/harness/*");
+    expect(workspace.dependencies?.["@operad-io/harness-agy"]).toBe("workspace:*");
+    expect(readFileSync(join(root, "scripts", "publish.sh"), "utf8")).toContain("  harness/agy\n");
+  });
+
   test("the pi harness names pi as an optional peer at the exact version the CLI installs", () => {
     const manifest = manifestOf("harness/pi");
     expect(manifest.dependencies?.[PI_CODING_AGENT_PACKAGE]).toBeUndefined();

@@ -123,7 +123,7 @@ operad 还在开发中，会有毛边，也会有变动。
 | [`pool`](packages/pool) | 在多次运行之间共用的 worker |
 | [`telegram`](packages/telegram) | 在 Telegram 里聊天、处理 pending |
 | [`tui`](packages/tui), [`mcp`](packages/mcp) | 终端客户端；MCP server |
-| [`harness/claude`](packages/harness/claude), [`harness/codex`](packages/harness/codex), [`harness/pi`](packages/harness/pi) | operad 能跑的 agent |
+| [`harness/claude`](packages/harness/claude), [`harness/codex`](packages/harness/codex), [`harness/pi`](packages/harness/pi), [`harness/agy`](packages/harness/agy) | operad 能跑的 agent |
 | [`harness/process`](packages/harness/process) | 各 harness 共用的辅助代码 |
 | [`access-match`](packages/access-match), [`review-grading`](packages/review-grading) | 工具调用的 access profile；评审分级 |
 

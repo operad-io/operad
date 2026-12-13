@@ -119,7 +119,7 @@ refused with the field path in front, such as `workers.claude.fallback: ...`.
 A worker that names neither `wallTimeSecs` nor `stallSecs` uses its harness's
 own limit. Every shipped harness has the same defaults: `3600` seconds of wall
 time and `600` seconds of stall time, so the same `dev.json` gives a `pi`,
-`claude`, `codex` or `radian` worker the same limits. A worker's
+`claude`, `codex`, `agy` or `radian` worker the same limits. A worker's
 `reworkWaitSecs` is `300` seconds unless the file sets another value: that is
 how long a rework waits for that worker before another worker of the pool may
 take the work. `operad settings` and `operad doctor` show every worker with its
@@ -131,10 +131,10 @@ worker's count.
 
 A file that writes neither `worker` nor `workers` uses one worker whose `use` is
 the first harness enabled in the home's `config.json`, in the order `claude`,
-`pi`, `codex`, whose agent is on the machine (its command on `PATH` or
-set in its settings, or operad's own pi in the home; a `command` of `claude` or
-`pi` that is only the agent's own name does not count); with none there, the first
-enabled one. A file that leaves out `reviewer.use` uses the same harness. With no
+`pi`, `codex`, then `agy`, whose agent is on the machine (its command on `PATH`
+or set in its settings, or operad's own pi in the home; a `command` of `claude`
+or `pi` that is only the agent's own name does not count); with none there, the
+first enabled one. A file that leaves out `reviewer.use` uses the same harness. With no
 enabled harness both are `pi/agent`.
 
 ### The repository and its workers
@@ -543,11 +543,11 @@ reports with it. A reviewer that finishes without writing a report is shown as
 `could not write the report` with its last message; a file that fails the check
 is shown as `wrote an invalid report`.
 
-## The harness plugins: claude, codex and pi
+## The harness plugins: claude, codex, pi and agy
 
 ### Why they exist
 
-operad does not bring its own agents. It drives the ones you have installed: your `claude`, `codex` and `pi`. The login, the updates and the quota of each stay with your installation: operad signs in to none, and the only agent it downloads is pi, when you have no `pi` of your own. A harness plugin lets a flow start any of them the same way, with a step named `<plugin>/agent`, and read one kind of result, whichever agent ran. Which agent a task gets is not the harness's choice; the flow's workers and pools make it.
+operad does not bring its own agents. It drives the ones you have installed: your `claude`, `codex`, `pi` and `agy`. The login, the updates and the quota of each stay with your installation: operad signs in to none, and the only agent it downloads is pi, when you have no `pi` of your own. A harness plugin lets a flow start any of them the same way, with a step named `<plugin>/agent`, and read one kind of result, whichever agent ran. Which agent a task gets is not the harness's choice; the flow's workers and pools make it.
 
 ### How they work
 
@@ -561,18 +561,19 @@ A `<plugin>/agent` step, in order:
 6. Reads the agent's closing result and ends `done`, `failed` or `interrupted`.
 7. Records what the run used in `usage` (see [Usage and end results](#usage-and-end-results)).
 
-The three differ in these ways:
+They differ in these ways:
 
 - `claude`: runs your own `claude` through the Claude Agent SDK, with the login `claude` already has. A step is one foreground turn.
 - `pi`: uses the pi library you installed, found from the `pi` on `PATH`, or the pinned copy operad installs in the home when there is none, and loads it in a child process. It needs a pi of version 1.5.0 or newer.
 - `codex`: starts your `codex app-server` and speaks Codex's own JSON-RPC, with your Codex login. A new home has it on; one made earlier needs `operad plugin enable codex`. Codex's own sandbox stays on and limits writes to the worktree, and Codex is set to ask operad about what leaves it; the access profile answers those command and file-change requests. A subscription login gives no cost, so `costMicros` is `null`.
+- `agy`: speaks the Agent Client Protocol to your own `agy acp --disable-telemetry` and uses your Google Antigravity login. A new home leaves it off; turn it on with `operad plugin enable agy`. It carries only the `full` access level, because Antigravity's own file tools do not ask the client first; a `readOnly` profile or a lower level is refused at the step's start. A subscription login gives no cost, so `costMicros` is `null`.
 
 The time limits and the per-model limit are in the sections that follow.
 
 ## Limiting runs of one model
 
 A provider may answer HTTP 429 when several runs use one model at once. The
-`pi`, `claude` and `codex` plugins can limit that. Set `concurrency` in
+`pi`, `claude`, `codex` and `agy` plugins can limit that. Set `concurrency` in
 the plugin's `settings`:
 
 ```json
@@ -601,6 +602,7 @@ The limit is on a key, and the plugin builds it from the step's `args`:
 | `pi` | `pi:<model>` | the `--model` argument, else the plugin's `model` setting; with neither, the step is not limited |
 | `claude` | `claude:<model>` | the `--model` argument, else the plugin's `model` setting; with neither, the step is not limited |
 | `codex` | `codex:<model>` | the `--model` argument, else the plugin's `model` setting; with neither, the step is not limited |
+| `agy` | `agy:<model>` | the `--model` argument, else the plugin's `model` setting; with neither, the step is not limited |
 
 The model is read from the step's own `args`, in either `--model value` or
 `--model=value` form; when a flag is repeated the last one counts. A model that
@@ -643,6 +645,37 @@ that leaves the sandbox comes to operad, which answers through the same access
 profile and questions as the other harnesses. A command that runs inside the
 sandbox is not asked about, so a deny rule does not see it; the sandbox is the
 bound there.
+
+### The `agy` settings
+
+`agy` runs the user's own Google Antigravity CLI over the Agent Client Protocol.
+A new home leaves it off; turn it on with `operad plugin enable agy`. operad
+brings no Antigravity of its own: put `agy` on `PATH` (the client was read from
+`1.5.30`) and run `agy login` once; operad uses your own Antigravity login. The
+check `operad init` runs reads `agy --version` and `agy models` and reports the
+version and login. An Antigravity that is too old or not signed in is not set
+up: `operad doctor` says what to do, with the setup guide `agy` ships. A version
+or sign-in answer that cannot be read is a failed check. Its settings are in
+the `agy` section of `config.json`:
+
+| Setting | Type | Default | What it does |
+|---|---|---|---|
+| `agy.model` | string | Antigravity's own | The model; the step's `--model` wins. A chat may pick from the models Antigravity lists. |
+| `agy.effort` | `low`, `medium`, `high`, `xhigh` | Antigravity's own | The thinking level; the step's `--effort` wins. |
+| `agy.command` | array of strings | `["agy"]` | The program and arguments that start agy. |
+| `agy.wallTimeSecs` | number, 1 to 28500 | `3600` | The longest one run may take. |
+| `agy.stallSecs` | number, 1 or more | `600` | How long a run may be silent while no tool call is open. |
+| `agy.concurrency` | object, model name to integer | `{}` | The limit described above. |
+| `agy.concurrency.<name>` | integer, 1 or more | none | How many runs of the model `<name>` may go at once. |
+
+The step starts `agy acp --disable-telemetry` and never passes
+`--dangerously-skip-permissions`. Antigravity stays in its own `default` mode,
+where it asks before a command. Its file tools obey the temporary settings the
+step prepares from the access profile: `denyPaths` and `askPaths` become
+Antigravity's own path rules, and `readPaths` lifts a read deny for its subtree.
+Because a lower level cannot be enforced through those settings, `agy` carries
+only `full`. Its `command` is a list, as codex's is, so the program and its
+arguments can be replaced without changing `PATH`.
 
 ### The `pi` settings
 
@@ -1230,7 +1263,7 @@ A step ends with one of these results:
 The end results apply to plugins of the `harness` kind: they run an agent, and
 a flow reads any agent the same way. `operad plugin check` refuses a harness
 step that declares another name and names it. The agent steps of
-`pi`, `claude` and `codex` declare `done`, `failed`, `interrupted`
+`pi`, `claude`, `codex` and `agy` declare `done`, `failed`, `interrupted`
 and, when the harness can resume a question, `waiting`.
 Plugins of other kinds name their own results. `shell` is a `stage`, not a
 harness: its steps run a command or a check and give a verdict, so they end in
