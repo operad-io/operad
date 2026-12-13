@@ -29,6 +29,8 @@ function actionOf(name: string, binding?: FakeBinding): ActionTypeDefinition {
 }
 
 interface Changes {
+  /** What the config file stores for the plugin; a key at its default is absent. */
+  readonly file: Record<string, JsonValue>;
   readonly calls: { readonly plugin: string; readonly key: string; readonly before: unknown; readonly after: unknown }[];
 }
 
@@ -47,9 +49,19 @@ function context(
     changes: {
       previewSwitch: async () => ({ enabled: false, also: [] }),
       switchPlugin: async () => ({ installing: false }),
-      previewSetting: async () => ({ before: undefined, after: null }),
+      // Like the host: the file holds no value while the setting is at its
+      // default, and a change whose `before` is not the stored value is refused.
+      previewSetting: async (_plugin: string, key: string, value: JsonValue) => ({
+        ...(changes.file[key] === undefined ? {} : { before: changes.file[key] }),
+        after: value,
+      }),
       applySetting: async (plugin: string, key: string, change: { before?: JsonValue; after?: JsonValue }) => {
+        if (!Bun.deepEquals(changes.file[key], change.before, true)) {
+          throw new Error(`"${plugin}.${key}" has changed since this was proposed`);
+        }
         changes.calls.push({ plugin, key, before: change.before, after: change.after });
+        if (change.after === undefined) delete changes.file[key];
+        else changes.file[key] = change.after;
       },
     },
   } as unknown as ActionContext;
@@ -84,14 +96,15 @@ test("on and off change the setting and leave the node object saying so", async 
   const home = scratch();
   const store = memoryStore();
   await store.put(NODE_TYPE, NODE_ID, { state: "stopped", enabled: false, hostname: "operad-mac-mini" }, "test");
-  const changes: Changes = { calls: [] };
+  const changes: Changes = { file: {}, calls: [] };
 
   const on = actionOf("on");
   expect(on.when({ state: "stopped", enabled: false }, {} as never)).toBe(true);
   expect(await on.run(context(store, home, { state: "stopped", enabled: false }, { enabled: false }, changes), {})).toBe(
     "Tailscale is on.",
   );
-  expect(changes.calls).toEqual([{ plugin: "tailscale", key: "enabled", before: false, after: true }]);
+  expect(changes.calls).toEqual([{ plugin: "tailscale", key: "enabled", before: undefined, after: true }]);
+  expect(changes.file).toEqual({ enabled: true });
   expect(nodeDataOf((await store.get(NODE_TYPE, NODE_ID))?.data).enabled).toBe(true);
 
   const off = actionOf("off");
@@ -117,7 +130,7 @@ test("logout in another process leaves the running source a request", async () =
     { state: "running", enabled: true, selfName: "operad-test.example.ts.net" },
     "test",
   );
-  const changes: Changes = { calls: [] };
+  const changes: Changes = { file: { enabled: true }, calls: [] };
   const data = (await store.get(NODE_TYPE, NODE_ID))?.data ?? {};
   expect(await actionOf("logout").run(context(store, home, data, { enabled: true }, changes), {})).toBe(
     "Tailscale forgot this node.",
@@ -138,7 +151,7 @@ test("login shows the link again and logout forgets the node's state", async () 
     { state: "needs login", enabled: true, authUrl: "https://login.example.test/a", selfName: "node.example" },
     "test",
   );
-  const changes: Changes = { calls: [] };
+  const changes: Changes = { file: { enabled: true }, calls: [] };
   const data = (await store.get(NODE_TYPE, NODE_ID))?.data ?? {};
 
   const login = actionOf("login");

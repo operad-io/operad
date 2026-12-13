@@ -8,6 +8,7 @@ import pkg from "../package.json" with { type: "json" };
 import {
   definePlugin,
   messageOf,
+  type ActionContext,
   type ActionTypeDefinition,
   type JsonValue,
   type ObjectTypeDefinition,
@@ -63,6 +64,18 @@ function dataOf(settings: Readonly<Record<string, JsonValue>>, machine: string |
   };
 }
 
+/**
+ * Writes `enabled`. The change names the value the file holds now, which is
+ * absent while the setting is at its default, so it is read, not assumed.
+ */
+async function setEnabled(changes: NonNullable<ActionContext["changes"]>, enabled: boolean): Promise<void> {
+  const preview = await changes.previewSetting("tailscale", "enabled", enabled);
+  await changes.applySetting("tailscale", "enabled", {
+    ...(preview.before === undefined ? {} : { before: preview.before }),
+    after: enabled,
+  });
+}
+
 /** The on and off actions change the setting and the running node. */
 function switchAction(enabled: boolean, machine: string | undefined): ActionTypeDefinition {
   return {
@@ -72,12 +85,11 @@ function switchAction(enabled: boolean, machine: string | undefined): ActionType
     when: (state) =>
       enabled ? state.enabled !== true || state.state === "stopped" : state.enabled === true || state.state !== "stopped",
     async run(ctx) {
-      const before = ctx.settings.enabled === true;
-      if (before !== enabled) {
+      if ((ctx.settings.enabled === true) !== enabled) {
         if (ctx.changes === undefined) {
           throw new Error("this host cannot change a setting");
         }
-        await ctx.changes.applySetting("tailscale", "enabled", { before, after: enabled });
+        await setEnabled(ctx.changes, enabled);
       }
       const runtime = runtimes.get(ctx.home);
       if (runtime !== undefined) {
@@ -164,10 +176,9 @@ function logoutAction(machine: string | undefined, binding: TailscaleBinding | u
     rank: () => 20,
     when: (state) => state.state !== "stopped" || typeof state.selfName === "string",
     async run(ctx) {
-      const before = ctx.settings.enabled === true;
-      if (before) {
+      if (ctx.settings.enabled === true) {
         if (ctx.changes === undefined) throw new Error("this host cannot change a setting");
-        await ctx.changes.applySetting("tailscale", "enabled", { before, after: false });
+        await setEnabled(ctx.changes, false);
       }
       const runtime = runtimes.get(ctx.home);
       if (runtime !== undefined) return await runtime.logout();

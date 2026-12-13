@@ -51,6 +51,7 @@ that catches it. The rows are appended, never rewritten.
 
 | T-0996-M7 | packages/tailscale/src/ffi.ts | the platform package was never searched, so an npm install found no library | `the library comes from the matching platform package` |
 | T-0996-M8 | packages/tailscale/src/ffi.ts | the platform package was searched before the local `native/` build, so a development build was ignored | `a local build and an explicit path win over the platform package` |
+| LEAD-2026-12-13-M1 | packages/tailscale/src/index.ts | `on` named `false` as the stored value while the file held none, so the host refused it | `on and off change the setting and leave the node object saying so` |
 
 ## T-0999 — follow-ups from the tailscale tasks
 
