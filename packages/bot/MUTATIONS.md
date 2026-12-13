@@ -852,3 +852,9 @@ The blank lines and the two T-0895-M10 rows above are part of this file at the c
 |---|---|---|---|
 | T-0983-M1 | packages/bot/src/schedule.ts | the files a run's reply attached were not lifted onto its delivery | `a routine's result reaches the bot's main chat > the files the run attached ride on its delivery message, and the route serves them` (`packages/bot/test/delivery.test.ts`) |
 | T-0983-M2 | packages/bot/src/delivery.ts | a delivery passed the run's files through instead of copying them into the main chat | `a routine's result reaches the bot's main chat > the files the run attached ride on its delivery message, and the route serves them` (`packages/bot/test/delivery.test.ts`) |
+
+## T-0981 — agy is never the default chat agent
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0981-M1 | packages/bot/src/bot.ts | `newChatAgent` kept the home's order, so an agy loaded first was chosen ahead of pi or codex | `a bot that names no agent > never chooses agy ahead of pi` and `... ahead of codex` (`packages/bot/test/agent-choice.test.ts`) |

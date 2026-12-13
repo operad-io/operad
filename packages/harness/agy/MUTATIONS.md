@@ -30,3 +30,10 @@
 | T-0980-M28 | packages/harness/agy/src/settings.ts | a `readPaths` entry below a denied directory did not lift the read deny for its subtree | `agy's per-run settings > a read path below a denied directory lifts only its own subtree` (`packages/harness/agy/test/settings.test.ts`) |
 | T-0980-M29 | packages/harness/agy/src/settings.ts | the `.git` config and hooks rules were made only for the working directory's top level | `agy's per-run settings > a nested repository's git config and hooks are denied too` (`packages/harness/agy/test/settings.test.ts`) |
 | T-0980-M30 | packages/harness/agy/src/settings.ts | each read path under a denied directory kept only its own siblings, so two read paths beside each other were denied | `agy's per-run settings > two read paths below one denied directory do not deny each other` (`packages/harness/agy/test/settings.test.ts`) |
+
+## T-0981 — the agy setup guide ships with the plugin
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0981-M1 | packages/harness/agy/src/index.ts | the plugin declared no `guide`, so a bot could not open Setup Antigravity | `a harness's setup guide > a harness whose agent is missing shows a guide and the missing item \`agent\`` (`packages/cli/test/heavy/harness-setup-guide.test.ts`) |
+| T-0981-M2 | packages/harness/agy/package.json | the package's `files` left out `skills`, so the setup guide was not published | `a harness's setup guide > each guide has a step for every item and its package ships it` (`packages/cli/test/heavy/harness-setup-guide.test.ts`) |
