@@ -18,6 +18,23 @@ function controlName(): string {
   return process.platform === "darwin" ? "libtstestcontrol.dylib" : "libtstestcontrol.so";
 }
 
+/** The library's test control server, so no test reaches Tailscale's own. */
+function startTestControl(library: string): { readonly url: string; stop(): void } {
+  const controlPath = join(dirname(library), controlName());
+  expect(existsSync(controlPath)).toBe(true);
+  const control = dlopen(controlPath, {
+    run_control: { args: [FFIType.pointer, FFIType.uint64_t], returns: FFIType.i32 },
+    stop_control: { args: [], returns: FFIType.void },
+  }).symbols;
+  const buffer = Buffer.alloc(512);
+  expect(control.run_control(ptr(buffer), buffer.length)).toBe(0);
+  const end = buffer.indexOf(0);
+  return {
+    url: buffer.subarray(0, end < 0 ? buffer.length : end).toString(),
+    stop: () => control.stop_control(),
+  };
+}
+
 interface Loopback {
   readonly base: string;
   readonly credential: string;
@@ -100,16 +117,21 @@ test.skipIf(findLibraryPath() === undefined)("the LocalAPI is not sent through H
   process.env.HTTP_PROXY = "http://127.0.0.1:1";
   process.env.http_proxy = "http://127.0.0.1:1";
   process.env.HTTPS_PROXY = "http://127.0.0.1:1";
+  const library = findLibraryPath();
+  if (library === undefined) throw new Error("the library is built");
+  const control = startTestControl(library);
   const node = await createNativeBinding().openNode({
     stateDir: join(root, "tailscale"),
     hostname: "operad-proxy-env",
     logPath: join(root, "tailscale", "tailscale.log"),
+    controlUrl: control.url,
   });
   try {
     const status = await node.status();
     expect(status.backend.length).toBeGreaterThan(0);
   } finally {
     await node.close();
+    control.stop();
     for (const [name, value] of Object.entries(before)) {
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
@@ -120,18 +142,8 @@ test.skipIf(findLibraryPath() === undefined)("the LocalAPI is not sent through H
 test.skipIf(findLibraryPath() === undefined)("the built library proxies a tailnet request through a serve config", async () => {
   const library = findLibraryPath();
   if (library === undefined) throw new Error("the library is built");
-  const controlPath = join(dirname(library), controlName());
-  expect(existsSync(controlPath)).toBe(true);
-
-  const controlLibrary = dlopen(controlPath, {
-    run_control: { args: [FFIType.pointer, FFIType.uint64_t], returns: FFIType.i32 },
-    stop_control: { args: [], returns: FFIType.void },
-  }).symbols;
-  const controlBuffer = Buffer.alloc(512);
-  const controlCode = controlLibrary.run_control(ptr(controlBuffer), controlBuffer.length);
-  expect(controlCode).toBe(0);
-  const end = controlBuffer.indexOf(0);
-  const controlUrl = controlBuffer.subarray(0, end < 0 ? controlBuffer.length : end).toString();
+  const control = startTestControl(library);
+  const controlUrl = control.url;
 
   const root = mkdtempSync(join(tmpdir(), "tailscale-native-"));
   roots.push(root);
@@ -200,6 +212,6 @@ test.skipIf(findLibraryPath() === undefined)("the built library proxies a tailne
       // The test's own failure is the one to report.
     }
     await app.stop(true);
-    controlLibrary.stop_control();
+    control.stop();
   }
 });
