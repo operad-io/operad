@@ -31,6 +31,7 @@ export interface SourceEnv {
   /** The program names or paths of the agents' own commands. */
   readonly agyCommand: string;
   readonly codexCommand: string;
+  readonly claudeCommand: string;
   /** pi's credentials file, where the OpenCode Go key lives. */
   readonly piAuthFile: string;
   readonly opencodeGoUrl: string;

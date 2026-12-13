@@ -1,0 +1,321 @@
+/**
+ * Claude: the experimental Agent SDK usage answer becomes the plan and the
+ * plan's windows, any other shape is one `unknown` row with a reason, and a
+ * reading closes the session it started so no claude is left behind.
+ */
+
+import { afterAll, describe, expect, test } from "bun:test";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { findProgram } from "@operad-io/engine/platform";
+import { memoryStore } from "@operad-io/engine/testing";
+import {
+  ClaudeAskError,
+  SUBSCRIPTION_TYPE,
+  createClaudeAsk,
+  createClaudeSource,
+  createUsagePlugin,
+  parseClaudeUsage,
+  usageLine,
+  type ClaudeSession,
+  type SourceEnv,
+} from "../src/index.ts";
+import { claude } from "../src/sources/claude.ts";
+
+const scratch = mkdtempSync(join(tmpdir(), "usage-claude-test-"));
+const fakeClaude = join(scratch, "claude");
+writeFileSync(fakeClaude, "#!/bin/sh\nexit 0\n");
+chmodSync(fakeClaude, 0o755);
+
+afterAll(() => {
+  rmSync(scratch, { recursive: true, force: true });
+});
+
+/** Lets the promises a tick started settle, without waiting on a clock. */
+const drain = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+function envWith(overrides: Partial<SourceEnv> = {}): SourceEnv {
+  return {
+    agyCommand: join(scratch, "missing"),
+    codexCommand: join(scratch, "missing"),
+    claudeCommand: fakeClaude,
+    piAuthFile: join(scratch, "auth.json"),
+    opencodeGoUrl: "https://example.invalid/usage",
+    fetch: (() => Promise.reject(new Error("no network in a test"))) as unknown as typeof fetch,
+    timeoutMs: 10_000,
+    ...overrides,
+  };
+}
+
+/** A real-shaped answer: a plan, the named windows and one per-model window. */
+const ANSWER = {
+  session: { total_cost_usd: 0, model_usage: {} },
+  subscription_type: "max",
+  rate_limits_available: true,
+  rate_limits: {
+    five_hour: { utilization: 5, resets_at: "2026-12-14T03:29:59.955902+00:00" },
+    seven_day: { utilization: 57, resets_at: "2026-12-15T00:59:59.955920+00:00" },
+    seven_day_oauth_apps: null,
+    seven_day_opus: null,
+    seven_day_sonnet: { utilization: 20, resets_at: "2026-12-15T00:59:59.955920+00:00" },
+    model_scoped: [{ display_name: "Fable", utilization: 49, resets_at: "2026-12-15T00:59:59.956044+00:00" }],
+    extra_usage: { is_enabled: false },
+  },
+  behaviors: null,
+};
+
+describe("the answer becomes the plan and its windows", () => {
+  test("the plan and each window, with what is left and when it resets", () => {
+    expect(parseClaudeUsage(ANSWER)).toEqual({
+      plan: "max",
+      windows: [
+        { label: "5h", usedPercent: 5, resetsAt: Date.parse("2026-12-14T03:29:59.955902+00:00") },
+        { label: "7d", usedPercent: 57, resetsAt: Date.parse("2026-12-15T00:59:59.955920+00:00") },
+        {
+          label: "7d",
+          group: "Sonnet",
+          usedPercent: 20,
+          resetsAt: Date.parse("2026-12-15T00:59:59.955920+00:00"),
+        },
+        {
+          label: "7d",
+          group: "Fable",
+          usedPercent: 49,
+          resetsAt: Date.parse("2026-12-15T00:59:59.956044+00:00"),
+        },
+      ],
+    });
+    expect(usageLine("Claude", parseClaudeUsage(ANSWER))).toBe(
+      "Claude: ok · 5h 95% left · 7d 43% left · Sonnet 7d 80% left · Fable 7d 51% left",
+    );
+  });
+
+  test("a null or malformed window is left out, not guessed at", () => {
+    const snapshot = parseClaudeUsage({
+      subscription_type: "pro",
+      rate_limits_available: true,
+      rate_limits: {
+        five_hour: { utilization: null, resets_at: null },
+        seven_day: { utilization: "57" },
+        seven_day_opus: { utilization: 12 },
+        seven_day_sonnet: null,
+        model_scoped: [{ utilization: 3 }, { display_name: "Fable", utilization: 4 }],
+      },
+    });
+    expect(snapshot).toEqual({
+      plan: "pro",
+      windows: [
+        { label: "7d", group: "Opus", usedPercent: 12 },
+        { label: "7d", group: "Fable", usedPercent: 4 },
+      ],
+    });
+  });
+
+  test("unused windows are no window; a used-up one is limited", () => {
+    expect(
+      parseClaudeUsage({ subscription_type: "max", rate_limits_available: true, rate_limits: { five_hour: null } }),
+    ).toEqual({ plan: "max", windows: [], error: "claude gave no rate limit windows" });
+    const usedUp = parseClaudeUsage({
+      rate_limits_available: true,
+      rate_limits: { five_hour: { utilization: 100 } },
+    });
+    expect(usageLine("Claude", usedUp)).toBe("Claude: limited · 5h 0% left");
+  });
+});
+
+describe("a shape this plugin does not know is one unknown row with a reason", () => {
+  test("rate_limits_available false says plan limits do not apply", () => {
+    expect(parseClaudeUsage({ subscription_type: "pro", rate_limits_available: false, rate_limits: null })).toEqual({
+      plan: "pro",
+      windows: [],
+      error: "plan limits do not apply to this Claude Code login",
+    });
+  });
+
+  test("a missing or changed field is a shape this plugin does not know", () => {
+    const shape = "claude gave usage in a shape this plugin does not know";
+    expect(parseClaudeUsage(null)).toEqual({ windows: [], error: shape });
+    expect(parseClaudeUsage({ subscription_type: "max" })).toEqual({ plan: "max", windows: [], error: shape });
+    expect(parseClaudeUsage({ rate_limits_available: true })).toEqual({
+      windows: [],
+      error: "claude gave no rate limits",
+    });
+  });
+
+  test("an ask that fails reports its reason and never throws", async () => {
+    const timeout = createClaudeSource(() => Promise.reject(new ClaudeAskError("timeout", "slow")));
+    expect(await timeout.read(envWith())).toEqual({ windows: [], error: "claude did not answer in time" });
+    const broken = createClaudeSource(() => Promise.reject(new Error("boom")));
+    expect(await broken.read(envWith())).toEqual({
+      windows: [],
+      error: "claude's usage answer could not be read",
+    });
+    const missing = createClaudeSource(() => {
+      throw new ClaudeAskError("start", "missing");
+    });
+    expect(await missing.read(envWith())).toEqual({ windows: [], error: "claude could not be started" });
+  });
+
+  test("a reading whose answer changed under it is unknown, not a failed tick", async () => {
+    const source = createClaudeSource(() => Promise.resolve({ something_else: true }));
+    expect(usageLine("Claude", await source.read(envWith()))).toBe(
+      "Claude: unknown · claude gave usage in a shape this plugin does not know",
+    );
+  });
+});
+
+/** A session that answers `answer`, counts its asks, and records its close. */
+function fakeSession(
+  answer: () => Promise<unknown>,
+  counts: { asks: number; closes: number },
+): ClaudeSession {
+  return {
+    askUsage: () => {
+      counts.asks += 1;
+      return answer();
+    },
+    close: () => {
+      counts.closes += 1;
+    },
+  };
+}
+
+describe("the session is started once and closed", () => {
+  test("one ask, one close, on a good answer", async () => {
+    const counts = { asks: 0, closes: 0 };
+    const ask = createClaudeAsk(() => Promise.resolve(fakeSession(() => Promise.resolve(ANSWER), counts)));
+    expect(parseClaudeUsage(await ask(fakeClaude, 1_000))).toMatchObject({ plan: "max" });
+    expect(counts).toEqual({ asks: 1, closes: 1 });
+  });
+
+  test("a session that does not answer is closed and its reading says so", async () => {
+    const counts = { asks: 0, closes: 0 };
+    const ask = createClaudeAsk(() => Promise.resolve(fakeSession(() => new Promise<never>(() => undefined), counts)));
+    const error = await ask(fakeClaude, 5).catch((failure: unknown) => failure);
+    expect(error).toBeInstanceOf(ClaudeAskError);
+    expect((error as ClaudeAskError).kind).toBe("timeout");
+    expect(counts).toEqual({ asks: 1, closes: 1 });
+  });
+
+  test("a session whose ask throws is closed too", async () => {
+    const counts = { asks: 0, closes: 0 };
+    const ask = createClaudeAsk(() =>
+      Promise.resolve(fakeSession(() => Promise.reject(new Error("no answer")), counts)),
+    );
+    await expect(ask(fakeClaude, 1_000)).rejects.toBeInstanceOf(ClaudeAskError);
+    expect(counts.closes).toBe(1);
+  });
+
+  test("a command that is not on the machine is not a subscription", async () => {
+    expect(await claude.available(envWith({ claudeCommand: join(scratch, "missing") }))).toBe(false);
+    expect(await claude.available(envWith())).toBe(true);
+    let starts = 0;
+    const ask = createClaudeAsk(async () => {
+      starts += 1;
+      return fakeSession(() => Promise.resolve(ANSWER), { asks: 0, closes: 0 });
+    });
+    await expect(ask(join(scratch, "missing"), 1_000)).rejects.toMatchObject({ kind: "start" });
+    expect(starts).toBe(0);
+  });
+
+  test("a tick starts one session at most, and none before its interval", async () => {
+    const store = memoryStore();
+    const counts = { starts: 0, asks: 0, closes: 0 };
+    const source = createClaudeSource(
+      createClaudeAsk(async () => {
+        counts.starts += 1;
+        return fakeSession(() => Promise.resolve(ANSWER), counts);
+      }),
+    );
+    let now = 0;
+    const plugin = createUsagePlugin({ sources: [source], env: () => envWith(), now: () => now });
+    const tick = plugin.onTick;
+    if (tick === undefined) throw new Error("the plugin declares a tick");
+    const ctx = { store, settings: { refreshMinutes: 15 }, logger: { write: () => undefined } } as never;
+    await tick(ctx);
+    await drain();
+    expect(counts.starts).toBe(1);
+    now = 14 * 60_000;
+    await tick(ctx);
+    await drain();
+    expect(counts.starts).toBe(1);
+    now = 15 * 60_000;
+    await tick(ctx);
+    await drain();
+    expect(counts.starts).toBe(2);
+    expect(counts.closes).toBe(2);
+    const stored = await store.get(SUBSCRIPTION_TYPE, "claude");
+    expect(stored?.data).toMatchObject({ title: "Claude", plan: "max" });
+  });
+});
+
+// ── the real claude ───────────────────────────────────────────────────────
+
+/** Whether the machine has a claude on `PATH` that is logged in: the real test's gate. */
+function realClaude(): string | undefined {
+  const found = findProgram("claude");
+  if (found === undefined) return undefined;
+  const status = Bun.spawnSync(["claude", "auth", "status"], {
+    env: process.env,
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "ignore",
+  });
+  try {
+    const parsed: unknown = JSON.parse(status.stdout.toString());
+    return typeof parsed === "object" && parsed !== null && Reflect.get(parsed, "loggedIn") === true
+      ? found.path
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The pids of this process's descendants whose command names claude. */
+function claudeDescendants(): number[] {
+  const ps = Bun.spawnSync(["ps", "-A", "-o", "pid=,ppid=,comm="], {
+    env: process.env,
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "ignore",
+  });
+  const rows: { pid: number; ppid: number; comm: string }[] = [];
+  for (const line of ps.stdout.toString().split("\n")) {
+    const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
+    if (match === null) continue;
+    rows.push({ pid: Number(match[1]), ppid: Number(match[2]), comm: match[3] ?? "" });
+  }
+  const found: number[] = [];
+  const walk = (parent: number): void => {
+    for (const row of rows) {
+      if (row.ppid !== parent) continue;
+      if (row.comm.toLowerCase().includes("claude")) found.push(row.pid);
+      walk(row.pid);
+    }
+  };
+  walk(process.pid);
+  return found;
+}
+
+/** Waits, on a short bound, until this process has no claude descendant. */
+async function waitForNoClaude(timeoutMs: number): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const left = claudeDescendants();
+    if (left.length === 0) return;
+    if (Date.now() >= deadline) throw new Error(`claude is still running after the reading: ${left.join(", ")}`);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+const realCommand = realClaude();
+
+test.skipIf(realCommand === undefined)("a real claude answers its usage and leaves no claude behind", async () => {
+  const command = realCommand ?? "claude";
+  const snapshot = await claude.read(envWith({ claudeCommand: command, timeoutMs: 60_000 }));
+  expect(snapshot.error).toBeUndefined();
+  expect(snapshot.plan).toBeDefined();
+  expect(snapshot.windows.length).toBeGreaterThan(0);
+  await waitForNoClaude(5_000);
+});

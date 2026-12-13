@@ -48,6 +48,7 @@ function envWith(overrides: Partial<SourceEnv> = {}): SourceEnv {
   return {
     agyCommand: join(fakes, "agy"),
     codexCommand: join(fakes, "codex"),
+    claudeCommand: join(fakes, "missing"),
     piAuthFile: authFile,
     opencodeGoUrl: "https://example.invalid/usage",
     fetch: (() => Promise.reject(new Error("no network in a test"))) as unknown as typeof fetch,
@@ -107,19 +108,22 @@ test("the settings say which programs, file and OpenCode address are used", () =
   expect({
     agyCommand: defaults.agyCommand,
     codexCommand: defaults.codexCommand,
+    claudeCommand: defaults.claudeCommand,
     opencodeGoUrl: defaults.opencodeGoUrl,
     timeoutMs: defaults.timeoutMs,
   }).toEqual({
     agyCommand: "agy",
     codexCommand: "codex",
+    claudeCommand: "claude",
     opencodeGoUrl: "https://opencode.ai/zen/go/v1/usage",
     timeoutMs: 20_000,
   });
   expect(defaults.piAuthFile).toBe(join(homedir(), ".pi/agent/auth.json"));
-  const given = envOf({ agyCommand: "/opt/agy", codexCommand: "/opt/codex", piAuthFile: "~/keys/auth.json" });
-  expect([given.agyCommand, given.codexCommand, given.piAuthFile]).toEqual([
+  const given = envOf({ agyCommand: "/opt/agy", codexCommand: "/opt/codex", claudeCommand: "/opt/claude", piAuthFile: "~/keys/auth.json" });
+  expect([given.agyCommand, given.codexCommand, given.claudeCommand, given.piAuthFile]).toEqual([
     "/opt/agy",
     "/opt/codex",
+    "/opt/claude",
     join(homedir(), "keys/auth.json"),
   ]);
 });

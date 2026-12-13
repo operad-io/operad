@@ -15,12 +15,13 @@ import pkg from "../package.json" with { type: "json" };
 import type { Snapshot, Source, SourceEnv, UsageWindow } from "./model.ts";
 import { noteOf, stateOf, usageLine, usageMarkdown } from "./render.ts";
 import { agy } from "./sources/agy.ts";
+import { claude } from "./sources/claude.ts";
 import { codex } from "./sources/codex.ts";
 import { opencodeGo } from "./sources/opencode-go.ts";
 
 export const SUBSCRIPTION_TYPE = "subscription";
 export const USAGE_SECTION = "usage";
-export const SOURCES: readonly Source[] = [agy, codex, opencodeGo];
+export const SOURCES: readonly Source[] = [agy, codex, opencodeGo, claude];
 
 /** The name `/usage` is typed by. */
 export const USAGE_COMMAND = "usage";
@@ -46,6 +47,7 @@ export const USAGE_SETTINGS: ActionArgsSchema = {
     },
     agyCommand: { type: "string", title: "agy command", minLength: 1, default: "agy", editable: true, personOnly: true },
     codexCommand: { type: "string", title: "codex command", minLength: 1, default: "codex", editable: true, personOnly: true },
+    claudeCommand: { type: "string", title: "claude command", minLength: 1, default: "claude", editable: true, personOnly: true },
     piAuthFile: {
       type: "string",
       title: "pi credentials file",
@@ -70,6 +72,7 @@ export function envOf(settings: Readonly<Record<string, JsonValue>>): SourceEnv 
   return {
     agyCommand: text(settings, "agyCommand", "agy"),
     codexCommand: text(settings, "codexCommand", "codex"),
+    claudeCommand: text(settings, "claudeCommand", "claude"),
     piAuthFile: authFile.startsWith("~/") ? join(homedir(), authFile.slice(2)) : authFile,
     opencodeGoUrl: "https://opencode.ai/zen/go/v1/usage",
     fetch,
@@ -323,5 +326,7 @@ export default createUsagePlugin();
 export * from "./model.ts";
 export * from "./render.ts";
 export { parseAgyUsage } from "./sources/agy.ts";
+export { createClaudeSource, parseClaudeUsage } from "./sources/claude.ts";
+export { ClaudeAskError, askClaudeUsage, createClaudeAsk, type ClaudeAskFailure, type ClaudeQuery, type ClaudeSession, type ClaudeUsageAsk } from "./sources/claude-sdk.ts";
 export { parseCodexRateLimits } from "./sources/codex.ts";
 export { opencodeGoKey, parseOpencodeGoUsage } from "./sources/opencode-go.ts";
