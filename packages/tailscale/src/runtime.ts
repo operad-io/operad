@@ -8,6 +8,7 @@ import { rmSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import {
+  messageOf,
   prepareSettings,
   readConfig,
   type JsonValue,
@@ -110,10 +111,6 @@ export async function serveTarget(
     return { problem: `serve listens on no address this machine has (${config.http.listen.join(", ")})` };
   }
   return { target: { host, port: config.http.port } };
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /** The running node and the object it publishes to. */

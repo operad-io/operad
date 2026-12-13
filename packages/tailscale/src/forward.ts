@@ -6,6 +6,7 @@
 
 import { closeSync, write as writeFile } from "node:fs";
 import { connect as connectTcp, type Socket } from "node:net";
+import { messageOf } from "@operad-io/engine";
 
 /** Where serve listens on this machine. */
 export interface ServeTarget {
@@ -81,10 +82,6 @@ export const REAL_TAILNET_IO: TailnetIo = {
     }
   },
 };
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 /** Connects to serve's local listener with a Node socket. */
 export function connectLocal(target: ServeTarget, handlers: LocalHandlers): Promise<LocalConnection> {
