@@ -108,6 +108,9 @@ test("a quiet event stream stays open past Bun's default idle timeout", async ()
   const upstream = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
+    // Only the proxy's idle timeout is under test; serve keeps its own streams
+    // alive, and this stand-in must not end the quiet stream itself.
+    idleTimeout: 0,
     fetch() {
       const stream = new ReadableStream<Uint8Array>({
         async start(controller) {
