@@ -160,10 +160,11 @@ test("only the owner, listed users and listed tags pass the proxy", async () => 
   });
   servers.push(() => upstream.stop(true));
   const { rig: r, started } = rig({
-    values: { allowUsers: ["other@example.com", "tag:ci"] },
+    values: { allowUsers: ["other@example.com", "8", "tag:ci"] },
     target: async () => ({ target: { host: "127.0.0.1", port: upstream.port ?? 0 } }),
   });
   r.node.whoisAnswers.set("100.64.0.2", { tags: ["tag:ci"], userId: 123 });
+  r.node.whoisAnswers.set("100.64.0.4", { userId: 8, loginName: "id-user@example.com" });
   r.node.whoisAnswers.set("100.64.0.3", { tags: ["tag:other"], userId: 124 });
   await started;
   const proxy = r.runtime.proxyUrl();
@@ -175,6 +176,13 @@ test("only the owner, listed users and listed tags pass the proxy", async () => 
   expect(other.status).toBe(200);
   const stranger = await fetch(proxy, { headers: { "tailscale-user-login": "stranger@example.com" } });
   expect(stranger.status).toBe(403);
+  const byId = await fetch(proxy, {
+    headers: {
+      "tailscale-user-login": "id-user@example.com",
+      "x-forwarded-for": "100.64.0.4",
+    },
+  });
+  expect(byId.status).toBe(200);
 
   const tagged = await fetch(proxy, { headers: { "x-forwarded-for": "100.64.0.2" } });
   expect(tagged.status).toBe(200);

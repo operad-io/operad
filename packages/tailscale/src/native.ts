@@ -4,6 +4,7 @@
  */
 
 import { closeSync, mkdirSync, openSync } from "node:fs";
+import { request as httpRequest } from "node:http";
 import { dirname } from "node:path";
 import type {
   TailscaleBinding,
@@ -124,24 +125,42 @@ class NativeNode implements TailscaleNodeHandle {
       "sec-tailscale": "localapi",
       authorization: `Basic ${authorization}`,
     };
-    if (options.body !== undefined) headers["content-type"] = "application/json";
-    const response = await fetch(`http://${this.loopback.address}${path}`, {
-      method: options.method ?? "GET",
-      headers,
-      signal: AbortSignal.timeout(LOCAL_API_MS),
-      ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+    const payload = options.body === undefined ? undefined : JSON.stringify(options.body);
+    if (payload !== undefined) headers["content-type"] = "application/json";
+    const url = new URL(`http://${this.loopback.address}${path}`);
+    const answer = await new Promise<{ readonly status: number; readonly text: string }>((resolve, reject) => {
+      // `node:http` ignores HTTP_PROXY; LocalAPI must never go through a proxy.
+      const request = httpRequest(
+        {
+          hostname: url.hostname,
+          port: url.port,
+          path: `${url.pathname}${url.search}`,
+          method: options.method ?? "GET",
+          headers,
+          signal: AbortSignal.timeout(LOCAL_API_MS),
+        },
+        (response) => {
+          const chunks: Buffer[] = [];
+          response.on("data", (chunk: Buffer) => chunks.push(chunk));
+          response.once("error", reject);
+          response.once("end", () => {
+            resolve({ status: response.statusCode ?? 0, text: Buffer.concat(chunks).toString("utf8") });
+          });
+        },
+      );
+      request.once("error", reject);
+      request.end(payload);
     });
-    if (response.status === 404 && options.notFound === true) return undefined;
-    if (!response.ok) {
-      const detail = (await response.text()).trim();
+    if (answer.status === 404 && options.notFound === true) return undefined;
+    if (answer.status < 200 || answer.status >= 300) {
+      const detail = answer.text.trim();
       throw new Error(
-        `tailscale LocalAPI ${path} answered ${response.status}${detail.length === 0 ? "" : `: ${detail}`}`,
+        `tailscale LocalAPI ${path} answered ${answer.status}${detail.length === 0 ? "" : `: ${detail}`}`,
       );
     }
-    const text = await response.text();
-    if (text.trim().length === 0) return undefined;
+    if (answer.text.trim().length === 0) return undefined;
     try {
-      return JSON.parse(text);
+      return JSON.parse(answer.text);
     } catch (error) {
       throw new Error(`tailscale LocalAPI ${path} answered no JSON`, { cause: error });
     }

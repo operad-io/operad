@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { request as httpRequest } from "node:http";
 import { isLocalRequest } from "@operad-io/engine";
 import {
   forwardedAddress,
@@ -80,6 +81,81 @@ test("keeps the forwarded caller out of serve's this-machine rule", async () => 
     },
   });
   expect(await response.json()).toEqual({ local: false, forwarded: "100.64.0.1" });
+});
+
+
+/** A loopback request that does not honor HTTP_PROXY itself. */
+function nodeGet(url: string): Promise<{ readonly status: number; readonly body: string }> {
+  return new Promise((resolve, reject) => {
+    const target = new URL(url);
+    const request = httpRequest(
+      { hostname: target.hostname, port: target.port, path: target.pathname, method: "GET" },
+      (response) => {
+        const chunks: Buffer[] = [];
+        response.on("data", (chunk: Buffer) => chunks.push(chunk));
+        response.once("error", reject);
+        response.once("end", () =>
+          resolve({ status: response.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }),
+        );
+      },
+    );
+    request.once("error", reject);
+    request.end();
+  });
+}
+
+test("a quiet event stream stays open past Bun's default idle timeout", async () => {
+  const upstream = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch() {
+      const stream = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          controller.enqueue(new TextEncoder().encode("first\n"));
+          await new Promise((resolve) => setTimeout(resolve, 10_800));
+          controller.enqueue(new TextEncoder().encode("second\n"));
+          controller.close();
+        },
+      });
+      return new Response(stream, { headers: { "content-type": "text/event-stream" } });
+    },
+  });
+  stops.push(() => upstream.stop(true));
+  const proxy = await proxyTo(upstream);
+  const response = await fetch(proxy.url);
+  const reader = response.body?.getReader();
+  if (reader === undefined) throw new Error("the stream has a body");
+  const first = await reader.read();
+  expect(new TextDecoder().decode(first.value)).toBe("first\n");
+  const second = await reader.read();
+  expect(new TextDecoder().decode(second.value)).toBe("second\n");
+});
+
+test("the forward to serve does not use HTTP_PROXY", async () => {
+  const upstream = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: () => new Response("direct"),
+  });
+  stops.push(() => upstream.stop(true));
+  const proxy = await proxyTo(upstream);
+  const before = {
+    HTTP_PROXY: process.env.HTTP_PROXY,
+    http_proxy: process.env.http_proxy,
+    HTTPS_PROXY: process.env.HTTPS_PROXY,
+  };
+  process.env.HTTP_PROXY = "http://127.0.0.1:1";
+  process.env.http_proxy = "http://127.0.0.1:1";
+  process.env.HTTPS_PROXY = "http://127.0.0.1:1";
+  try {
+    const answer = await nodeGet(proxy.url);
+    expect(answer).toEqual({ status: 200, body: "direct" });
+  } finally {
+    for (const [name, value] of Object.entries(before)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
 });
 
 test("a refused caller reaches no upstream", async () => {

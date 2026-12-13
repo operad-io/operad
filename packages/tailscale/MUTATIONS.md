@@ -30,3 +30,7 @@ that catches it. The rows are appended, never rewritten.
 | T-0994-M23 | packages/tailscale/src/runtime.ts | a changed hostname did not restart the node | `a changed hostname restarts the node with the new name` |
 | T-0994-M24 | packages/tailscale/src/runtime.ts | the real serve config proxied to a port with nothing on it | `the built library proxies a tailnet request through a serve config` |
 | T-0994-M25 | packages/tailscale/src/runtime.ts | the running source ignored the logout request another process left | `a logout request left by another process reaches the running source` |
+| T-0994-M26 | packages/tailscale/src/proxy.ts | the proxy's idle timeout was one second, so a quiet event stream ended | `a quiet event stream stays open past Bun's default idle timeout` |
+| T-0994-M27 | packages/tailscale/src/proxy.ts | the forward used fetch and honored HTTP_PROXY | `the forward to serve does not use HTTP_PROXY` |
+| T-0994-M28 | packages/tailscale/src/proxy.ts | a user id in allowUsers no longer matched a user-owned device | `only the owner, listed users and listed tags pass the proxy` |
+| T-0994-M29 | packages/tailscale/test/crash-child.ts | the child's proxy ran in a detached process that outlived the kill | `a killed child leaves no proxy listener or running source behind` |

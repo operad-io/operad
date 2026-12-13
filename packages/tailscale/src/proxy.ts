@@ -6,8 +6,15 @@
  * checks that identity, streams the request to this home's serve, and streams
  * the answer back. `X-Forwarded-For` is kept, so serve never mistakes a tailnet
  * caller for this machine.
+ *
+ * The request to serve uses `node:http`, not `fetch`: fetch honors `HTTP_PROXY`
+ * even for a loopback address, which would send serve's bearer token to that
+ * proxy.
  */
 
+import { once } from "node:events";
+import { request as httpRequest } from "node:http";
+import { Readable } from "node:stream";
 import { messageOf } from "@operad-io/engine";
 import type { TailscaleWhois } from "./binding.ts";
 
@@ -113,12 +120,73 @@ function requestHeaders(request: Request): Headers {
   return headers;
 }
 
+function nodeHeaders(headers: Headers): Record<string, string> {
+  const out: Record<string, string> = {};
+  headers.forEach((value, name) => {
+    out[name] = value;
+  });
+  return out;
+}
+
+/** One request to serve, with both bodies streamed. */
+async function forwardRequest(request: Request, target: ServeTarget): Promise<Response> {
+  const url = new URL(request.url);
+  return await new Promise<Response>((resolve, reject) => {
+    const upstream = httpRequest(
+      {
+        hostname: target.host,
+        port: target.port,
+        path: `${url.pathname}${url.search}`,
+        method: request.method,
+        headers: nodeHeaders(requestHeaders(request)),
+      },
+      (response) => {
+        const headers = new Headers();
+        for (const [name, value] of Object.entries(response.headers)) {
+          if (value === undefined) continue;
+          if (Array.isArray(value)) for (const item of value) headers.append(name, item);
+          else headers.set(name, value);
+        }
+        const body = Readable.toWeb(response) as ReadableStream<Uint8Array>;
+        resolve(
+          new Response(body, {
+            status: response.statusCode ?? 502,
+            ...(response.statusMessage === undefined ? {} : { statusText: response.statusMessage }),
+            headers,
+          }),
+        );
+      },
+    );
+    upstream.on("error", reject);
+    request.signal.addEventListener("abort", () => upstream.destroy(new Error("the caller went away")), {
+      once: true,
+    });
+    const body = request.body;
+    if (body === null) {
+      upstream.end();
+      return;
+    }
+    void (async () => {
+      try {
+        for await (const chunk of body) {
+          if (!upstream.write(chunk)) await once(upstream, "drain");
+        }
+        upstream.end();
+      } catch (error) {
+        upstream.destroy(error instanceof Error ? error : new Error(String(error)));
+      }
+    })();
+  });
+}
+
 /** Starts the proxy on a random loopback port. */
 export async function startTailscaleProxy(options: TailscaleProxyOptions): Promise<TailscaleProxy> {
-  const target = `http://${options.target.host}:${options.target.port}`;
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
+    // serve's event streams send a keep-alive every 15 seconds; Bun's 10-second
+    // default would end them first.
+    idleTimeout: 0,
     async fetch(request) {
       if (!(await options.authorize(request))) {
         return new Response("forbidden\n", {
@@ -126,24 +194,10 @@ export async function startTailscaleProxy(options: TailscaleProxyOptions): Promi
           headers: { "content-type": "text/plain; charset=utf-8" },
         });
       }
-      const url = new URL(request.url);
-      const headers = requestHeaders(request);
-      const method = request.method.toUpperCase();
-      const body = method === "GET" || method === "HEAD" ? undefined : request.body;
-      const init: RequestInit & { readonly duplex?: "half" } = {
-        method,
-        headers,
-        redirect: "manual",
-        ...(body === undefined || body === null ? {} : { body, duplex: "half" }),
-      };
       try {
-        const upstream = await fetch(`${target}${url.pathname}${url.search}`, init);
-        return new Response(upstream.body, {
-          status: upstream.status,
-          statusText: upstream.statusText,
-          headers: upstream.headers,
-        });
+        return await forwardRequest(request, options.target);
       } catch (error) {
+        const url = new URL(request.url);
         options.onLog?.(`tailscale: could not forward ${url.pathname} to serve: ${messageOf(error)}`);
         return new Response("bad gateway\n", {
           status: 502,

@@ -4,7 +4,7 @@
  * and close everything when it is turned off or serve stops.
  */
 
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import {
@@ -91,7 +91,7 @@ export function controlRequestPath(home: string): string {
 
 /** The file a source writes so a CLI action can tell it is running. */
 export function runtimeMarkerPath(home: string): string {
-  return join(home, RUNTIME_FILE);
+  return join(stateDirectory(home), RUNTIME_FILE);
 }
 
 /** Leaves an action for the running source. */
@@ -436,25 +436,31 @@ export class TailscaleRuntime {
     const node = this.node;
     if (node === undefined) return false;
     const login = tailscaleLogin(request.headers.get("tailscale-user-login"));
-    if (login !== undefined) {
-      const allowed = loginAllowed(login, this.status.selfLogin, this.settings.allowUsers);
-      if (!allowed) await this.say(`tailscale: refused a connection from ${login}`);
-      return allowed;
+    if (login !== undefined && loginAllowed(login, this.status.selfLogin, this.settings.allowUsers)) {
+      return true;
     }
     const address = forwardedAddress(request.headers.get("x-forwarded-for"));
     if (address === undefined) {
-      await this.say("tailscale: refused a connection with no tailnet identity");
+      await this.say(
+        login === undefined
+          ? "tailscale: refused a connection with no tailnet identity"
+          : `tailscale: refused a connection from ${login}`,
+      );
       return false;
     }
     let who: TailscaleWhois | undefined;
     try {
       who = await node.whois(address);
     } catch (error) {
-      await this.say(`tailscale: refused a connection from ${address}: whois failed: ${messageOf(error)}`);
+      await this.say(
+        `tailscale: refused a connection from ${login ?? address}: whois failed: ${messageOf(error)}`,
+      );
       return false;
     }
     const allowed = whoisAllowed(who, this.settings.allowUsers, this.status.selfUserId);
-    if (!allowed) await this.say(`tailscale: refused a connection from ${describe(who, address)}`);
+    if (!allowed) {
+      await this.say(`tailscale: refused a connection from ${login ?? describe(who, address)}`);
+    }
     return allowed;
   }
 
@@ -520,6 +526,7 @@ export class TailscaleRuntime {
 
   private writeMarker(): void {
     try {
+      mkdirSync(stateDirectory(this.options.home), { recursive: true });
       writeFileSync(runtimeMarkerPath(this.options.home), `${JSON.stringify({ pid: process.pid })}\n`);
     } catch (error) {
       void this.say(`tailscale: could not record the running source: ${messageOf(error)}`);

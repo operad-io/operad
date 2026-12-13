@@ -89,6 +89,34 @@ test("a library that cannot load leaves no log fd behind", async () => {
   expect(after).toBe(before);
 });
 
+test.skipIf(findLibraryPath() === undefined)("the LocalAPI is not sent through HTTP_PROXY", async () => {
+  const root = mkdtempSync(join(tmpdir(), "tailscale-proxy-env-"));
+  roots.push(root);
+  const before = {
+    HTTP_PROXY: process.env.HTTP_PROXY,
+    http_proxy: process.env.http_proxy,
+    HTTPS_PROXY: process.env.HTTPS_PROXY,
+  };
+  process.env.HTTP_PROXY = "http://127.0.0.1:1";
+  process.env.http_proxy = "http://127.0.0.1:1";
+  process.env.HTTPS_PROXY = "http://127.0.0.1:1";
+  const node = await createNativeBinding().openNode({
+    stateDir: join(root, "tailscale"),
+    hostname: "operad-proxy-env",
+    logPath: join(root, "tailscale", "tailscale.log"),
+  });
+  try {
+    const status = await node.status();
+    expect(status.backend.length).toBeGreaterThan(0);
+  } finally {
+    await node.close();
+    for (const [name, value] of Object.entries(before)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+});
+
 test.skipIf(findLibraryPath() === undefined)("the built library proxies a tailnet request through a serve config", async () => {
   const library = findLibraryPath();
   if (library === undefined) throw new Error("the library is built");
