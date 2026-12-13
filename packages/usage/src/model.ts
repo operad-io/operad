@@ -67,7 +67,3 @@ export function labelOfMinutes(minutes: number): string {
 export function isLimited(snapshot: Snapshot): boolean {
   return snapshot.windows.some((window) => window.limited === true || window.usedPercent >= 100);
 }
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}

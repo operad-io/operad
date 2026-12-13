@@ -6,7 +6,8 @@
  */
 
 import { readFile } from "node:fs/promises";
-import { clampPercent, isRecord, type Snapshot, type Source, type UsageWindow } from "../model.ts";
+import { isRecord } from "@operad-io/engine";
+import { clampPercent, type Snapshot, type Source, type UsageWindow } from "../model.ts";
 
 const WINDOWS: readonly (readonly [string, string])[] = [
   ["rolling", "5h"],

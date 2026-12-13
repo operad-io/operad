@@ -5,8 +5,9 @@
  */
 
 import { spawn } from "node:child_process";
+import { isRecord } from "@operad-io/engine";
 import { findProgram, hiddenWindowOptions } from "@operad-io/engine/platform";
-import { clampPercent, isRecord, labelOfMinutes, type Snapshot, type Source, type UsageWindow } from "../model.ts";
+import { clampPercent, labelOfMinutes, type Snapshot, type Source, type UsageWindow } from "../model.ts";
 import { commandExists } from "./process.ts";
 
 function windowOf(value: unknown, limited: boolean): UsageWindow | undefined {

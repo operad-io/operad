@@ -10,9 +10,9 @@
 
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { definePlugin, type ActionArgsSchema, type JsonValue, type ObjectStore, type StoredObject } from "@operad-io/engine";
+import { definePlugin, isRecord, type ActionArgsSchema, type JsonValue, type ObjectStore, type StoredObject } from "@operad-io/engine";
 import pkg from "../package.json" with { type: "json" };
-import { isRecord, type Snapshot, type Source, type SourceEnv, type UsageWindow } from "./model.ts";
+import type { Snapshot, Source, SourceEnv, UsageWindow } from "./model.ts";
 import { noteOf, stateOf, usageMarkdown } from "./render.ts";
 import { agy } from "./sources/agy.ts";
 import { codex } from "./sources/codex.ts";
