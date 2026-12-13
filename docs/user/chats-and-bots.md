@@ -609,6 +609,8 @@ is read up to 64 KB.
   is a failed run. It is recorded with the exit and the first line of the
   command's error output, and delivered as a failure is.
 
+When the check exits, any child it left running is stopped.
+
 The check is not a skill's script: operad never runs a script a skill holds. A
 check is a field of the routine itself, and the bot plugin runs it. A person
 clears it with an empty object in the edit action; on the command line
@@ -652,7 +654,7 @@ operad bot:schedule-remove default --name Morning
 | `bot:schedule-edit` | `name`, optional `schedule`, `prompt`, `agent`, `model`, `effort`, `check` | Changes a routine. A changed schedule starts fresh, so no time missed under the old schedule is caught up. |
 | `bot:schedule-pause` | `name` | Stops it running; a paused routine collects no missed times. |
 | `bot:schedule-resume` | `name` | Lets it run again at its next planned time. |
-| `bot:schedule-run-now` | `name` | Runs it once now, as a timed run would (clients label it "Run now", 立即运行): the prompt with the recent results and the quiet-ending line, a notification unless it ends quietly. The answer says to follow the run on the routine's page, where it is the first section. The next timed run is unchanged. An unknown name is refused, and so is a routine whose previous run is still replying. |
+| `bot:schedule-run-now` | `name` | Runs it once now, as a timed run would (clients label it "Run now", 立即运行): the prompt with the recent results and the quiet-ending line, a notification unless it ends quietly. The answer says to follow the run on the routine's page, where it is the first section. The next timed run is unchanged. An unknown name is refused, and so is a routine whose check or previous run is still going. |
 | `bot:schedule-remove` | `name` | Removes it. |
 
 #### A routine's agent and model

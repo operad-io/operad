@@ -317,6 +317,44 @@ describe("a command in a Telegram chat", () => {
     await w.close();
   });
 
+  test("a keyboard in one topic does not take a tap for the same message id in another", async () => {
+    const w = await world();
+    const api = new FakeApi();
+    const chat = await boundOnly(w, api);
+    writeCommands(w.home, {
+      "555:7/9001": {
+        chatId: chat,
+        target: 555,
+        threadId: 7,
+        messageId: 9001,
+        text: "topic seven",
+        name: "model",
+        choices: ["test-model"],
+        labels: ["Test"],
+        page: 0,
+      },
+      "555:8/9001": {
+        chatId: chat,
+        target: 555,
+        threadId: 8,
+        messageId: 9001,
+        text: "topic eight",
+        name: "model",
+        choices: ["test-model"],
+        labels: ["Test"],
+        page: 0,
+      },
+    });
+    const commands = new CommandSender(w.ctx, { api });
+    const source = new TelegramSource(w.ctx, { api, commands });
+
+    api.updates = [tap(201, 42, 555, 9001, "c:0", 8)];
+    await source.poll();
+    expect(api.edits.at(-1)?.text).toContain("topic eight");
+    expect(api.edits.at(-1)?.text).toEndWith("chosen: Test");
+    await w.close();
+  });
+
   test("a command gets no reaction", async () => {
     const w = await world({ users: [42] });
     const api = new FakeApi();
@@ -520,4 +558,40 @@ describe("a command in a Telegram chat", () => {
     expect(allMessages(w.store, chat)).toHaveLength(1);
     await w.close();
   });
+  test("a command typed in a topic answers in that topic", async () => {
+    const w = await world();
+    const api = new FakeApi();
+    const { source } = rig(w, api);
+    api.updates = [update(100, 42, 555, "hello", "private", 7)];
+    await source.poll();
+    api.sent.length = 0;
+
+    api.updates = [update(101, 42, 555, "/help", "private", 7)];
+    await source.poll();
+    const answer = api.sent.at(-1);
+    expect(answer).toMatchObject({ chatId: 555, messageThreadId: 7 });
+    expect(answer?.text.length ?? 0).toBeGreaterThan(0);
+    await w.close();
+  });
+
+  test("a command keyboard in a topic keeps its tap in that topic", async () => {
+    const MODELS = ["m0", "m1"] as const;
+    const w = await world({ users: [42], models: MODELS });
+    const api = new FakeApi();
+    const { source } = rig(w, api);
+    api.updates = [update(100, 42, 555, "hello", "private", 7)];
+    await source.poll();
+    api.sent.length = 0;
+
+    api.updates = [update(101, 42, 555, "/model", "private", 7)];
+    await source.poll();
+    expect(api.sent[0]).toMatchObject({ chatId: 555, messageThreadId: 7 });
+    expect(api.sent[0]?.keyboard?.flat().map((button) => button.text)).toEqual(["m0", "m1"]);
+
+    api.updates = [tap(102, 42, 555, 9_001, "c:0", 7)];
+    await source.poll();
+    expect(api.edits.at(-1)?.text).toEndWith("chosen: m0");
+    await w.close();
+  });
+
 });

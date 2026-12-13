@@ -1088,8 +1088,13 @@ export async function mainChatOf(store: ObjectStore, parent: string): Promise<st
     for (const object of page.objects) {
       const data = chatData(object.data);
       if (data.parent !== parent || data.closed || data.scheduled !== undefined) continue;
+      const mainChannel = data.channels.some((channel) => /^telegram:-?\d+$/.test(channel));
+      const topicChannel = data.channels.some((channel) => /^telegram:-?\d+:\d+$/.test(channel));
+      // A chat that belongs only to a topic is not the main chat: a delivery
+      // goes to the chat with no thread, never into a topic (ADR 0033 D5).
+      if (topicChannel && !mainChannel) continue;
       if (latest === undefined || object.id > latest) latest = object.id;
-      if (data.channels.some((channel) => channel.startsWith("telegram:")) && (bound === undefined || object.id > bound)) bound = object.id;
+      if (mainChannel && (bound === undefined || object.id > bound)) bound = object.id;
     }
     cursor = page.next;
   } while (cursor !== undefined);
