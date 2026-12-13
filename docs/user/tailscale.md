@@ -163,9 +163,9 @@ The embedded device was checked on macOS arm64 with Bun 1.4.3, Go 1.26.1 and
 libtailscale `6e39932`: the library builds, `bun:ffi` loads it, a device reaches
 the LocalAPI status, and a Tailscale serve config proxies an HTTP request from a
 second device over the test control server. On 2026-12-13 the Linux x64 library
-built by `scripts/build-libtailscale.sh` was checked through
-`scripts/remote-check.sh` on the test host, which has no AVX2: with Bun 1.4.3
-`bun:ffi` loaded it, a device started against the test control server and
-reached its LocalAPI status, and a request went through a Tailscale serve config
-to a local listener. A connection from another real device over WireGuard, and
-macOS x64 and Linux arm64 builds, were not checked.
+built by `scripts/build-libtailscale.sh` into its platform package was checked
+through `scripts/remote-check.sh` on the test host, which has no AVX2: with Bun
+1.4.3 `bun:ffi` loaded it from that package, a device started against the test
+control server and reached its LocalAPI status, and a request went through a
+Tailscale serve config to a local listener. A connection from another real
+device over WireGuard, and macOS x64 and Linux arm64 builds, were not checked.

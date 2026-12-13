@@ -333,3 +333,4 @@ passing after it.
 |---|---|---|---|
 | T-0996-M3 | scripts/build-libtailscale.sh | the `x64` target asked Go for arm64, so a Linux x64 package held an arm64 library | `scripts/build-libtailscale.sh > an explicit target builds that platform package and records the pinned commit` (`scripts/test/build-libtailscale.test.ts`) |
 | T-0996-M4 | scripts/publish.sh | the plugin was published before the platform packages whose versions it names | `publish.sh > the real order ships every platform library before the plugin that loads it` (`scripts/test/publish.test.ts`) |
+| T-0996-M5 | scripts/publish.sh | `--publish` packed a platform package whose shared library was not built, so it would publish an empty platform package | `publish.sh > --publish refuses a platform package whose library was not built` (`scripts/test/publish.test.ts`) |

@@ -51,6 +51,10 @@ function repository(): { root: string; calls: string; bin: string } {
       join(root, "packages", directory, "package.json"),
       JSON.stringify({ name: `@operad-io/${directory.replace("/", "-")}`, version: "0.1.0" }),
     );
+    if (directory.startsWith("tailscale-")) {
+      const library = directory.startsWith("tailscale-darwin") ? "libtailscale.dylib" : "libtailscale.so";
+      writeFileSync(join(root, "packages", directory, library), "");
+    }
   }
   const bin = join(root, "bin");
   mkdirSync(bin, { recursive: true });
@@ -197,6 +201,18 @@ describe("publish.sh", () => {
       expect(manifest.cpu).toEqual([cpu]);
       expect(plugin.optionalDependencies?.[manifest.name]).toBeDefined();
     }
+  });
+
+  test("--publish refuses a platform package whose library was not built", () => {
+    const { root, calls, bin } = repository();
+    rmSync(join(root, "packages", "tailscale-linux-x64", "libtailscale.so"));
+    const ran = run(root, calls, bin, ["--publish"]);
+    expect(ran.code).toBe(1);
+    expect(ran.out).toContain(
+      "@operad-io/tailscale-linux-x64@0.1.0 has no libtailscale.so; run bash scripts/build-libtailscale.sh linux-x64 first",
+    );
+    const lines = readFileSync(calls, "utf8").trim().split("\n");
+    expect(lines.some((line) => line.startsWith("publish ") && line.includes("/tailscale-linux-x64.tgz"))).toBe(false);
   });
 
   test("a word it does not know is a usage error", () => {
