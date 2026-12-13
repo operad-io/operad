@@ -89,6 +89,11 @@ describe("chat:send with attachments", () => {
     const shown = messageMarkdown(message);
     expect(shown).toContain(" — a \\*\\*b\\*\\* \\[c\\](d)");
     expect(shown.split("\n").filter((line) => line.startsWith("![")).length).toBe(1);
+    const blank = messageMarkdown({
+      ...message,
+      attachments: [{ path: "/tmp/a.png", name: "a.png", type: "image/png", size: 1, caption: "   " }],
+    });
+    expect(blank).not.toContain(" —");
   });
 
   test("the transcript shows an image as an image and another file as a link, each with its name", async () => {
