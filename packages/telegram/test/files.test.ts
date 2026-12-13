@@ -18,11 +18,12 @@ import {
   downloadMedia,
   readOffset,
   type CommandResponder,
+  type PendingResponder,
   type TelegramDocument,
   type TelegramPhotoSize,
   type TelegramUpdate,
 } from "../src/index.ts";
-import { FakeApi, createTelegramWorld, type TelegramWorld } from "./support.ts";
+import { FakeApi, createTelegramWorld, tap, type TelegramWorld } from "./support.ts";
 
 const roots: string[] = [];
 afterAll(async () => {
@@ -146,7 +147,7 @@ describe("a file in a private message", () => {
     const message = messages[0];
     if (message === undefined) throw new Error("no message was recorded");
     expect(message.text).toBe("both of them");
-    expect(message.source.ref).toBe("100");
+    expect(message.source.ref).toBe("101");
     expect(message.attachments.map((file) => file.name)).toEqual(["first.pdf", "second.pdf"]);
     expect(message.attachments.map((file) => readFileSync(file.path, "utf8"))).toEqual(["first", "second"]);
     expect(api.reactions.map((reaction) => reaction.messageId)).toEqual([100, 101]);
@@ -319,6 +320,101 @@ describe("a file in a private message", () => {
     const messages = allMessages(w.store, chatId);
     expect(messages).toHaveLength(1);
     expect(messages[0]?.attachments.map((file) => file.name)).toEqual(["one.pdf", "two.pdf"]);
+    expect(readOffset(w.home)).toBe(103);
+    await w.close();
+  });
+
+  test("an update between an album's items survives a stop, and the album is not written again", async () => {
+    const w = await world();
+    const api = new FakeApi();
+    const stop = new AbortController();
+    api.updates = [
+      messageUpdate(100, { media_group_id: "interleaved", document: document("one", "one.pdf") }),
+      messageUpdate(101, { text: "between the items" }),
+      messageUpdate(102, { media_group_id: "interleaved", document: document("two", "two.pdf") }),
+    ];
+    store(api, "one", "documents/one.pdf", "one");
+    store(api, "two", "documents/two.pdf", "two");
+    const commands = {
+      refresh: async () => {
+        if (!stop.signal.aborted) stop.abort();
+      },
+    } as unknown as CommandResponder;
+    const telegram = new TelegramSource(
+      { ...w.ctx, signal: stop.signal },
+      { api, clock: () => 1_700_000_000_000, commands, wait: async () => undefined },
+    );
+    await telegram.poll();
+
+    const chatId = await onlyChat(w);
+    // The album's one message is written; the update between its items waits.
+    expect(allMessages(w.store, chatId)).toHaveLength(1);
+    expect(readOffset(w.home)).toBe(101);
+
+    const again = new FakeApi();
+    again.ignoreOffset = false;
+    again.updates = api.updates;
+    for (const [fileId, file] of api.files) again.files.set(fileId, file);
+    await source(w, again, async () => undefined).poll();
+
+    const messages = allMessages(w.store, chatId);
+    expect(messages).toHaveLength(2);
+    expect(messages.filter((message) => message.text === "between the items")).toHaveLength(1);
+    const album = messages.find((message) => message.attachments.length > 0);
+    expect(album?.attachments.map((file) => file.name)).toEqual(["one.pdf", "two.pdf"]);
+    expect(again.getFileCalls).toHaveLength(0);
+    expect(readOffset(w.home)).toBe(103);
+    await w.close();
+  });
+
+  test("an update between an album's items that fails is read again, and the album is not written again", async () => {
+    const w = await world();
+    const api = new FakeApi();
+    api.updates = [
+      messageUpdate(100, { media_group_id: "interleaved-fail", document: document("one", "one.pdf") }),
+      tap(101, 42, 555, 9_001, "o:0"),
+      messageUpdate(102, { media_group_id: "interleaved-fail", document: document("two", "two.pdf") }),
+    ];
+    store(api, "one", "documents/one.pdf", "one");
+    store(api, "two", "documents/two.pdf", "two");
+    let taps = 0;
+    const pending = {
+      handleReply: async () => false,
+      handleCallback: async () => {
+        taps += 1;
+        if (taps === 1) throw new Error("the tap failed");
+        return true;
+      },
+      show: async () => undefined,
+    } as unknown as PendingResponder;
+    const telegram = new TelegramSource(w.ctx, {
+      api,
+      clock: () => 1_700_000_000_000,
+      pending,
+      wait: async () => undefined,
+    });
+    await telegram.poll();
+
+    expect(taps).toBe(1);
+    // The album's message is written; the failed tap is not confirmed.
+    expect(readOffset(w.home)).toBe(101);
+
+    const again = new FakeApi();
+    again.ignoreOffset = false;
+    again.updates = api.updates;
+    for (const [fileId, file] of api.files) again.files.set(fileId, file);
+    const restarted = new TelegramSource(w.ctx, {
+      api: again,
+      clock: () => 1_700_000_000_000,
+      pending,
+      wait: async () => undefined,
+    });
+    await restarted.poll();
+
+    expect(taps).toBe(2);
+    const chatId = await onlyChat(w);
+    expect(allMessages(w.store, chatId)).toHaveLength(1);
+    expect(again.getFileCalls).toHaveLength(0);
     expect(readOffset(w.home)).toBe(103);
     await w.close();
   });

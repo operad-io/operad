@@ -219,10 +219,11 @@ export class TelegramSource {
       }
     }
     // One update that cannot be handled is logged and does not stop the ones
-    // after it. The offset confirms only the updates before the first failure,
-    // so the failed one is read again; the event key keeps the rest one.
-    let confirmed = offset;
-    let blocked = false;
+    // after it. An album counts as handled together, once its message is
+    // written. The offset is the longest run of handled updates from the
+    // offset: a failed or unhandled update between two album items is read
+    // again, while the album is found by the ref of its highest item.
+    const handled = new Set<number>();
     const seenAlbums = new Set<string>();
     for (const update of updates) {
       if (this.controller.signal.aborted) break;
@@ -230,30 +231,29 @@ export class TelegramSource {
       try {
         if (key === undefined) {
           await this.handle(update);
-          if (!blocked) confirmed = Math.max(confirmed, update.update_id + 1);
+          handled.add(update.update_id);
         } else if (seenAlbums.has(key)) {
           // This item went with the album at its first update.
-          if (!blocked) confirmed = Math.max(confirmed, update.update_id + 1);
         } else {
           seenAlbums.add(key);
           const group = albums.get(key) ?? [update];
           await this.handleMedia(group);
           // The album is one message: once it is written, every item went with
-          // it, so a stop now confirms all of them and none comes back.
-          if (!blocked) {
-            for (const item of group) confirmed = Math.max(confirmed, item.update_id + 1);
-          }
+          // it.
+          for (const item of group) handled.add(item.update_id);
         }
       } catch (error) {
         if (this.controller.signal.aborted) break;
-        blocked = true;
         await this.ctx.logger.write(`update ${update.update_id}: ${messageOf(error)}`);
       }
     }
-    // A stop still confirms every update handled before the first unfinished
-    // album: a command in that batch is not run again, while an album that
-    // stopped partway stays at its first item and is found by its message's
-    // ref on the next read.
+    // A stop or a failure still confirms every update handled before the
+    // first one that was not, so nothing handled twice and nothing lost.
+    let confirmed = offset;
+    for (const update of [...updates].sort((left, right) => left.update_id - right.update_id)) {
+      if (!handled.has(update.update_id)) break;
+      confirmed = Math.max(confirmed, update.update_id + 1);
+    }
     if (confirmed > offset) {
       writeOffset(this.ctx.home, confirmed, this.clock(), this.botId);
     }
@@ -553,7 +553,10 @@ export class TelegramSource {
     await this.ctx.client.act("chat:send", `chat:${chatId}`, {
       args: {
         note: caption ?? "",
-        ref: String(Math.min(...items.map((item) => item.update.update_id))),
+        // The ref is the album's highest item: if an update arrived between
+        // two items and is read on its own first, the items after it come
+        // back with that highest one and match this message.
+        ref: String(Math.max(...items.map((item) => item.update.update_id))),
         attachments: files,
       },
       actor: { via: TELEGRAM_SOURCE, id: String(from) },
