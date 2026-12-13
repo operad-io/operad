@@ -52,9 +52,8 @@ the bot's `harness`. A bot that names none uses `claude` while it is installed
 and signed in, else the first loaded agent that can take the chat's access
 level. When that first agent is `claude` and it says it is signed out, another
 agent that is signed in and can take the chat is used instead, `pi` before the
-others. `agy` is never chosen ahead of `claude`, `pi` or `codex`: it comes after
-them whatever the home's order, so a person names it when they want a chat on
-Antigravity. A model `claude` does not list is taken by an agent that lists it, `pi`
+others. `agy` is never chosen by this default: a person names it as the bot's
+`harness` or as a chat's agent when they want a chat on Antigravity. A model `claude` does not list is taken by an agent that lists it, `pi`
 first; when no agent lists it, the chat stays on `claude`. A chat keeps its agent until a person changes it. `chat:agent` changes it to another loaded agent at the next reply, and a reply being written is not interrupted.
 
 A chat has these actions:
