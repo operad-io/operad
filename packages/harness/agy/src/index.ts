@@ -14,6 +14,7 @@ import {
   isRecord,
   messageOf,
   type PluginStepResult,
+  type SignInAsk,
   type StepContext,
 } from "@operad-io/engine";
 import {
@@ -73,6 +74,8 @@ import {
   agySignedIn,
   commandOf,
   inspectAgy,
+  SIGN_IN_COMMAND,
+  signedOutMessage,
 } from "./install.ts";
 import { agyModels, refreshAgyModels } from "./models.ts";
 import { agyVerdict, mapAgyCall } from "./refusal.ts";
@@ -163,14 +166,17 @@ export function createAgyHarnessPlugin(options: AgyHarnessOptions = {}) {
   const now = options.now ?? Date.now;
   const signedInProbe = createCachedProbe<boolean | undefined>({ now, ttlMs: SIGNED_IN_CACHE_MS });
 
-  async function signedInCached(settings: Readonly<Record<string, unknown>>): Promise<boolean | undefined> {
+  async function signedInCached(
+    settings: Readonly<Record<string, unknown>>,
+    again: boolean,
+  ): Promise<boolean | undefined> {
     let command: readonly string[];
     try {
       command = options.command ?? commandOf(settings.command);
     } catch {
       return undefined;
     }
-    return await signedInProbe(command.join("\u0000"), async () => await agySignedIn(command));
+    return await signedInProbe(command.join("\u0000"), async () => await agySignedIn(command), again);
   }
 
   const promptFlow = promptFlowOf("agy:prompt", "agy/agent");
@@ -200,7 +206,8 @@ export function createAgyHarnessPlugin(options: AgyHarnessOptions = {}) {
     // Antigravity's file tools and reads did not ask on 1.5.30, so only the
     // level that adds no ask is carried; see REFERENCE.md.
     capabilities: { accessLevels: ["full"] },
-    signedIn: (settings) => signedInCached(settings),
+    signedIn: (settings: Readonly<Record<string, unknown>>, ask?: SignInAsk) =>
+      signedInCached(settings, ask?.fresh === true),
     // A command the owner set is the check's to judge.
     agentMissing: (settings) =>
       options.command !== undefined ||
@@ -296,6 +303,7 @@ export function createAgyHarnessPlugin(options: AgyHarnessOptions = {}) {
             settingsDir = await createAgySettingsDir(profile, {
               ...(options.geminiDir === undefined ? {} : { geminiDir: options.geminiDir }),
               cwd,
+              signal: ctx.signal,
             });
           } catch (error) {
             return await values.refuse(
@@ -459,7 +467,19 @@ export function createAgyHarnessPlugin(options: AgyHarnessOptions = {}) {
           if (end?.kind === "error") {
             const failed = acpStageFailure(end, resumeSession, "agy");
             return withTimings(
-              failure(who, "failed", outcome, undefined, ctx.logger.path, timing.totalMs, failed),
+              failure(
+                who,
+                "failed",
+                outcome,
+                undefined,
+                ctx.logger.path,
+                timing.totalMs,
+                // ACP says the person is signed out in its own words; the
+                // command that fixes it is Antigravity's (ADR 0027 D7).
+                signedOutMessage(end.error.message)
+                  ? { ...failed, signInCommand: SIGN_IN_COMMAND }
+                  : failed,
+              ),
               timing,
             );
           }
@@ -505,7 +525,7 @@ export function createAgyHarnessPlugin(options: AgyHarnessOptions = {}) {
           );
           return withTimings(stepResult, timing);
           } finally {
-            await removeAgySettingsDir(settingsDir);
+            await removeAgySettingsDir(settingsDir, options.geminiDir);
           }
         },
       },

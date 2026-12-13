@@ -600,6 +600,13 @@ describe("agy/agent over ACP", () => {
     expect(String(dataOf(result).message)).toContain("Authentication required");
   });
 
+  test("a signed-out agent's session error names Antigravity's sign-in command", async () => {
+    const env = await setup("signed-out");
+    const result = await runAgent(env, { prompt: "hello", cwd: env.root });
+    expect(result.result).toBe("failed");
+    expect(dataOf(result).signInCommand).toBe("agy login");
+  });
+
   test("a command that is not on PATH fails with a clear reason", async () => {
     const env = await setup("done", { settings: { command: [join(await tempRoot(), "no-agy")] } });
     const result = await runAgent(env, { prompt: "hello", cwd: env.root });
@@ -693,6 +700,29 @@ describe("agy's model list and sign-in", () => {
     expect(await plugin.signedIn?.({})).toBe(true);
     expect(readFileSync(counter, "utf8").length).toBe(1);
     clock += SIGNED_IN_CACHE_MS + 1;
+    expect(await plugin.signedIn?.({})).toBe(true);
+    expect(readFileSync(counter, "utf8").length).toBe(2);
+  });
+
+  test("a fresh ask ignores the kept answer, so a sign-in shows at once", async () => {
+    const root = await tempRoot();
+    const counter = join(root, "count");
+    const script = join(root, "agy");
+    writeFileSync(
+      script,
+      `#!/bin/sh\nprintf x >> ${JSON.stringify(counter)}\ncase \"$FAKE_AGY_LOGIN\" in out) printf '%s\\n' 'Please sign in to view available models.' >&2; exit 1;; esac\nexit 0\n`,
+    );
+    const { chmodSync } = await import("node:fs");
+    chmodSync(script, 0o755);
+    const plugin = createAgyHarnessPlugin({ command: [script], now: () => 1000 });
+    setEnv("FAKE_AGY_LOGIN", "out");
+    expect(await plugin.signedIn?.({})).toBe(false);
+    expect(readFileSync(counter, "utf8").length).toBe(1);
+    // A client asking afresh after a sign-in is not given the kept "no".
+    delete process.env.FAKE_AGY_LOGIN;
+    expect(await plugin.signedIn?.({}, { fresh: true })).toBe(true);
+    expect(readFileSync(counter, "utf8").length).toBe(2);
+    // The new answer is the one kept now.
     expect(await plugin.signedIn?.({})).toBe(true);
     expect(readFileSync(counter, "utf8").length).toBe(2);
   });
