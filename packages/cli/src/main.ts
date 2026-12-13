@@ -134,6 +134,7 @@ import {
 } from "@operad-io/engine";
 import { flowStarterFor } from "./start-flow.ts";
 import { loginAction, loginBotFor } from "@operad-io/bot";
+import { tailnetUrlFor } from "@operad-io/tailscale";
 import {
   findGit,
   findOnPath,
@@ -4096,33 +4097,31 @@ async function commandHttp(
   return 0;
 }
 
-/** The base URL the app should use: `--url`, or the first address a phone can reach. */
-function pairBaseUrl(
+/** The `--url` a person named, as the base URL it spells. */
+function givenBaseUrl(given: string): string {
+  let url: URL;
+  try {
+    url = new URL(given);
+  } catch {
+    throw new UsageError("--url must be an http or https URL");
+  }
+  if (
+    (url.protocol !== "http:" && url.protocol !== "https:") ||
+    url.username !== "" ||
+    url.password !== "" ||
+    url.search !== "" ||
+    url.hash !== ""
+  ) {
+    throw new UsageError("--url must be an http or https URL without credentials or a query");
+  }
+  return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
+}
+
+/** The base URL of the first address of `http.listen` a phone can reach. */
+function lanBaseUrl(
   config: OperadConfig,
-  given: string | undefined,
   interfaces: NetworkInterfaceList | undefined,
 ): string {
-  if (!config.http.enabled) {
-    throw new UsageError('pair needs "http.enabled" in config.json');
-  }
-  if (given !== undefined) {
-    let url: URL;
-    try {
-      url = new URL(given);
-    } catch {
-      throw new UsageError("--url must be an http or https URL");
-    }
-    if (
-      (url.protocol !== "http:" && url.protocol !== "https:") ||
-      url.username !== "" ||
-      url.password !== "" ||
-      url.search !== "" ||
-      url.hash !== ""
-    ) {
-      throw new UsageError("--url must be an http or https URL without credentials or a query");
-    }
-    return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
-  }
   validateListenAddresses(config.http.listen);
   const reachable = config.http.listen.filter(
     (entry) => listenAddressKind(entry) !== "loopback",
@@ -4145,6 +4144,46 @@ function pairBaseUrl(
   }
   const host = address.includes(":") ? `[${address}]` : address;
   return `http://${host}:${config.http.port}`;
+}
+
+/** What `pair` prints: the URL the code carries, and the LAN address beside it. */
+interface PairUrls {
+  readonly url: string;
+  readonly lan?: string | undefined;
+}
+
+/**
+ * The URLs `pair` offers. `--url` wins. Otherwise a running tailnet node's URL
+ * is the one the code carries, but only once it is an `https` one: with HTTPS
+ * off on the tailnet the node's name is plain `http`, which the app cannot use,
+ * so the LAN address stays the URL. When the node's URL is used, the LAN
+ * address is named beside it; without a usable tailnet URL the LAN address is
+ * the URL, as before.
+ */
+function pairUrls(
+  config: OperadConfig,
+  given: string | undefined,
+  interfaces: NetworkInterfaceList | undefined,
+  tailnet: string | undefined,
+): PairUrls {
+  if (!config.http.enabled) {
+    throw new UsageError('pair needs "http.enabled" in config.json');
+  }
+  if (given !== undefined) return { url: givenBaseUrl(given) };
+  let lan: string | undefined;
+  let refusal: UsageError | undefined;
+  try {
+    lan = lanBaseUrl(config, interfaces);
+  } catch (error) {
+    if (!(error instanceof UsageError)) throw error;
+    refusal = error;
+  }
+  const usable = tailnet?.startsWith("https://") === true ? tailnet : undefined;
+  if (usable !== undefined) {
+    return lan === undefined ? { url: usable } : { url: usable, lan };
+  }
+  if (lan === undefined) throw refusal;
+  return { url: lan };
 }
 
 async function commandPair(
@@ -4176,11 +4215,18 @@ async function commandPair(
     );
   }
   const config = await readConfig(home);
-  const url = pairBaseUrl(config, given, interfaces);
+  const urls = pairUrls(
+    config,
+    given,
+    interfaces,
+    given === undefined ? tailnetUrlFor(home) : undefined,
+  );
   const { token } = await ensureHttpToken(home);
-  const link = pairLink(url, token);
+  const link = pairLink(urls.url, token);
 
-  io.write(`url ${url}\ntoken ${token}\n`);
+  io.write(`url ${urls.url}\n`);
+  if (urls.lan !== undefined) io.write(`lan ${urls.lan}\n`);
+  io.write(`token ${token}\n`);
   if (!terminal) {
     io.write(`link ${link}\n`);
     return 0;

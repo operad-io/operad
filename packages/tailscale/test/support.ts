@@ -15,6 +15,8 @@ export class FakeNode implements TailscaleNodeHandle {
   readonly whoisAnswers = new Map<string, TailscaleWhois | undefined>();
   readonly serveConfigs: TailscaleServeConfig[] = [];
   readonly serveConfigReads: unknown[] = [];
+  /** How many of the next non-empty serve configs fail before one reaches the node. */
+  serveFailures = 0;
   closeCount = 0;
   loginCount = 0;
   logoutCount = 0;
@@ -54,6 +56,10 @@ export class FakeNode implements TailscaleNodeHandle {
   }
 
   async setServeConfig(config: TailscaleServeConfig): Promise<void> {
+    if (Object.keys(config).length > 0 && this.serveFailures > 0) {
+      this.serveFailures -= 1;
+      throw new Error("the node's LocalAPI is not answering");
+    }
     this.serveConfigs.push(config);
   }
 

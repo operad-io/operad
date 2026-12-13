@@ -4,6 +4,7 @@ import { write as writeFile } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { dlopen, FFIType, ptr } from "bun:ffi";
+import type { TailscaleNodeHandle } from "../src/binding.ts";
 import { findLibraryPath, openNativeFfi } from "../src/ffi.ts";
 import { createNativeBinding } from "../src/native.ts";
 import { serveConfigFor } from "../src/runtime.ts";
@@ -18,8 +19,13 @@ function controlName(): string {
   return process.platform === "darwin" ? "libtstestcontrol.dylib" : "libtstestcontrol.so";
 }
 
+interface TestControl {
+  readonly url: string;
+  stop(): void;
+}
+
 /** The library's test control server, so no test reaches Tailscale's own. */
-function startTestControl(library: string): { readonly url: string; stop(): void } {
+function startTestControl(library: string): TestControl {
   const controlPath = join(dirname(library), controlName());
   expect(existsSync(controlPath)).toBe(true);
   const control = dlopen(controlPath, {
@@ -117,21 +123,25 @@ test.skipIf(findLibraryPath() === undefined)("the LocalAPI is not sent through H
   process.env.HTTP_PROXY = "http://127.0.0.1:1";
   process.env.http_proxy = "http://127.0.0.1:1";
   process.env.HTTPS_PROXY = "http://127.0.0.1:1";
-  const library = findLibraryPath();
-  if (library === undefined) throw new Error("the library is built");
-  const control = startTestControl(library);
-  const node = await createNativeBinding().openNode({
-    stateDir: join(root, "tailscale"),
-    hostname: "operad-proxy-env",
-    logPath: join(root, "tailscale", "tailscale.log"),
-    controlUrl: control.url,
-  });
+  // Everything that can fail starts inside the try, so the environment is
+  // restored and the control server stopped however this test ends.
+  let node: TailscaleNodeHandle | undefined;
+  let control: TestControl | undefined;
   try {
+    const library = findLibraryPath();
+    if (library === undefined) throw new Error("the library is built");
+    control = startTestControl(library);
+    node = await createNativeBinding().openNode({
+      stateDir: join(root, "tailscale"),
+      hostname: "operad-proxy-env",
+      logPath: join(root, "tailscale", "tailscale.log"),
+      controlUrl: control.url,
+    });
     const status = await node.status();
     expect(status.backend.length).toBeGreaterThan(0);
   } finally {
-    await node.close();
-    control.stop();
+    if (node !== undefined) await node.close();
+    control?.stop();
     for (const [name, value] of Object.entries(before)) {
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
@@ -167,7 +177,13 @@ test.skipIf(findLibraryPath() === undefined)("the built library proxies a tailne
     expect(status.backend).toBe("Running");
     const mode = serveModeOf(status);
     if (mode === undefined) throw new Error("the node has no tailnet name");
+    // The test control server issues no certificates, so this is the HTTPS-off
+    // case with the real library: Tailscale serves the node on plain HTTP :80.
+    expect(status.certDomains).toBeUndefined();
+    expect(mode).toMatchObject({ https: false, port: 80 });
+    expect(mode.url).toBe(`http://${mode.fqdn}`);
     const config = serveConfigFor(mode, `http://127.0.0.1:${app.port ?? 0}`);
+    expect(config.TCP).toEqual({ "80": { HTTP: true } });
     const set = await localApi(server.loopback, "/localapi/v0/serve-config", {
       method: "POST",
       headers: { "content-type": "application/json" },

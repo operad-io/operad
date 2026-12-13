@@ -36,5 +36,15 @@ that catches it. The rows are appended, never rewritten.
 | T-0994-M29 | packages/tailscale/test/crash-child.ts | the child's proxy ran in a detached process that outlived the kill | `a killed child leaves no proxy listener or running source behind` |
 | T-0994-M30 | packages/tailscale/src/runtime.ts | a start after logout did not write the running-source marker again | `a login publishes the link, a pending item and the login action's line` |
 | T-0994-M31 | packages/tailscale/src/native.ts | LocalAPI calls went through fetch and honored HTTP_PROXY | `the LocalAPI is not sent through HTTP_PROXY` |
+| T-0995-M1 | packages/tailscale/src/runtime.ts | a failed serve config was recorded as attempted, so no later tick tried it again | `a failed serve config is tried again on a later tick` |
+| T-0995-M2 | packages/tailscale/src/proxy.ts | the owner's user id no longer let the owner's own device through; replaces T-0994-M1 | `a tagged device is allowed only by its tag` |
+| T-0995-M3 | packages/tailscale/src/proxy.ts | a refused caller was forwarded to serve anyway; replaces T-0994-M2 | `a refused caller reaches no upstream` |
+| T-0995-M4 | packages/tailscale/src/status.ts | `Running` read as the stopped state; replaces T-0994-M3 | `an enabled node publishes its status and points Tailscale at the loopback proxy` |
+| T-0995-M5 | packages/tailscale/src/status.ts | the node served :81 when the tailnet had no HTTPS; replaces T-0994-M4 | `an enabled node publishes its status and points Tailscale at the loopback proxy` |
+| T-0995-M6 | packages/tailscale/src/proxy.ts | the response body did not reach the caller; replaces T-0994-M8 | `streams the request body to serve and the response body back` |
+| T-0995-M7 | packages/tailscale/src/runtime.ts | a node that did not start threw instead of leaving the stopped state and the build line; replaces T-0994-M10 | `a missing library logs how to build it once and stays off until settings change` |
+| T-0995-M8 | packages/tailscale/src/status.ts | the status section said nothing when the tailnet had no HTTPS | `an enabled node publishes its status and points Tailscale at the loopback proxy` |
+| T-0995-M9 | packages/tailscale/src/runtime.ts | the recorded state was ignored, so a stopped node still offered its tailnet URL | `the running node offers its tailnet URL to pair, and the stopped one offers none` |
+
 | T-0996-M1 | packages/tailscale/src/ffi.ts | the platform package name ignored the host architecture and asked for arm64 everywhere | `the plugin asks for the platform package that matches this host` |
 | T-0996-M2 | packages/tailscale/src/ffi.ts | a platform with no package still loaded a library from `OPERAD_TAILSCALE_LIB`, so Windows looked supported | `a platform with no shipped library says it is not available there yet` |

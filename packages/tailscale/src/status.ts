@@ -246,6 +246,16 @@ export function stoppedData(
   };
 }
 
+/**
+ * The line that says the tailnet has no HTTPS certificates, so a phone app
+ * cannot use this address, or undefined when the tailnet has them.
+ */
+function httpsOffText(data: NodeData): string | undefined {
+  if (data.state !== "running" || data.url === undefined) return undefined;
+  if (!data.url.startsWith("http://")) return undefined;
+  return "off in this tailnet; turn on HTTPS certificates in the Tailscale admin console under DNS for an https address";
+}
+
 /** The Markdown of the status section. */
 export function statusMarkdown(data: NodeData): string {
   const lines = [`- State: ${data.state}`];
@@ -253,6 +263,8 @@ export function statusMarkdown(data: NodeData): string {
   if (data.selfName !== undefined) lines.push(`- Name: ${data.selfName}`);
   if (data.selfAddress !== undefined) lines.push(`- Address: ${data.selfAddress}`);
   if (data.url !== undefined) lines.push(`- URL: ${data.url}`);
+  const httpsOff = httpsOffText(data);
+  if (httpsOff !== undefined) lines.push(`- HTTPS: ${httpsOff}`);
   if (data.authUrl !== undefined) lines.push(`- Login: ${data.authUrl}`);
   if (data.note !== undefined) lines.push(`- Note: ${data.note}`);
   return `${lines.join("\n")}\n`;
