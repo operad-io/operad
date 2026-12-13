@@ -299,7 +299,7 @@ describe("pending items go to Telegram", () => {
       },
     };
     const sender = new PendingSender(watched, { api });
-    const source = new TelegramSource(watched, { api, pending: sender });
+    const source = new TelegramSource(watched, { api, pending: sender, wait: async () => undefined });
     client.items = [
       item({
         runId: "r-login",
@@ -346,6 +346,39 @@ describe("pending items go to Telegram", () => {
     ];
     await source.poll();
     expect(api.getFileCalls).toHaveLength(0);
+    expect(api.sent.at(-1)?.text).toBe("That was not passed on. Answer this in the app, and delete your message here.");
+
+    // Two screenshots in one album are the same reply, and their caption is withheld.
+    api.updates = [
+      {
+        update_id: 304,
+        message: {
+          message_id: 304,
+          date: 1_700_000_000,
+          chat: { id: 555, type: "private" },
+          from: { id: 42 },
+          caption: "sk-secret-0885",
+          media_group_id: "screenshots",
+          document: { file_id: "shot-2", file_name: "shot-2.png" },
+          reply_to_message: { message_id: card },
+        },
+      },
+      {
+        update_id: 305,
+        message: {
+          message_id: 305,
+          date: 1_700_000_000,
+          chat: { id: 555, type: "private" },
+          from: { id: 42 },
+          media_group_id: "screenshots",
+          document: { file_id: "shot-3", file_name: "shot-3.png" },
+          reply_to_message: { message_id: card },
+        },
+      },
+    ];
+    await source.poll();
+    expect(api.getFileCalls).toHaveLength(0);
+    expect(chatFacts()).toBe(before);
     expect(api.sent.at(-1)?.text).toBe("That was not passed on. Answer this in the app, and delete your message here.");
     // The question closed, and a new process reads what was sent: still dropped.
     client.items = [];
@@ -500,7 +533,20 @@ describe("pending items go to Telegram", () => {
           chat: { id: 42, type: "private" },
           from: { id: 42 },
           caption: "not ready: tests fail",
-          document: { file_id: "shot-2", file_name: "shot.png" },
+          media_group_id: "note-shots",
+          document: { file_id: "shot-2", file_name: "shot-2.png" },
+          reply_to_message: { message_id: 9_001 },
+        },
+      },
+      {
+        update_id: 305,
+        message: {
+          message_id: 305,
+          date: 1_700_000_000,
+          chat: { id: 42, type: "private" },
+          from: { id: 42 },
+          media_group_id: "note-shots",
+          document: { file_id: "shot-3", file_name: "shot-3.png" },
           reply_to_message: { message_id: 9_001 },
         },
       },

@@ -17,6 +17,7 @@ import {
   createBotApi,
   downloadMedia,
   readOffset,
+  type CommandResponder,
   type TelegramDocument,
   type TelegramPhotoSize,
   type TelegramUpdate,
@@ -185,6 +186,75 @@ describe("a file in a private message", () => {
     if (message === undefined) throw new Error("no message was recorded");
     expect(message.text).toBe("the caption of the second");
     expect(message.attachments.map((file) => file.name)).toEqual(["first.pdf", "second.pdf"]);
+    expect(readOffset(w.home)).toBe(102);
+    await w.close();
+  });
+
+  test("a stop during an album's reactions leaves the offset and the next read writes no second message", async () => {
+    const w = await world();
+    const api = new FakeApi();
+    const stop = new AbortController();
+    api.updates = [
+      messageUpdate(100, { media_group_id: "stopped-after", document: document("one", "one.pdf") }),
+      messageUpdate(101, { media_group_id: "stopped-after", document: document("two", "two.pdf") }),
+    ];
+    store(api, "one", "documents/one.pdf", "one");
+    store(api, "two", "documents/two.pdf", "two");
+    api.setMessageReaction = async (request) => {
+      api.reactions.push(request);
+      stop.abort();
+    };
+    const telegram = new TelegramSource(
+      { ...w.ctx, signal: stop.signal },
+      { api, clock: () => 1_700_000_000_000 },
+    );
+    await telegram.poll();
+
+    const chatId = await onlyChat(w);
+    expect(allMessages(w.store, chatId)).toHaveLength(1);
+    expect(readOffset(w.home)).toBe(0);
+
+    const again = new FakeApi();
+    again.updates = api.updates;
+    await source(w, again, async () => undefined).poll();
+    expect(allMessages(w.store, chatId)).toHaveLength(1);
+    expect(again.getFileCalls).toHaveLength(0);
+    expect(again.downloadCalls).toHaveLength(0);
+    expect(readOffset(w.home)).toBe(102);
+    await w.close();
+  });
+
+  test("a stop after an album's items are recorded leaves the offset and the next read writes no second message", async () => {
+    const w = await world();
+    const api = new FakeApi();
+    const stop = new AbortController();
+    api.updates = [
+      messageUpdate(100, { media_group_id: "recorded-after", document: document("one", "one.pdf") }),
+      messageUpdate(101, { media_group_id: "recorded-after", document: document("two", "two.pdf") }),
+    ];
+    store(api, "one", "documents/one.pdf", "one");
+    store(api, "two", "documents/two.pdf", "two");
+    const commands = {
+      refresh: async () => {
+        stop.abort();
+      },
+    } as unknown as CommandResponder;
+    const telegram = new TelegramSource(
+      { ...w.ctx, signal: stop.signal },
+      { api, clock: () => 1_700_000_000_000, commands },
+    );
+    await telegram.poll();
+
+    const chatId = await onlyChat(w);
+    expect(allMessages(w.store, chatId)).toHaveLength(1);
+    expect(readOffset(w.home)).toBe(0);
+
+    const again = new FakeApi();
+    again.updates = api.updates;
+    await source(w, again, async () => undefined).poll();
+    expect(allMessages(w.store, chatId)).toHaveLength(1);
+    expect(again.getFileCalls).toHaveLength(0);
+    expect(again.downloadCalls).toHaveLength(0);
     expect(readOffset(w.home)).toBe(102);
     await w.close();
   });

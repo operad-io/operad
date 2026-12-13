@@ -248,7 +248,11 @@ export class TelegramSource {
         await this.ctx.logger.write(`update ${update.update_id}: ${messageOf(error)}`);
       }
     }
-    if (confirmed > offset) writeOffset(this.ctx.home, confirmed, this.clock(), this.botId);
+    // A stop leaves the offset where it was, so the whole batch is read again
+    // and any album whose message was already written is found by its ref.
+    if (!this.controller.signal.aborted && confirmed > offset) {
+      writeOffset(this.ctx.home, confirmed, this.clock(), this.botId);
+    }
     return updates;
   }
 
@@ -465,6 +469,25 @@ export class TelegramSource {
     const said = items.find((item) => messageText(item.message) !== undefined);
     const caption = said === undefined ? undefined : messageText(said.message);
     const summary = said === undefined ? undefined : summaryOf(said.message);
+    const replied = items.find((item) => item.message.reply_to_message !== undefined);
+    const replyTo = said?.message.reply_to_message ?? replied?.message.reply_to_message;
+    if (this.pending !== undefined && replyTo !== undefined && replied !== undefined) {
+      const handled = await this.pending.handleReply({
+        ...(said?.message ?? replied.message),
+        ...(caption === undefined ? {} : { caption }),
+        reply_to_message: replyTo,
+      });
+      if (handled !== false) {
+        for (const item of items) {
+          await this.record(
+            String(item.update.update_id),
+            undefined,
+            handled === "withheld" ? undefined : summary,
+          );
+        }
+        return;
+      }
+    }
     const bound = await this.boundChats(channel);
     this.throwIfStopped();
     for (const chat of bound) {
@@ -534,8 +557,15 @@ export class TelegramSource {
     this.throwIfStopped();
     // A file message is ordinary, so it is acknowledged as one.
     this.typing?.received(chatId, first.message.chat.id);
-    for (const item of items) await this.react(item.message);
-    for (const item of items) await this.record(String(item.update.update_id), chatId, summary);
+    for (const item of items) {
+      this.throwIfStopped();
+      await this.react(item.message);
+    }
+    for (const item of items) {
+      this.throwIfStopped();
+      await this.record(String(item.update.update_id), chatId, summary);
+    }
+    this.throwIfStopped();
     if (open === undefined) await this.commands?.refresh(chatId);
   }
 
