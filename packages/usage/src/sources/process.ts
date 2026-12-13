@@ -6,7 +6,7 @@
  * the command's first error line even when it also printed ordinary output.
  */
 
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { appendFile, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { findProgram, runLine } from "@operad-io/engine/platform";
@@ -30,20 +30,28 @@ export async function runCommand(argv: readonly string[], timeoutMs: number): Pr
   const found = findProgram(program);
   const words = found === undefined ? [program, ...args] : [...found.argv, ...args];
   const folder = await mkdtemp(join(tmpdir(), "operad-usage-"));
+  const output = join(folder, "stdout");
   const errors = join(folder, "stderr");
+  const logger = {
+    path: output,
+    write: async (text: string): Promise<string> => {
+      await appendFile(output, text);
+      return output;
+    },
+  };
   try {
     const outcome = await runLine({
       line: `${words.map(shellWord).join(" ")} 2> ${shellWord(errors)}`,
       cwd: process.cwd(),
       signal: new AbortController().signal,
       timeoutMs,
+      logger,
     });
     if (outcome.spawnError !== undefined) return { ok: false, reason: "the command could not be started" };
     if (outcome.timedOut) return { ok: false, reason: "the command took too long" };
     if (outcome.cancelled) return { ok: false, reason: "the command was stopped" };
-    // The platform keeps the last 20 lines for a fact and the last 200 for a
-    // reason; a window is one line, so the longer tail keeps them all.
-    const stdout = outcome.stallTail.join("\n");
+    // The platform's tail is bounded; the logger keeps all that was printed.
+    const stdout = await readFile(output, "utf8").catch(() => outcome.tail.join("\n"));
     if (outcome.exitCode !== 0) {
       const stderr = await readFile(errors, "utf8").catch(() => "");
       const first = (stderr.trim().length > 0 ? stderr : stdout).trim().split("\n")[0] ?? "";

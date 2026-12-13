@@ -137,6 +137,8 @@ describe("the guides operad ships", () => {
     expect(commandsIn("run `operad settings set pi.command <path>`")).toEqual(["operad settings"]);
     expect(commandsIn("run `operad secret set <name>`")).toEqual(["operad secret"]);
     expect(commandsIn("run `operad something-new`")).toEqual(["operad something-new"]);
+    expect(commandsIn("run `operad usage`")).toEqual(["operad usage"]);
+    expect(commandsIn("run `operad agy usage`")).toEqual(["operad agy"]);
     expect(commandsIn("Call the operad `command` tool; operad's dev; ~/.operad run; operad runs it")).toEqual([]);
   });
 

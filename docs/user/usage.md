@@ -50,7 +50,8 @@ A new home leaves the `usage` plugin off. Turn it on with:
 operad plugin enable usage
 ```
 
-Restart `serve` if it does not reload by itself.
+It turns on `chat` first, because `/usage` is a chat command. Restart `serve`
+if it does not reload by itself.
 
 ## Where the numbers come from
 
@@ -69,8 +70,9 @@ up on this machine has no row.
 
 While `operad serve` runs, the list is brought up to date every `refreshMinutes`,
 15 minutes by default; `0` turns that off. A list is at most one interval old
-even when no `serve` runs: the first list of a command reads what is older. A
-reading less than a minute old is shown again instead of read again. A reading
+even when no `serve` runs: the first view of the subscriptions in a command
+reads what is older, and a list of another type reads nothing. A reading less
+than a minute old is shown again instead of read again. A reading
 that says the same as the one stored writes no new version; its time is written
 again every quarter of an hour.
 

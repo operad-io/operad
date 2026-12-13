@@ -50,3 +50,15 @@ the row fields.
 | T-0990-M6 | packages/usage/src/index.ts | a closed chat still offered `/usage` | `/usage is a chat command with a one-line description and no argument` |
 | T-0990-M7 | packages/usage/src/index.ts | `/usage` read only subscriptions whose page had been opened, so one set up on the machine was missed | `/usage finds a subscription set up on the machine before its page was opened` |
 | T-0990-M8 | packages/usage/src/index.ts | `/usage` refused while a reply was being written, as `/new` does | `a command in a Telegram chat > /usage answers while a reply is being written and leaves one transcript entry` |
+
+## T-0993 — follow-ups of the usage plugin's reviews
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0993-M1 | packages/usage/src/sources/process.ts | a command's output was read from the platform's bounded tail instead of the file its logger wrote, so agy windows past the twentieth were dropped | `agy usage keeps windows beyond the last twenty, and a failure's stderr line` |
+| T-0993-M2 | packages/usage/src/sources/process.ts | a command's stderr was left merged with its stdout, so a failure reported the first ordinary output line instead of the first error line | `agy usage keeps windows beyond the last twenty, and a failure's stderr line` |
+| T-0993-M3 | packages/usage/src/sources/codex.ts | the reading ended on the child's `exit` instead of its `close`, so an answer still in the pipe was lost | `a codex app-server that exits before its answer keeps the answer` |
+| T-0993-M4 | packages/usage/src/sources/codex.ts | the reading left the child's stdin and stdout open, so a descendant that outlived the stop kept the calling process alive | `a codex app-server's pipes are closed when the reading ends` |
+| T-0993-M5 | packages/usage/src/index.ts | a subscription that left the machine kept the reading this process remembered, so the object made when it came back stayed unread | `a subscription that leaves and comes back is read again before it is shown` |
+| T-0993-M6 | packages/usage/src/index.ts | the plugin no longer declared that it needs `chat`, so a home without chat failed the plugin set instead of refusing usage | `usage needs chat, so a home without it refuses usage instead of failing the plugin set` |
+| T-0993-M7 | packages/usage/src/sources/opencode-go.ts | OpenCode Go's monthly window was left out of the three windows it parses | `OpenCode Go is asked with pi's key and answers three windows` |
