@@ -187,32 +187,60 @@ the shared ACP bridge, or put to a person; Grok offers `allow-once`,
 refusal, so a call is never allowed for good. On grok 2.0.21 a write (`write`),
 an edit (`search_replace`), a shell command that writes or is not on Grok's
 read-only list (`run_terminal_command`) and an MCP tool (`use_tool` with the
-qualified tool in `rawInput`, Grok's own X integration being a server called
-`X`) ask; a read, a listing, a grep, a web search, a web fetch and a tool
-discovery do not. Rejecting a request cancels Grok's turn
+qualified tool in `rawInput`) ask; a read, a listing, a grep, a web search, a
+web fetch and a tool discovery do not. Rejecting a request cancels Grok's turn
 (`cancellationCategory: "PermissionRejected"`), so a refused call ends the step
-`interrupted` with the log carrying the refusal.
+`failed` with the reason `refused` and a message naming the call, and the log
+keeps the refusal: a reply that stopped because a call was refused says so,
+instead of the bare cancel a person's own stop gives.
 
 Grok's tool names are mapped to the names the profile judges, and its path keys
 (`file_path`, `target_file`, `path`) are read; a path tool that names no path is
 refused, as is a name that maps to neither. An MCP tool is judged by its server
 and tool, and a server the session was given is never taken for Grok's own.
-Grok's web search, web fetch and X tools are read-only network tools and are
-allowed at every level, a read-only profile included; the profile has no field
-for the network (ADR 0025 D14), so nothing in a profile refuses one while the
-run keeps Grok's web tools on.
+Grok's web search and fetch, its tool discovery, and its built-in X tools
+(`x_search`, `x_keyword_search`, `x_semantic_search`, `x_user_search`,
+`x_thread_fetch`) are read-only network tools and are allowed at every level, a
+read-only profile included. Only those built-in names are: every MCP tool is
+judged by the profile, a person's own server called `X` included, so an X tool
+that writes (`X__create_posts`, `X__delete_posts`) asks below `full` and is
+refused by a profile that denies it. The profile has no field for the network
+(ADR 0025 D14), so nothing in a profile refuses a read while the run keeps
+Grok's web tools on.
 
-What Grok runs without asking cannot be answered at a request, so the profile's
-deny rules reach it as Grok's own `--deny` rules: a `denyPaths` entry denies
-`Read`, `Edit` and `Grep` of that path and its subtree, which Grok also applies
-to the paths a shell command touches; a git config or git hooks entry also
-denes the `**` form of it at any depth; a `denyCommands` entry that names a
-command Grok runs without asking, one of its read-only ones, a `mkdir` or
-`touch`, or a `git branch`, becomes a `Bash` deny; and a `readPaths` entry lifts
-the read deny of its own subtree while a write there still asks. The harness
-therefore carries only `full` and declares the level, the path rules, the
-command rules and `alwaysAllow`. A path holding a paren cannot be written as a
-rule, because a paren ends Grok's rule text early.
+Because a person's own Grok and Claude settings carry `allow` rules and saved
+grants that Grok reads before it asks, and Grok's own docs say `deny` beats
+`allow` whatever the source, the profile's denies reach the run as Grok's own
+`--deny` rules rather than as questions:
+
+- Every `denyPaths` entry denies `Read`, `Edit` and `Grep` of that path and its
+  subtree, which Grok also applies to the paths a shell command touches. A git
+  config or git hooks entry also denies the `**` form of it at any depth. A
+  `readPaths` entry lifts the read deny of its own subtree while a write there
+  still asks.
+- Every `denyCommands` entry becomes a `Bash` deny, not only the ones Grok
+  would run without asking, so a person's allow rule cannot run a denied
+  command: the default profile denies `sudo`, `git push --force`, `launchctl`
+  and `pkill` by rule. A rule that cannot be written as Grok's rule text is
+  left out and named in `REFERENCE.md`: one holding a paren, a brace, a `$`, a
+  backtick or a `|`, so the default's `curl … | sh` and its shell-loop entry
+  have no rule, and neither does a path holding a paren.
+- A level that forbids writes in the working directory (`plan`, and
+  `readOnly`) denies `Edit(<cwd>)` and `Edit(<cwd>/**)`, so a read-only run
+  refuses a write there even against a person's own allow rule.
+- An MCP server the run is given whose tools an `allowMcp` list does not name is
+  denied by `MCPTool(<server>__*)` below `full`, where the profile would ask. A
+  server whose list names some of its tools cannot be expressed: Grok's rules
+  have no "all but these", so those other tools can still be let through by a
+  person's own allow rule, and that is the gap stated next.
+
+Every access level is carried: Grok asks at each request, and the step answers
+from the profile, which reads the level, the asks, `readOnly` and `readPaths`
+for every call. The one gap left is a person's own `allow` rules in their
+`~/.claude` or `~/.grok` settings, and the grants Grok's own interface saved:
+such a rule can let through a call the profile would have asked about, and
+`--permission-mode default` does not remove it. That is the person's own choice
+on their own machine, and it never lifts a `--deny` rule operad wrote.
 
 Grok did not load skill directories a client gives it, and the ACP client has
 no message into a running turn for it, so the harness declares neither
