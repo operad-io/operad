@@ -16,9 +16,10 @@
  * and closes the session.
  */
 
-import { installedPackageFile, isRecord } from "@operad-io/engine";
+import { isRecord } from "@operad-io/engine";
 import { findProgram } from "@operad-io/engine/platform";
-import { realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 
@@ -106,10 +107,12 @@ function executableOf(command: string): string | undefined {
 /**
  * The SDK's entry file: the home's claude plugin install when there is one,
  * else this package's own install (a checkout). Undefined when neither has it.
+ * The home is read here rather than through the engine's install helpers,
+ * which belong to the CLI host.
  */
 export function claudeSdkEntry(home: string | undefined): string | undefined {
   if (home !== undefined) {
-    const installed = installedPackageFile(home, CLAUDE_SDK_PACKAGE);
+    const installed = homeSdkEntry(home);
     if (installed !== undefined) return installed;
   }
   try {
@@ -117,6 +120,46 @@ export function claudeSdkEntry(home: string | undefined): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** The home's plugin project, where operad installs a plugin's package (ADR 0012 D4). */
+const HOME_PLUGIN_PROJECT = "plugins";
+
+/** `exports["."]` as a relative file, following the conditions a Bun import uses. */
+function entryOf(value: unknown): string | undefined {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = entryOf(item);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  }
+  if (isRecord(value)) {
+    if ("." in value) return entryOf(value["."]);
+    for (const key of ["import", "bun", "default"]) {
+      if (!(key in value)) continue;
+      const found = entryOf(value[key]);
+      if (found !== undefined) return found;
+    }
+  }
+  return undefined;
+}
+
+/** The SDK entry the home's plugin project holds, if it holds one. */
+function homeSdkEntry(home: string): string | undefined {
+  const packageDirectory = join(home, HOME_PLUGIN_PROJECT, "node_modules", CLAUDE_SDK_PACKAGE);
+  let manifest: unknown;
+  try {
+    manifest = JSON.parse(readFileSync(join(packageDirectory, "package.json"), "utf8"));
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(manifest) || manifest.name !== CLAUDE_SDK_PACKAGE) return undefined;
+  const relative = entryOf(manifest.exports);
+  if (relative === undefined) return undefined;
+  const file = resolve(packageDirectory, relative);
+  return file.startsWith(packageDirectory + sep) && existsSync(file) ? file : undefined;
 }
 
 /** One ask, with the session start given as a value so a test can fake it. */
