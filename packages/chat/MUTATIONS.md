@@ -924,3 +924,22 @@ The blank lines above are part of this file at the check base; rows are append-o
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0962-M4 | packages/chat/src/reply.ts | the chat did not await an inbox listener's answer, so a message the listener left was counted as taken | `a message that arrives while a chat reply is being written > a listener that answers after waiting is awaited before a message is counted` (`packages/chat/test/mid-run.test.ts`) |
+
+## T-0983 — an agent attaches files to its reply
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0983-M1 | packages/chat/src/reply.ts | the reply recorded no attachments, so a file the agent attached never reached it | `chat attach while a reply is being written > the file is copied into the chat's directory at once and the reply lists it, with its caption` (`packages/chat/test/attach-command.test.ts`) |
+| T-0983-M2 | packages/chat/src/attach.ts | a call while no reply of the chat was being written was not refused | `chat attach while a reply is being written > a call when no reply of that chat is written is refused` (`packages/chat/test/attach-command.test.ts`) |
+| T-0983-M3 | packages/chat/src/attach.ts | the run's access profile was not asked about the path | `chat attach refusals > a path the run's access profile may not read is refused` (`packages/chat/test/attach-command.test.ts`) |
+| T-0983-M4 | packages/chat/src/attach.ts | an empty file was attached | `chat attach refusals > an empty file is refused` (`packages/chat/test/attach-command.test.ts`) |
+| T-0983-M5 | packages/chat/src/attach.ts | a directory was attached as if it were a file | `chat attach refusals > a path that is not a regular file after links are resolved is refused` (`packages/chat/test/attach-command.test.ts`) |
+| T-0983-M6 | packages/chat/src/attach.ts | a file over 20 MB was attached | `chat attach refusals > a file over the 20 MB limit is refused` (`packages/chat/test/attach-command.test.ts`) |
+| T-0983-M7 | packages/chat/src/attach.ts | an eleventh file was attached to one reply | `chat attach refusals > more than 10 files in one reply is refused, and the first 10 stay in call order` (`packages/chat/test/attach-command.test.ts`) |
+| T-0983-M8 | packages/chat/src/model.ts | an attachment's caption was dropped when the record was read | `chat attach while a reply is being written > the file is copied into the chat's directory at once and the reply lists it, with its caption` (`packages/chat/test/attach-command.test.ts`) |
+| T-0983-M9 | packages/chat/src/views.ts | the structured reply in `data.replies` left out the answer's attachments | `chat attach while a reply is being written > the transcript shows it as an Attachment: link, data.replies carries the record, and the route serves it` (`packages/chat/test/attach-command.test.ts`) |
+| T-0983-M10 | packages/chat/src/views.ts | the transcript's attachment line left out the caption | `chat attach while a reply is being written > the transcript shows it as an Attachment: link, data.replies carries the record, and the route serves it` (`packages/chat/test/attach-command.test.ts`) |
+| T-0983-M11 | packages/chat/src/views.ts | a delivery message drew its text and not the files its run attached | `a routine's result reaches the bot's main chat > the files the run attached ride on its delivery message, and the route serves them` (`packages/bot/test/delivery.test.ts`) |
+| T-0983-M12 | packages/chat/src/reply.ts | the paths of an earlier reply's attachments were put into the next prompt | `an attached file stays out of the model's context > the next prompt does not carry it` (`packages/chat/test/attach-command.test.ts`) |
+| T-0983-M13 | packages/chat/src/deliver.ts | a delivery message carried no files | `a routine's result reaches the bot's main chat > the files the run attached ride on its delivery message, and the route serves them` (`packages/bot/test/delivery.test.ts`) |
+| T-0983-M14 | packages/chat/src/reply.ts | a new session's starting text did not name the attach command | `a repository chat's starting text > goes before the first message, and not again in that session` (`packages/chat/test/context.test.ts`) |

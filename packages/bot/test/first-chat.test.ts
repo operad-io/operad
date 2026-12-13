@@ -8,7 +8,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CHAT_TYPE, attachInstruction, chatData, createChatPlugin, queuedOf, readChat, unanswered } from "@operad-io/chat";
+import { CHAT_TYPE, chatData, createChatPlugin, queuedOf, readChat, unanswered } from "@operad-io/chat";
 import {
   Kernel,
   PluginRegistry,
@@ -256,8 +256,6 @@ const SKIPPED: readonly AskQuestionAnswer[] = [{ id: "q1", skipped: true }, { id
 describe("the assistant description (ADR 0030 D17)", () => {
   test("a chat's starting text says who the bot is, under its speaker, and writes no file", () => {
     expect(scheduledChatContext("C-1").text.startsWith(assistantDescription("Operad Bot"))).toBe(true);
-    // The chat plugin names its own agent-only command (ADR 0027 D10).
-    expect(scheduledChatContext("C-1").text).toContain(attachInstruction("C-1"));
     expect(scheduledChatContext("C-1", "Ada").text).toContain("You are Ada, my personal assistant");
     for (const able of ["reminders", "read links", "keep notes", "Telegram", "dev flow", "memory/instructions.md"]) {
       expect(assistantDescription("Operad Bot")).toContain(able);
@@ -270,6 +268,8 @@ describe("the assistant description (ADR 0030 D17)", () => {
     await w.settle();
     const first = w.script.prompts[0] ?? "";
     expect(first).toContain("call the operad `read` tool with `operad-docs:<page>`");
+    // The chat plugin names its own attach command in the first session (ADR 0027 D10).
+    expect(first).toContain("plugin `chat`, verb `attach`");
     expect(first).toContain("Before you guess a command or a setting, or search files for how operad works, read the page");
     for (const entry of [
       "routines and schedules `chats-and-bots.md#routines`",

@@ -16,7 +16,7 @@
  */
 
 import { messageOf } from "@operad-io/engine";
-import { CHAT_TYPE, attachInstruction, attemptEndedOfFact, chatData, latestRunOf, readChat, sendMessage, stopOfFact, type Attachment, type ChatRead } from "@operad-io/chat";
+import { CHAT_TYPE, attemptEndedOfFact, chatData, latestRunOf, readChat, sendMessage, stopOfFact, type Attachment, type ChatRead } from "@operad-io/chat";
 import { deliverToMainChat } from "./delivery.ts";
 import { ChatWatches } from "./chat-watch.ts";
 import {
@@ -505,7 +505,7 @@ export const DOCS_INSTRUCTION =
 
 /** The text and place a bot chat starts with. */
 export function scheduledChatContext(chat: string, name: string = ASSISTANT_NAME, bot: string = DEFAULT_BOT): { readonly text: string; readonly where: string } {
-  const line = `${assistantDescription(name)} ${SCHEDULE_INSTRUCTION} ${scheduleEditInstruction(bot)} ${followUpInstruction(chat)} ${attachInstruction(chat)} ${TASK_INSTRUCTION} ${SETUP_DEV_INSTRUCTION} ${SETUP_GIT_INSTRUCTION} ${SETUP_INSTRUCTION} ${PLUGIN_INSTRUCTION} ${DOCS_INSTRUCTION}`;
+  const line = `${assistantDescription(name)} ${SCHEDULE_INSTRUCTION} ${scheduleEditInstruction(bot)} ${followUpInstruction(chat)} ${TASK_INSTRUCTION} ${SETUP_DEV_INSTRUCTION} ${SETUP_GIT_INSTRUCTION} ${SETUP_INSTRUCTION} ${PLUGIN_INSTRUCTION} ${DOCS_INSTRUCTION}`;
   return { text: line, where: line };
 }
 

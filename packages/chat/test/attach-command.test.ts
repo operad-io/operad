@@ -86,7 +86,7 @@ describe("chat attach while a reply is being written", () => {
     let chat = "";
     let source = "";
     r = await rig(async () => {
-      await attach(r, chat, ["--file", source]);
+      await attach(r, chat, ["--file", source, "--caption", "The numbers"]);
       return reply("here it is");
     });
     chat = await r.chat();
@@ -100,7 +100,7 @@ describe("chat attach while a reply is being written", () => {
     const message = allMessages(r.store, chat).find((item) => item.role === "assistant") as Message;
     const stored = message.attachments[0];
     if (stored === undefined) throw new Error("no attachment");
-    expect(shown.markdown).toContain(`Attachment: [notes.pdf](${attachmentUrl(home, stored.path)})`);
+    expect(shown.markdown).toContain(`Attachment: [notes.pdf](${attachmentUrl(home, stored.path)}) — The numbers`);
     const replies = shown.data?.replies as readonly { readonly answer?: { readonly attachments?: readonly unknown[] } }[];
     expect(replies[0]?.answer?.attachments).toEqual([stored]);
     // The chat's own file hook serves exactly the files its records name.

@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { attachInstruction, createChat, createChatPlugin } from "@operad-io/chat";
+import { createChat, createChatPlugin } from "@operad-io/chat";
 import { PluginRegistry } from "@operad-io/engine";
 import {
   addRepository,
@@ -36,15 +36,6 @@ function context(repo: string, overrides: Partial<Parameters<typeof repositoryCh
 }
 
 describe("a repository chat's starting text", () => {
-  test("names the chat's own attach command when the chat is known", async () => {
-    const root = await tempRoot();
-    const repo = await makeGitRepository(root);
-    const answer = context(repo, { chat: "C-0001" });
-    expect(answer.text).toContain(attachInstruction("C-0001"));
-    // The place alone, which a moved chat gets, names no command.
-    expect(answer.where).not.toContain("verb `attach`");
-  });
-
   test("names where it is and what is refused", async () => {
     const root = await tempRoot();
     const repo = await makeGitRepository(root);

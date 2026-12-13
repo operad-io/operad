@@ -845,3 +845,9 @@ The blank lines and the two T-0895-M10 rows above are part of this file at the c
 | T-0979-M5 | packages/bot/src/routine.ts | the Runs `next` cursor was a positional index again, so it moved when a newer run was recorded | `a Runs cursor names its run, so a new run does not move it, and a run now is labelled` (`packages/bot/test/schedule.test.ts`) |
 | T-0979-M6 | packages/bot/src/routine.ts | the joined data was returned whole, so a Runs page over the cap was refused instead of shortened | `a Runs page trims joined data to the section cap and keeps the newest replies` (`packages/bot/test/schedule.test.ts`) |
 | T-0979-M7 | packages/bot/src/routine.ts | trimming the joined data left out entries without saying how many | `a Runs page trims joined data to the section cap and keeps the newest replies` (`packages/bot/test/schedule.test.ts`) |
+
+## T-0983 — files a routine's run attaches
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0983-M1 | packages/bot/src/schedule.ts | the files a run's reply attached were not lifted onto its delivery | `a routine's result reaches the bot's main chat > the files the run attached ride on its delivery message, and the route serves them` (`packages/bot/test/delivery.test.ts`) |
