@@ -258,7 +258,11 @@ for every call. At `full` every profile deny is a `--deny` rule, which Grok's
 own docs put above any allow rule whatever the source. A profile with
 `readOnly` is refused at its start, as `agy`'s is, because a read-only working
 directory asks about shell writes Grok runs without asking. A chat at `full`
-reaches grok, and a chat below it does not offer the agent. Two gaps are left,
+reaches grok, and a chat below it does not offer the agent. A chat that lowers
+its level while a reply runs stops that run as `failed` with the reason
+`access`: every call Grok asks about is judged again under the new level, but a
+call it runs without asking is not judged at all, so the run cannot be held to a
+level it was not started with. Two gaps are left,
 both stated in `REFERENCE.md`. A person's own `allow` rules in their `~/.claude`
 or `~/.grok` settings, and the grants Grok's own interface saved, can let through
 a call the profile allows but never lifts a `--deny` rule operad wrote. And a
