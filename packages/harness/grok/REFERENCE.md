@@ -113,18 +113,17 @@ server and tool. The path is read from `file_path`, `target_file` or `path`. A
 path tool whose request names no path is refused, not allowed, and a name that
 maps to neither is refused, as claude's unmapped tools are.
 
-Grok's web search and fetch, its tool discovery and its X connector's read
-tools are read-only network tools: they name no path and the owner uses Grok to
-search X, so they are allowed at every level, a read-only profile included. The
-connector arrives two ways: as the built-in `x_*` tools (`x_search`,
-`x_keyword_search`, `x_semantic_search`, `x_user_search`, `x_thread_fetch`), and
-as the tools of an MCP server called `X` (`X__search_posts_all`,
-`X__get_users_posts`), which is Grok's own connector and not a server operad gave
-the session. A tool of that server is let through only when its verb reads
-(`search`, `get`, `list`, `lookup`, `fetch`, `find`, `read`, `thread`, `keyword`,
-`semantic`, `user`, `trend`): its writing tools (`X__create_posts`,
-`X__delete_posts`) and every other MCP tool are judged by the profile, so they
-ask below `full` and are refused by a profile that denies them. Operad's own server is named exactly `operad` and its
+The read-only network tools are an exact allowlist of names, matched by name and
+never by a verb: `web_search`, `web_fetch`, and the built-in X read tools
+`x_search`, `x_keyword_search`, `x_semantic_search`, `x_user_search` and
+`x_thread_fetch` (`x_search` was seen in a real session on grok 2.0.21). They
+name no path and the owner uses Grok to search X, so they are allowed at every
+level, a read-only profile included. Every other name is judged by the profile:
+Grok's own file and edit tools (`search_replace` is an edit, `read_file` a read,
+`list_dir` a listing) and every MCP tool, the tools of an MCP server called `X`
+(`X__search_posts_all`, `X__create_posts`) included, so a tool that writes asks
+below `full` and is refused by a profile that denies it. No name is matched by a
+verb, which is what keeps `search_replace` from being taken for a search. Operad's own server is named exactly `operad` and its
 tools are let through without a question, as in `agy`; a bot's server called
 `Operad` is another server and is judged. What the profile cannot do is deny the
 network: it has no field for it (ADR 0025 D14), so nothing in a profile refuses
@@ -175,15 +174,21 @@ becomes a `--deny` rule of its own (ADR 0022 D17):
   `launchctl` or `pkill`. Grok's rule is a character-for-character prefix
   without a `*` and a whole-command glob with one, and its prefix has no word
   boundary (`Bash(su)` matches `supabase`), so a program is written
-  `Bash(su *)` and a rule's other words as anywhere-globs
-  (`Bash(git *push*--force*)`, which catches `git push origin main --force`);
+  `Bash(su *)`, a one-word rule also as its bare prefix (`Bash(reboot)`, since
+  `Bash(reboot *)` needs an argument), and a rule's other words as
+  anywhere-globs (`Bash(git *push*--force*)`, which catches
+  `git push origin main --force`). The bare prefix is a character prefix, so
+  `su` and `dd` — the start of `sum`, `supabase` and `ddrescue` — are written
+  with their arguments alone;
 - a level that forbids a write in the working directory (`plan`, and
   `readOnly`) denies `Edit(<cwd>)` and `Edit(<cwd>/**)`, so the read-only run
   refuses that write even against a person's own allow rule;
 - below `full`, a write Grok runs without asking is refused by a rule when the
-  profile would ask about it: `Bash(mkdir *)`, `Bash(touch *)` and
-  `Bash(git *branch*)`, so `git branch -D topic` cannot delete a branch
-  unasked at `plan`, `ask` or `edits`;
+  profile would ask about it: `Bash(mkdir *)`, `Bash(touch *)`, and the
+  `git branch` flags that write (`-d`, `-D`, `-m`, `-M`, `-c`, `-C`, `-f` and
+  `--delete`, `--move`, `--copy`, `--force`), so `git branch -D topic` cannot
+  delete a branch unasked while `git branch`, `git branch -a` and
+  `git branch --show-current` stay allowed;
 - an MCP server the session is given, whose tools an `allowMcp` list does not
   name at all, is denied by `MCPTool(<server>__*)` below `full`, where the
   profile would ask.

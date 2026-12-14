@@ -200,9 +200,9 @@ export async function grokDenyRules(
   // answer, and `mkdir`, `touch` and `git branch` write although Grok lists
   // them as read-only.
   if (profile.level !== "full") {
-    for (const [probe, pattern] of UNPROMPTED_WRITES) {
+    for (const [probe, patterns] of UNPROMPTED_WRITES) {
       const verdict = match(profile, { tool: "bash", input: { command: probe }, cwd });
-      if (verdict.allow !== true) rules.add(`Bash(${pattern})`);
+      if (verdict.allow !== true) for (const pattern of patterns) rules.add(`Bash(${pattern})`);
     }
   }
   // Below `full` an MCP tool the profile does not list asks; a rule cannot ask,
@@ -225,11 +225,28 @@ export async function grokDenyRules(
  * that probes the profile's verdict and the rule that refuses it. Grok lists
  * `mkdir`, `touch` and `git branch` among its read-only commands.
  */
-const UNPROMPTED_WRITES: readonly (readonly [string, string])[] = [
-  ["mkdir out", "mkdir *"],
-  ["touch notes.txt", "touch *"],
-  ["git branch -D topic", "git *branch*"],
+/**
+ * The `git branch` forms that write, as rules that name the flag right after
+ * `git branch ` so a listing (`git branch`, `-a`, `--show-current`) stays
+ * allowed, and only these flags; `git branch <name>` (a new branch) is not one.
+ */
+const GIT_BRANCH_WRITES: readonly string[] = [
+  ...["d", "D", "m", "M", "c", "C", "f"].map((flag) => `git *branch -${flag}*`),
+  ...["delete", "move", "copy", "force"].map((flag) => `git *branch --${flag}*`),
 ];
+
+const UNPROMPTED_WRITES: readonly (readonly [string, readonly string[]])[] = [
+  ["mkdir out", ["mkdir *"]],
+  ["touch notes.txt", ["touch *"]],
+  ["git branch -D topic", GIT_BRANCH_WRITES],
+];
+
+/**
+ * The programs whose name is the start of another common one, where Grok's
+ * character prefix would refuse a command the profile allows: `su` of `sum` and
+ * `supabase`, `dd` of `ddrescue`. Their bare form gets no rule.
+ */
+const PREFIX_RISKY = new Set(["su", "dd"]);
 
 /**
  * The `Bash` patterns of one command rule, in Grok's spelling. Grok's rules are a
@@ -253,7 +270,12 @@ export function bashDenyPatterns(written: string): string[] {
   const conditions = words.slice(1).map((word) => word.replace(/…/g, "*"));
   // A word that must be a whole path (`/`, `~`) cannot be a glob part.
   if (conditions.some((word) => word === "/" || word === "~" || word === "~/")) return [];
-  if (conditions.length === 0) return [`${program} *`];
+  if (conditions.length === 0) {
+    // The bare command needs a rule of its own: `Bash(<program> *)` needs a
+    // space after the program. A bare form is a character prefix in Grok, so a
+    // two-letter program that starts other common ones (`su`, `dd`) gets none.
+    return PREFIX_RISKY.has(program) ? [`${program} *`] : [`${program} *`, program];
+  }
   const glob = `${program} ${conditions.map((word) => `*${word}`).join("")}*`.replace(/\*\*+/g, "*");
   return [glob];
 }

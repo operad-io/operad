@@ -9,9 +9,10 @@
  * says the person is signed out; `broken`: it answers neither way);
  * `FAKE_GROK_SESSION`, `FAKE_GROK_LOAD_SESSION`, `FAKE_GROK_TEXT`,
  * `FAKE_GROK_PATH`, `FAKE_GROK_COMMAND`, `FAKE_GROK_MCP_SERVER`,
- * `FAKE_GROK_MCP_TOOL`, `FAKE_GROK_CONFIG_ERROR`.
+ * `FAKE_GROK_MCP_TOOL`, `FAKE_GROK_X_TOOL`, `FAKE_GROK_CONFIG_ERROR`.
  *
  * Modes: `done`, `write-permission`, `command-permission`, `x-read`,
+ * `edit-permission`, `read-permission`,
  * `mcp-permission`, `unknown-tool`, `tool-detail`, `gated`, `cancel`, `stall`,
  * `wall`, `no-load`, `signed-out`, `config-error`.
  */
@@ -283,9 +284,24 @@ async function prompted(id: number, params: Record<string, unknown>): Promise<vo
     await permission(call);
   }
   if (mode === "x-read") {
-    // Grok's own built-in X tool: it names no path and is a read-only network
-    // tool, so the profile lets it run without a person.
-    await permission(toolCall("x1", "x_search", "other", "x_search", { query: "bun" }));
+    // Grok's built-in read-only network tools: they name no path, so the
+    // profile lets them run without a person.
+    await permission(
+      toolCall("x1", process.env.FAKE_GROK_X_TOOL ?? "x_search", "other", "x_search", { query: "bun" }),
+    );
+  }
+  if (mode === "edit-permission" || mode === "read-permission") {
+    const path = process.env.FAKE_GROK_PATH ?? "/w/notes.txt";
+    await permission(
+      mode === "edit-permission"
+        ? toolCall("e1", "search_replace", "edit", `Edit \`${path}\``, {
+            variant: "SearchReplace",
+            file_path: path,
+            old_string: "old",
+            new_string: "new",
+          }, path)
+        : toolCall("r1", "read_file", "read", "read_file", { target_file: path }, path),
+    );
   }
   if (mode === "mcp-permission") {
     const server = process.env.FAKE_GROK_MCP_SERVER ?? "notes";

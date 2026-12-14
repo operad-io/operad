@@ -432,6 +432,115 @@ describe("grok/agent over ACP", () => {
     expect(decisions(env)).toEqual(["allow-once"]);
   });
 
+  test.each(["plan", "ask", "edits", "full"] as const)(
+    "an edit tool is judged by the profile at %s, never taken for a network tool",
+    async (level) => {
+      const env = await setup("edit-permission", { vars: { FAKE_GROK_PATH: "/w/notes.txt" } });
+      let asked = 0;
+      const result = await runAgent(
+        env,
+        { prompt: "change the file", cwd: env.root },
+        {
+          access: { level, denyPaths: ["/w/notes.txt"] },
+          asker: {
+            ask: () => {
+              asked += 1;
+              return Promise.resolve({ kind: "answered", answer: { choice: "reject_once" } });
+            },
+          },
+        },
+      );
+      // The deny path refuses it at every level; with no deny it is the level
+      // that decides, which the next test shows.
+      expect(result.result).toBe("failed");
+      expect(dataOf(result).reason).toBe("refused");
+      expect(decisions(env)).toEqual(["reject-once"]);
+      expect(asked).toBe(0);
+    },
+  );
+
+  test("without a deny, an edit asks a person at a level below full and passes at full", async () => {
+    const env = await setup("edit-permission", { vars: { FAKE_GROK_PATH: "/w/notes.txt" } });
+    let asked = 0;
+    const ask = (): Promise<unknown> => {
+      asked += 1;
+      return Promise.resolve({ kind: "answered", answer: { choice: "allow_once" } });
+    };
+    const askedRun = await runAgent(env, { prompt: "hello", cwd: env.root }, { access: { level: "edits" }, asker: { ask } });
+    expect(askedRun.result).toBe("done");
+    expect(asked).toBe(1);
+    const full = await runAgent(env, { prompt: "hello", cwd: env.root }, { access: { level: "full" }, asker: { ask } });
+    expect(full.result).toBe("done");
+    expect(asked).toBe(1);
+  });
+
+  test("a read is judged as a read by denyPaths", async () => {
+    const env = await setup("read-permission", { vars: { FAKE_GROK_PATH: "/w/secret.txt" } });
+    const result = await runAgent(
+      env,
+      { prompt: "read it", cwd: env.root },
+      { access: { level: "full", denyPaths: ["/w/secret.txt"] } },
+    );
+    expect(result.result).toBe("failed");
+    expect(dataOf(result).reason).toBe("refused");
+    expect(decisions(env)).toEqual(["reject-once"]);
+  });
+
+  test.each(["x_search", "x_keyword_search", "x_semantic_search", "x_user_search", "x_thread_fetch"])(
+    "the read-only network tool %s is allowed at readOnly",
+    async (tool) => {
+      const env = await setup("x-read", { vars: { FAKE_GROK_X_TOOL: tool } });
+      let asked = 0;
+      const result = await runAgent(
+        env,
+        { prompt: "what is new on X about bun?", cwd: env.root },
+        {
+          access: { readOnly: true },
+          asker: {
+            ask: () => {
+              asked += 1;
+              return Promise.resolve({ kind: "answered", answer: { choice: "reject_once" } });
+            },
+          },
+        },
+      );
+      expect(result.result).toBe("done");
+      expect(asked).toBe(0);
+      expect(decisions(env)).toEqual(["allow-once"]);
+    },
+  );
+
+  test("a bot's own server called X is judged as an MCP server, not taken for Grok's connector", async () => {
+    const env = await setup("mcp-permission", {
+      vars: { FAKE_GROK_MCP_SERVER: "X", FAKE_GROK_MCP_TOOL: "search_posts_all" },
+    });
+    let asked = 0;
+    const result = await runAgent(
+      env,
+      {
+        prompt: "search it",
+        cwd: env.root,
+        mcpServers: { X: { command: "/bin/x-server", args: [] } },
+      },
+      {
+        access: { level: "plan", allowMcp: [] },
+        asker: {
+          ask: () => {
+            asked += 1;
+            return Promise.resolve({ kind: "answered", answer: { choice: "reject_once" } });
+          },
+        },
+      },
+    );
+    // The run's rule denies the server's tools below full, and the request the
+    // fake still sends is judged by the profile.
+    expect(asked).toBe(1);
+    expect(result.result).toBe("failed");
+    const start = sent(env).find((line) => line["type"] === "start");
+    const argv = start?.["argv"] as string[];
+    expect(argv).toContain("MCPTool(X__*)");
+  });
+
   test("Grok's own X connector reads are allowed, a write tool of it is judged", async () => {
     const env = await setup("mcp-permission", {
       vars: { FAKE_GROK_MCP_SERVER: "X", FAKE_GROK_MCP_TOOL: "search_posts_all" },
@@ -441,7 +550,7 @@ describe("grok/agent over ACP", () => {
       env,
       { prompt: "what is new on X about bun?", cwd: env.root },
       {
-        access: { level: "plan" },
+        access: { readOnly: true },
         asker: {
           // A read tool must not need a person: a rejection would cancel the turn.
           ask: () => {

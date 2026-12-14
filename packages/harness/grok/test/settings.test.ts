@@ -178,11 +178,35 @@ describe("grok's per-run deny rules", () => {
       expect({ level, git: grokDenies(rules, "git branch -D topic") }).toEqual({ level, git: true });
       expect({ level, mkdir: grokDenies(rules, "mkdir out") }).toEqual({ level, mkdir: true });
       expect({ level, touch: grokDenies(rules, "touch notes.txt") }).toEqual({ level, touch: true });
+      // A read of the branch list is not a write, and the rule leaves it alone.
+      expect({ level, list: grokDenies(rules, "git branch --show-current") }).toEqual({ level, list: false });
+      expect({ level, all: grokDenies(rules, "git branch -a") }).toEqual({ level, all: false });
+      expect({ level, push: grokDenies(rules, "git push origin my-branch") }).toEqual({ level, push: false });
+      expect({ level, commit: grokDenies(rules, 'git commit -m "fix branch name"') }).toEqual({
+        level,
+        commit: false,
+      });
     }
     const readOnly = await grokDenyRules({ readOnly: true }, root);
     expect(grokDenies(readOnly, "git branch -D topic")).toBe(true);
     // At full the profile asks about none of them, so no rule refuses them.
     expect(await grokDenyRules({ level: "full" }, root)).toEqual([]);
+  });
+
+  test("a one-word deny refuses the bare command too", async () => {
+    const root = await tempRoot();
+    const rules = await grokDenyRules({ level: "full", denyCommands: ["reboot", "shutdown", "killall"] }, root);
+    for (const command of ["reboot", "shutdown", "killall"]) {
+      expect({ command, denied: grokDenies(rules, command) }).toEqual({ command, denied: true });
+    }
+    expect(grokDenies(rules, "reboot --force")).toBe(true);
+    // A program whose name starts the denied one is left alone where a prefix
+    // rule would refuse it: `su` is written with its arguments alone.
+    expect(grokDenies(rules, "supabase status")).toBe(false);
+    const letters = await grokDenyRules({ level: "full", denyCommands: ["su"] }, root);
+    expect(grokDenies(letters, "supabase status")).toBe(false);
+    expect(grokDenies(letters, "sum /dev/null")).toBe(false);
+    expect(grokDenies(letters, "su - root")).toBe(true);
   });
 
   test("a rule inside a pipeline or a whole-path word is left out, not written wrongly", async () => {
