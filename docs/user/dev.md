@@ -734,8 +734,10 @@ Grok's web search and fetch, and its built-in X tools (`x_search`,
 `x_keyword_search`, `x_semantic_search`, `x_user_search`, `x_thread_fetch`), are
 read-only network tools: they are allowed because they name no path and
 searching X is what the owner uses Grok for. Only those built-in names are: an
-MCP tool is judged like any other, a person's own server called `X` included, so
-one that writes (`X__create_posts`) asks below `full`. Operad's own MCP tools run
+MCP tool is judged like any other, a person's own server called `X` included; at
+`full` an unlisted MCP tool is allowed (ADR 0025), so a tool of it that writes
+(`X__create_posts`) runs like any other unlisted MCP tool and your `allowMcp`
+list does not refuse it. Operad's own MCP tools run
 without a question, as in every harness. The access
 profile has no network field, so no profile refuses one while the run keeps
 Grok's web tools on.
