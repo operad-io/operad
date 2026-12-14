@@ -156,6 +156,11 @@ keeps the run from writing Grok's own memory notes (`/memory`, `/flush` and
 from starting a child agent whose calls would not reach the profile, and
 `DISABLE_TELEMETRY=1` turns telemetry off, there being no flag for it.
 `--no-leader` keeps the run in its own agent, where the deny rules apply.
+A run also loads the person's own MCP servers, plugins, skills and instruction
+files from `~/.grok` and `~/.claude`: there is no per-run switch for them. At
+`full`, an MCP tool those servers expose is allowed like an unlisted MCP tool
+of a server operad gave the session (ADR 0025); a level that would ask about one
+is refused at the run's start anyway.
 Grok's hooks stay on for a run: there is no per-run switch for its own hooks,
 and a hook may deny a call or rewrite its input but cannot allow one past the
 profile, so no hook bypasses the engine's answer. Those three switches and that

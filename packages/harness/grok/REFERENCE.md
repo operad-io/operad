@@ -39,6 +39,7 @@ three beyond what it needs, and sends no telemetry:
 | memory | `--no-memory`, which is "disable cross-session memory for this process" | none observed: the step never passes a prompt starting with `/flush` or `/dream`, and `/memory` is not reachable from a prompt |
 | subagents | `--no-subagents` | none: `spawn_subagent` is off, so a child agent whose calls would not reach the profile cannot start |
 | telemetry | `DISABLE_TELEMETRY=1` in the run's environment; Grok has no flag for it | none: the variable is Grok's own master switch |
+| own settings | not turned off: a run loads the person's MCP servers, plugins, skills and instruction files from `~/.grok` and `~/.claude`, as Grok does | none observed: no flag or variable turns them off for one run. At `full` an MCP tool one of those servers exposes is allowed like any unlisted MCP tool (ADR 0025) |
 | hooks | not turned off: Grok has no per-run switch for its own hooks, and a run reads `~/.grok/hooks`, `config.toml` hooks and the Claude and Cursor hook sources it is configured to read | a hook can only deny a call or rewrite its input before the permission check; a hook that allows only declines to deny, so no hook lets a call past the access profile. `GROK_CLAUDE_HOOKS_ENABLED=0` and `GROK_CURSOR_HOOKS_ENABLED=0` turn off the other CLIs' hooks, and the step leaves them as the person set them |
 
 `GROK_CONFIG` is not used: its allowlist drops `[memory]`, `[subagents]` and

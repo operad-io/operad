@@ -719,7 +719,8 @@ but cannot allow one past the profile.
 Grok asks before a write and before a command that is not one of its read-only
 ones, but it also reads your own `allow` rules from `~/.claude` and `~/.grok`
 (and the grants its own interface saved) before it asks, and a run cannot turn
-those off. It therefore carries only the `full` access level, and a profile with
+those off; it also loads your own MCP servers, plugins, skills and instruction
+files from `~/.grok` and `~/.claude`. It therefore carries only the `full` access level, and a profile with
 `readOnly` or a lower level is refused at the step's start: a read-only working
 directory asks about shell writes Grok runs without asking. At full, every deny
 the profile has is a rule of the step's own, so your own allow rule cannot lift
