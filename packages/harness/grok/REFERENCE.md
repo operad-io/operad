@@ -169,7 +169,11 @@ Grok runs
 some calls without asking (its own read-only commands, and whatever the person's
 `allow` rules in `~/.claude` or `~/.grok` let through), so the asks of a lower
 level cannot all be answered. A chat reaches grok with `/access full` and then
-`/agent grok`; a chat below full does not offer it.
+`/agent grok`; a chat below full does not offer it. A chat that lowers its
+level while a reply runs stops that run: every call Grok asks about is judged
+again under the new level, but a call it runs without asking is not judged at
+all, so the run cannot be held to a level it was not started with. The step ends
+`failed` with the reason `access` and a message naming the level.
 
 At `full` every deny the profile has becomes a `--deny` rule, which Grok's own
 docs put above every allow rule whatever the source:

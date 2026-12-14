@@ -7,8 +7,10 @@
  */
 
 import pkg from "../package.json" with { type: "json" };
+import { basename, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readProfile, type AccessProfile } from "@operad-io/access-match";
+import { hasLiveAccess, liveAccess, readProfile, type AccessProfile } from "@operad-io/access-match";
+import { watchDirectory } from "@operad-io/engine/platform";
 import {
   definePlugin,
   isRecord,
@@ -374,6 +376,30 @@ export function createGrokHarnessPlugin(options: GrokHarnessOptions = {}) {
           const stopper = new AbortController();
           const endRun = (): void => stopper.abort();
 
+          // Every call Grok asks about is judged again under the chat's live
+          // level, but a command Grok runs without asking is not judged at all.
+          // A lowering from `full` could therefore let such a command through,
+          // so the run stops instead (ADR 0025).
+          const levelFile = hasLiveAccess(profile) ? profile.levelFile : undefined;
+          let lowered: string | undefined;
+          let stopLevelWatch: (() => void) | undefined;
+          if (levelFile !== undefined) {
+            const file = levelFile;
+            stopLevelWatch = watchDirectory(dirname(file), (name) => {
+              if (name !== null && name !== basename(file)) return;
+              const live = liveAccess(profile);
+              const below =
+                live.level !== undefined && live.level !== "full"
+                  ? live.level
+                  : live.readOnly === true
+                    ? "read-only"
+                    : undefined;
+              if (below === undefined || lowered !== undefined) return;
+              lowered = below;
+              endRun();
+            });
+          }
+
           let finalText = "";
           let writing: Promise<void> | undefined;
           const writeLine = (line: string): void => {
@@ -506,6 +532,7 @@ export function createGrokHarnessPlugin(options: GrokHarnessOptions = {}) {
           });
           ctx.signal.removeEventListener("abort", onAbort);
           if (graceTimer !== undefined) clock.clearTimeout(graceTimer);
+          stopLevelWatch?.();
 
           const unanswered = asker.stopped();
           if (unanswered !== undefined && !ctx.signal.aborted) {
@@ -521,6 +548,26 @@ export function createGrokHarnessPlugin(options: GrokHarnessOptions = {}) {
 
           const timing = timings.finish();
           const who: UsageSource = { harness: HARNESS, model: modelName };
+
+          if (lowered !== undefined) {
+            // Grok runs some calls without asking, so a level it was not
+            // started with cannot be enforced once the reply is under way.
+            return withTimings(
+              failure(
+                who,
+                "failed",
+                { ...outcome, cancelled: false, exitCode: 0, signal: null },
+                undefined,
+                ctx.logger.path,
+                timing.totalMs,
+                {
+                  reason: "access",
+                  message: `the chat's access level was lowered to ${lowered} while grok was running; grok runs some calls without asking, so the run was stopped`,
+                },
+              ),
+              timing,
+            );
+          }
 
           if (end?.kind === "error") {
             const failed = acpStageFailure(end, resumeSession, "grok");

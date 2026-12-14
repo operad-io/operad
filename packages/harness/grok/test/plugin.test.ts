@@ -3,6 +3,7 @@ import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { writeJsonAtomic } from "@operad-io/engine/platform";
 import {
   MemoryPluginStore,
   PluginRegistry,
@@ -708,6 +709,26 @@ describe("grok/agent over ACP", () => {
     // runs some writes without asking (ADR 0022 D17).
     const readOnly = await runAgent(env, { prompt: "hello", cwd: env.root }, { access: { readOnly: true } });
     expect(String(dataOf(readOnly).message)).toContain("read-only working directory");
+  });
+
+  test("a run stops when the chat's live level is lowered below full", async () => {
+    const env = await setup("gated");
+    const levelPath = join(env.root, "live-access.json");
+    const base = { denyPaths: [env.root] };
+    await writeJsonAtomic(levelPath, { access: base, level: "full" });
+    const running = runAgent(
+      env,
+      { prompt: "hello", cwd: env.root, wallTimeSecs: 300, stallSecs: 300 },
+      { access: { level: "full", levelFile: levelPath } },
+    );
+    await waitForFile(env.marker);
+    // Grok runs some commands without asking, so a level it was not started
+    // with cannot be enforced once the reply is under way: the run stops.
+    await writeJsonAtomic(levelPath, { access: base, level: "edits" });
+    const result = await running;
+    expect(result.result).toBe("failed");
+    expect(dataOf(result).reason).toBe("access");
+    expect(String(dataOf(result).message)).toContain("edits");
   });
 
   test("full access adds no ask, so the profile's own askCommands do not apply", async () => {
