@@ -244,11 +244,15 @@ grants that Grok reads before it asks, and Grok's own docs say `deny` beats
   refuses a write there even against a person's own allow rule.
 - Below `full`, a command Grok runs without asking although it writes is
   refused by a rule whenever the profile would ask about it: `mkdir` and
-  `touch` anywhere, and the `git branch` flags that write (`-d`, `-D`, `-m`,
-  `-M`, `-c`, `-C`, `-f` and their long forms), so a `git branch -D topic`
-  cannot delete a branch unasked while a listing (`git branch`, `-a`,
-  `--show-current`) and a command that merely names a branch stay allowed. At
-  `full` the profile asks about none of them, so no rule is written.
+  `touch` anywhere, and `git branch` through the flags that write, wherever the
+  flag sits among the others (`-r -d origin/old`, `-q -D topic`, `--quiet
+  --delete t`), so no spelling deletes or renames a branch unasked, while a
+  listing (`git branch`, `-a`, `--show-current`, `--merged`) and a command that
+  merely names a branch (`git push origin my-branch`) stay allowed. The delete
+  flags are written as substrings, which also catches a combined `-rD`; the
+  rename, copy and force flags need a boundary, so a combined `-rM` or `-rc` is
+  the one spelling no rule holds. At `full` the profile asks about none of
+  them, so no rule is written.
 - An MCP server the run is given whose tools an `allowMcp` list does not name is
   denied by `MCPTool(<server>__*)` below `full`, where the profile would ask. A
   server whose list names some of its tools cannot be expressed: Grok's rules
