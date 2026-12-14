@@ -198,16 +198,18 @@ Grok's tool names are mapped to the names the profile judges, and its path keys
 (`file_path`, `target_file`, `path`) are read; a path tool that names no path is
 refused, as is a name that maps to neither. An MCP tool is judged by its server
 and tool, and a server the session was given is never taken for Grok's own.
-Grok's web search and fetch, its tool discovery, and its X connector's read
-tools are read-only network tools and are allowed at every level, a read-only
-profile included. The connector arrives two ways: as the built-in `x_*` tools
-(`x_search`, `x_keyword_search`, `x_semantic_search`, `x_user_search`,
-`x_thread_fetch`), and as the tools of an MCP server called `X`
-(`X__search_posts_all`, `X__get_users_posts`); both are Grok's own, and a tool
-of that server is let through only when its verb reads. Its writing tools
-(`X__create_posts`, `X__delete_posts`) and every other MCP tool are judged by
-the profile, so they ask below `full` and are refused by a profile that denies
-them; a server operad gave the session is never taken for Grok's own. The profile has no field for the network
+The read-only network tools are an exact allowlist of names, matched by name and
+never by a verb: Grok's `web_search` and `web_fetch`, and its built-in X read
+tools `x_search`, `x_keyword_search`, `x_semantic_search`, `x_user_search` and
+`x_thread_fetch` (the `x_*` set Grok's own tool list shows). A name that is not
+on that list is judged by the profile, so Grok's own file and edit tools
+(`search_replace`, `read_file`, `list_dir`) are a write or a read as they are
+for any agent, and so is every MCP tool, the tools of an MCP server called `X`
+(`X__search_posts_all`, `X__create_posts`) included: Grok's connector also
+exposes such tools, and the profile judges them by their server and tool like
+any other, so one that writes asks below `full` and is refused by a profile
+that denies it. No verb matching is done anywhere, which is what keeps an edit
+tool from being taken for a search. The profile has no field for the network
 (ADR 0025 D14), so nothing in a profile refuses a read while the run keeps
 Grok's web tools on.
 
@@ -227,9 +229,13 @@ grants that Grok reads before it asks, and Grok's own docs say `deny` beats
   and `pkill` by rule. Grok's `Bash` rule is a character-for-character prefix
   when it holds no `*` and a whole-command glob when it does, and a prefix has
   no word boundary (`Bash(su)` matches `supabase`), so a program is written
-  with a wildcard and a space (`Bash(su *)`) and a rule's other words as globs
-  that may sit anywhere after it (`Bash(git *push*--force*)`, which catches
-  `git push origin main --force`). A rule the text cannot express is left out
+  with a wildcard and a space (`Bash(su *)`), a one-word rule also as the bare
+  prefix so the program on its own is refused (`Bash(reboot)`), and a rule's
+  other words as globs that may sit anywhere after it
+  (`Bash(git *push*--force*)`, which catches `git push origin main --force`).
+  The bare prefix is a character prefix, so a two-letter program that starts
+  other common ones (`su` of `sum`, `dd` of `ddrescue`) is written with its
+  arguments alone. A rule the text cannot express is left out
   and named in `REFERENCE.md`: a pipeline (`curl … | sh`), a word that must
   equal a whole path (`rm -rf /`, `rm -rf ~`), and a paren, brace, `$`, backtick
   or `|`.
@@ -238,9 +244,11 @@ grants that Grok reads before it asks, and Grok's own docs say `deny` beats
   refuses a write there even against a person's own allow rule.
 - Below `full`, a command Grok runs without asking although it writes is
   refused by a rule whenever the profile would ask about it: `mkdir` and
-  `touch` anywhere, and `git branch` (a `git branch -D topic` would otherwise
-  delete a branch unasked). At `full` the profile asks about none of them, so
-  no rule is written.
+  `touch` anywhere, and the `git branch` flags that write (`-d`, `-D`, `-m`,
+  `-M`, `-c`, `-C`, `-f` and their long forms), so a `git branch -D topic`
+  cannot delete a branch unasked while a listing (`git branch`, `-a`,
+  `--show-current`) and a command that merely names a branch stay allowed. At
+  `full` the profile asks about none of them, so no rule is written.
 - An MCP server the run is given whose tools an `allowMcp` list does not name is
   denied by `MCPTool(<server>__*)` below `full`, where the profile would ask. A
   server whose list names some of its tools cannot be expressed: Grok's rules
