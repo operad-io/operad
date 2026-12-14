@@ -110,3 +110,20 @@ the row fields.
 | T-1004-M7 | packages/usage/src/render.ts | a subscription with no snapshot said something other than "No reading yet." | `a subscription with no reading says so, and one that could not be read says why` |
 | T-1004-M8 | packages/usage/src/render.ts | a reading with no windows said something other than "No reading yet." | `a subscription with no reading says so, and one that could not be read says why` |
 | T-1004-M9 | packages/usage/src/render.ts | windows were sorted by their label's text, so 30d came before 5h and 7d | `one block puts a group's windows on one line, shortest first, and a low window says when it resets` |
+
+## T-1006 — Grok
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-1006-M1 | packages/usage/src/sources/grok.ts | the Grok title left out the plan, so the row read only "Grok" | `the Grok title names the plan the answer gives, and nothing more` |
+| T-1006-M2 | packages/usage/src/sources/grok.ts | what is used was stored as what is left, so a window 5.6% used read 94% left | `grok usage becomes the plan and one weekly window` |
+| T-1006-M3 | packages/usage/src/sources/grok.ts | every period became the reply's `7d` label | `a period becomes the reply's label, and an unknown one keeps its own words` |
+| T-1006-M4 | packages/usage/src/sources/grok.ts | the reset time was left out of the one window | `grok usage becomes the plan and one weekly window` |
+| T-1006-M5 | packages/usage/src/sources/grok.ts | a failed `grok usage` gave a generic line instead of its own first error line | `a signed-out grok gives its first error line and no numbers` |
+| T-1006-M6 | packages/usage/src/sources/grok.ts | a status other than `ok` was read as an allowance | `text that is not an allowance, and a status other than ok, give no numbers` |
+| T-1006-M7 | packages/usage/src/sources/grok.ts | a shape this plugin does not know gave the signed-out reason | `text that is not an allowance, and a status other than ok, give no numbers` |
+| T-1006-M8 | packages/usage/src/sources/grok.ts | the run was given another timeout instead of the reading's | `a grok that never answers is stopped and the reading says so` |
+| T-1006-M9 | packages/usage/src/sources/grok.ts | Grok counted as set up without a `grok` on the machine | `a grok that is not on the machine is not a subscription` |
+| T-1006-M10 | packages/usage/src/index.ts | the default sources left Grok out | `the plugin reads Grok among its subscriptions` |
+| T-1006-M11 | packages/usage/src/index.ts | `grokCommand` was ignored, so the setting never chose the grok | `the settings say which programs, file and OpenCode address are used` |
+| T-1006-M12 | packages/usage/usage.schema.json | the schema file lost `grokCommand`, so it no longer said what the plugin's settings schema says | `the schema file in the package says what the plugin's settings schema says` |
