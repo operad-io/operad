@@ -116,7 +116,7 @@ the row fields.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-1006-M1 | packages/usage/src/sources/grok.ts | the Grok title left out the plan, so the row read only "Grok" | `the Grok title names the plan the answer gives, and nothing more` |
-| T-1006-M2 | packages/usage/src/sources/grok.ts | what is left was stored as what is used instead of what is used, so a window 5.6% used read 6% left | `grok usage becomes the plan and one weekly window` |
+| T-1006-M2 | packages/usage/src/sources/grok.ts | what is used was stored as what is left, so a window 5.6% used read 94% left | `grok usage becomes the plan and one weekly window` |
 | T-1006-M3 | packages/usage/src/sources/grok.ts | every period became the reply's `7d` label | `a period becomes the reply's label, and an unknown one keeps its own words` |
 | T-1006-M4 | packages/usage/src/sources/grok.ts | the reset time was left out of the one window | `grok usage becomes the plan and one weekly window` |
 | T-1006-M5 | packages/usage/src/sources/grok.ts | a failed `grok usage` gave a generic line instead of its own first error line | `a signed-out grok gives its first error line and no numbers` |
@@ -134,3 +134,12 @@ the row fields.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-1007-M1 | packages/usage/src/sources/grok.ts | an answer with a non-null `partialFailure` was kept as a full reading, so its numbers showed as the whole picture | `a reply that read only part of the plan gives its reason and no numbers` |
+
+## Corrections
+
+A row is appended and never edited, so a row that reads wrong is corrected
+here instead.
+
+T-1006-M2's effect is the other way round: the mutation stores what is left as
+what is used, so a window 5.6% used reads 6% left. `94% left` is the correct
+reading, not the mutant's.
