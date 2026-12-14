@@ -248,7 +248,7 @@ describe("a bot that names no agent", () => {
     expect(choice).toBe("claude");
   });
 
-  test("a person naming grok takes it over the fallback", async () => {
+  test("a fallback never picks grok, even when it can carry the chat", async () => {
     const choice = await newChatAgent({
       harnesses: ["claude", "grok"],
       level: "edits",
