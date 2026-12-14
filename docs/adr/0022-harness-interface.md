@@ -242,17 +242,16 @@ grants that Grok reads before it asks, and Grok's own docs say `deny` beats
 - A level that forbids writes in the working directory (`plan`, and
   `readOnly`) denies `Edit(<cwd>)` and `Edit(<cwd>/**)`, so a read-only run
   refuses a write there even against a person's own allow rule.
-- Below `full`, a command Grok runs without asking although it writes is
-  refused by a rule whenever the profile would ask about it: `mkdir` and
-  `touch` anywhere, and `git branch` through the flags that write, wherever the
-  flag sits among the others (`-r -d origin/old`, `-q -D topic`, `--quiet
-  --delete t`), so no spelling deletes or renames a branch unasked, while a
-  listing (`git branch`, `-a`, `--show-current`, `--merged`) and a command that
-  merely names a branch (`git push origin my-branch`) stay allowed. The delete
-  flags are written as substrings, which also catches a combined `-rD`; the
-  rename, copy and force flags need a boundary, so a combined `-rM` or `-rc` is
-  the one spelling no rule holds. At `full` the profile asks about none of
-  them, so no rule is written.
+- Below `full`, a command Grok runs without asking is refused by a rule with
+  **any** argument when that command has a form that writes: `git branch`,
+  `git tag`, `git remote`, `git config`, `git stash`, `git worktree`, `mkdir`,
+  `touch`, and `date`, `sort` and `uniq`, whose own options can write. Only the
+  bare command (`git branch` on its own) stays allowed, so a listing with an
+  option is refused too: no spelling deletes, renames or otherwise writes a
+  branch, tag or file unasked, which is worth losing `git branch -a` and
+  `git tag -l` in those chats. At `full` the profile asks about none of them, so
+  no rule is written, and a generated step with no level is not restricted
+  either.
 - An MCP server the run is given whose tools an `allowMcp` list does not name is
   denied by `MCPTool(<server>__*)` below `full`, where the profile would ask. A
   server whose list names some of its tools cannot be expressed: Grok's rules
