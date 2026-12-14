@@ -1,19 +1,22 @@
 /** Scratch directories, file and process waits, and a free port, for a test only. */
 
-import { afterAll } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname } from "node:path";
 import { listEnvCarriers, waitForChange } from "../platform/index.ts";
 
-/** Every root one process made, and the ones `cleanupTempRoots` removes. */
+/**
+ * Every root one process made, and the ones a test asked to clean itself.
+ * `bun test --isolate` loads this module again for every file in one process,
+ * so the record lives on `globalThis`: a root made under one module registry
+ * is still removed by the cleanup a file calls at its end.
+ */
 interface TempRootBook {
   readonly all: Set<string>;
   readonly tracked: string[];
 }
 
-/** `bun test --isolate` loads this module again for every file in one process. */
 const BOOK = Symbol.for("operad.testing.tempRoots");
 
 function isBook(value: unknown): value is TempRootBook {
@@ -25,41 +28,11 @@ function isBook(value: unknown): value is TempRootBook {
   );
 }
 
-/** Removes every root this process made, whether its file tracked it or not. */
-async function cleanupAllTempRoots(): Promise<void> {
-  const made = book();
-  for (const root of made.all) {
-    try {
-      await removeRoot(root);
-    } catch {
-      // A file that failed can leave a locked directory; the run reports it.
-    }
-  }
-}
-
-/** Whether this module registry, as Bun isolates one per file, added the hook. */
-let hooked = false;
-
-/**
- * The roots of this process, held across the module registries a test run
- * resets. A file's own cleanup removes what it tracked; the hook this module
- * adds the first time a root is made also removes every root the process
- * made, so one a test forgot does not outlive the file (T-1004).
- */
 function book(): TempRootBook {
   const found: unknown = Reflect.get(globalThis, BOOK);
-  const made = isBook(found) ? found : { all: new Set<string>(), tracked: [] };
-  if (!isBook(found)) Reflect.set(globalThis, BOOK, made);
-  if (!hooked) {
-    hooked = true;
-    try {
-      // Asked for while a test runs, so it belongs to that file's end. A
-      // fixture the test runner did not start has no file whose end this is.
-      afterAll(cleanupAllTempRoots);
-    } catch {
-      // Not a test run.
-    }
-  }
+  if (isBook(found)) return found;
+  const made: TempRootBook = { all: new Set<string>(), tracked: [] };
+  Reflect.set(globalThis, BOOK, made);
   return made;
 }
 
@@ -130,10 +103,16 @@ async function removeRoot(root: string): Promise<void> {
   }
 }
 
-/** Removes every scratch directory made by `tempRoot`. */
+/**
+ * Removes every scratch directory this process made, tracked or not: a file
+ * calls this at its end, so nothing it made outlives it.
+ */
 export async function cleanupTempRoots(): Promise<void> {
   const made = book();
-  for (const root of made.tracked.splice(0)) await removeRoot(root);
+  const roots = new Set([...made.tracked, ...made.all]);
+  made.tracked.length = 0;
+  made.all.clear();
+  for (const root of roots) await removeRoot(root);
 }
 
 /**
