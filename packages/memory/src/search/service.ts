@@ -366,7 +366,7 @@ export class MemorySearch {
       const before = found.get(key);
       if (before === undefined || hit.score > before.score) found.set(key, hit);
     }
-    const results: SearchHit[] = [];
+    const results: { readonly hit: SearchHit; readonly fuzzy: boolean }[] = [];
     const about = new Map<string, AboutDocument>();
     for (const hit of found.values()) {
       const document = this.backend.get(hit.id);
@@ -378,16 +378,19 @@ export class MemorySearch {
       const message =
         messages === undefined ? undefined : messageAtLine(messages, hit.lineStart + Math.max(0, matching));
       results.push({
-        id: document.id,
-        scope: document.scope,
-        title: document.title,
-        ...(document.path === undefined ? {} : { path: document.path }),
-        lineStart: hit.lineStart,
-        lineEnd: hit.lineEnd,
-        snippet: snippetOf(hit.text, terms),
-        score: hit.score,
-        fields: document.fields,
-        ...(message === undefined ? {} : { message }),
+        fuzzy: hit.fuzzy === true,
+        hit: {
+          id: document.id,
+          scope: document.scope,
+          title: document.title,
+          ...(document.path === undefined ? {} : { path: document.path }),
+          lineStart: hit.lineStart,
+          lineEnd: hit.lineEnd,
+          snippet: snippetOf(hit.text, terms),
+          score: hit.score,
+          fields: document.fields,
+          ...(message === undefined ? {} : { message }),
+        },
       });
       const key = `${document.scope}\u0000${document.owner}\u0000${document.directory}`;
       if (about.has(key)) continue;
@@ -395,8 +398,14 @@ export class MemorySearch {
       if (description === undefined) continue;
       about.set(key, { id: description.id, title: description.title, text: description.text.trim() });
     }
-    results.sort((left, right) => right.score - left.score || left.id.localeCompare(right.id) || left.lineStart - right.lineStart);
-    return { query, scopes, hits: results.slice(0, limit), about: [...about.values()] };
+    results.sort(
+      (left, right) =>
+        Number(left.fuzzy) - Number(right.fuzzy) ||
+        right.hit.score - left.hit.score ||
+        left.hit.id.localeCompare(right.hit.id) ||
+        left.hit.lineStart - right.hit.lineStart,
+    );
+    return { query, scopes, hits: results.slice(0, limit).map((entry) => entry.hit), about: [...about.values()] };
   }
 
   /** Reads one document, or the requested line range of it. */

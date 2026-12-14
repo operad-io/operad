@@ -15,6 +15,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { enableWal, setBusyTimeout, setPageCache, writeImmediate } from "@operad-io/engine/platform";
 import { chunksOf, characterLength, queryTerms } from "./chunks.ts";
+import { fuzzyScore } from "./fuzzy.ts";
 import {
   type BackendHit,
   type BackendQuery,
@@ -64,6 +65,12 @@ interface MatchRow {
 
 interface VersionRow {
   readonly value: string;
+}
+
+interface FuzzyRow {
+  readonly id: string;
+  readonly title: string;
+  readonly path: string | null;
 }
 
 interface LinkRow {
@@ -397,9 +404,46 @@ export class SqliteSearchBackend implements SearchBackend {
       // A non-trigram backend still asks FTS for its short terms.
       for (const hit of this.matchFts(query, short)) found.set(keyOf(hit), hit);
     }
-    return [...found.values()]
-      .sort((left, right) => right.score - left.score || left.id.localeCompare(right.id))
-      .slice(0, query.limit);
+    const textHits = [...found.values()].sort(
+      (left, right) => right.score - left.score || left.id.localeCompare(right.id),
+    );
+    const combined = textHits.slice(0, query.limit);
+    if (combined.length < query.limit) {
+      const seen = new Set(textHits.map((hit) => hit.id));
+      combined.push(...this.matchFuzzy(query, seen, query.limit - combined.length));
+    }
+    return combined;
+  }
+
+  /**
+   * Title and path fallback matches, after the full-text hits and excluding
+   * the documents those hits already name. It reads the note rows the caller
+   * may see under the same scope, owner and field filters, then ranks them in
+   * memory, which stays small for a few thousand notes.
+   */
+  private matchFuzzy(query: BackendQuery, seen: ReadonlySet<string>, limit: number): readonly BackendHit[] {
+    const filter = this.filters(query);
+    const sql =
+      "SELECT d.id AS id, d.title AS title, d.path AS path FROM search_documents d " +
+      `WHERE d.file IS NOT NULL AND d.scope IN ('wiki', 'memory') AND ${filter.sql.join(" AND ")} ` +
+      "ORDER BY d.id";
+    const rows = this.db.query<FuzzyRow, (string | number)[]>(sql).all(...filter.params);
+    const matched: { readonly row: FuzzyRow; readonly score: number }[] = [];
+    for (const row of rows) {
+      if (seen.has(row.id)) continue;
+      const score = fuzzyScore(query.text, row.title, row.path ?? undefined);
+      if (score === undefined) continue;
+      matched.push({ row, score });
+    }
+    matched.sort((left, right) => right.score - left.score || left.row.id.localeCompare(right.row.id));
+    return matched.slice(0, limit).map(({ row, score }) => ({
+      id: row.id,
+      lineStart: 1,
+      lineEnd: 1,
+      text: row.path === null ? row.title : `${row.title} (${row.path})`,
+      score,
+      fuzzy: true,
+    }));
   }
 
   close(): void {
