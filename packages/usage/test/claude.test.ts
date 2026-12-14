@@ -116,6 +116,19 @@ describe("the answer becomes the plan and its windows", () => {
     );
   });
 
+  test("an Opus weekly window gets its own group line in the reply", () => {
+    const snapshot = parseClaudeUsage({
+      subscription_type: "max",
+      rate_limits_available: true,
+      rate_limits: {
+        five_hour: { utilization: 5 },
+        seven_day: { utilization: 57 },
+        seven_day_opus: { utilization: 100 },
+      },
+    });
+    expect(usageBlock("Claude max", snapshot, 0)).toBe("**Claude max**\n5h 95% · 7d 43%\nOpus · 7d 0%");
+  });
+
   test("a null or malformed window is left out, not guessed at", () => {
     const snapshot = parseClaudeUsage({
       subscription_type: "pro",
