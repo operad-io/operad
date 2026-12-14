@@ -12,6 +12,8 @@ interface FieldIndex {
 }
 
 const WORD = /\p{Script=Han}+|(?:(?!\p{Script=Han})[\p{L}\p{N}])+/gu;
+const QUERY_WORD = /[\p{L}\p{N}]+/gu;
+const LONE_LATIN = /^\p{Script=Latin}$/u;
 const HAN = /\p{Script=Han}/u;
 const MARKDOWN_EXTENSION = /\.(?:md|markdown)$/iu;
 
@@ -31,9 +33,8 @@ function fieldIndexOf(text: string): FieldIndex {
 
 function queryWords(text: string): readonly string[] {
   const found: string[] = [];
-  for (const word of wordsOf(text)) {
-    const length = [...word].length;
-    if (length < 2 && !HAN.test(word)) continue;
+  for (const word of normalise(text).match(QUERY_WORD) ?? []) {
+    if ([...word].length === 1 && LONE_LATIN.test(word)) continue;
     if (!found.includes(word)) found.push(word);
   }
   return found;
@@ -105,15 +106,47 @@ function subsequenceScore(term: readonly string[], compact: readonly string[]): 
   return 20 + 15 * coverage + 15 * tightness;
 }
 
+/**
+ * Splits the query into consecutive chunks, each a prefix of a successive
+ * Latin word, in order and with words skipped where needed. Returns a score
+ * when every query character is consumed that way.
+ */
+function quickOpenScore(term: string, words: readonly string[]): number | undefined {
+  const query = [...term];
+  if (query.length === 0) return undefined;
+  let states = new Map<number, number>([[0, 0]]);
+  for (const word of words) {
+    if (HAN.test(word)) continue;
+    const wordCharacters = [...word];
+    if (wordCharacters.length === 0) continue;
+    const next = new Map(states);
+    for (const [position, quality] of states) {
+      if (position >= query.length) continue;
+      let matched = 0;
+      while (
+        position + matched < query.length &&
+        matched < wordCharacters.length &&
+        query[position + matched] === wordCharacters[matched]
+      ) {
+        matched += 1;
+        const nextPosition = position + matched;
+        const chunk = 20 + 10 * (matched / wordCharacters.length);
+        const candidate = quality + chunk;
+        const before = next.get(nextPosition);
+        if (before === undefined || candidate > before) next.set(nextPosition, candidate);
+      }
+    }
+    states = next;
+  }
+  const quality = states.get(query.length);
+  if (quality === undefined) return undefined;
+  return Math.min(80, quality);
+}
+
 function termScore(term: string, field: FieldIndex): number {
   const characters = [...term];
   if (field.words.includes(term)) return 100;
   let best = 0;
-  if (characters.length >= 2) {
-    for (const word of field.words) {
-      if (word.startsWith(term)) best = Math.max(best, 90);
-    }
-  }
   if (HAN.test(term)) {
     if (field.compact.includes(term)) {
       const coverage = characters.length / Math.max(1, field.compactCharacters.length);
@@ -123,12 +156,13 @@ function termScore(term: string, field: FieldIndex): number {
     if (subsequence !== undefined) best = Math.max(best, subsequence);
     return best;
   }
+  const quickOpen = quickOpenScore(term, field.words);
+  if (quickOpen !== undefined) best = Math.max(best, quickOpen);
   for (const word of field.words) {
     if (HAN.test(word)) continue;
     const wordCharacters = [...word];
-    if (word.includes(term)) {
-      best = Math.max(best, 75 + 15 * (characters.length / Math.max(1, wordCharacters.length)));
-    }
+    if (wordCharacters.length === 0) continue;
+    if (characters.length >= 2 && word.startsWith(term)) best = Math.max(best, 90);
     const limit = editLimit(characters.length, wordCharacters.length);
     if (limit > 0) {
       const distance = editDistanceWithin(term, word, limit);
@@ -137,8 +171,6 @@ function termScore(term: string, field: FieldIndex): number {
         best = Math.max(best, 35 + 35 * similarity);
       }
     }
-    const subsequence = subsequenceScore(characters, wordCharacters);
-    if (subsequence !== undefined) best = Math.max(best, subsequence);
   }
   return best;
 }

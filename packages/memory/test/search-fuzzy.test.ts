@@ -114,22 +114,69 @@ describe("fuzzy title and path search", () => {
     file(join(r.home, "wiki", "notes", "overview.md"), note("Operad Overview"));
     await r.search.refresh();
 
-    for (const query of ["opd", "ovw", "overview operad"]) {
+    for (const query of ["oov", "over", "overview operad"]) {
       const found = r.search.search({ text: query, owner: r.botA, scopes: ["wiki"] });
       expect(found.hits.map((hit) => hit.id)).toEqual(["wiki:notes/overview.md"]);
     }
     r.search.close();
   });
 
-  test("short Latin queries do not match across word or path boundaries", async () => {
+  test("quick-open matches word prefixes across title and path words", async () => {
     const r = rig();
+    file(join(r.home, "wiki", "notes", "memory.md"), note("Memory System"));
+    file(join(r.home, "wiki", "notes", "overview.md"), note("Operad Overview"));
+    file(join(r.home, "wiki", "notes", "design.md"), note("Design Notes"));
+    file(join(r.home, "wiki", "notes", "quickstart-guide.md"), note("Welcome"));
+    await r.search.refresh();
+
+    for (const [query, id] of [
+      ["memsys", "wiki:notes/memory.md"],
+      ["oov", "wiki:notes/overview.md"],
+      ["designnotes", "wiki:notes/design.md"],
+      ["over", "wiki:notes/overview.md"],
+      ["quickguide", "wiki:notes/quickstart-guide.md"],
+    ] as const) {
+      const found = r.search.search({ text: query, owner: r.botA, scopes: ["wiki"] });
+      expect(found.hits.map((hit) => hit.id)).toEqual([id]);
+    }
+    r.search.close();
+  });
+
+  test("short Latin queries must not match unrelated titles or paths", async () => {
+    const r = rig();
+    file(join(r.home, "wiki", "notes", "algorithm.md"), note("Algorithm"));
+    file(join(r.home, "wiki", "notes", "certificate.md"), note("Certificate"));
+    file(join(r.home, "wiki", "notes", "todo.md"), note("To do"));
+    file(join(r.home, "wiki", "notes", "map-pages.md"), note("Map of pages"));
     file(join(r.home, "wiki", "notes", "logging.md"), note("Logging overview"));
     file(join(r.home, "wiki", "notes", "design-notes.md"), note("Welcome"));
     file(join(r.home, "wiki", "notes", "concept-map.md"), note("Concept map notes"));
     await r.search.refresh();
 
-    expect(r.search.search({ text: "go", owner: r.botA, scopes: ["wiki"] }).hits).toEqual([]);
-    expect(r.search.search({ text: "cat", owner: r.botA, scopes: ["wiki"] }).hits).toEqual([]);
+    for (const query of ["go", "cat", "api"]) {
+      expect(r.search.search({ text: query, owner: r.botA, scopes: ["wiki"] }).hits).toEqual([]);
+    }
+    r.search.close();
+  });
+
+  test("mixed Latin, digit and Han query tokens keep every character in order", async () => {
+    const r = rig();
+    file(join(r.home, "wiki", "notes", "han.md"), note("汉语言学"));
+    file(join(r.home, "wiki", "notes", "chapter5.md"), note("第5章 总结"));
+    file(join(r.home, "wiki", "notes", "shareholders.md"), note("股东会纪要"));
+    file(join(r.home, "wiki", "notes", "chapter3.md"), note("第3章 引言"));
+    file(join(r.home, "wiki", "notes", "clang.md"), note("C语言入门"));
+    file(join(r.home, "wiki", "notes", "astock.md"), note("A股市场"));
+    await r.search.refresh();
+
+    for (const [query, id] of [
+      ["C语言", "wiki:notes/clang.md"],
+      ["第3章", "wiki:notes/chapter3.md"],
+      ["A股", "wiki:notes/astock.md"],
+    ] as const) {
+      const found = r.search.search({ text: query, owner: r.botA, scopes: ["wiki"] });
+      expect(found.hits.map((hit) => hit.id)).toEqual([id]);
+    }
     r.search.close();
   });
 
