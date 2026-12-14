@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { definePlugin, isRecord, messageOf, type ActionArgsSchema, type ActionTypeDefinition, type JsonValue, type ObjectStore, type StoredObject } from "@operad-io/engine";
 import pkg from "../package.json" with { type: "json" };
 import type { Snapshot, Source, SourceEnv, UsageWindow } from "./model.ts";
-import { noteOf, stateOf, usageLine, usageMarkdown } from "./render.ts";
+import { USAGE_HEADER, noteOf, stateOf, usageBlock, usageMarkdown } from "./render.ts";
 import { agy } from "./sources/agy.ts";
 import { claude } from "./sources/claude.ts";
 import { codex } from "./sources/codex.ts";
@@ -190,9 +190,9 @@ function intervalOf(settings: Readonly<Record<string, JsonValue>>): number {
 }
 
 /**
- * What `/usage` says: one line per subscription, in the order the Usage section
+ * What `/usage` says: one block per subscription, in the order the Usage section
  * lists them, each read again when its reading is older than the reuse window.
- * A source that cannot be read is one `unknown` line and fails no other line.
+ * A source that cannot be read shows its reason and fails no other block.
  */
 export async function usageReport(
   store: ObjectStore,
@@ -212,11 +212,11 @@ export async function usageReport(
     }),
   );
   const page = await store.list(SUBSCRIPTION_TYPE);
-  const lines = page.objects.map((object) => {
+  const blocks = page.objects.map((object) => {
     const title = typeof object.data.title === "string" ? object.data.title : object.id;
-    return usageLine(title, readings.get(object.id) ?? snapshotOf(object));
+    return usageBlock(title, readings.get(object.id) ?? snapshotOf(object), now);
   });
-  return lines.length === 0 ? NO_SUBSCRIPTION : lines.join("\n");
+  return blocks.length === 0 ? NO_SUBSCRIPTION : `${USAGE_HEADER}\n${blocks.join("\n")}`;
 }
 
 /**
