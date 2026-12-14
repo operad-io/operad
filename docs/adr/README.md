@@ -53,7 +53,7 @@ An ADR states a decision that is in force, as if it had always been the decision
 | [0035](0035-sqlite-only-storage.md) | Storage Is `sqlite` Only | One implementation, `store.backend` accepts only `sqlite` |
 | [0036](0036-test-rules.md) | How Tests Are Kept Fast and Few | Simulation first, `test/heavy/`, no incident replays, slowest listed, oxlint rules run by hand |
 | [0037](0037-chat-commands.md) | Chat Commands | `command` on an action, `chat:send` runs it, one transcript entry, `/help` |
-| [0038](0038-full-text-search.md) | Full-Text Search | One FTS5 index per home, trigram with a substring fallback, scopes bound to a bot, `search` and `read` tools, search inside one chat |
+| [0038](0038-full-text-search.md) | Full-Text Search | One FTS5 index per home, trigram with a substring fallback, fuzzy title and path matches after the full-text hits, scopes bound to a bot, `search` and `read` tools, search inside one chat |
 | [0039](0039-where-a-repository-works.md) | Where a Repository Works | `workIn` `branch` or `worktree`, concurrency 1 and `pool` required for `branch`, `dev.json` read once per attempt, a folder needs git only to create a task, "Set up git here" |
 | [0040](0040-terminal-plugin.md) | The Terminal Plugin | The `terminal` plugin: a command on a pseudo terminal kept by serve, output on the event stream, this machine only, replay, folder release, groups |
 | [0041](0041-process-layer-on-windows.md) | The Platform Process Layer on Windows | One Job Object per process tree, a launcher that joins it first, asking before ending, kept workers and terminals by job name, `serve stop` by a request file, `taskkill` without a job |

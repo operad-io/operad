@@ -67,3 +67,9 @@ A `read` of a note ends with a `Backlinks` section when other notes link to it. 
 ### D10: A stretch that is not remembered is not indexed
 
 A chat message marked as part of a stretch that is not remembered (ADR 0026 D23) is not indexed, so a bot cannot read it back through search.
+
+### D11: A title and path fallback follows the full-text hits
+
+A search also finds notes by their title and path with fuzzy matching. A query term within one or two edits of a title or path word finds the note, and so does a query whose letters appear in order with gaps across the title or path, like a quick-open. Chinese titles match by characters in order. A query of one Latin character does not use this fallback, so it does not return every note.
+
+Full-text hits come first when there are any. Fuzzy title and path hits fill in after them, without repeating a document already found, in a stable order by score and then document id. A fuzzy hit has the same result shape as a full-text hit and points at the first line of the document, with a snippet naming its title and path. The fallback covers the notes the caller may reach, honours scope, owner and frontmatter field filters, and does not match chats.
