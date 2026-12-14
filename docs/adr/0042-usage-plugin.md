@@ -16,9 +16,9 @@ kernel needs no new feature for it.
 
 The plugin is `usage`, a `domain`. Its one object type is `subscription`, one
 object per subscription set up on the machine. A row shows the subscription's
-name, its state and, at the end, what is left in each window. Claude's title
-also names the plan its answer gives (`pro`, `max`, `team`), so the row and
-`/usage` say it too. The state is `ok`,
+name, its state and, at the end, what is left in each window. Claude's and
+Grok's titles also name the plan their answer gives (`pro`, `max`, `team`, or
+Grok's `Premium`), so the row and `/usage` say it too. The state is `ok`,
 `limited` when a window is used up, or `unknown` when there is no reading or the
 provider could not be read; an `unknown` row also says why. The type has one
 section, `Usage`, which reads the subscription again when it is opened and shows
@@ -32,6 +32,7 @@ Usage is read only where the subscription's own tool publishes it:
 - Antigravity, by running `agy usage`;
 - a ChatGPT plan, by starting `codex app-server` and asking it
   `account/rateLimits/read`;
+- Grok, by running `grok usage --json`;
 - OpenCode Go, by `GET https://opencode.ai/zen/go/v1/usage`;
 - Claude, by one Claude Agent SDK session that asks its experimental usage
   control request (`get_usage`, with `skip_behaviors` set) and is closed before
@@ -40,9 +41,11 @@ Usage is read only where the subscription's own tool publishes it:
   close is marked by the reading, then stopped (TERM, then KILL after the
   platform's grace), so a reading leaves none behind.
 
-No model is called and no prompt is sent. The login of `agy` and `codex` stays
-their own, and a Claude reading uses Claude Code's own login: operad reads no
-Claude credential, Keychain entry or `~/.claude/.credentials.json`. The OpenCode
+No model is called and no prompt is sent. The login of `agy`, `codex` and
+`grok` stays their own: a Grok reading reads no `~/.grok/auth.json` or any
+other Grok credential file. A Claude reading uses Claude Code's own login:
+operad reads no Claude credential, Keychain entry or
+`~/.claude/.credentials.json`. The OpenCode
 Go request carries the key pi keeps for its `opencode-go` provider in
 `~/.pi/agent/auth.json`. That file is read for each request and the key is sent
 to opencode.ai and nowhere else. It is never stored, logged or put in an error
@@ -82,7 +85,8 @@ decision and not made by this ADR.
 ### D5: Its commands go through the platform
 
 A command the plugin runs is started and stopped through
-`@operad-io/engine/platform`: the one-shot `agy usage` through `runLine`, and
+`@operad-io/engine/platform`: the one-shot `agy usage` and `grok usage --json`
+through `runLine`, and
 `codex app-server` after the platform's program lookup, with standard input and
 output as pipes, because it speaks JSON lines and a terminal would add escape
 sequences on Windows. On macOS and Linux the child leads a process group of its
