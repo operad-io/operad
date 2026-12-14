@@ -544,21 +544,14 @@ const effortAction: ActionTypeDefinition = {
   },
 };
 
-/** Whether this is a repository chat, which offers only agents that can carry its level. */
-function isRepositoryChat(chat: ChatData): boolean {
-  return chat.parent?.startsWith("repo:") === true;
-}
-
-/** The loaded agents a chat may change to: a repository chat keeps the ones that can carry its level. */
+/** The loaded agents a chat may change to: only the ones that can carry its level. */
 function agentsForChat(
   chat: ChatData,
   harnesses: readonly string[] | undefined,
   capabilities: Readonly<Record<string, HarnessCapabilities>> | undefined,
 ): readonly string[] {
-  const loaded = harnesses ?? [];
-  if (!isRepositoryChat(chat)) return loaded;
   const level = chat.accessLevel ?? chat.accessDefault ?? "ask";
-  return loaded.filter((agent) => (capabilities?.[agent]?.accessLevels ?? []).includes(level));
+  return (harnesses ?? []).filter((agent) => (capabilities?.[agent]?.accessLevels ?? []).includes(level));
 }
 
 /** The agents the loaded harness plugins offer, as the enum of `chat:agent`. */
@@ -593,7 +586,7 @@ const agentAction: ActionTypeDefinition = {
     if (chat.closed) return `${object.id} is closed; its agent cannot change`;
     if ((env.harnesses?.length ?? 0) === 0) return "no agent is loaded";
     if (agentsForChat(chat, env.harnesses, env.capabilities).length === 0) {
-      return `no loaded agent can carry the access level "${chat.accessLevel ?? chat.accessDefault ?? "ask"}" in this repository chat`;
+      return `no loaded agent can carry the access level "${chat.accessLevel ?? chat.accessDefault ?? "ask"}"`;
     }
     return undefined;
   },

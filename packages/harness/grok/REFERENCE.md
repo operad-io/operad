@@ -39,6 +39,7 @@ three beyond what it needs, and sends no telemetry:
 | memory | `--no-memory`, which is "disable cross-session memory for this process" | none observed: the step never passes a prompt starting with `/flush` or `/dream`, and `/memory` is not reachable from a prompt |
 | subagents | `--no-subagents` | none: `spawn_subagent` is off, so a child agent whose calls would not reach the profile cannot start |
 | telemetry | `DISABLE_TELEMETRY=1` in the run's environment; Grok has no flag for it | none: the variable is Grok's own master switch |
+| own settings | not turned off: a run loads the person's MCP servers, plugins, skills and instruction files from `~/.grok` and `~/.claude`, as Grok does | none observed: no flag or variable turns them off for one run. At `full` an MCP tool one of those servers exposes is allowed like any unlisted MCP tool (ADR 0025) |
 | hooks | not turned off: Grok has no per-run switch for its own hooks, and a run reads `~/.grok/hooks`, `config.toml` hooks and the Claude and Cursor hook sources it is configured to read | a hook can only deny a call or rewrite its input before the permission check; a hook that allows only declines to deny, so no hook lets a call past the access profile. `GROK_CLAUDE_HOOKS_ENABLED=0` and `GROK_CURSOR_HOOKS_ENABLED=0` turn off the other CLIs' hooks, and the step leaves them as the person set them |
 
 `GROK_CONFIG` is not used: its allowlist drops `[memory]`, `[subagents]` and
@@ -117,12 +118,15 @@ The read-only network tools are an exact allowlist of names, matched by name and
 never by a verb: `web_search`, `web_fetch`, and the built-in X read tools
 `x_search`, `x_keyword_search`, `x_semantic_search`, `x_user_search` and
 `x_thread_fetch` (`x_search` was seen in a real session on grok 2.0.21). They
-name no path and the owner uses Grok to search X, so they are allowed at every
-level, a read-only profile included. Every other name is judged by the profile:
+name no path and the owner uses Grok to search X, so they are allowed at the
+`full` level every run carries. Every other name is judged by the profile:
 Grok's own file and edit tools (`search_replace` is an edit, `read_file` a read,
 `list_dir` a listing) and every MCP tool, the tools of an MCP server called `X`
-(`X__search_posts_all`, `X__create_posts`) included, so a tool that writes asks
-below `full` and is refused by a profile that denies it. No name is matched by a
+(`X__search_posts_all`, `X__create_posts`) included; the profile judges them by
+their server and tool like any other, and at `full` an unlisted MCP tool is
+allowed (ADR 0025). A profile with an `allowMcp` list asks about a tool it does
+not name, which is a question only a level below `full` would put: the harness
+carries only `full` and refuses the rest at its start. No name is matched by a
 verb, which is what keeps `search_replace` from being taken for a search. Operad's own server is named exactly `operad` and its
 tools are let through without a question, as in `agy`; a bot's server called
 `Operad` is another server and is judged. What the profile cannot do is deny the
@@ -166,7 +170,11 @@ Grok runs
 some calls without asking (its own read-only commands, and whatever the person's
 `allow` rules in `~/.claude` or `~/.grok` let through), so the asks of a lower
 level cannot all be answered. A chat reaches grok with `/access full` and then
-`/agent grok`; a chat below full does not offer it.
+`/agent grok`; a chat below full does not offer it. A chat that lowers its
+level while a reply runs stops that run: every call Grok asks about is judged
+again under the new level, but a call it runs without asking is not judged at
+all, so the run cannot be held to a level it was not started with. The step ends
+`failed` with the reason `access` and a message naming the level.
 
 At `full` every deny the profile has becomes a `--deny` rule, which Grok's own
 docs put above every allow rule whatever the source:
@@ -182,18 +190,23 @@ docs put above every allow rule whatever the source:
   bare prefix (`Bash(reboot)`), and a rule's other words as anywhere-globs
   (`Bash(git *push*--force*)`, which catches `git push origin main --force`).
   The bare prefix is a character prefix, so a two-letter program that starts
-  another common one is written with its arguments alone;
-- a given MCP server whose tools the profile does not allow is denied by
-  `MCPTool(<server>__*)` where Grok's rule text can name it. At `full` an
-  unlisted MCP tool is allowed, so no rule is written then.
+  another common one is written with its arguments alone. A rule holds its
+  other words as anywhere-globs, so it also refuses a command that merely holds
+  them in that order: `Bash(git *branch*-d*)` refuses `git branch -d topic` and
+  any other `git` command that holds `branch` then later `-d`;
+- a given MCP server whose tools an `allowMcp` list does not name is denied by
+  `MCPTool(<server>__*)` where Grok's rule text can name it, for a level below
+  `full`. The harness carries only `full`, where an unlisted MCP tool is
+  allowed, so a run gets no such rule; a profile with no `allowMcp` list leaves
+  MCP tools outside the profile and gets none either.
 
 Three things a rule cannot hold:
 
 - A rule text that Grok cannot read as one is left out: a paren, a brace, a `$`,
   a backtick or a `|` would end or change it, and a word that must equal a whole
-  path (`rm -rf /`, `rm -rf ~`) has no glob form. The default's `curl … | sh`,
-  its shell-loop entry and its two whole-path removes therefore have no rule; a
-  request for them is still refused where the profile judges it.
+  path (`rm -rf /`, `rm -rf ~`) has no glob form. The default's `curl … | sh`
+  and its two whole-path removes therefore have no rule; a request for them is
+  still refused where the profile judges it.
 - A server whose `allowMcp` list names some of its tools has no "all but these"
   in Grok's rules, so its other tools are not denied by a rule.
 - A person's own `allow` rule, and a grant Grok's own interface saved, can let
@@ -204,8 +217,7 @@ Three things a rule cannot hold:
 The path rules are lexical, like the shared matcher's, and Grok reports the
 path the disk has: a run whose `cwd` is reached through a symlink (macOS spells
 `/tmp` as `/private/tmp`) is judged by the spelling the agent uses, so start a
-chat in the resolved directory when a `readOnly` or `askPaths` rule must catch
-a write there.
+chat in the resolved directory when a `readPaths` rule must catch a write there.
 
 ## Log and result
 
@@ -307,7 +319,7 @@ The `grok` section of `config.json`.
 
 | field | value |
 |---|---|
-| `accessLevels` | `plan`, `ask`, `edits`, `full` |
+| `accessLevels` | `full` |
 | `loadsSkills` | not declared |
 | `takesMessagesMidRun` | not declared |
 | `backgroundModel` | not declared |
@@ -318,5 +330,6 @@ The `grok` section of `config.json`.
 `test/fake-grok-acp-server.ts` is a stand-in `grok` that speaks the ACP shapes
 observed on 2.0.21. Every test but one uses it. `test/real-grok.test.ts` starts
 the real `grok` when it is on `PATH` and logged in, and is skipped otherwise: it
-runs one short prompt in a temporary directory under a read-only profile and
-checks that a write is refused.
+runs one short prompt in a temporary directory under a `full` profile with a
+denied path, and checks that the write is refused by the run's own deny rule
+with nobody asked.

@@ -1,7 +1,9 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { watchDirectory, writeJsonAtomic } from "@operad-io/engine/platform";
 import {
   MemoryPluginStore,
   PluginRegistry,
@@ -495,7 +497,7 @@ describe("grok/agent over ACP", () => {
     "web_search",
     "web_fetch",
   ])(
-    "the read-only network tool %s is allowed at readOnly",
+    "the read-only network tool %s is allowed at full",
     async (tool) => {
       const env = await setup("x-read", { vars: { FAKE_GROK_X_TOOL: tool } });
       let asked = 0;
@@ -546,7 +548,7 @@ describe("grok/agent over ACP", () => {
     expect(result.result).toBe("failed");
   });
 
-  test("Grok's own X connector reads are allowed, a write tool of it is judged", async () => {
+  test("an X connector read is allowed at full, and its write tool is judged like any MCP tool", async () => {
     const env = await setup("mcp-permission", {
       vars: { FAKE_GROK_MCP_SERVER: "X", FAKE_GROK_MCP_TOOL: "search_posts_all" },
     });
@@ -709,6 +711,67 @@ describe("grok/agent over ACP", () => {
     expect(String(dataOf(readOnly).message)).toContain("read-only working directory");
   });
 
+  test("a run stops when the chat's live level is lowered below full", async () => {
+    const env = await setup("gated");
+    const levelPath = join(env.root, "live-access.json");
+    const base = { denyPaths: [env.root] };
+    await writeJsonAtomic(levelPath, { access: base, level: "full" });
+    const running = runAgent(
+      env,
+      { prompt: "hello", cwd: env.root, wallTimeSecs: 300, stallSecs: 300 },
+      { access: { level: "full", levelFile: levelPath } },
+    );
+    await waitForFile(env.marker);
+    // Grok runs some commands without asking, so a level it was not started
+    // with cannot be enforced once the reply is under way: the run stops.
+    await writeJsonAtomic(levelPath, { access: base, level: "edits" });
+    const result = await running;
+    expect(result.result).toBe("failed");
+    expect(dataOf(result).reason).toBe("access");
+    expect(String(dataOf(result).message)).toContain("edits");
+  });
+
+  test("a lowered level wins over a question whose grace has ended", async () => {
+    const env = await setup("write-permission");
+    setEnv("FAKE_GROK_PATH", join(env.root, "out.txt"));
+    // The live-level file lives in its own directory, as a chat's does, so the
+    // write it asks about is not inside the denied directory.
+    const levelPath = join(env.root, "chat", "access.json");
+    const base = { denyPaths: [dirname(levelPath)], readPaths: [env.root] };
+    await writeJsonAtomic(levelPath, { access: base, level: "full" });
+    let asked = false;
+    let endQuestion: ((error: Error) => void) | undefined;
+    let stopWatching: (() => void) | undefined;
+    // The question stays open until the lowering ends it, as the kernel's own
+    // grace would.
+    stopWatching = watchDirectory(dirname(levelPath), (name) => {
+      if (name !== null && name !== basename(levelPath)) return;
+      stopWatching?.();
+      endQuestion?.(new Error("the question's grace ended"));
+    });
+    const running = runAgent(
+      env,
+      { prompt: "hello", cwd: env.root, wallTimeSecs: 300, stallSecs: 300 },
+      {
+        access: { level: "full", levelFile: levelPath, readPaths: [env.root] },
+        asker: {
+          ask: () =>
+            new Promise<never>((_resolve, reject) => {
+              asked = true;
+              endQuestion = reject;
+            }),
+        },
+      },
+    );
+    await waitUntil(() => asked);
+    await writeJsonAtomic(levelPath, { access: base, level: "edits" });
+    const result = await running;
+    // The lowering is the answer to why the run ended, not the ended question.
+    expect(result.result).toBe("failed");
+    expect(dataOf(result).reason).toBe("access");
+    expect(String(dataOf(result).message)).toContain("edits");
+  });
+
   test("full access adds no ask, so the profile's own askCommands do not apply", async () => {
     const env = await setup("command-permission");
     let asked = 0;
@@ -821,9 +884,9 @@ describe("the capabilities grok declares", () => {
 
 describe("grok's model list and sign-in", () => {
   test("reads ids, names, windows and the default from session/new without a prompt", async () => {
-    await setup("done");
+    const env = await setup("done");
     const plugin = createGrokHarnessPlugin();
-    const models = await plugin.modelsReady?.({ command: [process.execPath, FAKE] });
+    const models = await plugin.modelsReady?.({ command: [process.execPath, FAKE, "--probe-test"] });
     expect(models?.list).toEqual(["default", "grok-4.7", "grok-4.6"]);
     expect(models?.default).toBe("grok-4.7");
     expect(models?.windows?.["grok-4.7"]).toBe(256000);
@@ -833,6 +896,14 @@ describe("grok's model list and sign-in", () => {
       window: 256000,
       capabilities: ["reasoning"],
     });
+    // The probe keeps its own agent and opens its session outside the directory
+    // operad serves, so reading the list loads none of its hooks or MCP servers.
+    const start = sent(env).find((line) => line["type"] === "start");
+    expect(start?.["argv"]).toContain("--no-leader");
+    expect(start?.["argv"]).toContain("agent");
+    expect(start?.["argv"]).toContain("stdio");
+    expect(start?.["cwd"]).toBe(realpathSync(tmpdir()));
+    expect(methodParams(env, "session/new")[0]?.["cwd"]).toBe(tmpdir());
   });
 
   test("signedIn is true when whoami says so, false when it says not, and absent when it says neither", async () => {

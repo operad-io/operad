@@ -719,7 +719,8 @@ but cannot allow one past the profile.
 Grok asks before a write and before a command that is not one of its read-only
 ones, but it also reads your own `allow` rules from `~/.claude` and `~/.grok`
 (and the grants its own interface saved) before it asks, and a run cannot turn
-those off. It therefore carries only the `full` access level, and a profile with
+those off; it also loads your own MCP servers, plugins, skills and instruction
+files from `~/.grok` and `~/.claude`. It therefore carries only the `full` access level, and a profile with
 `readOnly` or a lower level is refused at the step's start: a read-only working
 directory asks about shell writes Grok runs without asking. At full, every deny
 the profile has is a rule of the step's own, so your own allow rule cannot lift
@@ -728,14 +729,19 @@ and below it, Grok applies a `Read` or `Edit` deny to the paths a shell command
 touches, a `.git/config` or `.git/hooks` entry also denies `**/.git/config` and
 `**/.git/hooks` at any depth, and every `denyCommands` entry becomes a `Bash`
 deny. A `readPaths` entry lifts the read deny of its own subtree while a write
-there still asks, which the profile answers at the request.
+there still asks, which the profile answers at the request. A chat that lowers
+its level below full while a reply runs stops that reply, with the reason
+`access`: grok runs some calls without asking, so a level it was not started
+with cannot be held.
 
 Grok's web search and fetch, and its built-in X tools (`x_search`,
 `x_keyword_search`, `x_semantic_search`, `x_user_search`, `x_thread_fetch`), are
 read-only network tools: they are allowed because they name no path and
 searching X is what the owner uses Grok for. Only those built-in names are: an
-MCP tool is judged like any other, a person's own server called `X` included, so
-one that writes (`X__create_posts`) asks below `full`. Operad's own MCP tools run
+MCP tool is judged like any other, a person's own server called `X` included; at
+`full` an unlisted MCP tool is allowed (ADR 0025), so a tool of it that writes
+(`X__create_posts`) runs like any other unlisted MCP tool and your `allowMcp`
+list does not refuse it. Operad's own MCP tools run
 without a question, as in every harness. The access
 profile has no network field, so no profile refuses one while the run keeps
 Grok's web tools on.

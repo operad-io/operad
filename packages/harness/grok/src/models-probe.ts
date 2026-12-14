@@ -7,6 +7,7 @@
  */
 
 import { spawn } from "node:child_process";
+import { tmpdir } from "node:os";
 
 import { isRecord } from "@operad-io/engine";
 
@@ -32,12 +33,21 @@ if (program === undefined) {
   process.exit(2);
 }
 
-// The probe opens a session and reads its options: no prompt, no memory and no
-// telemetry, as a run of the harness has.
-const child = spawn(program, [...args.slice(1), "--no-memory", "--no-subagents", "agent", "stdio"], {
-  stdio: ["pipe", "pipe", "ignore"],
-  env: { ...process.env, DISABLE_TELEMETRY: "1" },
-});
+// The probe opens a session and reads its options: no prompt, no memory, no
+// subagents, no telemetry and no shared leader, as a run of the harness has. It
+// starts in a temporary directory and opens its session there, so reading the
+// model list never loads the hooks or MCP servers of the directory operad
+// serves.
+const probeDir = tmpdir();
+const child = spawn(
+  program,
+  [...args.slice(1), "--no-memory", "--no-subagents", "agent", "--no-leader", "stdio"],
+  {
+    cwd: probeDir,
+    stdio: ["pipe", "pipe", "ignore"],
+    env: { ...process.env, DISABLE_TELEMETRY: "1" },
+  },
+);
 let buffered = "";
 let finished = false;
 
@@ -127,7 +137,7 @@ function handle(message: Record<string, unknown>): void {
     send({
       id: 2,
       method: "session/new",
-      params: { cwd: process.cwd(), mcpServers: [] },
+      params: { cwd: probeDir, mcpServers: [] },
     });
     return;
   }

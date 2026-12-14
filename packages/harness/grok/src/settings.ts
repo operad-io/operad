@@ -4,9 +4,10 @@
  * Grok runs its read-only tools and read-only shell commands without asking the
  * ACP client, so the profile's deny rules reach it as Grok's own `--deny`
  * rules: `Read`/`Edit`/`Grep` for a denied path (Grok applies them to the file
- * tools and to shell commands that touch those paths) and `Bash` for a denied
- * command that Grok would run without asking. Everything that asks is answered
- * by the run's access profile in `index.ts`.
+ * tools and to shell commands that touch those paths) and `Bash` for every
+ * denied command, whether Grok would run it without asking or not, so a
+ * person's own allow rule cannot run it. Everything that asks is answered by
+ * the run's access profile in `index.ts`.
  *
  * The three things a run must not do are turned off here: `--no-memory`, so it
  * writes none of Grok's own memory notes; `--no-subagents`, so it starts no
@@ -140,9 +141,13 @@ function gitDeniedPart(written: string): boolean {
  *   lifted only where a `readPath` names it, and a git part at any depth;
  * - every denied command is a `Bash` deny, not only one Grok would run without
  *   asking, so a person's allow rule cannot run it;
- * - a level that forbids writes in the working directory denies them there;
  * - a given MCP server whose tools an `allowMcp` list does not name is denied
- *   below `full`, where the profile would ask.
+ *   below `full`, where the profile would ask; a profile with no `allowMcp`
+ *   puts MCP tools outside the profile, so no rule is written for it.
+ *
+ * The access level itself is checked at the run's start (`index.ts`): a level
+ * below `full`, or a read-only working directory, is refused there, because
+ * Grok runs some calls without asking.
  *
  * A rule that cannot be written as Grok's rule text is left out, so a deny that
  * holds a paren, a brace, a `$`, a backtick or a `|` is not enforced by a rule;
@@ -187,9 +192,10 @@ export async function grokDenyRules(
     for (const pattern of bashDenyPatterns(written)) rules.add(`Bash(${pattern})`);
   }
   // A given MCP server whose tools the profile does not allow is refused by a
-  // rule, where Grok's rule text can name it; at `full` an unlisted tool is
-  // allowed, so no rule is written.
-  if (profile.level !== "full") {
+  // rule, where Grok's rule text can name it. A profile with no `allowMcp`
+  // list leaves MCP tools outside the profile, and at `full` an unlisted tool
+  // is allowed, so no rule is written in either case.
+  if (profile.level !== "full" && profile.allowMcp !== undefined) {
     for (const server of options.mcpServers ?? []) {
       if (server === "operad") continue;
       const listed = (profile.allowMcp ?? []).some((entry) => entry === server || entry.startsWith(`${server}.`));

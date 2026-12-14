@@ -739,7 +739,7 @@ describe("chat:agent", () => {
     expect(changes(r, chat)).toEqual([{ by: { via: "cli", id: "me" }, from: "pi", to: "claude" }]);
   });
 
-  test("an agent that cannot carry the access level refuses at the start and names the level", async () => {
+  test("an agent that cannot carry the chat's level is neither offered nor chosen", async () => {
     const claudeCalls: Call[] = [];
     const r = await rig(() => reply("pi", "p-1"), PI_MODELS, PI_EFFORTS, "pi", [
       fakeHarness("claude", () => reply("claude", "c-1"), claudeCalls, CLAUDE_MODELS, CLAUDE_EFFORTS, {
@@ -747,12 +747,28 @@ describe("chat:agent", () => {
       }),
     ]);
     const chat = await r.chat({ accessLevel: "edits", accessDefault: "edits" });
-    await act(r, chat, "claude");
-    await r.say(chat, "one");
-    const result = await r.round(chat);
-    expect(result.result).toBe("failed");
-    expect(JSON.stringify(result.data)).toContain("edits");
+    expect((await offered(r, chat))?.args?.properties?.agent?.enum).toEqual(["pi"]);
+    await expect(act(r, chat, "claude")).rejects.toThrow(/not offered|not one of/);
+    const data = chatData((await r.store.get(CHAT_TYPE, chat))?.data ?? {});
+    expect(data.harness).toBe("pi");
     expect(claudeCalls).toHaveLength(0);
+  });
+
+  test("a bot chat offers only the agents that can carry its level, and one that gains the level joins", async () => {
+    const grokCalls: Call[] = [];
+    const r = await rig(() => reply("pi", "p-1"), PI_MODELS, PI_EFFORTS, "pi", [
+      fakeHarness("grok", () => reply("grok", "g-1"), grokCalls, PI_MODELS, PI_EFFORTS, {
+        accessLevels: ["full"],
+      }),
+    ]);
+    const chat = await r.chat({ accessLevel: "ask", accessDefault: "ask" });
+    // A bot chat starts at `ask`; grok runs some calls without asking, so it
+    // carries only `full` and is not offered below it (ADR 0022 D17).
+    expect((await offered(r, chat))?.args?.properties?.agent?.enum).toEqual(["pi"]);
+    await expect(act(r, chat, "grok")).rejects.toThrow(/not offered|not one of/);
+    expect(grokCalls).toHaveLength(0);
+    const full = await r.chat({ accessLevel: "full", accessDefault: "full" });
+    expect((await offered(r, full))?.args?.properties?.agent?.enum).toEqual(["pi", "grok"]);
   });
 
   test("a chat stored with the old single session field still resumes it", async () => {

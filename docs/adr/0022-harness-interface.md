@@ -156,6 +156,11 @@ keeps the run from writing Grok's own memory notes (`/memory`, `/flush` and
 from starting a child agent whose calls would not reach the profile, and
 `DISABLE_TELEMETRY=1` turns telemetry off, there being no flag for it.
 `--no-leader` keeps the run in its own agent, where the deny rules apply.
+A run also loads the person's own MCP servers, plugins, skills and instruction
+files from `~/.grok` and `~/.claude`: there is no per-run switch for them. At
+`full`, an MCP tool those servers expose is allowed like an unlisted MCP tool
+of a server operad gave the session (ADR 0025); a level that would ask about one
+is refused at the run's start anyway.
 Grok's hooks stay on for a run: there is no per-run switch for its own hooks,
 and a hook may deny a call or rewrite its input but cannot allow one past the
 profile, so no hook bypasses the engine's answer. Those three switches and that
@@ -207,8 +212,9 @@ on that list is judged by the profile, so Grok's own file and edit tools
 for any agent, and so is every MCP tool, the tools of an MCP server called `X`
 (`X__search_posts_all`, `X__create_posts`) included: Grok's connector also
 exposes such tools, and the profile judges them by their server and tool like
-any other, so one that writes asks below `full` and is refused by a profile
-that denies it. No verb matching is done anywhere, which is what keeps an edit
+any other, so a profile with an `allowMcp` list asks about a tool it does not
+name below `full`; at the `full` level the harness carries, an unlisted MCP tool
+is allowed (ADR 0025). No verb matching is done anywhere, which is what keeps an edit
 tool from being taken for a search. The profile has no field for the network
 (ADR 0025 D14), so nothing in a profile refuses a read while the run keeps
 Grok's web tools on.
@@ -235,12 +241,16 @@ grants that Grok reads before it asks, and Grok's own docs say `deny` beats
   (`Bash(git *push*--force*)`, which catches `git push origin main --force`).
   The bare prefix is a character prefix, so a two-letter program that starts
   other common ones (`su` of `sum`, `dd` of `ddrescue`) is written with its
-  arguments alone. A rule the text cannot express is left out
+  arguments alone. A rule holds its other words as anywhere-globs, so it also
+  refuses a command that merely holds them in that order. A rule the text cannot express is left out
   and named in `REFERENCE.md`: a pipeline (`curl … | sh`), a word that must
   equal a whole path (`rm -rf /`, `rm -rf ~`), and a paren, brace, `$`, backtick
   or `|`.
-- An MCP server the run is given whose tools the profile denies or asks about
-  is denied by `MCPTool(<server>__*)` where Grok's rule text can name it. A
+- An MCP server the run is given whose tools an `allowMcp` list does not name
+  is denied by `MCPTool(<server>__*)` where Grok's rule text can name it, for a
+  level below `full`. The harness carries only `full`, where an unlisted MCP
+  tool is allowed, so a full run gets no such rule; a profile with no `allowMcp`
+  list leaves MCP tools outside the profile and gets none either. A
   server whose list names some of its tools cannot be expressed: Grok's rules
   have no "all but these", so those other tools can still be let through by a
   person's own allow rule, and that is the gap stated next.
@@ -253,7 +263,11 @@ for every call. At `full` every profile deny is a `--deny` rule, which Grok's
 own docs put above any allow rule whatever the source. A profile with
 `readOnly` is refused at its start, as `agy`'s is, because a read-only working
 directory asks about shell writes Grok runs without asking. A chat at `full`
-reaches grok, and a chat below it does not offer the agent. Two gaps are left,
+reaches grok, and a chat below it does not offer the agent. A chat that lowers
+its level while a reply runs stops that run as `failed` with the reason
+`access`: every call Grok asks about is judged again under the new level, but a
+call it runs without asking is not judged at all, so the run cannot be held to a
+level it was not started with. Two gaps are left,
 both stated in `REFERENCE.md`. A person's own `allow` rules in their `~/.claude`
 or `~/.grok` settings, and the grants Grok's own interface saved, can let through
 a call the profile allows but never lifts a `--deny` rule operad wrote. And a
