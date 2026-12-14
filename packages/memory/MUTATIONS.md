@@ -305,3 +305,27 @@ line stays as history.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-0993-M12 | packages/memory/src/index.ts | `note` no longer shared the wiki projection, so its list read no note objects | `the wiki objects > a list of notes projects them before the first row` (`packages/memory/test/wiki-objects.test.ts`) |
+
+## T-1008 — fuzzy title and path search for notes
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-1008-M1 | packages/memory/src/search/fuzzy.ts | the edit-distance match was turned off, so a misspelled title or path word found nothing | `fuzzy title and path search > a title word with one or two edits finds the note` |
+| T-1008-M2 | packages/memory/src/search/fuzzy.ts | the in-order subsequence score was left out, so a quick-open query found nothing | `fuzzy title and path search > the title's letters in order with gaps, and query words out of order, find the note` |
+| T-1008-M3 | packages/memory/src/search/fuzzy.ts | the word splitter matched ASCII only, so Chinese titles were not matched by character | `fuzzy title and path search > Chinese titles match by characters in order` |
+| T-1008-M4 | packages/memory/src/search/service.ts | the result sort no longer kept fuzzy hits after full-text hits | `fuzzy title and path search > full-text hits stay first, fuzzy hits fill in after them without duplicates` |
+| T-1008-M5 | packages/memory/src/search/backend.ts | fuzzy matching no longer skipped documents already found by the text index, so a note came back twice | `fuzzy title and path search > the backend returns one hit per document when title and text both match` |
+| T-1008-M6 | packages/memory/src/search/fuzzy.ts | the one-character Latin guard was removed, so a single letter matched every title | `fuzzy title and path search > an empty or one-character Latin query does not return the whole wiki` |
+| T-1008-M7 | packages/memory/src/search/backend.ts | fuzzy matching ignored the scope, owner and frontmatter field filters | `fuzzy title and path search > fuzzy hits honour scope, owner and frontmatter field filters` |
+| T-1008-M8 | packages/memory/src/search/fuzzy.ts | path scoring was turned off, so a title match was the only way into fuzzy results | `fuzzy title and path search > a typo of a path word finds the note when the title does not match` |
+| T-1008-M9 | packages/memory/src/search/fuzzy.ts | the edit-distance limit ignored the word length, so words under four letters matched unrelated titles | `fuzzy title and path search > words under four letters do not match by edit distance` |
+| T-1008-M10 | packages/memory/src/search/fuzzy.ts | Han words were allowed to use edit distance instead of only matching by characters in order | `fuzzy title and path search > Han words do not match by edit distance` |
+| T-1008-M11 | packages/memory/src/search/backend.ts | full-text collection stopped at the first chunk-row cap instead of raising it until enough distinct documents were found | `fuzzy title and path search > a full-text document cut by the chunk cap stays a full-text hit` |
+| T-1008-M12 | packages/memory/src/search/backend.ts | fuzzy scores were no longer scaled below the lowest full-text score above them | `fuzzy title and path search > fuzzy scores do not exceed the full-text scores above them` |
+| T-1008-M13 | packages/memory/src/search/fuzzy.ts | an adjacent swap cost two edits instead of one, so opread no longer found operad under the four-to-seven letter limit | `fuzzy title and path search > a title word with one or two edits finds the note` |
+| T-1008-M14 | packages/memory/src/search/fuzzy.ts | Latin subsequence matching joined letters across word and path boundaries again, so short queries matched unrelated notes | `fuzzy title and path search > short Latin queries do not match across word or path boundaries` |
+| T-1008-M15 | packages/memory/src/search/fuzzy.ts | the word splitter kept a Latin word and adjacent Han characters as one token, so a Latin typo beside Han text found nothing | `fuzzy title and path search > a Latin word written against Chinese with no space still matches by typo` |
+| T-1008-M16 | packages/memory/src/search/fuzzy.ts | word-prefix quick-open matching was turned off, so multi-word quick-open queries found nothing | `fuzzy title and path search > quick-open matches word prefixes across title and path words` |
+| T-1008-M17 | packages/memory/src/search/fuzzy.ts | quick-open let letters match across title words again, so short queries matched unrelated notes | `fuzzy title and path search > short Latin queries must not match unrelated titles or paths` |
+| T-1008-M18 | packages/memory/src/search/fuzzy.ts | Han words were allowed into the edit-distance loop, so a one-character difference matched a wrong Chinese title | `fuzzy title and path search > Han words do not match by edit distance` |
+| T-1008-M19 | packages/memory/src/search/fuzzy.ts | query tokenization split Latin letters and digits away from Han, so the lone-Latin filter dropped them from mixed queries | `fuzzy title and path search > mixed Latin, digit and Han query tokens keep every character in order` |

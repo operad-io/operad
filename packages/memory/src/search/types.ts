@@ -141,6 +141,8 @@ export interface BackendHit {
   readonly lineEnd: number;
   readonly text: string;
   readonly score: number;
+  /** True when a title or path fallback produced this hit rather than the text index. */
+  readonly fuzzy?: boolean | undefined;
 }
 
 /** What one backend query holds. The caller has already restricted the scopes. */

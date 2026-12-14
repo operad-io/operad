@@ -67,3 +67,11 @@ A `read` of a note ends with a `Backlinks` section when other notes link to it. 
 ### D10: A stretch that is not remembered is not indexed
 
 A chat message marked as part of a stretch that is not remembered (ADR 0026 D23) is not indexed, so a bot cannot read it back through search.
+
+### D11: A title and path fallback follows the full-text hits
+
+A search also finds notes by their title and path with fuzzy matching. Quick-open matches Latin word prefixes across the title or path: the query is split into consecutive chunks, each a prefix of a successive title or path word, with words in order and words skipped where needed. A substring that starts at a word start matches as a one-chunk quick-open. Typo matching is per word, Latin only, by length: no edits for a word under four letters, one edit for four to seven letters, and two edits from eight letters, with an adjacent swap counting as one edit. A Latin word written beside Han characters without a space is still a Latin word.
+
+Han matching requires every query character to be present in the title or path in order, with gaps allowed and no edit distance. A Latin letter or digit written against Han in the query is never dropped: its characters are matched in order together with the Han ones. The one-character filter applies only to a query word that is a lone Latin character by itself, so it does not return every note.
+
+Full-text hits come first when there are any, and a document whose text matches is collected before the chunk-row cap, so a full-text match is neither left to the fallback nor replaced by it. Fuzzy title and path hits fill in after them, without repeating a document already found, in a stable order by score and then document id. A fuzzy hit's score never exceeds the lowest full-text score above it, so scores follow the result order. A fuzzy hit has the same result shape as a full-text hit and points at the first line of the document, with a snippet naming its title and path. The fallback covers the notes the caller may reach, honours scope, owner and frontmatter field filters, and does not match chats.

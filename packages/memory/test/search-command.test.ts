@@ -227,6 +227,19 @@ describe("the memory search commands", () => {
     expect(aloneJson["backlinks"]).toEqual([]);
   });
 
+  test("a fuzzy wiki query finds a note by title through the command", async () => {
+    const r = rig();
+    writeFileSync(
+      join(r.home, "wiki", "notes", "operad.md"),
+      "---\ntitle: Operad\n---\n\nplain words\n",
+    );
+    const found = record(
+      (await r.registry.runCommand(["memory", "search", "--scope", "wiki", "opread"], { cwd: r.bot }))
+        ?.value,
+    );
+    expect(found["hits"]).toMatchObject([{ id: "wiki:notes/operad.md", scope: "wiki" }]);
+  });
+
   test("a scope that is not one of the three is refused", async () => {
     const r = rig();
     await expect(
