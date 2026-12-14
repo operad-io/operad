@@ -60,15 +60,18 @@ substring scan over the same chunks. `unicode61` treats a whole run of Chinese
 characters as one token, so a word inside a sentence misses.
 
 After the full-text hits, `SqliteSearchBackend` adds fuzzy matches on a note's
-title and path (`src/search/fuzzy.ts`, ADR 0038 D11). A Latin query word matches
-a title or path word within a length-scaled edit distance (none under four
-letters, one for four to seven letters, two from eight letters, with an adjacent
-swap counting as one), or matches a title or path word by its letters in order
-with gaps, never joining letters across word or path boundaries. A mixed Latin
-and Han token is split into its Latin and Han words, so a Latin word written
-against Chinese without a space still matches. Han titles match only by
-characters in order, never by edits, and a one-character Latin query does not
-use the fallback. The text search raises its chunk-row cap until
+title and path (`src/search/fuzzy.ts`, ADR 0038 D11). A Latin quick-open query
+is split into consecutive chunks, each a prefix of a successive title or path
+word, in order with skips allowed; a substring that starts at a word start
+matches as a one-chunk quick-open. Typo matching is per word, Latin only, within
+a length-scaled edit distance (none under four letters, one for four to seven
+letters, two from eight letters, with an adjacent swap counting as one). A mixed
+candidate token is split into its Latin and Han words, so a Latin word written
+against Chinese without a space still matches by typo. A query term containing
+Han matches when every character, including a Latin letter or digit written
+against the Han, is present in the title or path in order with gaps allowed; no
+edit distance is used. The one-character filter skips only a query word that is
+a lone Latin character by itself. The text search raises its chunk-row cap until
 it has `limit` distinct documents or no more rows, so a full-text match is not
 left to the fallback or replaced by it. Fuzzy hits come after all full-text
 hits, skip documents already found, honour the same scope, owner and field

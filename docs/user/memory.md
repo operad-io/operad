@@ -162,16 +162,19 @@ substring fallback because trigram needs three characters. `unicode61`, the FTS5
 default, treats a whole run of Chinese characters as one word. On the repository
 fixture `unicode61` found 3 of 9 relevant documents and `trigram` found 9 of 9.
 
-After the full-text hits, a search also finds notes by title and path: a
-misspelled Latin title or path word finds the note when the word is long enough
-to allow the edits (none under four letters, one for four to seven letters, two
-from eight letters, with an adjacent swap counting as one), and a title or path
-word's letters in order with gaps find it too, never joining letters across word
-or path boundaries. A Latin word written next to Chinese without a space still
-matches as a Latin word. Chinese titles match by characters in order, not by
-edits. Full-text hits stay first, fuzzy hits fill in after them without repeating
-a note, their scores stay no higher than the full-text scores before them, and a
-single Latin letter does not match by this fallback.
+After the full-text hits, a search also finds notes by title and path. A
+quick-open query is split into chunks, each a prefix of a successive title or
+path word, in order with words skipped where needed; `memsys` finds "Memory
+System" and `over` finds "Operad Overview". A misspelled Latin title or path
+word finds the note when the word is long enough to allow the edits (none under
+four letters, one for four to seven letters, two from eight letters, with an
+adjacent swap counting as one), and a Latin word written next to Chinese without
+a space still matches as a Latin word. Chinese titles and mixed Chinese queries
+match by every character in order, with gaps allowed and no edits; a Latin
+letter or digit beside Chinese in a query stays part of that match. Full-text
+hits stay first, fuzzy hits fill in after them without repeating a note, their
+scores stay no higher than the full-text scores before them, and a lone Latin
+letter standing by itself does not match by this fallback.
 
 A note a person edits in their own editor is found on the next search. A
 long-running `serve` also watches the wiki and memory directories and the store,
