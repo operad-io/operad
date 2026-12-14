@@ -127,3 +127,4 @@ the row fields.
 | T-1006-M10 | packages/usage/src/index.ts | the default sources left Grok out | `the plugin reads Grok among its subscriptions` |
 | T-1006-M11 | packages/usage/src/index.ts | `grokCommand` was ignored, so the setting never chose the grok | `the settings say which programs, file and OpenCode address are used` |
 | T-1006-M12 | packages/usage/usage.schema.json | the schema file lost `grokCommand`, so it no longer said what the plugin's settings schema says | `the schema file in the package says what the plugin's settings schema says` |
+| T-1006-M13 | packages/usage/src/sources/grok.ts | the JSON parse catch threw instead of giving the signed-out reason, so team-managed text crashed the reading | `a team-managed plan says it has no limits to read, and gives no numbers` |
