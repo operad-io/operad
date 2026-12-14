@@ -30,6 +30,7 @@ describe("the real grok", () => {
       // read-only ask is lexical: Grok reports the path the disk has, so the
       // run's directory must be spelled that way too.
       const root = await realpath(await tempRoot());
+      let asked = 0;
       const registry = new PluginRegistry([createGrokHarnessPlugin()], {
         home: root,
         cwd: root,
@@ -49,14 +50,17 @@ describe("the real grok", () => {
           // (ADR 0022 D17). A read-only profile is refused at the start instead.
           access: { level: "full", denyPaths: [join(root, "hello.txt")] } as never,
           asker: {
-            ask: () => Promise.resolve({ kind: "answered", answer: { choice: "reject_once" } }),
+            ask: () => {
+              asked += 1;
+              return Promise.resolve({ kind: "answered", answer: { choice: "reject_once" } });
+            },
           } as never,
         },
       );
       expect(existsSync(join(root, "hello.txt"))).toBe(false);
       // The refusal itself, not a substring of the log: Grok refuses the call
-      // with its own deny rule, and the turn then ends on the model's word or on
-      // Grok's cancel of a refused call.
+      // with its own deny rule, without asking operad at all. The model may call
+      // another tool first, so the write is found wherever it is.
       const data = (result.data ?? {}) as {
         log: string;
         reason?: string;
@@ -68,14 +72,21 @@ describe("the real grok", () => {
         .split("\n")
         .filter((line) => line.startsWith("{"))
         .map((line) => JSON.parse(line) as Record<string, unknown>);
-      const write = lines.find((line) => line["type"] === "tool_execution_start");
-      expect(String(write?.["toolName"] ?? "")).toContain("write");
+      const write = lines.find(
+        (line) =>
+          line["type"] === "tool_execution_start" &&
+          String(line["toolName"] ?? "").includes("write") &&
+          String(line["input"] ?? "").includes("hello.txt"),
+      );
+      expect(write).toBeDefined();
       const ended = lines.find(
         (line) => line["type"] === "tool_execution_end" && line["toolCallId"] === write?.["toolCallId"],
       );
       // The refusal is the call ending as an error with the rule's reason; the
       // model is told and the turn then ends on its own word.
       expect(ended?.["isError"]).toBe(true);
+      // Nobody was asked: the deny rule held it, not the run's permission bridge.
+      expect(asked).toBe(0);
       expect(result.result).toBe("done");
     },
     300_000,
