@@ -85,3 +85,14 @@ the row fields.
 | T-1001-M16 | packages/usage/src/sources/claude.ts | the plan was left out of the Claude title, so the row and `/usage` read only "Claude" | `the Claude title names the plan the answer gives, and nothing more` |
 | T-1001-M17 | packages/usage/src/sources/claude-sdk.ts | the reading's prompt yielded a message, so a model would be called on every tick | `the home's claude install is the SDK loaded, with no prompt and skipBehaviors` |
 | T-1001-M18 | packages/usage/src/index.ts | the tick dropped `ctx.home`, so an installed home's Claude reading lost the SDK it installs | `each plugin entry point gives the source the home the SDK is installed in` |
+
+## T-1003 — the `/usage` reply format
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-1003-M1 | packages/usage/src/index.ts | the answer lost its header, so no line said the percentages are what is left | `/usage finds a subscription set up on the machine before its page was opened` |
+| T-1003-M2 | packages/usage/src/render.ts | a subscription's title was not bold, so Telegram showed it as plain text | `/usage answers while a reply is being written and leaves one transcript entry` |
+| T-1003-M3 | packages/usage/src/render.ts | every window got a line of its own instead of sharing its model group's line | `one block puts a group's windows on one line, shortest first, and a low window says when it resets` |
+| T-1003-M4 | packages/usage/src/render.ts | a group's windows kept the source's order instead of the shortest first | `one block puts a group's windows on one line, shortest first, and a low window says when it resets` |
+| T-1003-M5 | packages/usage/src/render.ts | a window with little or nothing left did not show when it resets | `one block puts a group's windows on one line, shortest first, and a low window says when it resets` |
+| T-1003-M6 | packages/usage/src/render.ts | a subscription that could not be read said it had no reading instead of giving its reason | `/usage shows one failed source as unknown with its reason and keeps the others` |
