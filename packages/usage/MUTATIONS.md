@@ -128,3 +128,9 @@ the row fields.
 | T-1006-M11 | packages/usage/src/index.ts | `grokCommand` was ignored, so the setting never chose the grok | `the settings say which programs, file and OpenCode address are used` |
 | T-1006-M12 | packages/usage/usage.schema.json | the schema file lost `grokCommand`, so it no longer said what the plugin's settings schema says | `the schema file in the package says what the plugin's settings schema says` |
 | T-1006-M13 | packages/usage/src/sources/grok.ts | the JSON parse catch threw instead of giving the signed-out reason, so team-managed text crashed the reading | `a team-managed plan says it has no limits to read, and gives no numbers` |
+
+## T-1007 — follow-ups of the Grok review
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-1007-M1 | packages/usage/src/sources/grok.ts | an answer with a non-null `partialFailure` was kept as a full reading, so its numbers showed as the whole picture | `a reply that read only part of the plan gives its reason and no numbers` |

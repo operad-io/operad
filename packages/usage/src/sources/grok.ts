@@ -14,6 +14,9 @@ const SHAPE = "grok gave usage in a shape this plugin does not know";
 /** What a row says when `grok usage` printed no JSON allowance at all. */
 const NO_LIMITS = "grok usage printed no limits; is grok signed in?";
 
+/** What a row says when the answer holds only part of the plan's usage. */
+const PARTIAL = "grok gave only part of the plan's usage";
+
 /** The labels this plugin knows for a period; any other period keeps its own words. */
 const PERIODS: readonly (readonly [RegExp, string])[] = [
   [/^five.?hour$/i, "5h"],
@@ -29,8 +32,9 @@ function labelOf(period: string): string {
 
 /**
  * The snapshot in `grok usage --json`'s answer. Grok reports what is used; this
- * plugin stores what is used too. `payAsYouGo` has no place in the model, so it
- * is left out.
+ * plugin stores what is used too. An answer that read only part of the plan is
+ * no reading, so it gives the reason and no numbers. `payAsYouGo` has no place
+ * in the model, so it is left out.
  */
 export function parseGrokUsage(text: string): Snapshot {
   let value: unknown;
@@ -40,6 +44,8 @@ export function parseGrokUsage(text: string): Snapshot {
     return { windows: [], error: NO_LIMITS };
   }
   if (!isRecord(value) || value.status !== "ok") return { windows: [], error: NO_LIMITS };
+  // A partly read plan is not a reading: its share is not the whole picture.
+  if (value.partialFailure !== null && value.partialFailure !== undefined) return { windows: [], error: PARTIAL };
   const { plan, period, usedPercent, resetsAt } = value;
   if (typeof usedPercent !== "number" || !Number.isFinite(usedPercent)) return { windows: [], error: SHAPE };
   if (typeof period !== "string" || period.trim().length === 0) return { windows: [], error: SHAPE };
