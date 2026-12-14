@@ -20,7 +20,7 @@
 import { readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
-import { match, type AccessProfile } from "@operad-io/access-match";
+import type { AccessProfile } from "@operad-io/access-match";
 
 /** The most directories a read-path walk visits below one denied directory. */
 export const MAX_WALK_DIRS = 20_000;
@@ -195,15 +195,11 @@ export async function grokDenyRules(
       rules.add(`Edit(${kept}/**)`);
     }
   }
-  // Below `full`, a command Grok runs without asking is refused by a rule when
-  // the profile would ask about it: Grok never asks, so there is no request to
-  // answer, and `mkdir`, `touch` and `git branch` write although Grok lists
-  // them as read-only.
-  if (profile.level !== "full") {
-    for (const [probe, patterns] of UNPROMPTED_WRITES) {
-      const verdict = match(profile, { tool: "bash", input: { command: probe }, cwd });
-      if (verdict.allow !== true) for (const pattern of patterns) rules.add(`Bash(${pattern})`);
-    }
+  // Below `full`, a command Grok runs without asking is refused by a rule with
+  // any argument when it has a form that writes: Grok never asks, so there is
+  // no request to answer (ADR 0022 D17). Only the bare command stays allowed.
+  if (profile.readOnly === true || profile.level !== undefined && profile.level !== "full") {
+    for (const command of UNPROMPTED_WRITES) rules.add(`Bash(${command} *)`);
   }
   // Below `full` an MCP tool the profile does not list asks; a rule cannot ask,
   // so a server whose tools the list does not name at all is refused instead.
@@ -221,32 +217,25 @@ export async function grokDenyRules(
 }
 
 /**
- * The commands Grok runs without asking although they write, with a command
- * that probes the profile's verdict and the rule that refuses it. Grok lists
- * `mkdir`, `touch` and `git branch` among its read-only commands.
+ * The commands on Grok's unasked (read-only) list that have a form that writes,
+ * so a rule with any argument holds them below `full` (ADR 0022 D17): `git
+ * branch` deletes, renames and copies, `git tag` deletes, `git remote`, `git
+ * config`, `git stash` and `git worktree` write when given a subcommand,
+ * `mkdir` and `touch` create, and `date -s`, `sort -o` and `uniq <in> <out>`
+ * write. The bare command is left alone.
  */
-/**
- * The `git branch` rules that refuse the forms that write, wherever the flag
- * sits among the others (`git branch -r -d origin/old`, `-q -D topic`,
- * `--quiet --delete t`) while a listing (`git branch`, `-a`, `--show-current`,
- * `--merged`) stays allowed. The delete letters are found as substrings, which
- * also catches a combined `-rD`; the rename, copy and force flags need a
- * boundary so a long flag holding the same letter (`--merged`) is left alone,
- * and a combined `-rM` or `-rc` therefore has no rule. `git branch <name>`
- * (a new branch) is not one of these.
- */
-const GIT_BRANCH_WRITES: readonly string[] = [
-  "git *branch*-d*",
-  "git *branch*-D*",
-  "git *branch *-*D*",
-  ...["m", "M", "c", "C", "f"].flatMap((flag) => [`git *branch*-${flag} *`, `git *branch*-${flag}`]),
-  ...["delete", "move", "copy", "force"].map((flag) => `git *branch*--${flag}*`),
-];
-
-const UNPROMPTED_WRITES: readonly (readonly [string, readonly string[]])[] = [
-  ["mkdir out", ["mkdir *"]],
-  ["touch notes.txt", ["touch *"]],
-  ["git branch -D topic", GIT_BRANCH_WRITES],
+const UNPROMPTED_WRITES: readonly string[] = [
+  "git branch",
+  "git tag",
+  "git remote",
+  "git config",
+  "git stash",
+  "git worktree",
+  "mkdir",
+  "touch",
+  "date",
+  "sort",
+  "uniq",
 ];
 
 /**

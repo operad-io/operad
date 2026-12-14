@@ -183,15 +183,14 @@ becomes a `--deny` rule of its own (ADR 0022 D17):
 - a level that forbids a write in the working directory (`plan`, and
   `readOnly`) denies `Edit(<cwd>)` and `Edit(<cwd>/**)`, so the read-only run
   refuses that write even against a person's own allow rule;
-- below `full`, a write Grok runs without asking is refused by a rule when the
-  profile would ask about it: `Bash(mkdir *)`, `Bash(touch *)`, and `git branch`
-  through the flags that write, wherever the flag sits among the others
-  (`-r -d origin/old`, `-q -D topic`, `--quiet --delete t`), so no spelling
-  deletes, renames or copies a branch unasked while `git branch`,
-  `git branch -a`, `git branch --show-current` and `git branch --merged` stay
-  allowed. The delete letters are substrings, which also catches a combined
-  `-rD`; the rename, copy and force flags need a boundary, so a combined `-rM`
-  or `-rc` is the one spelling no rule holds;
+- below `full`, a command Grok runs without asking is refused by a rule with
+  **any** argument when it has a form that writes: `git branch`, `git tag`,
+  `git remote`, `git config`, `git stash`, `git worktree`, `mkdir`, `touch`,
+  and `date`, `sort` and `uniq` (their own options write). Only the bare
+  command (`git branch` on its own) stays allowed, so `git branch -a` and
+  `git tag -l` are refused in those chats too: that is the price of catching
+  every spelling (`-rd`, `-qD`, `-m a b`, `--delete t`) without chasing flags.
+  A generated step with no level is not restricted;
 - an MCP server the session is given, whose tools an `allowMcp` list does not
   name at all, is denied by `MCPTool(<server>__*)` below `full`, where the
   profile would ask.

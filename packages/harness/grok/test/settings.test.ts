@@ -171,40 +171,41 @@ describe("grok's per-run deny rules", () => {
     expect(grokDenies(rules, "git branch -D topic")).toBe(true);
   });
 
-  test("below full, a write Grok runs without asking is refused by a rule", async () => {
+  test("below full, a command with any argument is refused when it has a writing form", async () => {
     const root = await tempRoot();
     for (const level of ["plan", "ask", "edits"] as const) {
       const rules = await grokDenyRules({ level }, root);
-      expect({ level, git: grokDenies(rules, "git branch -D topic") }).toEqual({ level, git: true });
-      expect({ level, mkdir: grokDenies(rules, "mkdir out") }).toEqual({ level, mkdir: true });
-      expect({ level, touch: grokDenies(rules, "touch notes.txt") }).toEqual({ level, touch: true });
-      // A read of the branch list is not a write, and the rule leaves it alone.
-      expect({ level, list: grokDenies(rules, "git branch --show-current") }).toEqual({ level, list: false });
-      expect({ level, all: grokDenies(rules, "git branch -a") }).toEqual({ level, all: false });
+      // Every spelling of a delete, rename, copy or create is refused.
+      for (const command of [
+        "git branch -rd origin/old",
+        "git branch -qd topic",
+        "git branch -m a b",
+        "git branch -D topic",
+        "git tag -d v1",
+        "git remote add up url",
+        "mkdir out",
+        "touch notes.txt",
+        "date -s 2020-01-01",
+        "sort -o out.txt in.txt",
+        "uniq in.txt out.txt",
+      ]) {
+        expect({ level, command, denied: grokDenies(rules, command) }).toEqual({ level, command, denied: true });
+      }
+      // Only the bare command is left alone.
+      expect({ level, bare: grokDenies(rules, "git branch") }).toEqual({ level, bare: false });
+      // A command Grok asks about anyway, and one that writes something else,
+      // are not named by these rules.
       expect({ level, push: grokDenies(rules, "git push origin my-branch") }).toEqual({ level, push: false });
       expect({ level, commit: grokDenies(rules, 'git commit -m "fix branch name"') }).toEqual({
         level,
         commit: false,
       });
-      // A listing and its long flags are reads the profile allows.
-      expect({ level, merged: grokDenies(rules, "git branch --merged") }).toEqual({ level, merged: false });
-      // Every spelling of a delete is refused, wherever the flag sits.
-      for (const command of [
-        "git branch -r -d origin/old",
-        "git branch -q -D topic",
-        "git branch -rD origin/x",
-        "git branch --quiet --delete t",
-      ]) {
-        expect({ level, command, denied: grokDenies(rules, command) }).toEqual({ level, command, denied: true });
-      }
-      // A rename and a copy are writes too.
-      expect({ level, rename: grokDenies(rules, "git branch -m new-name") }).toEqual({ level, rename: true });
-      expect({ level, copy: grokDenies(rules, "git branch --copy other") }).toEqual({ level, copy: true });
     }
-    const readOnly = await grokDenyRules({ readOnly: true }, root);
-    expect(grokDenies(readOnly, "git branch -D topic")).toBe(true);
+    expect(grokDenies(await grokDenyRules({ readOnly: true }, root), "git branch -rd x")).toBe(true);
     // At full the profile asks about none of them, so no rule refuses them.
-    expect(await grokDenyRules({ level: "full" }, root)).toEqual([]);
+    const full = await grokDenyRules({ level: "full" }, root);
+    expect(grokDenies(full, "git branch -rd x")).toBe(false);
+    expect(grokDenies(full, "git tag -d v1")).toBe(false);
   });
 
   test("a one-word deny refuses the bare command too", async () => {
