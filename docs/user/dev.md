@@ -728,7 +728,10 @@ and below it, Grok applies a `Read` or `Edit` deny to the paths a shell command
 touches, a `.git/config` or `.git/hooks` entry also denies `**/.git/config` and
 `**/.git/hooks` at any depth, and every `denyCommands` entry becomes a `Bash`
 deny. A `readPaths` entry lifts the read deny of its own subtree while a write
-there still asks, which the profile answers at the request.
+there still asks, which the profile answers at the request. A chat that lowers
+its level below full while a reply runs stops that reply, with the reason
+`access`: grok runs some calls without asking, so a level it was not started
+with cannot be held.
 
 Grok's web search and fetch, and its built-in X tools (`x_search`,
 `x_keyword_search`, `x_semantic_search`, `x_user_search`, `x_thread_fetch`), are
