@@ -26,6 +26,13 @@
       "default": "codex",
       "personOnly": true
     },
+    "claudeCommand": {
+      "type": "string",
+      "title": "claude command",
+      "minLength": 1,
+      "default": "claude",
+      "personOnly": true
+    },
     "piAuthFile": {
       "type": "string",
       "title": "pi credentials file",

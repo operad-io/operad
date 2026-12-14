@@ -339,6 +339,7 @@ reads, when it reads them and how a row looks are on
 | `usage.refreshMinutes` | integer | `15` | `0` or more | The next look while `serve` runs | Refused by the schema; `0` reads only when a subscription's page is opened |
 | `usage.agyCommand` | string | `agy` | a non-empty program name or path | The next reading of Antigravity | Refused by the schema |
 | `usage.codexCommand` | string | `codex` | a non-empty program name or path | The next reading of Codex | Refused by the schema |
+| `usage.claudeCommand` | string | `claude` | a non-empty program name or path | The next reading of Claude | Refused by the schema |
 | `usage.piAuthFile` | string | `~/.pi/agent/auth.json` | a non-empty file; `~` is your home directory | Every OpenCode Go request; the key is read for that request and kept nowhere else | Refused by the schema |
 
 ### `telegram`

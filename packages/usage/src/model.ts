@@ -31,6 +31,9 @@ export interface SourceEnv {
   /** The program names or paths of the agents' own commands. */
   readonly agyCommand: string;
   readonly codexCommand: string;
+  readonly claudeCommand: string;
+  /** The operad home, where the claude plugin installs the Agent SDK; undefined when it has none. */
+  readonly claudeSdkHome: string | undefined;
   /** pi's credentials file, where the OpenCode Go key lives. */
   readonly piAuthFile: string;
   readonly opencodeGoUrl: string;
@@ -43,8 +46,13 @@ export interface SourceEnv {
 export interface Source {
   /** The object id, stable across versions. */
   readonly id: string;
-  /** The name a person reads. */
+  /** The name a person reads, before anything was read. */
   readonly title: string;
+  /**
+   * The title for a reading, when it says more than the name: Claude's plan, for
+   * one. The static `title` stands when it is absent or gives nothing.
+   */
+  readonly titleOf?: (snapshot: Snapshot) => string;
   /** Whether this machine has the subscription set up at all. Cheap: no network, no model. */
   available(env: SourceEnv): Promise<boolean>;
   /** Reads the usage now. Never throws: a failure is a snapshot with `error`. */

@@ -16,7 +16,9 @@ kernel needs no new feature for it.
 
 The plugin is `usage`, a `domain`. Its one object type is `subscription`, one
 object per subscription set up on the machine. A row shows the subscription's
-name, its state and, at the end, what is left in each window. The state is `ok`,
+name, its state and, at the end, what is left in each window. Claude's title
+also names the plan its answer gives (`pro`, `max`, `team`), so the row and
+`/usage` say it too. The state is `ok`,
 `limited` when a window is used up, or `unknown` when there is no reading or the
 provider could not be read; an `unknown` row also says why. The type has one
 section, `Usage`, which reads the subscription again when it is opened and shows
@@ -30,20 +32,36 @@ Usage is read only where the subscription's own tool publishes it:
 - Antigravity, by running `agy usage`;
 - a ChatGPT plan, by starting `codex app-server` and asking it
   `account/rateLimits/read`;
-- OpenCode Go, by `GET https://opencode.ai/zen/go/v1/usage`.
+- OpenCode Go, by `GET https://opencode.ai/zen/go/v1/usage`;
+- Claude, by one Claude Agent SDK session that asks its experimental usage
+  control request (`get_usage`, with `skip_behaviors` set) and is closed before
+  the reading ends. The session starts with no prompt and no tools, so no model
+  is called and no transcript is written. A claude that outlives the session's
+  close is marked by the reading, then stopped (TERM, then KILL after the
+  platform's grace), so a reading leaves none behind.
 
-No model is called. The login of `agy` and `codex` stays their own. The OpenCode
+No model is called and no prompt is sent. The login of `agy` and `codex` stays
+their own, and a Claude reading uses Claude Code's own login: operad reads no
+Claude credential, Keychain entry or `~/.claude/.credentials.json`. The OpenCode
 Go request carries the key pi keeps for its `opencode-go` provider in
 `~/.pi/agent/auth.json`. That file is read for each request and the key is sent
 to opencode.ai and nowhere else. It is never stored, logged or put in an error
 message or a row. A refused or unreachable request says only which kind of
-failure it was. Claude and Z.AI are not read by this plugin.
+failure it was. The Claude usage API is marked experimental by its SDK, so its
+answer is read in one function behind a small interface, its shape is checked,
+and a changed answer is an `unknown` row with the reason, never a failed
+reading. The SDK is the one the `claude` plugin installs in the home's plugin
+project, where the home's install omits the SDK's own claude binary. This
+plugin names it as an optional peer and a development dependency at the same
+version as the claude harness, never as a dependency, so a CLI install carries
+no second claude. Z.AI is not read by this plugin.
 
 ### D3: When it reads
 
 While `operad serve` runs, a tick brings the subscriptions up to date every
 `refreshMinutes`, 15 by default; `0` turns the tick off. A tick starts a reading
-and does not wait for the provider. A list is at most one interval old even when
+and does not wait for the provider. A reading starts at most one claude session,
+so a tick can start at most one. A list is at most one interval old even when
 no `serve` runs: the first view of the subscriptions in a command reads what is
 older, and a list of another type reads nothing. A reading less than a minute
 old is reused. A reading that says the same as the stored one
@@ -68,4 +86,8 @@ output as pipes, because it speaks JSON lines and a terminal would add escape
 sequences on Windows. On macOS and Linux the child leads a process group of its
 own, and its stop signals the platform's group stop with TERM, then KILL; on
 Windows it stops the process by its own pid. The plugin starts no process of its
-own and signals only what it started.
+own and signals only what it started. A Claude reading's session is started and
+stopped by the Agent SDK through the one call this plugin makes; the reading
+closes that session before it ends and stops a claude that outlives the close,
+so it leaves no claude behind. The marker it gives that claude is internal and
+is on no user page.

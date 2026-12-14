@@ -15,12 +15,13 @@ import pkg from "../package.json" with { type: "json" };
 import type { Snapshot, Source, SourceEnv, UsageWindow } from "./model.ts";
 import { noteOf, stateOf, usageLine, usageMarkdown } from "./render.ts";
 import { agy } from "./sources/agy.ts";
+import { claude } from "./sources/claude.ts";
 import { codex } from "./sources/codex.ts";
 import { opencodeGo } from "./sources/opencode-go.ts";
 
 export const SUBSCRIPTION_TYPE = "subscription";
 export const USAGE_SECTION = "usage";
-export const SOURCES: readonly Source[] = [agy, codex, opencodeGo];
+export const SOURCES: readonly Source[] = [agy, codex, opencodeGo, claude];
 
 /** The name `/usage` is typed by. */
 export const USAGE_COMMAND = "usage";
@@ -46,6 +47,7 @@ export const USAGE_SETTINGS: ActionArgsSchema = {
     },
     agyCommand: { type: "string", title: "agy command", minLength: 1, default: "agy", editable: true, personOnly: true },
     codexCommand: { type: "string", title: "codex command", minLength: 1, default: "codex", editable: true, personOnly: true },
+    claudeCommand: { type: "string", title: "claude command", minLength: 1, default: "claude", editable: true, personOnly: true },
     piAuthFile: {
       type: "string",
       title: "pi credentials file",
@@ -64,12 +66,14 @@ function text(settings: Readonly<Record<string, JsonValue>>, name: string, fallb
   return typeof value === "string" && value.length > 0 ? value : fallback;
 }
 
-/** The machine as the settings describe it. */
-export function envOf(settings: Readonly<Record<string, JsonValue>>): SourceEnv {
+/** The machine as the settings describe it, in the home whose claude plugin holds the SDK. */
+export function envOf(settings: Readonly<Record<string, JsonValue>>, home?: string): SourceEnv {
   const authFile = text(settings, "piAuthFile", "~/.pi/agent/auth.json");
   return {
     agyCommand: text(settings, "agyCommand", "agy"),
     codexCommand: text(settings, "codexCommand", "codex"),
+    claudeCommand: text(settings, "claudeCommand", "claude"),
+    claudeSdkHome: home,
     piAuthFile: authFile.startsWith("~/") ? join(homedir(), authFile.slice(2)) : authFile,
     opencodeGoUrl: "https://opencode.ai/zen/go/v1/usage",
     fetch,
@@ -96,9 +100,8 @@ export function snapshotOf(object: StoredObject): Snapshot | undefined {
 }
 
 function dataOf(source: Source, snapshot: Snapshot | undefined, checkedAt?: number): Record<string, unknown> {
-  return snapshot === undefined
-    ? { title: source.title, read: false }
-    : { title: source.title, read: true, ...snapshot, checkedAt };
+  if (snapshot === undefined) return { title: source.title, read: false };
+  return { title: source.titleOf?.(snapshot) ?? source.title, read: true, ...snapshot, checkedAt };
 }
 
 /** A reading without the time it was made, to tell whether it says something new. */
@@ -223,7 +226,7 @@ export async function usageReport(
  */
 function usageAction(
   sources: readonly Source[],
-  env: (settings: Readonly<Record<string, JsonValue>>) => SourceEnv,
+  env: (settings: Readonly<Record<string, JsonValue>>, home: string | undefined) => SourceEnv,
   now: () => number,
 ): ActionTypeDefinition {
   return {
@@ -235,7 +238,7 @@ function usageAction(
     why: (object) =>
       object.data["closed"] === true ? `${object.id} is closed; it takes no commands` : undefined,
     async run(ctx) {
-      return usageReport(ctx.store, env(ctx.settings), now(), sources);
+      return usageReport(ctx.store, env(ctx.settings, ctx.home), now(), sources);
     },
   };
 }
@@ -244,7 +247,7 @@ function usageAction(
 export function createUsagePlugin(
   options: {
     readonly sources?: readonly Source[];
-    readonly env?: (settings: Readonly<Record<string, JsonValue>>) => SourceEnv;
+    readonly env?: (settings: Readonly<Record<string, JsonValue>>, home: string | undefined) => SourceEnv;
     readonly now?: () => number;
   } = {},
 ) {
@@ -269,9 +272,9 @@ export function createUsagePlugin(
         // A list is at most one interval old even when no `serve` runs: the
         // first read of a command brings the old readings up to date. With the
         // interval off, only a subscription never read is read here.
-        prepare: async ({ store, settings }) => {
+        prepare: async ({ store, settings, home }) => {
           const every = intervalOf(settings);
-          await refreshAll(store, env(settings), now(), sources, every > 0 ? every : Number.POSITIVE_INFINITY);
+          await refreshAll(store, env(settings, home), now(), sources, every > 0 ? every : Number.POSITIVE_INFINITY);
         },
       },
     ],
@@ -282,7 +285,7 @@ export function createUsagePlugin(
       const at = now();
       if (every <= 0 || running !== undefined || (lastTick !== undefined && at - lastTick < every)) return;
       lastTick = at;
-      running = refreshAll(ctx.store, env(ctx.settings), at, sources, every)
+      running = refreshAll(ctx.store, env(ctx.settings, ctx.home), at, sources, every)
         .catch((error: unknown) => {
           void ctx.logger
             .write(`usage: refresh failed: ${error instanceof Error ? error.message : String(error)}`)
@@ -310,7 +313,7 @@ export function createUsagePlugin(
           const source = sources.find((candidate) => candidate.id === object.id);
           const title = typeof object.data.title === "string" ? object.data.title : object.id;
           if (source === undefined) return { markdown: usageMarkdown(title, snapshotOf(object), now()) };
-          const snapshot = await refreshSource(ctx.store, source, env(ctx.settings), now());
+          const snapshot = await refreshSource(ctx.store, source, env(ctx.settings, ctx.home), now());
           return { markdown: usageMarkdown(title, snapshot, now()) };
         },
       },
@@ -323,5 +326,7 @@ export default createUsagePlugin();
 export * from "./model.ts";
 export * from "./render.ts";
 export { parseAgyUsage } from "./sources/agy.ts";
+export { createClaudeSource, parseClaudeUsage } from "./sources/claude.ts";
+export { ClaudeAskError, CLAUDE_SDK_PACKAGE, CLAUDE_SESSION_MARKER, askClaudeUsage, claudeSdkEntry, createClaudeAsk, stopClaudeSession, type ClaudeAskFailure, type ClaudeQuery, type ClaudeSession, type ClaudeStart, type ClaudeUsageAsk } from "./sources/claude-sdk.ts";
 export { parseCodexRateLimits } from "./sources/codex.ts";
 export { opencodeGoKey, parseOpencodeGoUsage } from "./sources/opencode-go.ts";
