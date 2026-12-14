@@ -207,8 +207,9 @@ on that list is judged by the profile, so Grok's own file and edit tools
 for any agent, and so is every MCP tool, the tools of an MCP server called `X`
 (`X__search_posts_all`, `X__create_posts`) included: Grok's connector also
 exposes such tools, and the profile judges them by their server and tool like
-any other, so one that writes asks below `full` and is refused by a profile
-that denies it. No verb matching is done anywhere, which is what keeps an edit
+any other, so a profile with an `allowMcp` list asks about a tool it does not
+name below `full`; at the `full` level the harness carries, an unlisted MCP tool
+is allowed (ADR 0025). No verb matching is done anywhere, which is what keeps an edit
 tool from being taken for a search. The profile has no field for the network
 (ADR 0025 D14), so nothing in a profile refuses a read while the run keeps
 Grok's web tools on.
@@ -235,12 +236,16 @@ grants that Grok reads before it asks, and Grok's own docs say `deny` beats
   (`Bash(git *push*--force*)`, which catches `git push origin main --force`).
   The bare prefix is a character prefix, so a two-letter program that starts
   other common ones (`su` of `sum`, `dd` of `ddrescue`) is written with its
-  arguments alone. A rule the text cannot express is left out
+  arguments alone. A rule holds its other words as anywhere-globs, so it also
+  refuses a command that merely holds them in that order. A rule the text cannot express is left out
   and named in `REFERENCE.md`: a pipeline (`curl … | sh`), a word that must
   equal a whole path (`rm -rf /`, `rm -rf ~`), and a paren, brace, `$`, backtick
   or `|`.
-- An MCP server the run is given whose tools the profile denies or asks about
-  is denied by `MCPTool(<server>__*)` where Grok's rule text can name it. A
+- An MCP server the run is given whose tools an `allowMcp` list does not name
+  is denied by `MCPTool(<server>__*)` where Grok's rule text can name it, for a
+  level below `full`. The harness carries only `full`, where an unlisted MCP
+  tool is allowed, so a full run gets no such rule; a profile with no `allowMcp`
+  list leaves MCP tools outside the profile and gets none either. A
   server whose list names some of its tools cannot be expressed: Grok's rules
   have no "all but these", so those other tools can still be let through by a
   person's own allow rule, and that is the gap stated next.
