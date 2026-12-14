@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname } from "node:path";
-import { listEnvCarriers, waitForChange } from "../platform/index.ts";
+import { listEnvCarriers, systemClock, waitForChange } from "../platform/index.ts";
 
 /**
  * Every root one process made, and the ones a test asked to clean itself.
@@ -103,16 +103,27 @@ async function removeRoot(root: string): Promise<void> {
   }
 }
 
+/** How many late writes a root may survive: a child that ended may still write once. */
+const LATE_WRITES = 5;
+
 /**
  * Removes every scratch directory this process made, tracked or not: a file
- * calls this at its end, so nothing it made outlives it.
+ * calls this at its end, so nothing it made outlives it. A child that ended
+ * with its command can still write into a root it was given, so a root it
+ * recreates is removed again for a moment before this returns.
  */
 export async function cleanupTempRoots(): Promise<void> {
   const made = book();
-  const roots = new Set([...made.tracked, ...made.all]);
+  const roots = [...new Set([...made.tracked, ...made.all])];
   made.tracked.length = 0;
   made.all.clear();
   for (const root of roots) await removeRoot(root);
+  for (let attempt = 0; attempt < LATE_WRITES; attempt += 1) {
+    await systemClock.sleep(100);
+    const back = roots.filter((root) => existsSync(root));
+    if (back.length === 0) return;
+    for (const root of back) await removeRoot(root);
+  }
 }
 
 /**

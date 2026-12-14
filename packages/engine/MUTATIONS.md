@@ -2181,3 +2181,4 @@ The T-0909-M5 row above is part of this file at the check base; rows are append-
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-1004-M10 | packages/engine/src/testing/fs.ts | `cleanupTempRoots` removed only the roots a test tracked, so a root its caller asked to clean itself outlived the file | `the testing helpers' temporary directories > cleanupTempRoots removes a root its caller did not track` (`packages/engine/test/testing-temp-roots.test.ts`) |
+| T-1004-M11 | packages/engine/src/testing/fs.ts | `cleanupTempRoots` no longer removed a root a late child write recreated, so the root outlived the file | `the testing helpers' temporary directories > cleanupTempRoots removes a root a late write recreates` (`packages/engine/test/testing-temp-roots.test.ts`) |
