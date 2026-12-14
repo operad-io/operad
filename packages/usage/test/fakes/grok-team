@@ -1,0 +1,4 @@
+#!/bin/sh
+# A deployment that meters its own turns: plain text on stdout, and exit 0.
+echo "Usage limits are managed by your team."
+exit 0

@@ -17,11 +17,12 @@ import { USAGE_HEADER, noteOf, stateOf, usageBlock, usageMarkdown } from "./rend
 import { agy } from "./sources/agy.ts";
 import { claude } from "./sources/claude.ts";
 import { codex } from "./sources/codex.ts";
+import { grok } from "./sources/grok.ts";
 import { opencodeGo } from "./sources/opencode-go.ts";
 
 export const SUBSCRIPTION_TYPE = "subscription";
 export const USAGE_SECTION = "usage";
-export const SOURCES: readonly Source[] = [agy, codex, opencodeGo, claude];
+export const SOURCES: readonly Source[] = [agy, codex, grok, opencodeGo, claude];
 
 /** The name `/usage` is typed by. */
 export const USAGE_COMMAND = "usage";
@@ -47,6 +48,7 @@ export const USAGE_SETTINGS: ActionArgsSchema = {
     },
     agyCommand: { type: "string", title: "agy command", minLength: 1, default: "agy", editable: true, personOnly: true },
     codexCommand: { type: "string", title: "codex command", minLength: 1, default: "codex", editable: true, personOnly: true },
+    grokCommand: { type: "string", title: "grok command", minLength: 1, default: "grok", editable: true, personOnly: true },
     claudeCommand: { type: "string", title: "claude command", minLength: 1, default: "claude", editable: true, personOnly: true },
     piAuthFile: {
       type: "string",
@@ -72,6 +74,7 @@ export function envOf(settings: Readonly<Record<string, JsonValue>>, home?: stri
   return {
     agyCommand: text(settings, "agyCommand", "agy"),
     codexCommand: text(settings, "codexCommand", "codex"),
+    grokCommand: text(settings, "grokCommand", "grok"),
     claudeCommand: text(settings, "claudeCommand", "claude"),
     claudeSdkHome: home,
     piAuthFile: authFile.startsWith("~/") ? join(homedir(), authFile.slice(2)) : authFile,
@@ -346,4 +349,5 @@ export { parseAgyUsage } from "./sources/agy.ts";
 export { createClaudeSource, parseClaudeUsage } from "./sources/claude.ts";
 export { ClaudeAskError, CLAUDE_SDK_PACKAGE, CLAUDE_SESSION_MARKER, askClaudeUsage, claudeSdkEntry, createClaudeAsk, spawnClaudeInJob, startClaudeSession, stopClaudeSession, type ClaudeAskFailure, type ClaudeQuery, type ClaudeSession, type ClaudeSpawned, type ClaudeSpawnEnvironment, type ClaudeStart, type ClaudeUsageAsk } from "./sources/claude-sdk.ts";
 export { parseCodexRateLimits } from "./sources/codex.ts";
+export { parseGrokUsage } from "./sources/grok.ts";
 export { opencodeGoKey, parseOpencodeGoUsage } from "./sources/opencode-go.ts";

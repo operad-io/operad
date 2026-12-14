@@ -26,6 +26,13 @@
       "default": "codex",
       "personOnly": true
     },
+    "grokCommand": {
+      "type": "string",
+      "title": "grok command",
+      "minLength": 1,
+      "default": "grok",
+      "personOnly": true
+    },
     "claudeCommand": {
       "type": "string",
       "title": "claude command",

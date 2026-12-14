@@ -1,0 +1,4 @@
+#!/bin/sh
+# A `grok usage` that answers only long after the reading's timeout: the timeout must end it.
+trap '' TERM
+sleep 5

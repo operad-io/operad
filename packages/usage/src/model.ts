@@ -31,6 +31,7 @@ export interface SourceEnv {
   /** The program names or paths of the agents' own commands. */
   readonly agyCommand: string;
   readonly codexCommand: string;
+  readonly grokCommand: string;
   readonly claudeCommand: string;
   /** The operad home, where the claude plugin installs the Agent SDK; undefined when it has none. */
   readonly claudeSdkHome: string | undefined;
