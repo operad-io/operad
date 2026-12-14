@@ -187,22 +187,17 @@ export async function grokDenyRules(
     for (const pattern of bashDenyPatterns(written)) rules.add(`Bash(${pattern})`);
   }
   // A read-only working directory is a directory whose writes are refused, and
-  // a person's own allow rule cannot lift a deny rule (ADR 0025 D8).
-  if (profile.readOnly === true || profile.level === "plan") {
+  // a person's own allow rule cannot lift a deny rule (ADR 0025 D8, D17).
+  if (profile.readOnly === true) {
     const kept = rulePath(resolve(cwd));
     if (kept !== undefined) {
       rules.add(`Edit(${kept})`);
       rules.add(`Edit(${kept}/**)`);
     }
   }
-  // Below `full`, a command Grok runs without asking is refused by a rule with
-  // any argument when it has a form that writes: Grok never asks, so there is
-  // no request to answer (ADR 0022 D17). Only the bare command stays allowed.
-  if (profile.readOnly === true || profile.level !== undefined && profile.level !== "full") {
-    for (const command of UNPROMPTED_WRITES) rules.add(`Bash(${command} *)`);
-  }
-  // Below `full` an MCP tool the profile does not list asks; a rule cannot ask,
-  // so a server whose tools the list does not name at all is refused instead.
+  // A given MCP server whose tools the profile does not allow is refused by a
+  // rule, where Grok's rule text can name it; at `full` an unlisted tool is
+  // allowed, so no rule is written.
   if (profile.level !== "full") {
     for (const server of options.mcpServers ?? []) {
       if (server === "operad") continue;
@@ -215,28 +210,6 @@ export async function grokDenyRules(
   }
   return [...rules];
 }
-
-/**
- * The commands on Grok's unasked (read-only) list that have a form that writes,
- * so a rule with any argument holds them below `full` (ADR 0022 D17): `git
- * branch` deletes, renames and copies, `git tag` deletes, `git remote`, `git
- * config`, `git stash` and `git worktree` write when given a subcommand,
- * `mkdir` and `touch` create, and `date -s`, `sort -o` and `uniq <in> <out>`
- * write. The bare command is left alone.
- */
-const UNPROMPTED_WRITES: readonly string[] = [
-  "git branch",
-  "git tag",
-  "git remote",
-  "git config",
-  "git stash",
-  "git worktree",
-  "mkdir",
-  "touch",
-  "date",
-  "sort",
-  "uniq",
-];
 
 /**
  * The programs whose name is the start of another common one, where Grok's

@@ -432,46 +432,46 @@ describe("grok/agent over ACP", () => {
     expect(decisions(env)).toEqual(["allow-once"]);
   });
 
-  test.each(["plan", "ask", "edits", "full"] as const)(
-    "an edit tool is judged by the profile at %s, never taken for a network tool",
-    async (level) => {
-      const env = await setup("edit-permission", { vars: { FAKE_GROK_PATH: "/w/notes.txt" } });
-      let asked = 0;
-      const result = await runAgent(
-        env,
-        { prompt: "change the file", cwd: env.root },
-        {
-          access: { level, denyPaths: ["/w/notes.txt"] },
-          asker: {
-            ask: () => {
-              asked += 1;
-              return Promise.resolve({ kind: "answered", answer: { choice: "reject_once" } });
-            },
-          },
-        },
-      );
-      // The deny path refuses it at every level; with no deny it is the level
-      // that decides, which the next test shows.
-      expect(result.result).toBe("failed");
-      expect(dataOf(result).reason).toBe("refused");
-      expect(decisions(env)).toEqual(["reject-once"]);
-      expect(asked).toBe(0);
-    },
-  );
-
-  test("without a deny, an edit asks a person at a level below full and passes at full", async () => {
+  test("an edit tool is judged by the profile at full, never taken for a network tool", async () => {
     const env = await setup("edit-permission", { vars: { FAKE_GROK_PATH: "/w/notes.txt" } });
     let asked = 0;
-    const ask = (): Promise<unknown> => {
-      asked += 1;
-      return Promise.resolve({ kind: "answered", answer: { choice: "allow_once" } });
-    };
-    const askedRun = await runAgent(env, { prompt: "hello", cwd: env.root }, { access: { level: "edits" }, asker: { ask } });
-    expect(askedRun.result).toBe("done");
-    expect(asked).toBe(1);
-    const full = await runAgent(env, { prompt: "hello", cwd: env.root }, { access: { level: "full" }, asker: { ask } });
-    expect(full.result).toBe("done");
-    expect(asked).toBe(1);
+    const result = await runAgent(
+      env,
+      { prompt: "change the file", cwd: env.root },
+      {
+        access: { level: "full", denyPaths: ["/w/notes.txt"] },
+        asker: {
+          ask: () => {
+            asked += 1;
+            return Promise.resolve({ kind: "answered", answer: { choice: "reject_once" } });
+          },
+        },
+      },
+    );
+    expect(result.result).toBe("failed");
+    expect(dataOf(result).reason).toBe("refused");
+    expect(decisions(env)).toEqual(["reject-once"]);
+    expect(asked).toBe(0);
+  });
+
+  test("without a deny, a write at full passes without a question", async () => {
+    const env = await setup("edit-permission", { vars: { FAKE_GROK_PATH: "/w/notes.txt" } });
+    let asked = 0;
+    const result = await runAgent(
+      env,
+      { prompt: "hello", cwd: env.root },
+      {
+        access: { level: "full" },
+        asker: {
+          ask: () => {
+            asked += 1;
+            return Promise.resolve({ kind: "answered", answer: { choice: "allow_once" } });
+          },
+        },
+      },
+    );
+    expect(result.result).toBe("done");
+    expect(asked).toBe(0);
   });
 
   test("a read is judged as a read by denyPaths", async () => {
@@ -531,7 +531,7 @@ describe("grok/agent over ACP", () => {
         mcpServers: { X: { command: "/bin/x-server", args: [] } },
       },
       {
-        access: { level: "plan", allowMcp: [] },
+        access: { readOnly: true, allowMcp: [] },
         asker: {
           ask: () => {
             asked += 1;
@@ -540,13 +540,10 @@ describe("grok/agent over ACP", () => {
         },
       },
     );
-    // The run's rule denies the server's tools below full, and the request the
-    // fake still sends is judged by the profile.
+    // A read-only run has no `allowMcp` pass, so the tool is judged as MCP: the
+    // profile asks, and a rejection ends the turn.
     expect(asked).toBe(1);
     expect(result.result).toBe("failed");
-    const start = sent(env).find((line) => line["type"] === "start");
-    const argv = start?.["argv"] as string[];
-    expect(argv).toContain("MCPTool(X__*)");
   });
 
   test("Grok's own X connector reads are allowed, a write tool of it is judged", async () => {
@@ -696,46 +693,25 @@ describe("grok/agent over ACP", () => {
     expect(alive(pid)).toBe(false);
   });
 
-  test("a lower level asks at each request, as the profile says", async () => {
-    const env = await setup("write-permission", { vars: { FAKE_GROK_PATH: "/w/notes.txt" } });
-    let asked = 0;
-    const result = await runAgent(
-      env,
-      { prompt: "hello", cwd: env.root },
-      {
-        access: { level: "ask" },
-        asker: {
-          ask: () => {
-            asked += 1;
-            return Promise.resolve({ kind: "answered", answer: { choice: "allow_once" } });
-          },
-        },
-      },
+  test("a level below full is refused at the start, and read-only rides a rule", async () => {
+    const env = await setup("done");
+    for (const access of [{ level: "plan" }, { level: "ask" }, { level: "edits" }]) {
+      const result = await runAgent(env, { prompt: "hello", cwd: env.root }, { access });
+      expect({ access, result: result.result, reason: dataOf(result).reason }).toEqual({
+        access,
+        result: "failed",
+        reason: "access",
+      });
+      expect(String(dataOf(result).message)).toContain("carries only the full access level");
+    }
+    // A read-only working directory at `full` is a deny rule of its own.
+    const readOnly = await runAgent(env, { prompt: "hello", cwd: env.root }, { access: { readOnly: true } });
+    expect(readOnly.result).toBe("done");
+    const start = sent(env).find((line) => line["type"] === "start");
+    const rules = (start?.["argv"] as string[]).flatMap((word, at) =>
+      (start?.["argv"] as string[])[at - 1] === "--deny" ? [word] : [],
     );
-    expect(result.result).toBe("done");
-    expect(asked).toBe(1);
-    expect(decisions(env)).toEqual(["allow-once"]);
-  });
-
-  test("a read-only working directory asks about a write there", async () => {
-    const env = await setup("write-permission");
-    setEnv("FAKE_GROK_PATH", join(env.root, "notes.txt"));
-    let asked = 0;
-    const result = await runAgent(
-      env,
-      { prompt: "hello", cwd: env.root },
-      {
-        access: { readOnly: true },
-        asker: {
-          ask: () => {
-            asked += 1;
-            return Promise.resolve({ kind: "answered", answer: { choice: "allow_once" } });
-          },
-        },
-      },
-    );
-    expect(result.result).toBe("done");
-    expect(asked).toBe(1);
+    expect(rules).toContain(`Edit(${env.root}/**)`);
   });
 
   test("full access adds no ask, so the profile's own askCommands do not apply", async () => {
@@ -830,9 +806,9 @@ describe("grok:prompt", () => {
 });
 
 describe("the capabilities grok declares", () => {
-  test("every access level, no skills loading and no mid-run message", () => {
+  test("only full access, no skills loading and no mid-run message", () => {
     const plugin = createGrokHarnessPlugin();
-    expect(plugin.capabilities).toEqual({ accessLevels: ["plan", "ask", "edits", "full"] });
+    expect(plugin.capabilities).toEqual({ accessLevels: ["full"] });
     expect(plugin.efforts).toEqual(GROK_EFFORTS);
     expect(EFFORT_LEVELS).toEqual(["low", "medium", "high", "xhigh"]);
     expect(plugin.steps[0]?.enforces).toEqual([

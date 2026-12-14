@@ -159,58 +159,47 @@ reach it as Grok's own `--deny` rules, made for each run:
 
 ### What the rules hold, and what they cannot
 
-Grok reads the person's own `allow` rules from `~/.claude/settings.json`,
-`~/.claude/settings.local.json` and `~/.grok/config.toml` (`[permission] allow`),
-and the per-project grants its own interface saved
-(`$GROK_HOME/sessions/<project>/permission.toml`), before it asks. Its docs put
-`deny` above `allow` whatever the source, so every deny the run's profile has
-becomes a `--deny` rule of its own (ADR 0022 D17):
+The harness carries only the **`full`** access level, and a profile with
+`readOnly` or any other level is refused at its start (ADR 0022 D17): Grok runs
+some calls without asking (its own read-only commands, and whatever the person's
+`allow` rules in `~/.claude` or `~/.grok` let through), so the asks of a lower
+level cannot all be answered. A chat reaches grok with `/access full` and then
+`/agent grok`; a chat below full does not offer it.
+
+At `full` every deny the profile has becomes a `--deny` rule, which Grok's own
+docs put above every allow rule whatever the source:
 
 - a denied path denies `Read`, `Edit` and `Grep` of it and its subtree, which
   Grok also applies to the paths a shell command touches, and a git config or
   git hooks entry denies the `**` form at any depth;
-- every denied command is a `Bash` deny, not only one Grok would run without
-  asking, so a person's allow rule cannot run `sudo`, `git push --force`,
-  `launchctl` or `pkill`. Grok's rule is a character-for-character prefix
-  without a `*` and a whole-command glob with one, and its prefix has no word
-  boundary (`Bash(su)` matches `supabase`), so a program is written
-  `Bash(su *)`, a one-word rule also as its bare prefix (`Bash(reboot)`, since
-  `Bash(reboot *)` needs an argument), and a rule's other words as
-  anywhere-globs (`Bash(git *push*--force*)`, which catches
-  `git push origin main --force`). The bare prefix is a character prefix, so
-  `su` and `dd` — the start of `sum`, `supabase` and `ddrescue` — are written
-  with their arguments alone;
-- a level that forbids a write in the working directory (`plan`, and
-  `readOnly`) denies `Edit(<cwd>)` and `Edit(<cwd>/**)`, so the read-only run
-  refuses that write even against a person's own allow rule;
-- below `full`, a command Grok runs without asking is refused by a rule with
-  **any** argument when it has a form that writes: `git branch`, `git tag`,
-  `git remote`, `git config`, `git stash`, `git worktree`, `mkdir`, `touch`,
-  and `date`, `sort` and `uniq` (their own options write). Only the bare
-  command (`git branch` on its own) stays allowed, so `git branch -a` and
-  `git tag -l` are refused in those chats too: that is the price of catching
-  every spelling (`-rd`, `-qD`, `-m a b`, `--delete t`) without chasing flags.
-  A generated step with no level is not restricted;
-- an MCP server the session is given, whose tools an `allowMcp` list does not
-  name at all, is denied by `MCPTool(<server>__*)` below `full`, where the
-  profile would ask.
+- every denied command is a `Bash` deny, so a person's allow rule cannot run
+  `sudo`, `git push --force`, `launchctl` or `pkill`. Grok's rule is a
+  character-for-character prefix without a `*` and a whole-command glob with
+  one, and its prefix has no word boundary (`Bash(su)` matches `supabase`), so a
+  program is written with a wildcard and a space, a one-word rule also as its
+  bare prefix (`Bash(reboot)`), and a rule's other words as anywhere-globs
+  (`Bash(git *push*--force*)`, which catches `git push origin main --force`).
+  The bare prefix is a character prefix, so a two-letter program that starts
+  another common one is written with its arguments alone;
+- a `readOnly` working directory denies `Edit(<cwd>)` and `Edit(<cwd>/**)`, so a
+  read-only run refuses a write there even against a person's own allow rule;
+- a given MCP server whose tools the profile does not allow is denied by
+  `MCPTool(<server>__*)` where Grok's rule text can name it. At `full` an
+  unlisted MCP tool is allowed, so no rule is written then.
 
-Every access level is carried: Grok asks at each request and the profile
-answers it. Three things a rule cannot hold:
+Three things a rule cannot hold:
 
 - A rule text that Grok cannot read as one is left out: a paren, a brace, a `$`,
   a backtick or a `|` would end or change it, and a word that must equal a whole
   path (`rm -rf /`, `rm -rf ~`) has no glob form. The default's `curl … | sh`,
-  its shell-loop entry and its two whole-path removes therefore have no rule,
-  and neither does a path holding a paren; the request path still refuses them
-  where it can, which means only where a person's own allow rule does not
-  cover the command.
+  its shell-loop entry and its two whole-path removes therefore have no rule; a
+  request for them is still refused where the profile judges it.
 - A server whose `allowMcp` list names some of its tools has no "all but these"
   in Grok's rules, so its other tools are not denied by a rule.
 - A person's own `allow` rule, and a grant Grok's own interface saved, can let
-  through a call the profile would have *asked* about, because
-  `--permission-mode default` does not remove them. That is the person's own
-  choice on their own machine, and a deny operad wrote still beats it.
+  through a call the profile allows, because `--permission-mode default` does
+  not remove them. That is the person's own choice on their own machine, and a
+  deny operad wrote still beats it.
 
 The path rules are lexical, like the shared matcher's, and Grok reports the
 path the disk has: a run whose `cwd` is reached through a symlink (macOS spells

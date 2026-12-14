@@ -247,11 +247,11 @@ export function createGrokHarnessPlugin(options: GrokHarnessOptions = {}) {
       }
     },
     efforts: GROK_EFFORTS,
-    // Grok asks before a write and before a command that is not one of its own
-    // read-only ones, so the profile answers every level; the profile's denies
-    // reach Grok as its own `--deny` rules, which beat a person's allow rules
-    // (ADR 0022 D17).
-    capabilities: { accessLevels: ["plan", "ask", "edits", "full"] },
+    // Grok runs some calls without asking (its own read-only commands, and
+    // whatever the person's allow rules let through), so only `full`, which
+    // adds no ask, is carried; every profile deny reaches Grok as its own
+    // `--deny` rule, which beats a person's allow rule (ADR 0022 D17).
+    capabilities: { accessLevels: ["full"] },
     signedIn: (settings: Readonly<Record<string, unknown>>, ask?: SignInAsk) =>
       signedInCached(settings, ask?.fresh === true),
     // A command the owner set is the check's to judge.
@@ -338,6 +338,14 @@ export function createGrokHarnessPlugin(options: GrokHarnessOptions = {}) {
           const { runAccess, allowAlways, secrets } = access;
           const read = readProfile(runAccess ?? {});
           const profile: AccessProfile = read.ok ? read.profile : {};
+          // A level below `full` asks about calls Grok may run without asking,
+          // so it is refused at the start as `agy`'s is (ADR 0022 D17).
+          if (profile.level !== undefined && profile.level !== "full") {
+            return await values.refuse(
+              "access",
+              "grok carries only the full access level: it runs some calls without asking, so a lower level cannot be enforced",
+            );
+          }
 
           let deny: readonly string[];
           try {

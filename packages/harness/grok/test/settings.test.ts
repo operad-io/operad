@@ -171,41 +171,13 @@ describe("grok's per-run deny rules", () => {
     expect(grokDenies(rules, "git branch -D topic")).toBe(true);
   });
 
-  test("below full, a command with any argument is refused when it has a writing form", async () => {
+  test("at full, every profile deny is a rule, so a person's allow rule cannot run it", async () => {
     const root = await tempRoot();
-    for (const level of ["plan", "ask", "edits"] as const) {
-      const rules = await grokDenyRules({ level }, root);
-      // Every spelling of a delete, rename, copy or create is refused.
-      for (const command of [
-        "git branch -rd origin/old",
-        "git branch -qd topic",
-        "git branch -m a b",
-        "git branch -D topic",
-        "git tag -d v1",
-        "git remote add up url",
-        "mkdir out",
-        "touch notes.txt",
-        "date -s 2020-01-01",
-        "sort -o out.txt in.txt",
-        "uniq in.txt out.txt",
-      ]) {
-        expect({ level, command, denied: grokDenies(rules, command) }).toEqual({ level, command, denied: true });
-      }
-      // Only the bare command is left alone.
-      expect({ level, bare: grokDenies(rules, "git branch") }).toEqual({ level, bare: false });
-      // A command Grok asks about anyway, and one that writes something else,
-      // are not named by these rules.
-      expect({ level, push: grokDenies(rules, "git push origin my-branch") }).toEqual({ level, push: false });
-      expect({ level, commit: grokDenies(rules, 'git commit -m "fix branch name"') }).toEqual({
-        level,
-        commit: false,
-      });
-    }
-    expect(grokDenies(await grokDenyRules({ readOnly: true }, root), "git branch -rd x")).toBe(true);
-    // At full the profile asks about none of them, so no rule refuses them.
-    const full = await grokDenyRules({ level: "full" }, root);
-    expect(grokDenies(full, "git branch -rd x")).toBe(false);
-    expect(grokDenies(full, "git tag -d v1")).toBe(false);
+    const full = await grokDenyRules({ level: "full", denyCommands: ["git push --force*", "sudo"] }, root);
+    expect(grokDenies(full, "git push origin main --force")).toBe(true);
+    expect(grokDenies(full, "git push --force")).toBe(true);
+    expect(grokDenies(full, "sudo rm -rf /")).toBe(true);
+    expect(grokDenies(full, "git status")).toBe(false);
   });
 
   test("a one-word deny refuses the bare command too", async () => {
@@ -235,25 +207,23 @@ describe("grok's per-run deny rules", () => {
     const rules = await grokDenyRules({ readOnly: true }, root);
     expect(rules).toContain(`Edit(${root})`);
     expect(rules).toContain(`Edit(${root}/**)`);
-    const plan = await grokDenyRules({ level: "plan", readOnly: true }, root);
-    expect(plan).toContain(`Edit(${root}/**)`);
-    // At a level that lets a write in the working directory pass, nothing denies it.
-    expect(await grokDenyRules({ level: "edits" }, root)).not.toContain(`Edit(${root}/**)`);
+    // A profile that is not read-only denies nothing there.
+    expect(await grokDenyRules({ level: "full" }, root)).not.toContain(`Edit(${root}/**)`);
   });
 
-  test("an MCP server the profile does not list is denied by rule below full", async () => {
+  test("an MCP server the profile does not allow is denied by rule where it can be named", async () => {
     const root = await tempRoot();
-    const rules = await grokDenyRules({ level: "edits", allowMcp: [] }, root, { mcpServers: ["notes", "operad"] });
+    const rules = await grokDenyRules({ allowMcp: [] }, root, { mcpServers: ["notes", "operad"] });
     expect(rules).toContain("MCPTool(notes__*)");
     // Operad's own server runs outside the profile.
     expect(rules).not.toContain("MCPTool(operad__*)");
-    // At full an unlisted MCP tool does not ask, so nothing is denied.
+    // At full an unlisted MCP tool is allowed, so nothing is denied.
     expect(await grokDenyRules({ level: "full", allowMcp: [] }, root, { mcpServers: ["notes"] })).not.toContain(
       "MCPTool(notes__*)",
     );
     // A server whose list names one of its tools cannot be expressed, so no rule.
     expect(
-      await grokDenyRules({ level: "edits", allowMcp: ["notes.echo"] }, root, { mcpServers: ["notes"] }),
+      await grokDenyRules({ allowMcp: ["notes.echo"] }, root, { mcpServers: ["notes"] }),
     ).not.toContain("MCPTool(notes__*)");
   });
 
