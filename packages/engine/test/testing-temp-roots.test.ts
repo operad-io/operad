@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   alive,
@@ -7,8 +7,10 @@ import {
   cleanupTempRoots,
   endEnvCarriers,
   memoryStore,
+  tempRoot,
   tempRootSync,
   tempRoots,
+  waitUntil,
 } from "@operad-io/engine/testing";
 
 afterEach(async () => {
@@ -25,6 +27,35 @@ describe("the testing helpers' temporary directories", () => {
     await cleanupTempRoots();
 
     expect(existsSync(root)).toBe(false);
+  });
+
+  test("cleanupTempRoots removes a root its caller did not track", async () => {
+    const root = await tempRoot("operad-untracked-", { track: false });
+    expect(existsSync(root)).toBe(true);
+    expect(tempRoots()).not.toContain(root);
+
+    await cleanupTempRoots();
+
+    expect(existsSync(root)).toBe(false);
+  });
+
+  test("cleanupTempRoots removes a root a late write recreates", async () => {
+    const root = await tempRoot("operad-late-");
+    const marker = join(process.env["TMPDIR"] ?? "/tmp", "operad-late-written");
+    // A child that ended with its command can write once more after the root goes.
+    const timer = setTimeout(() => {
+      if (!existsSync(root)) mkdirSync(root);
+      writeFileSync(marker, "");
+    }, 20);
+    try {
+      await cleanupTempRoots();
+      await waitUntil(() => existsSync(marker));
+      await waitUntil(() => !existsSync(root));
+      expect(existsSync(root)).toBe(false);
+    } finally {
+      clearTimeout(timer);
+      rmSync(marker, { force: true });
+    }
   });
 
   test("cleanup removes the directory a memory store's step logs go in", async () => {

@@ -4,9 +4,37 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname } from "node:path";
-import { listEnvCarriers, waitForChange } from "../platform/index.ts";
+import { listEnvCarriers, systemClock, waitForChange } from "../platform/index.ts";
 
-const roots: string[] = [];
+/**
+ * Every root one process made, and the ones a test asked to clean itself.
+ * `bun test --isolate` loads this module again for every file in one process,
+ * so the record lives on `globalThis`: a root made under one module registry
+ * is still removed by the cleanup a file calls at its end.
+ */
+interface TempRootBook {
+  readonly all: Set<string>;
+  readonly tracked: string[];
+}
+
+const BOOK = Symbol.for("operad.testing.tempRoots");
+
+function isBook(value: unknown): value is TempRootBook {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    Reflect.get(value, "all") instanceof Set &&
+    Array.isArray(Reflect.get(value, "tracked"))
+  );
+}
+
+function book(): TempRootBook {
+  const found: unknown = Reflect.get(globalThis, BOOK);
+  if (isBook(found)) return found;
+  const made: TempRootBook = { all: new Set<string>(), tracked: [] };
+  Reflect.set(globalThis, BOOK, made);
+  return made;
+}
 
 /** Whether a scratch directory is removed by `cleanupTempRoots`. */
 export interface TempRootOptions {
@@ -24,7 +52,9 @@ export async function tempRoot(
   options: TempRootOptions = {},
 ): Promise<string> {
   const root = await mkdtemp(`${realpathSync(tmpdir())}/${prefix}`);
-  if (options.track !== false) roots.push(root);
+  const made = book();
+  made.all.add(root);
+  if (options.track !== false) made.tracked.push(root);
   return root;
 }
 
@@ -34,7 +64,9 @@ export async function tempRoot(
  */
 export function tempRootSync(prefix = "operad-test-"): string {
   const root = mkdtempSync(`${realpathSync(tmpdir())}/${prefix}`);
-  roots.push(root);
+  const made = book();
+  made.all.add(root);
+  made.tracked.push(root);
   return root;
 }
 
@@ -45,7 +77,7 @@ export function osTempRoot(prefix = "operad-test-"): Promise<string> {
 
 /** Every scratch directory this test process made and has not cleaned. */
 export function tempRoots(): readonly string[] {
-  return [...roots];
+  return [...book().tracked];
 }
 
 async function unlock(path: string): Promise<void> {
@@ -60,16 +92,37 @@ async function unlock(path: string): Promise<void> {
   }
 }
 
-/** Removes every scratch directory made by `tempRoot`. */
+/** Removes one root, unlocking a directory a timed-out test left read-only. */
+async function removeRoot(root: string): Promise<void> {
+  try {
+    await rm(root, { recursive: true, force: true });
+  } catch {
+    // A test that timed out can leave a directory it locked; unlock and retry.
+    await unlock(root);
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+/** How many late writes a root may survive: a child that ended may still write once. */
+const LATE_WRITES = 5;
+
+/**
+ * Removes every scratch directory this process made, tracked or not: a file
+ * calls this at its end, so nothing it made outlives it. A child that ended
+ * with its command can still write into a root it was given, so a root it
+ * recreates is removed again for a moment before this returns.
+ */
 export async function cleanupTempRoots(): Promise<void> {
-  for (const root of roots.splice(0)) {
-    try {
-      await rm(root, { recursive: true, force: true });
-    } catch {
-      // A test that timed out can leave a directory it locked; unlock and retry.
-      await unlock(root);
-      await rm(root, { recursive: true, force: true });
-    }
+  const made = book();
+  const roots = [...new Set([...made.tracked, ...made.all])];
+  made.tracked.length = 0;
+  made.all.clear();
+  for (const root of roots) await removeRoot(root);
+  for (let attempt = 0; attempt < LATE_WRITES; attempt += 1) {
+    await systemClock.sleep(100);
+    const back = roots.filter((root) => existsSync(root));
+    if (back.length === 0) return;
+    for (const root of back) await removeRoot(root);
   }
 }
 

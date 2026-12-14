@@ -59,7 +59,7 @@ function resetOf(window: UsageWindow, now: number): string | undefined {
 function windowText(window: UsageWindow, now: number): string {
   const left = leftOf(window);
   const base = `${window.label} ${left}%`;
-  if (left > LOW_LEFT && window.limited !== true) return base;
+  if (left > LOW_LEFT) return base;
   const reset = resetOf(window, now);
   return reset === undefined ? base : `${base} (${reset})`;
 }
