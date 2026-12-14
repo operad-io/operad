@@ -129,6 +129,28 @@ describe("the answer becomes the plan and its windows", () => {
     expect(usageBlock("Claude max", snapshot, 0)).toBe("**Claude max**\n5h 95% · 7d 43%\nOpus · 7d 0%");
   });
 
+  test("a model's window is not repeated when its named key gave it too", () => {
+    const snapshot = parseClaudeUsage({
+      subscription_type: "max",
+      rate_limits_available: true,
+      rate_limits: {
+        seven_day_opus: { utilization: 12 },
+        seven_day_sonnet: { utilization: 20 },
+        model_scoped: [
+          { display_name: "Opus", utilization: 12 },
+          { display_name: "opus", utilization: 12 },
+          { display_name: "Sonnet", utilization: 20 },
+          { display_name: "Fable", utilization: 49 },
+        ],
+      },
+    });
+    expect(snapshot.windows).toEqual([
+      { label: "7d", group: "Opus", usedPercent: 12 },
+      { label: "7d", group: "Sonnet", usedPercent: 20 },
+      { label: "7d", group: "Fable", usedPercent: 49 },
+    ]);
+  });
+
   test("a null or malformed window is left out, not guessed at", () => {
     const snapshot = parseClaudeUsage({
       subscription_type: "pro",
@@ -263,7 +285,8 @@ describe("the session is started once and closed", () => {
     expect(starts).toBe(0);
   });
 
-  test("a tick starts one session at most, and none before its interval", async () => {    const store = memoryStore();
+  test("a tick starts one session at most, and none before its interval", async () => {
+    const store = memoryStore();
     const counts = { starts: 0, asks: 0, closes: 0 };
     const source = createClaudeSource(
       createClaudeAsk(async () => {

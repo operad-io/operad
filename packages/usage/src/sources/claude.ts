@@ -26,6 +26,14 @@ const NAMED_WINDOWS: readonly (readonly [key: string, label: string, group: stri
 /** What a row says when the answer is not the shape this plugin knows. */
 const SHAPE = "claude gave usage in a shape this plugin does not know";
 
+/** The label of a per-model window, which Claude always reports weekly. */
+const MODEL_WINDOW = "7d";
+
+/** What tells one window from another: its group's name and its label. */
+function placeOf(label: string, group: string | undefined): string {
+  return `${(group ?? "").toLowerCase()}\u0000${label.toLowerCase()}`;
+}
+
 function windowOf(value: unknown, label: string, group: string | undefined): UsageWindow | undefined {
   if (!isRecord(value)) return undefined;
   const utilization = value.utilization;
@@ -58,13 +66,20 @@ export function parseClaudeUsage(answer: unknown): Snapshot {
     const window = windowOf(limits[key], label, group);
     if (window !== undefined) windows.push(window);
   }
+  // A model's own window may be reported both under its named key and under
+  // `model_scoped`; the group's name and the label are what tell them apart.
+  const taken = new Set(windows.map((window) => placeOf(window.label, window.group)));
   if (Array.isArray(limits.model_scoped)) {
     for (const item of limits.model_scoped) {
       // A window without the model's own name cannot be told from another.
       const group = isRecord(item) && typeof item.display_name === "string" ? item.display_name : undefined;
       if (group === undefined) continue;
-      const window = windowOf(item, "7d", group);
-      if (window !== undefined) windows.push(window);
+      const place = placeOf(MODEL_WINDOW, group);
+      if (taken.has(place)) continue;
+      const window = windowOf(item, MODEL_WINDOW, group);
+      if (window === undefined) continue;
+      taken.add(place);
+      windows.push(window);
     }
   }
   return windows.length === 0

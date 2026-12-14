@@ -351,6 +351,30 @@ test("a reading is stored when it changed, and a fresh one is not read again", a
   expect(touched?.data.checkedAt).toBe(1_200_000 + 15 * 60_000);
 });
 
+test("a list and a page opened together share one reading", async () => {
+  const store = memoryStore();
+  const releases: (() => void)[] = [];
+  let reads = 0;
+  const source: Source = {
+    id: "a",
+    title: "Fake a",
+    available: () => Promise.resolve(true),
+    read: () =>
+      new Promise((resolve) => {
+        reads += 1;
+        releases.push(() => resolve({ windows: [{ label: "5h", usedPercent: 10 }] }));
+      }),
+  };
+  const first = refreshSource(store, source, envWith(), 1_000);
+  const second = refreshSource(store, source, envWith(), 1_000);
+  await drain();
+  expect(reads).toBe(1);
+  for (const release of releases) release();
+  expect(await first).toEqual({ windows: [{ label: "5h", usedPercent: 10 }] });
+  expect(await second).toEqual({ windows: [{ label: "5h", usedPercent: 10 }] });
+  expect(reads).toBe(1);
+});
+
 test("the first list of a command reads what was never read or is older than the interval", async () => {
   const store = memoryStore();
   const state = { available: true, snapshot: { windows: [{ label: "5h", usedPercent: 10 }] } as Snapshot, reads: 0 };
@@ -616,6 +640,7 @@ test("one block puts a group's windows on one line, shortest first, and a low wi
   const snapshot: Snapshot = {
     windows: [
       { label: "7d", group: "Gemini Models", usedPercent: 14 },
+      { label: "30d", group: "Gemini Models", usedPercent: 20 },
       { label: "5h", group: "Gemini Models", usedPercent: 4 },
       { label: "7d", group: "Claude and GPT", usedPercent: 90, resetsAt: reset },
       { label: "5h", group: "Claude and GPT", usedPercent: 100, limited: true, resetsAt: reset },
@@ -625,7 +650,7 @@ test("one block puts a group's windows on one line, shortest first, and a low wi
   expect(usageBlock("Antigravity", snapshot, now)).toBe(
     [
       "**Antigravity**",
-      "Gemini Models · 5h 96% · 7d 86%",
+      "Gemini Models · 5h 96% · 7d 86% · 30d 80%",
       "Claude and GPT · 5h 0% (resets in 2h 10m) · 7d 10% (resets in 2h 10m)",
       "30d 95%",
     ].join("\n"),
@@ -639,6 +664,19 @@ test("one block puts a group's windows on one line, shortest first, and a low wi
   expect(
     usageBlock("Codex", { windows: [{ label: "5h", usedPercent: 95, resetsAt: passed }] }, now),
   ).toBe(`**Codex**\n5h 5% (resets ${local})`);
+
+  // Claude can call a window exhausted before its share reaches 100%: it is
+  // still nothing left, and its reset is still shown.
+  expect(
+    usageBlock("Claude", { windows: [{ label: "7d", usedPercent: 80, limited: true, resetsAt: reset }] }, now),
+  ).toBe("**Claude**\n7d 0% (resets in 2h 10m)");
+});
+
+test("a subscription with no reading says so, and one that could not be read says why", () => {
+  expect(usageBlock("Claude", undefined, 0)).toBe("**Claude**\nNo reading yet.");
+  expect(usageBlock("Claude", { windows: [] }, 0)).toBe("**Claude**\nNo reading yet.");
+  expect(usageBlock("Claude", { windows: [], error: "   " }, 0)).toBe("**Claude**\nNo reading yet.");
+  expect(usageBlock("Claude", { windows: [], error: "not signed in" }, 0)).toBe("**Claude**\nnot signed in");
 });
 
 test("/usage says so in one line when no subscription is set up", async () => {
