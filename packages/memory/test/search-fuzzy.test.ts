@@ -102,6 +102,22 @@ describe("fuzzy title and path search", () => {
     r.search.close();
   });
 
+  test("the backend returns one hit per document when title and text both match", async () => {
+    const r = rig();
+    file(join(r.home, "wiki", "both.md"), note("Operad", "operad in the body too"));
+    await r.search.refresh();
+
+    const raw = r.search.backend.search({
+      text: "operad",
+      scopes: ["wiki"],
+      owner: r.botA,
+      limit: 10,
+    });
+    expect(raw.map((hit) => hit.id)).toEqual(["wiki:both.md"]);
+    expect(raw[0]?.fuzzy).not.toBe(true);
+    r.search.close();
+  });
+
   test("fuzzy hits are ordered by score, with an exact title before a typo and a stable tie", async () => {
     const r = rig();
     file(join(r.home, "wiki", "a.md"), note("Operad"));
