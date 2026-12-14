@@ -208,6 +208,9 @@ describe("grok's per-run deny rules", () => {
     expect(rules).toContain("MCPTool(notes__*)");
     // Operad's own server runs outside the profile.
     expect(rules).not.toContain("MCPTool(operad__*)");
+    // A profile with no `allowMcp` puts MCP tools outside the profile, so a
+    // server it was given is not denied by a rule.
+    expect(await grokDenyRules({}, root, { mcpServers: ["notes"] })).not.toContain("MCPTool(notes__*)");
     // At full an unlisted MCP tool is allowed, so nothing is denied.
     expect(await grokDenyRules({ level: "full", allowMcp: [] }, root, { mcpServers: ["notes"] })).not.toContain(
       "MCPTool(notes__*)",

@@ -1,5 +1,6 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -821,9 +822,9 @@ describe("the capabilities grok declares", () => {
 
 describe("grok's model list and sign-in", () => {
   test("reads ids, names, windows and the default from session/new without a prompt", async () => {
-    await setup("done");
+    const env = await setup("done");
     const plugin = createGrokHarnessPlugin();
-    const models = await plugin.modelsReady?.({ command: [process.execPath, FAKE] });
+    const models = await plugin.modelsReady?.({ command: [process.execPath, FAKE, "--probe-test"] });
     expect(models?.list).toEqual(["default", "grok-4.7", "grok-4.6"]);
     expect(models?.default).toBe("grok-4.7");
     expect(models?.windows?.["grok-4.7"]).toBe(256000);
@@ -833,6 +834,14 @@ describe("grok's model list and sign-in", () => {
       window: 256000,
       capabilities: ["reasoning"],
     });
+    // The probe keeps its own agent and opens its session outside the directory
+    // operad serves, so reading the list loads none of its hooks or MCP servers.
+    const start = sent(env).find((line) => line["type"] === "start");
+    expect(start?.["argv"]).toContain("--no-leader");
+    expect(start?.["argv"]).toContain("agent");
+    expect(start?.["argv"]).toContain("stdio");
+    expect(start?.["cwd"]).toBe(realpathSync(tmpdir()));
+    expect(methodParams(env, "session/new")[0]?.["cwd"]).toBe(tmpdir());
   });
 
   test("signedIn is true when whoami says so, false when it says not, and absent when it says neither", async () => {
