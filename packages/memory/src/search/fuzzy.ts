@@ -39,33 +39,48 @@ function queryWords(text: string): readonly string[] {
   return found;
 }
 
-function editLimit(length: number): number {
-  if (length < 2) return 0;
-  if (length === 2) return 1;
+function editLimit(leftLength: number, rightLength: number): number {
+  const length = Math.min(leftLength, rightLength);
+  if (length < 4) return 0;
+  if (length < 8) return 1;
   return 2;
 }
 
-/** The edit distance when it is at most `max`, otherwise undefined. */
+/**
+ * The edit distance when it is at most `max`, otherwise undefined. An adjacent
+ * swap counts as one edit, so `opread` is one edit from `operad`.
+ */
 function editDistanceWithin(a: string, b: string, max: number): number | undefined {
   const left = [...a];
   const right = [...b];
   if (Math.abs(left.length - right.length) > max) return undefined;
   if (left.length === 0) return right.length <= max ? right.length : undefined;
   if (right.length === 0) return left.length <= max ? left.length : undefined;
+  let twoBack: number[] | undefined;
   let previous: number[] = [];
   for (let index = 0; index <= right.length; index += 1) previous.push(index);
   for (let i = 1; i <= left.length; i += 1) {
     const current: number[] = [i];
     for (let j = 1; j <= right.length; j += 1) {
-      const substitution = (left[i - 1] ?? "") === (right[j - 1] ?? "") ? 0 : 1;
-      current.push(
-        Math.min(
-          (previous[j] ?? 0) + 1,
-          (current[j - 1] ?? 0) + 1,
-          (previous[j - 1] ?? 0) + substitution,
-        ),
+      const leftCharacter = left[i - 1] ?? "";
+      const rightCharacter = right[j - 1] ?? "";
+      const substitution = leftCharacter === rightCharacter ? 0 : 1;
+      let value = Math.min(
+        (previous[j] ?? 0) + 1,
+        (current[j - 1] ?? 0) + 1,
+        (previous[j - 1] ?? 0) + substitution,
       );
+      if (
+        i > 1 &&
+        j > 1 &&
+        leftCharacter === (right[j - 2] ?? "") &&
+        (left[i - 2] ?? "") === rightCharacter
+      ) {
+        value = Math.min(value, (twoBack?.[j - 2] ?? 0) + 1);
+      }
+      current.push(value);
     }
+    twoBack = previous;
     previous = current;
   }
   const distance = previous[right.length];
@@ -103,11 +118,12 @@ function termScore(term: string, field: FieldIndex): number {
     const coverage = characters.length / Math.max(1, field.compactCharacters.length);
     best = Math.max(best, 75 + 15 * coverage);
   }
-  const limit = editLimit(characters.length);
-  if (limit > 0) {
+  if (!HAN.test(term)) {
     for (const word of field.words) {
+      if (HAN.test(word)) continue;
       const wordLength = [...word].length;
-      if (wordLength < 2) continue;
+      const limit = editLimit(characters.length, wordLength);
+      if (limit === 0) continue;
       const distance = editDistanceWithin(term, word, limit);
       if (distance === undefined || distance === 0) continue;
       const similarity = 1 - distance / Math.max(characters.length, wordLength);

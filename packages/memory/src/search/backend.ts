@@ -158,6 +158,23 @@ function ftsQuery(terms: readonly string[]): string {
   return terms.map(quoteTerm).join(" OR ");
 }
 
+/**
+ * Keeps fuzzy scores in order below the lowest full-text score above them.
+ * The mapping stays monotonic, so fuzzy hits keep their own score order.
+ */
+function scaleFuzzyBelow(hits: readonly BackendHit[], ceiling: number): readonly BackendHit[] {
+  let max = 0;
+  for (const hit of hits) max = Math.max(max, hit.score);
+  if (max <= 0) return hits;
+  return hits.map((hit) => ({
+    ...hit,
+    score:
+      ceiling > 0
+        ? (hit.score / max) * ceiling * 0.999
+        : ceiling - (max - hit.score) - 1,
+  }));
+}
+
 /** The default SQLite FTS5 backend. */
 export class SqliteSearchBackend implements SearchBackend {
   readonly tokenizer: TokenizerName;
@@ -387,22 +404,29 @@ export class SqliteSearchBackend implements SearchBackend {
     if (terms.length === 0) return [];
     const long = terms.filter((term) => characterLength(term) >= 3);
     const short = terms.filter((term) => characterLength(term) < 3);
-    const found = new Map<string, BackendHit>();
-    const keyOf = (hit: BackendHit): string => (query.chunks === true ? `${hit.id}:${hit.lineStart}` : hit.id);
     // A tokenizer other than trigram is only used to measure it; the substring
     // fallback is what makes trigram's short-query gap harmless.
     const fallback = this.tokenizer === "trigram" && short.length > 0;
-    if (long.length > 0) {
-      for (const hit of this.matchFts(query, long)) found.set(keyOf(hit), hit);
-    }
-    if (fallback) {
-      for (const hit of this.matchSubstring(query, short)) {
-        const before = found.get(keyOf(hit));
-        if (before === undefined || hit.score > before.score) found.set(keyOf(hit), hit);
+    const ftsTerms = fallback && long.length === 0 ? [] : long.length > 0 ? long : short;
+    const substringTerms = fallback ? short : [];
+    const found = new Map<string, BackendHit>();
+    let cap = Math.max(1, query.limit * 4);
+    let complete = false;
+    while (true) {
+      found.clear();
+      complete = true;
+      if (ftsTerms.length > 0) {
+        const rows = this.matchFts(query, ftsTerms, cap);
+        if (rows.length >= cap) complete = false;
+        this.mergeTextHits(query, found, rows);
       }
-    } else if (long.length === 0) {
-      // A non-trigram backend still asks FTS for its short terms.
-      for (const hit of this.matchFts(query, short)) found.set(keyOf(hit), hit);
+      if (substringTerms.length > 0) {
+        const rows = this.matchSubstring(query, substringTerms, cap);
+        if (rows.length >= cap) complete = false;
+        this.mergeTextHits(query, found, rows);
+      }
+      if (query.chunks === true || found.size >= query.limit || complete) break;
+      cap *= 2;
     }
     const textHits = [...found.values()].sort(
       (left, right) => right.score - left.score || left.id.localeCompare(right.id),
@@ -410,9 +434,27 @@ export class SqliteSearchBackend implements SearchBackend {
     const combined = textHits.slice(0, query.limit);
     if (combined.length < query.limit) {
       const seen = new Set(textHits.map((hit) => hit.id));
-      combined.push(...this.matchFuzzy(query, seen, query.limit - combined.length));
+      let fuzzy = this.matchFuzzy(query, seen, query.limit - combined.length);
+      if (fuzzy.length > 0 && combined.length > 0) {
+        const ceiling = Math.min(...combined.map((hit) => hit.score));
+        fuzzy = scaleFuzzyBelow(fuzzy, ceiling);
+      }
+      combined.push(...fuzzy);
     }
     return combined;
+  }
+
+  /** Keeps the best-scoring chunk per document, or every chunk in a chat search. */
+  private mergeTextHits(
+    query: BackendQuery,
+    found: Map<string, BackendHit>,
+    hits: readonly BackendHit[],
+  ): void {
+    for (const hit of hits) {
+      const key = query.chunks === true ? `${hit.id}:${hit.lineStart}` : hit.id;
+      const before = found.get(key);
+      if (before === undefined || hit.score > before.score) found.set(key, hit);
+    }
   }
 
   /**
@@ -485,7 +527,7 @@ export class SqliteSearchBackend implements SearchBackend {
     return { sql, params };
   }
 
-  private matchFts(query: BackendQuery, terms: readonly string[]): readonly BackendHit[] {
+  private matchFts(query: BackendQuery, terms: readonly string[], limit: number): readonly BackendHit[] {
     const filter = this.filters(query);
     const sql =
       "SELECT d.id AS id, search_chunks.line_start AS line_start, " +
@@ -493,10 +535,10 @@ export class SqliteSearchBackend implements SearchBackend {
       "bm25(search_chunks) AS rank FROM search_chunks " +
       "JOIN search_documents d ON d.id = search_chunks.doc_id " +
       `WHERE search_chunks MATCH ? AND ${filter.sql.join(" AND ")} ` +
-      "ORDER BY rank LIMIT ?";
+      "ORDER BY rank, d.id, search_chunks.line_start LIMIT ?";
     const rows = this.db
       .query<MatchRow, (string | number)[]>(sql)
-      .all(ftsQuery(terms), ...filter.params, query.limit * 4);
+      .all(ftsQuery(terms), ...filter.params, limit);
     return rows.map((row) => ({
       id: row.id,
       lineStart: row.line_start,
@@ -511,7 +553,7 @@ export class SqliteSearchBackend implements SearchBackend {
    * scanning the chunks the caller may see with `instr`, the documented
    * fallback; it is slower and bounded by the same scope and field filters.
    */
-  private matchSubstring(query: BackendQuery, terms: readonly string[]): readonly BackendHit[] {
+  private matchSubstring(query: BackendQuery, terms: readonly string[], limit: number): readonly BackendHit[] {
     const filter = this.filters(query);
     const any = terms.map(() => "instr(lower(search_chunks.text), lower(?)) > 0").join(" OR ");
     const sql =
@@ -519,10 +561,10 @@ export class SqliteSearchBackend implements SearchBackend {
       "search_chunks.line_end AS line_end, search_chunks.text AS text, 0 AS rank " +
       "FROM search_chunks JOIN search_documents d ON d.id = search_chunks.doc_id " +
       `WHERE (${any}) AND ${filter.sql.join(" AND ")} ` +
-      "ORDER BY d.id LIMIT ?";
+      "ORDER BY d.id, search_chunks.line_start LIMIT ?";
     const rows = this.db
       .query<MatchRow, (string | number)[]>(sql)
-      .all(...terms, ...filter.params, query.limit * 4);
+      .all(...terms, ...filter.params, limit);
     return rows.map((row) => {
       const text = row.text.toLocaleLowerCase();
       let at = -1;

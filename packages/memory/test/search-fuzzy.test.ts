@@ -53,6 +53,52 @@ describe("fuzzy title and path search", () => {
     r.search.close();
   });
 
+  test("words under four letters do not match by edit distance", async () => {
+    const r = rig();
+    file(join(r.home, "wiki", "notes", "cot.md"), note("Cot"));
+    file(join(r.home, "wiki", "notes", "ape.md"), note("Ape"));
+    file(join(r.home, "wiki", "notes", "go.md"), note("Go"));
+    file(join(r.home, "wiki", "notes", "to.md"), note("To"));
+    await r.search.refresh();
+
+    expect(r.search.search({ text: "cat", owner: r.botA, scopes: ["wiki"] }).hits).toEqual([]);
+    expect(r.search.search({ text: "api", owner: r.botA, scopes: ["wiki"] }).hits).toEqual([]);
+    expect(
+      r.search.search({ text: "go", owner: r.botA, scopes: ["wiki"] }).hits.map((hit) => hit.id),
+    ).toEqual(["wiki:notes/go.md"]);
+    r.search.close();
+  });
+
+  test("edit distance scales with word length", async () => {
+    const r = rig();
+    file(join(r.home, "wiki", "note.md"), note("Note"));
+    file(join(r.home, "wiki", "document.md"), note("Document"));
+    await r.search.refresh();
+
+    // Four to seven letters allow one edit, including an adjacent swap.
+    expect(
+      r.search.search({ text: "Ntoe", owner: r.botA, scopes: ["wiki"] }).hits.map((hit) => hit.id),
+    ).toEqual(["wiki:note.md"]);
+    // A four-letter word does not take two edits.
+    expect(r.search.search({ text: "Nxze", owner: r.botA, scopes: ["wiki"] }).hits).toEqual([]);
+    // Eight letters allow two edits.
+    expect(
+      r.search.search({ text: "doxumxnt", owner: r.botA, scopes: ["wiki"] }).hits.map((hit) => hit.id),
+    ).toEqual(["wiki:document.md"]);
+    r.search.close();
+  });
+
+  test("Han words do not match by edit distance", async () => {
+    const r = rig();
+    file(join(r.home, "wiki", "notes", "record.md"), note("记录", "plain words"));
+    file(join(r.home, "wiki", "notes", "record-system.md"), note("记录系统", "plain words"));
+    await r.search.refresh();
+
+    expect(r.search.search({ text: "记忆", owner: r.botA, scopes: ["wiki"] }).hits).toEqual([]);
+    expect(r.search.search({ text: "记忆系统", owner: r.botA, scopes: ["wiki"] }).hits).toEqual([]);
+    r.search.close();
+  });
+
   test("a typo of a path word finds the note when the title does not match", async () => {
     const r = rig();
     file(join(r.home, "wiki", "notes", "operad-guide.md"), note("Welcome"));
@@ -102,6 +148,70 @@ describe("fuzzy title and path search", () => {
     r.search.close();
   });
 
+  test("a full-text document cut by the chunk cap stays a full-text hit", async () => {
+    const r = rig();
+    const body = Array.from({ length: 300 }, (_, index) => `operad line ${index}`).join("\n");
+    file(join(r.home, "wiki", "long-a.md"), note("Plain", body));
+    file(join(r.home, "wiki", "long-b.md"), note("Operad", body));
+    file(join(r.home, "wiki", "short-c.md"), note("Operad", "unrelated words"));
+    await r.search.refresh();
+
+    const raw = r.search.backend.search({
+      text: "operad",
+      scopes: ["wiki"],
+      owner: r.botA,
+      limit: 3,
+    });
+    expect(raw).toHaveLength(3);
+    const byId = new Map(raw.map((hit) => [hit.id, hit]));
+    expect([...byId.keys()].sort()).toEqual([
+      "wiki:long-a.md",
+      "wiki:long-b.md",
+      "wiki:short-c.md",
+    ]);
+    expect(byId.get("wiki:long-a.md")?.fuzzy).not.toBe(true);
+    expect(byId.get("wiki:long-b.md")?.fuzzy).not.toBe(true);
+    expect(byId.get("wiki:short-c.md")?.fuzzy).toBe(true);
+
+    const found = r.search.search({ text: "operad", owner: r.botA, scopes: ["wiki"], limit: 3 });
+    expect(found.hits.at(-1)?.id).toBe("wiki:short-c.md");
+    expect(found.hits.slice(0, 2).map((hit) => hit.id).sort()).toEqual([
+      "wiki:long-a.md",
+      "wiki:long-b.md",
+    ]);
+    r.search.close();
+  });
+
+  test("fuzzy scores do not exceed the full-text scores above them", async () => {
+    const r = rig();
+    file(join(r.home, "wiki", "full.md"), note("Plain", "opread appears here"));
+    file(join(r.home, "wiki", "exact.md"), note("Opread"));
+    file(join(r.home, "wiki", "typo.md"), note("Operad"));
+    await r.search.refresh();
+
+    const found = r.search.search({ text: "opread", owner: r.botA, scopes: ["wiki"] });
+    expect(found.hits.map((hit) => hit.id)).toEqual([
+      "wiki:full.md",
+      "wiki:exact.md",
+      "wiki:typo.md",
+    ]);
+    for (let index = 1; index < found.hits.length; index += 1) {
+      const previous = found.hits[index - 1];
+      const current = found.hits[index];
+      expect(previous).toBeDefined();
+      expect(current).toBeDefined();
+      if (previous === undefined || current === undefined) return;
+      expect(previous.score).toBeGreaterThanOrEqual(current.score);
+    }
+    const full = found.hits[0];
+    const fuzzy = found.hits[1];
+    expect(full).toBeDefined();
+    expect(fuzzy).toBeDefined();
+    if (full === undefined || fuzzy === undefined) return;
+    expect(fuzzy.score).toBeLessThanOrEqual(full.score);
+    r.search.close();
+  });
+
   test("the backend returns one hit per document when title and text both match", async () => {
     const r = rig();
     file(join(r.home, "wiki", "both.md"), note("Operad", "operad in the body too"));
@@ -129,7 +239,7 @@ describe("fuzzy title and path search", () => {
     const typo = r.search.search({ text: "opread", owner: r.botA, scopes: ["wiki"] });
     expect(typo.hits.map((hit) => hit.id)).toEqual(["wiki:b.md", "wiki:a.md"]);
 
-    const tie = r.search.search({ text: "zate", owner: r.botA, scopes: ["wiki"] });
+    const tie = r.search.search({ text: "Ztea", owner: r.botA, scopes: ["wiki"] });
     expect(tie.hits.map((hit) => hit.id)).toEqual(["wiki:tie-a.md", "wiki:tie-b.md"]);
     r.search.close();
   });
