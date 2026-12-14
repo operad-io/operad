@@ -239,9 +239,6 @@ grants that Grok reads before it asks, and Grok's own docs say `deny` beats
   and named in `REFERENCE.md`: a pipeline (`curl … | sh`), a word that must
   equal a whole path (`rm -rf /`, `rm -rf ~`), and a paren, brace, `$`, backtick
   or `|`.
-- A level that forbids writes in the working directory (`plan`, and
-  `readOnly`) denies `Edit(<cwd>)` and `Edit(<cwd>/**)`, so a read-only run
-  refuses a write there even against a person's own allow rule.
 - An MCP server the run is given whose tools the profile denies or asks about
   is denied by `MCPTool(<server>__*)` where Grok's rule text can name it. A
   server whose list names some of its tools cannot be expressed: Grok's rules
@@ -249,12 +246,13 @@ grants that Grok reads before it asks, and Grok's own docs say `deny` beats
   person's own allow rule, and that is the gap stated next.
 
 The harness carries only the **`full`** access level, and a profile with any
-other level is refused at its start, as `agy`'s is: Grok runs some calls without
+other level or with `readOnly` is refused at its start, as `agy`'s is: Grok runs some calls without
 asking (its own read-only commands, and whatever the person's allow rules in
 `~/.claude` or `~/.grok` let through), so a level that asks cannot be answered
 for every call. At `full` every profile deny is a `--deny` rule, which Grok's
-own docs put above any allow rule whatever the source, and a `readOnly` working
-directory is refused by `Edit(<cwd>)` and `Edit(<cwd>/**)` rules; a chat at `full`
+own docs put above any allow rule whatever the source. A profile with
+`readOnly` is refused at its start, as `agy`'s is, because a read-only working
+directory asks about shell writes Grok runs without asking. A chat at `full`
 reaches grok, and a chat below it does not offer the agent. Two gaps are left,
 both stated in `REFERENCE.md`. A person's own `allow` rules in their `~/.claude`
 or `~/.grok` settings, and the grants Grok's own interface saved, can let through
