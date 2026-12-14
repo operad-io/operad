@@ -1,9 +1,9 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { writeJsonAtomic } from "@operad-io/engine/platform";
+import { watchDirectory, writeJsonAtomic } from "@operad-io/engine/platform";
 import {
   MemoryPluginStore,
   PluginRegistry,
@@ -726,6 +726,47 @@ describe("grok/agent over ACP", () => {
     // with cannot be enforced once the reply is under way: the run stops.
     await writeJsonAtomic(levelPath, { access: base, level: "edits" });
     const result = await running;
+    expect(result.result).toBe("failed");
+    expect(dataOf(result).reason).toBe("access");
+    expect(String(dataOf(result).message)).toContain("edits");
+  });
+
+  test("a lowered level wins over a question whose grace has ended", async () => {
+    const env = await setup("write-permission");
+    setEnv("FAKE_GROK_PATH", join(env.root, "out.txt"));
+    // The live-level file lives in its own directory, as a chat's does, so the
+    // write it asks about is not inside the denied directory.
+    const levelPath = join(env.root, "chat", "access.json");
+    const base = { denyPaths: [dirname(levelPath)], readPaths: [env.root] };
+    await writeJsonAtomic(levelPath, { access: base, level: "full" });
+    let asked = false;
+    let endQuestion: ((error: Error) => void) | undefined;
+    let stopWatching: (() => void) | undefined;
+    // The question stays open until the lowering ends it, as the kernel's own
+    // grace would.
+    stopWatching = watchDirectory(dirname(levelPath), (name) => {
+      if (name !== null && name !== basename(levelPath)) return;
+      stopWatching?.();
+      endQuestion?.(new Error("the question's grace ended"));
+    });
+    const running = runAgent(
+      env,
+      { prompt: "hello", cwd: env.root, wallTimeSecs: 300, stallSecs: 300 },
+      {
+        access: { level: "full", levelFile: levelPath, readPaths: [env.root] },
+        asker: {
+          ask: () =>
+            new Promise<never>((_resolve, reject) => {
+              asked = true;
+              endQuestion = reject;
+            }),
+        },
+      },
+    );
+    await waitUntil(() => asked);
+    await writeJsonAtomic(levelPath, { access: base, level: "edits" });
+    const result = await running;
+    // The lowering is the answer to why the run ended, not the ended question.
     expect(result.result).toBe("failed");
     expect(dataOf(result).reason).toBe("access");
     expect(String(dataOf(result).message)).toContain("edits");
