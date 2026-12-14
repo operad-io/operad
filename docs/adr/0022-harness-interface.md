@@ -242,32 +242,25 @@ grants that Grok reads before it asks, and Grok's own docs say `deny` beats
 - A level that forbids writes in the working directory (`plan`, and
   `readOnly`) denies `Edit(<cwd>)` and `Edit(<cwd>/**)`, so a read-only run
   refuses a write there even against a person's own allow rule.
-- Below `full`, a command Grok runs without asking is refused by a rule with
-  **any** argument when that command has a form that writes: `git branch`,
-  `git tag`, `git remote`, `git config`, `git stash`, `git worktree`, `mkdir`,
-  `touch`, and `date`, `sort` and `uniq`, whose own options can write. Only the
-  bare command (`git branch` on its own) stays allowed, so a listing with an
-  option is refused too: no spelling deletes, renames or otherwise writes a
-  branch, tag or file unasked, which is worth losing `git branch -a` and
-  `git tag -l` in those chats. At `full` the profile asks about none of them, so
-  no rule is written, and a generated step with no level is not restricted
-  either.
-- An MCP server the run is given whose tools an `allowMcp` list does not name is
-  denied by `MCPTool(<server>__*)` below `full`, where the profile would ask. A
+- An MCP server the run is given whose tools the profile denies or asks about
+  is denied by `MCPTool(<server>__*)` where Grok's rule text can name it. A
   server whose list names some of its tools cannot be expressed: Grok's rules
   have no "all but these", so those other tools can still be let through by a
   person's own allow rule, and that is the gap stated next.
 
-Every access level is carried: Grok asks at each request, and the step answers
-from the profile, which reads the level, the asks, `readOnly` and `readPaths`
-for every call. Two gaps are left, both stated in `REFERENCE.md`. A person's own
-`allow` rules in their `~/.claude` or `~/.grok` settings, and the grants Grok's
-own interface saved, can let through a call the profile would have asked about,
-because `--permission-mode default` does not remove them; that is the person's
-own choice on their own machine, and it never lifts a `--deny` rule operad
-wrote. And a deny Grok's rule text cannot spell — a pipeline, or a word that
-must equal a whole path — is enforced only at a permission request, which means
-only where the person's own rules do not cover the command.
+The harness carries only the **`full`** access level, and a profile with any
+other level is refused at its start, as `agy`'s is: Grok runs some calls without
+asking (its own read-only commands, and whatever the person's allow rules in
+`~/.claude` or `~/.grok` let through), so a level that asks cannot be answered
+for every call. At `full` every profile deny is a `--deny` rule, which Grok's
+own docs put above any allow rule whatever the source, and a `readOnly` working
+directory is refused by `Edit(<cwd>)` and `Edit(<cwd>/**)` rules; a chat at `full`
+reaches grok, and a chat below it does not offer the agent. Two gaps are left,
+both stated in `REFERENCE.md`. A person's own `allow` rules in their `~/.claude`
+or `~/.grok` settings, and the grants Grok's own interface saved, can let through
+a call the profile allows but never lifts a `--deny` rule operad wrote. And a
+deny Grok's rule text cannot spell — a pipeline, or a word that must equal a
+whole path — is not enforced by a rule.
 
 Grok did not load skill directories a client gives it, and the ACP client has
 no message into a running turn for it, so the harness declares neither
