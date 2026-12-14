@@ -25,22 +25,31 @@ the left share and when each window resets.
 
 ## `/usage` in a chat
 
-Type `/usage` in any chat, from any client. It answers with a few short lines in
-the same order and words as the rows above, each with the subscription's state
-and what is left in its windows:
+Type `/usage` in any chat, from any client. It answers with a header saying the
+numbers are what is left, then one block per subscription in the same order as
+the rows above. A block starts with the subscription's title in bold, then one
+line per group of windows. The windows of one model group share a line, shortest
+first; a window at or under 10% left, or at its limit, also says when it resets.
 
 ```
-Antigravity: ok · Gemini Models 7d 99% left · Gemini Models 5h 97% left
-Claude max: ok · 5h 95% left · 7d 43% left · Fable 7d 51% left
-Codex: ok · 5h 100% left · 7d 67% left
-OpenCode Go: ok · 5h 92% left · 7d 53% left · 30d 30% left
+What is left in each window:
+**Antigravity**
+Gemini Models · 5h 97% · 7d 99%
+Claude and GPT · 5h 0% (resets in 2h 10m) · 7d 100%
+**Claude max**
+5h 95% · 7d 43%
+Fable · 7d 51%
+**Codex**
+5h 100% · 7d 67%
+**OpenCode Go**
+5h 92% · 7d 53% · 30d 30%
 ```
 
 A reading older than a minute is read again first, as opening the subscription
 does. It finds the subscriptions this machine has, as opening the list does. A
-subscription that cannot be read is `unknown` with the reason, and the other
-lines stay. With no subscription at all it answers in one line. It costs no
-model call, runs while a reply is being written, and leaves one entry in the
+subscription that cannot be read shows its reason instead of numbers, and the
+other blocks stay. With no subscription at all it answers in one line. It costs
+no model call, runs while a reply is being written, and leaves one entry in the
 chat's transcript. `/help` lists it, Telegram shows it under the message box,
 and a chat's input lists it after `/`; when the plugin is off, `/usage` is not a
 command and is sent as an ordinary message.
