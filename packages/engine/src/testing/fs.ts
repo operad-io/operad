@@ -1,12 +1,67 @@
 /** Scratch directories, file and process waits, and a free port, for a test only. */
 
+import { afterAll } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname } from "node:path";
 import { listEnvCarriers, waitForChange } from "../platform/index.ts";
 
-const roots: string[] = [];
+/** Every root one process made, and the ones `cleanupTempRoots` removes. */
+interface TempRootBook {
+  readonly all: Set<string>;
+  readonly tracked: string[];
+}
+
+/** `bun test --isolate` loads this module again for every file in one process. */
+const BOOK = Symbol.for("operad.testing.tempRoots");
+
+function isBook(value: unknown): value is TempRootBook {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    Reflect.get(value, "all") instanceof Set &&
+    Array.isArray(Reflect.get(value, "tracked"))
+  );
+}
+
+/** Removes every root this process made, whether its file tracked it or not. */
+async function cleanupAllTempRoots(): Promise<void> {
+  const made = book();
+  for (const root of made.all) {
+    try {
+      await removeRoot(root);
+    } catch {
+      // A file that failed can leave a locked directory; the run reports it.
+    }
+  }
+}
+
+/** Whether this module registry, as Bun isolates one per file, added the hook. */
+let hooked = false;
+
+/**
+ * The roots of this process, held across the module registries a test run
+ * resets. A file's own cleanup removes what it tracked; the hook this module
+ * adds the first time a root is made also removes every root the process
+ * made, so one a test forgot does not outlive the file (T-1004).
+ */
+function book(): TempRootBook {
+  const found: unknown = Reflect.get(globalThis, BOOK);
+  const made = isBook(found) ? found : { all: new Set<string>(), tracked: [] };
+  if (!isBook(found)) Reflect.set(globalThis, BOOK, made);
+  if (!hooked) {
+    hooked = true;
+    try {
+      // Asked for while a test runs, so it belongs to that file's end. A
+      // fixture the test runner did not start has no file whose end this is.
+      afterAll(cleanupAllTempRoots);
+    } catch {
+      // Not a test run.
+    }
+  }
+  return made;
+}
 
 /** Whether a scratch directory is removed by `cleanupTempRoots`. */
 export interface TempRootOptions {
@@ -24,7 +79,9 @@ export async function tempRoot(
   options: TempRootOptions = {},
 ): Promise<string> {
   const root = await mkdtemp(`${realpathSync(tmpdir())}/${prefix}`);
-  if (options.track !== false) roots.push(root);
+  const made = book();
+  made.all.add(root);
+  if (options.track !== false) made.tracked.push(root);
   return root;
 }
 
@@ -34,7 +91,9 @@ export async function tempRoot(
  */
 export function tempRootSync(prefix = "operad-test-"): string {
   const root = mkdtempSync(`${realpathSync(tmpdir())}/${prefix}`);
-  roots.push(root);
+  const made = book();
+  made.all.add(root);
+  made.tracked.push(root);
   return root;
 }
 
@@ -45,7 +104,7 @@ export function osTempRoot(prefix = "operad-test-"): Promise<string> {
 
 /** Every scratch directory this test process made and has not cleaned. */
 export function tempRoots(): readonly string[] {
-  return [...roots];
+  return [...book().tracked];
 }
 
 async function unlock(path: string): Promise<void> {
@@ -60,17 +119,21 @@ async function unlock(path: string): Promise<void> {
   }
 }
 
+/** Removes one root, unlocking a directory a timed-out test left read-only. */
+async function removeRoot(root: string): Promise<void> {
+  try {
+    await rm(root, { recursive: true, force: true });
+  } catch {
+    // A test that timed out can leave a directory it locked; unlock and retry.
+    await unlock(root);
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
 /** Removes every scratch directory made by `tempRoot`. */
 export async function cleanupTempRoots(): Promise<void> {
-  for (const root of roots.splice(0)) {
-    try {
-      await rm(root, { recursive: true, force: true });
-    } catch {
-      // A test that timed out can leave a directory it locked; unlock and retry.
-      await unlock(root);
-      await rm(root, { recursive: true, force: true });
-    }
-  }
+  const made = book();
+  for (const root of made.tracked.splice(0)) await removeRoot(root);
 }
 
 /**

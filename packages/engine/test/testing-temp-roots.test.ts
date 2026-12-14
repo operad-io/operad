@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   alive,
   cleanup,
@@ -26,6 +27,21 @@ describe("the testing helpers' temporary directories", () => {
 
     expect(existsSync(root)).toBe(false);
   });
+
+  test("a root its file never tracked is gone when the file ends", async () => {
+    const parent = tempRootSync("operad-hook-test-");
+    const marker = join(parent, "root");
+    const fixture = fileURLToPath(new URL("./fixtures/temp-root-untracked.fixture.ts", import.meta.url));
+    const child = Bun.spawn([process.execPath, "test", fixture], {
+      env: { ...process.env, TMPDIR: parent, OPERAD_TEMP_ROOT_FILE: marker },
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "pipe",
+    });
+    const code = await child.exited;
+    const root = readFileSync(marker, "utf8").trim();
+    expect({ code, exists: existsSync(root) }).toEqual({ code: 0, exists: false });
+  }, 30_000);
 
   test("cleanup removes the directory a memory store's step logs go in", async () => {
     const store = memoryStore();

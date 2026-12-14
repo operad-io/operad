@@ -2175,3 +2175,9 @@ The T-0909-M5 row above is part of this file at the check base; rows are append-
 |---|---|---|---|
 | T-0993-M8 | packages/engine/src/views/presentation.ts | a typed list ran every type's `prepare`, so reading another type read the usage providers | `a list of one type runs only that type's prepare, and a shared one once` (`packages/engine/test/views/prepare.test.ts`) |
 | T-0993-M13 | packages/engine/src/views/presentation.ts | a typed get ran every type's `prepare`, so opening a typed object read the usage providers | `a typed get runs only that type's prepare` (`packages/engine/test/views/prepare.test.ts`) |
+
+## T-1004 — a temporary root a file forgets
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-1004-M10 | packages/engine/src/testing/fs.ts | the hook that removes every root the test process made was no longer registered, so a root a file never tracked outlived it | `the testing helpers' temporary directories > a root its file never tracked is gone when the file ends` (`packages/engine/test/testing-temp-roots.test.ts`) |
