@@ -535,7 +535,7 @@ export function createGrokHarnessPlugin(options: GrokHarnessOptions = {}) {
           stopLevelWatch?.();
 
           const unanswered = asker.stopped();
-          if (unanswered !== undefined && !ctx.signal.aborted) {
+          if (lowered === undefined && unanswered !== undefined && !ctx.signal.aborted) {
             await jsonl.end();
             throw unanswered.error;
           }
