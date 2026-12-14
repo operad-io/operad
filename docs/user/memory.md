@@ -163,10 +163,13 @@ default, treats a whole run of Chinese characters as one word. On the repository
 fixture `unicode61` found 3 of 9 relevant documents and `trigram` found 9 of 9.
 
 After the full-text hits, a search also finds notes by title and path: a
-misspelled title or path word with one or two edits, or the title's letters in
-order with gaps, finds the note, and Chinese titles match by characters in order.
-Full-text hits stay first, fuzzy hits fill in after them without repeating a
-note, and a single Latin letter does not match by this fallback.
+misspelled Latin title or path word finds the note when the word is long enough
+to allow the edits (none under four letters, one for four to seven letters, two
+from eight letters, with an adjacent swap counting as one), and the title's
+letters in order with gaps find it too. Chinese titles match by characters in
+order, not by edits. Full-text hits stay first, fuzzy hits fill in after them
+without repeating a note, their scores stay no higher than the full-text scores
+before them, and a single Latin letter does not match by this fallback.
 
 A note a person edits in their own editor is found on the next search. A
 long-running `serve` also watches the wiki and memory directories and the store,

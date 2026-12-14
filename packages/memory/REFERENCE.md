@@ -60,13 +60,19 @@ substring scan over the same chunks. `unicode61` treats a whole run of Chinese
 characters as one token, so a word inside a sentence misses.
 
 After the full-text hits, `SqliteSearchBackend` adds fuzzy matches on a note's
-title and path (`src/search/fuzzy.ts`, ADR 0038 D11): a query word within two
-edits of a title or path word, or the query's letters in order with gaps, finds
-the note, and Chinese titles match by characters in order. A one-character Latin
-query does not use the fallback. Fuzzy hits come after all full-text hits, skip
-documents already found, honour the same scope, owner and field filters, and are
-ordered by score then document id. A fuzzy hit points at line 1 with a snippet
-naming the title and path; chats are not fuzzy matched.
+title and path (`src/search/fuzzy.ts`, ADR 0038 D11). A Latin query word matches
+a title or path word within a length-scaled edit distance (none under four
+letters, one for four to seven letters, two from eight letters, with an adjacent
+swap counting as one), or matches by its letters in order with gaps. Han titles
+match only by characters in order, never by edits, and a one-character Latin
+query does not use the fallback. The text search raises its chunk-row cap until
+it has `limit` distinct documents or no more rows, so a full-text match is not
+left to the fallback or replaced by it. Fuzzy hits come after all full-text
+hits, skip documents already found, honour the same scope, owner and field
+filters, and are ordered by score then document id. Their scores are scaled
+monotonically below the lowest full-text score above them, so scores follow the
+result order. A fuzzy hit points at line 1 with a snippet naming the title and
+path; chats are not fuzzy matched.
 
 A search is limited to the scopes the caller asks for. The wiki is shared; a
 bot's `memory` and `chats` are only the documents whose owner is that bot's
