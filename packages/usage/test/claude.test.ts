@@ -25,7 +25,8 @@ import {
   createUsagePlugin,
   parseClaudeUsage,
   stopClaudeSession,
-  usageLine,
+  USAGE_HEADER,
+  usageBlock,
   usageReport,
   type ClaudeSession,
   type Snapshot,
@@ -110,8 +111,8 @@ describe("the answer becomes the plan and its windows", () => {
         },
       ],
     });
-    expect(usageLine("Claude", parseClaudeUsage(ANSWER))).toBe(
-      "Claude: ok · 5h 95% left · 7d 43% left · Sonnet 7d 80% left · Fable 7d 51% left",
+    expect(usageBlock("Claude", parseClaudeUsage(ANSWER), 0)).toBe(
+      ["**Claude**", "5h 95% · 7d 43%", "Sonnet · 7d 80%", "Fable · 7d 51%"].join("\n"),
     );
   });
 
@@ -144,7 +145,7 @@ describe("the answer becomes the plan and its windows", () => {
       rate_limits_available: true,
       rate_limits: { five_hour: { utilization: 100 } },
     });
-    expect(usageLine("Claude", usedUp)).toBe("Claude: limited · 5h 0% left");
+    expect(usageBlock("Claude", usedUp, 0)).toBe("**Claude**\n5h 0%");
   });
 });
 
@@ -188,8 +189,8 @@ describe("a shape this plugin does not know is one unknown row with a reason", (
 
   test("a reading whose answer changed under it is unknown, not a failed tick", async () => {
     const source = createClaudeSource(() => Promise.resolve({ something_else: true }));
-    expect(usageLine("Claude", await source.read(envWith()))).toBe(
-      "Claude: unknown · claude gave usage in a shape this plugin does not know",
+    expect(usageBlock("Claude", await source.read(envWith()), 0)).toBe(
+      "**Claude**\nclaude gave usage in a shape this plugin does not know",
     );
   });
 });
@@ -277,7 +278,7 @@ describe("the session is started once and closed", () => {
     const stored = await store.get(SUBSCRIPTION_TYPE, "claude");
     expect(stored?.data).toMatchObject({ title: "Claude max", plan: "max" });
     expect(await usageReport(store, envWith(), now, [source])).toBe(
-      "Claude max: ok · 5h 95% left · 7d 43% left · Sonnet 7d 80% left · Fable 7d 51% left",
+      `${USAGE_HEADER}\n**Claude max**\n5h 95% · 7d 43%\nSonnet · 7d 80%\nFable · 7d 51%`,
     );
   });
 

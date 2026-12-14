@@ -8,6 +8,7 @@ import {
   NO_SUBSCRIPTION,
   SUBSCRIPTION_TYPE,
   USAGE_COMMAND,
+  USAGE_HEADER,
   USAGE_SECTION,
   USAGE_SETTINGS,
   createUsagePlugin,
@@ -19,6 +20,7 @@ import {
   refreshSource,
   syncSubscriptions,
   untilText,
+  usageBlock,
   usageMarkdown,
   usageReport,
   type Snapshot,
@@ -533,7 +535,7 @@ test("/usage finds a subscription set up on the machine before its page was open
   const state = { available: true, snapshot: { windows: [{ label: "5h", usedPercent: 40 }] } as Snapshot, reads: 0 };
   const plugin = createUsagePlugin({ sources: [fakeSource("a", state)], env: () => envWith(), now: () => 1_000 });
   const ctx = { store, settings: {} } as never;
-  expect(await usageActionOf(plugin).run(ctx, {})).toBe("Fake a: ok · 5h 60% left");
+  expect(await usageActionOf(plugin).run(ctx, {})).toBe(`${USAGE_HEADER}\n**Fake a**\n5h 60%`);
   expect(state.reads).toBe(1);
   expect((await store.get(SUBSCRIPTION_TYPE, "a"))?.data.windows).toEqual([{ label: "5h", usedPercent: 40 }]);
 });
@@ -568,18 +570,22 @@ test("/usage says each subscription's state and what is left, reading a stale on
   const action = usageActionOf(plugin);
   // The action's context has no harness and no runs: answering makes no model call.
   const ctx = { store, settings: {} } as never;
-  expect(await action.run(ctx, {})).toBe("Fake a: ok · 5h 60% left\nFake b: ok · Gemini Models 7d 33% left");
+  expect(await action.run(ctx, {})).toBe(
+    `${USAGE_HEADER}\n**Fake a**\n5h 60%\n**Fake b**\nGemini Models · 7d 33%`,
+  );
   expect([stateA.reads, stateB.reads]).toEqual([1, 1]);
 
   // A reading younger than the reuse window is shown again, as opening the page does.
   now += 30_000;
-  expect(await action.run(ctx, {})).toContain("Fake a: ok · 5h 60% left");
+  expect(await action.run(ctx, {})).toContain("**Fake a**\n5h 60%");
   expect([stateA.reads, stateB.reads]).toEqual([1, 1]);
 
   // Older than it, each subscription is read again before the answer.
   now += 31_000;
   stateA.snapshot = { windows: [{ label: "5h", usedPercent: 100, limited: true }] };
-  expect(await action.run(ctx, {})).toBe("Fake a: limited · 5h 0% left\nFake b: ok · Gemini Models 7d 33% left");
+  expect(await action.run(ctx, {})).toBe(
+    `${USAGE_HEADER}\n**Fake a**\n5h 0%\n**Fake b**\nGemini Models · 7d 33%`,
+  );
   expect([stateA.reads, stateB.reads]).toEqual([2, 2]);
 });
 
@@ -600,8 +606,39 @@ test("/usage shows one failed source as unknown with its reason and keeps the ot
     read: () => Promise.reject(new Error("the provider is down")),
   };
   expect(await usageReport(store, envWith(), 0, [signedOut, down])).toBe(
-    "Fake a: unknown · not signed in\nFake b: unknown · the provider is down",
+    `${USAGE_HEADER}\n**Fake a**\nnot signed in\n**Fake b**\nthe provider is down`,
   );
+});
+
+test("one block puts a group's windows on one line, shortest first, and a low window says when it resets", () => {
+  const now = Date.parse("2026-12-16T20:52:00Z");
+  const reset = now + (2 * 60 + 10) * 60_000;
+  const snapshot: Snapshot = {
+    windows: [
+      { label: "7d", group: "Gemini Models", usedPercent: 14 },
+      { label: "5h", group: "Gemini Models", usedPercent: 4 },
+      { label: "7d", group: "Claude and GPT", usedPercent: 90, resetsAt: reset },
+      { label: "5h", group: "Claude and GPT", usedPercent: 100, limited: true, resetsAt: reset },
+      { label: "30d", usedPercent: 5 },
+    ],
+  };
+  expect(usageBlock("Antigravity", snapshot, now)).toBe(
+    [
+      "**Antigravity**",
+      "Gemini Models · 5h 96% · 7d 86%",
+      "Claude and GPT · 5h 0% (resets in 2h 10m) · 7d 10% (resets in 2h 10m)",
+      "30d 95%",
+    ].join("\n"),
+  );
+
+  // A reset that has passed is shown in the reader's own time.
+  const passed = now - 60_000;
+  const date = new Date(passed);
+  const pad = (value: number): string => String(value).padStart(2, "0");
+  const local = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  expect(
+    usageBlock("Codex", { windows: [{ label: "5h", usedPercent: 95, resetsAt: passed }] }, now),
+  ).toBe(`**Codex**\n5h 5% (resets ${local})`);
 });
 
 test("/usage says so in one line when no subscription is set up", async () => {
