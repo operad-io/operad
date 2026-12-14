@@ -114,10 +114,36 @@ describe("fuzzy title and path search", () => {
     file(join(r.home, "wiki", "notes", "overview.md"), note("Operad Overview"));
     await r.search.refresh();
 
-    for (const query of ["opd", "oov", "overview operad"]) {
+    for (const query of ["opd", "ovw", "overview operad"]) {
       const found = r.search.search({ text: query, owner: r.botA, scopes: ["wiki"] });
       expect(found.hits.map((hit) => hit.id)).toEqual(["wiki:notes/overview.md"]);
     }
+    r.search.close();
+  });
+
+  test("short Latin queries do not match across word or path boundaries", async () => {
+    const r = rig();
+    file(join(r.home, "wiki", "notes", "logging.md"), note("Logging overview"));
+    file(join(r.home, "wiki", "notes", "design-notes.md"), note("Welcome"));
+    file(join(r.home, "wiki", "notes", "concept-map.md"), note("Concept map notes"));
+    await r.search.refresh();
+
+    expect(r.search.search({ text: "go", owner: r.botA, scopes: ["wiki"] }).hits).toEqual([]);
+    expect(r.search.search({ text: "cat", owner: r.botA, scopes: ["wiki"] }).hits).toEqual([]);
+    r.search.close();
+  });
+
+  test("a Latin word written against Chinese with no space still matches by typo", async () => {
+    const r = rig();
+    file(join(r.home, "wiki", "notes", "mixed.md"), note("Operad记忆系统", "正文没有关键词。"));
+    await r.search.refresh();
+
+    expect(
+      r.search.search({ text: "opread", owner: r.botA, scopes: ["wiki"] }).hits.map((hit) => hit.id),
+    ).toEqual(["wiki:notes/mixed.md"]);
+    expect(
+      r.search.search({ text: "记忆", owner: r.botA, scopes: ["wiki"] }).hits.map((hit) => hit.id),
+    ).toEqual(["wiki:notes/mixed.md"]);
     r.search.close();
   });
 

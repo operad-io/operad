@@ -11,7 +11,7 @@ interface FieldIndex {
   readonly compactCharacters: readonly string[];
 }
 
-const WORD = /[\p{L}\p{N}]+/gu;
+const WORD = /\p{Script=Han}+|(?:(?!\p{Script=Han})[\p{L}\p{N}])+/gu;
 const HAN = /\p{Script=Han}/u;
 const MARKDOWN_EXTENSION = /\.(?:md|markdown)$/iu;
 
@@ -114,24 +114,32 @@ function termScore(term: string, field: FieldIndex): number {
       if (word.startsWith(term)) best = Math.max(best, 90);
     }
   }
-  if (field.compact.includes(term)) {
-    const coverage = characters.length / Math.max(1, field.compactCharacters.length);
-    best = Math.max(best, 75 + 15 * coverage);
-  }
-  if (!HAN.test(term)) {
-    for (const word of field.words) {
-      if (HAN.test(word)) continue;
-      const wordLength = [...word].length;
-      const limit = editLimit(characters.length, wordLength);
-      if (limit === 0) continue;
-      const distance = editDistanceWithin(term, word, limit);
-      if (distance === undefined || distance === 0) continue;
-      const similarity = 1 - distance / Math.max(characters.length, wordLength);
-      best = Math.max(best, 35 + 35 * similarity);
+  if (HAN.test(term)) {
+    if (field.compact.includes(term)) {
+      const coverage = characters.length / Math.max(1, field.compactCharacters.length);
+      best = Math.max(best, 75 + 15 * coverage);
     }
+    const subsequence = subsequenceScore(characters, field.compactCharacters);
+    if (subsequence !== undefined) best = Math.max(best, subsequence);
+    return best;
   }
-  const subsequence = subsequenceScore(characters, field.compactCharacters);
-  if (subsequence !== undefined) best = Math.max(best, subsequence);
+  for (const word of field.words) {
+    if (HAN.test(word)) continue;
+    const wordCharacters = [...word];
+    if (word.includes(term)) {
+      best = Math.max(best, 75 + 15 * (characters.length / Math.max(1, wordCharacters.length)));
+    }
+    const limit = editLimit(characters.length, wordCharacters.length);
+    if (limit > 0) {
+      const distance = editDistanceWithin(term, word, limit);
+      if (distance !== undefined && distance !== 0) {
+        const similarity = 1 - distance / Math.max(characters.length, wordCharacters.length);
+        best = Math.max(best, 35 + 35 * similarity);
+      }
+    }
+    const subsequence = subsequenceScore(characters, wordCharacters);
+    if (subsequence !== undefined) best = Math.max(best, subsequence);
+  }
   return best;
 }
 
