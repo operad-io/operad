@@ -58,6 +58,7 @@ function envWith(overrides: Partial<SourceEnv> = {}): SourceEnv {
   return {
     agyCommand: join(scratch, "missing"),
     codexCommand: join(scratch, "missing"),
+    grokCommand: join(scratch, "missing"),
     claudeCommand: fakeClaude,
     claudeSdkHome: undefined,
     piAuthFile: join(scratch, "auth.json"),

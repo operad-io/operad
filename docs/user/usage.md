@@ -13,6 +13,7 @@ shows a table of its windows.
 Antigravity   ok   Gemini Models 7d 99% left · Gemini Models 5h 97% left · …
 Claude max    ok   5h 95% left · 7d 43% left · Fable 7d 51% left
 Codex         ok   5h 100% left · 7d 67% left
+Grok Premium  ok   7d 94% left
 OpenCode Go   ok   5h 92% left · 7d 53% left · 30d 30% left
 ```
 
@@ -41,6 +42,8 @@ Claude and GPT · 5h 0% (resets in 2h 10m) · 7d 100%
 Fable · 7d 51%
 **Codex**
 5h 100% · 7d 67%
+**Grok Premium**
+7d 94%
 **OpenCode Go**
 5h 92% · 7d 53% · 30d 30%
 ```
@@ -72,10 +75,12 @@ if it does not reload by itself.
 | Antigravity (Google) | `agy usage` | `agy` is on `PATH` |
 | Claude | a Claude Agent SDK session, the usage request `get_usage` (experimental) | `claude` is on `PATH` |
 | Codex (ChatGPT plan) | `codex app-server`, the request `account/rateLimits/read` | `codex` is on `PATH` |
+| Grok (Grok Build plan) | `grok usage --json` | `grok` is on `PATH` |
 | OpenCode Go | `GET https://opencode.ai/zen/go/v1/usage` with the key pi holds for its `opencode-go` provider | `~/.pi/agent/auth.json` has that key |
 
-No model is called and no prompt is sent. The login of `agy` and `codex` stays
-their own, and a Claude reading uses Claude Code's own login: operad reads no
+No model is called and no prompt is sent. The login of `agy`, `codex` and `grok`
+stays their own: a Grok reading reads no `~/.grok/auth.json` or any other Grok
+credential file. A Claude reading uses Claude Code's own login: operad reads no
 Claude credential, Keychain entry or `~/.claude/.credentials.json`. A Claude
 reading starts one short session, asks it for the plan and its windows, and
 closes it, stopping a `claude` that outlives that close, so no `claude` is left
@@ -109,5 +114,6 @@ The settings are on [`config.json`](config.md#usage):
 | `usage.refreshMinutes` | `15` | How often the list is brought up to date while `operad serve` runs. `0` reads only when a subscription's page is opened. |
 | `usage.agyCommand` | `agy` | The `agy` to run. |
 | `usage.codexCommand` | `codex` | The `codex` to run. |
+| `usage.grokCommand` | `grok` | The `grok` to run. |
 | `usage.claudeCommand` | `claude` | The `claude` to start the reading's session with. |
 | `usage.piAuthFile` | `~/.pi/agent/auth.json` | Where pi keeps its provider keys. |

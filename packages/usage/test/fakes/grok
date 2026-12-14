@@ -1,0 +1,12 @@
+#!/bin/sh
+# A stand-in for `grok`: prints what `grok usage --json` prints for a signed-in plan.
+if [ "$1" != "usage" ]; then echo "unknown subcommand $1" >&2; exit 2; fi
+printf '{\n'
+printf '  "status": "ok",\n'
+printf '  "plan": "Premium",\n'
+printf '  "period": "weekly",\n'
+printf '  "usedPercent": 5.605316382548397,\n'
+printf '  "resetsAt": "2026-12-17T04:24:25Z",\n'
+printf '  "payAsYouGo": { "mode": "unlimited", "usedCents": 0 },\n'
+printf '  "partialFailure": null\n'
+printf '}\n'
