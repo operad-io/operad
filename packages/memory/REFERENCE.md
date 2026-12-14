@@ -63,9 +63,12 @@ After the full-text hits, `SqliteSearchBackend` adds fuzzy matches on a note's
 title and path (`src/search/fuzzy.ts`, ADR 0038 D11). A Latin query word matches
 a title or path word within a length-scaled edit distance (none under four
 letters, one for four to seven letters, two from eight letters, with an adjacent
-swap counting as one), or matches by its letters in order with gaps. Han titles
-match only by characters in order, never by edits, and a one-character Latin
-query does not use the fallback. The text search raises its chunk-row cap until
+swap counting as one), or matches a title or path word by its letters in order
+with gaps, never joining letters across word or path boundaries. A mixed Latin
+and Han token is split into its Latin and Han words, so a Latin word written
+against Chinese without a space still matches. Han titles match only by
+characters in order, never by edits, and a one-character Latin query does not
+use the fallback. The text search raises its chunk-row cap until
 it has `limit` distinct documents or no more rows, so a full-text match is not
 left to the fallback or replaced by it. Fuzzy hits come after all full-text
 hits, skip documents already found, honour the same scope, owner and field
