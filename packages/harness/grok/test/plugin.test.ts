@@ -486,7 +486,15 @@ describe("grok/agent over ACP", () => {
     expect(decisions(env)).toEqual(["reject-once"]);
   });
 
-  test.each(["x_search", "x_keyword_search", "x_semantic_search", "x_user_search", "x_thread_fetch"])(
+  test.each([
+    "x_search",
+    "x_keyword_search",
+    "x_semantic_search",
+    "x_user_search",
+    "x_thread_fetch",
+    "web_search",
+    "web_fetch",
+  ])(
     "the read-only network tool %s is allowed at readOnly",
     async (tool) => {
       const env = await setup("x-read", { vars: { FAKE_GROK_X_TOOL: tool } });

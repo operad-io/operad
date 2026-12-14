@@ -186,6 +186,20 @@ describe("grok's per-run deny rules", () => {
         level,
         commit: false,
       });
+      // A listing and its long flags are reads the profile allows.
+      expect({ level, merged: grokDenies(rules, "git branch --merged") }).toEqual({ level, merged: false });
+      // Every spelling of a delete is refused, wherever the flag sits.
+      for (const command of [
+        "git branch -r -d origin/old",
+        "git branch -q -D topic",
+        "git branch -rD origin/x",
+        "git branch --quiet --delete t",
+      ]) {
+        expect({ level, command, denied: grokDenies(rules, command) }).toEqual({ level, command, denied: true });
+      }
+      // A rename and a copy are writes too.
+      expect({ level, rename: grokDenies(rules, "git branch -m new-name") }).toEqual({ level, rename: true });
+      expect({ level, copy: grokDenies(rules, "git branch --copy other") }).toEqual({ level, copy: true });
     }
     const readOnly = await grokDenyRules({ readOnly: true }, root);
     expect(grokDenies(readOnly, "git branch -D topic")).toBe(true);

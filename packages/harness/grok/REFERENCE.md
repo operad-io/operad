@@ -184,11 +184,14 @@ becomes a `--deny` rule of its own (ADR 0022 D17):
   `readOnly`) denies `Edit(<cwd>)` and `Edit(<cwd>/**)`, so the read-only run
   refuses that write even against a person's own allow rule;
 - below `full`, a write Grok runs without asking is refused by a rule when the
-  profile would ask about it: `Bash(mkdir *)`, `Bash(touch *)`, and the
-  `git branch` flags that write (`-d`, `-D`, `-m`, `-M`, `-c`, `-C`, `-f` and
-  `--delete`, `--move`, `--copy`, `--force`), so `git branch -D topic` cannot
-  delete a branch unasked while `git branch`, `git branch -a` and
-  `git branch --show-current` stay allowed;
+  profile would ask about it: `Bash(mkdir *)`, `Bash(touch *)`, and `git branch`
+  through the flags that write, wherever the flag sits among the others
+  (`-r -d origin/old`, `-q -D topic`, `--quiet --delete t`), so no spelling
+  deletes, renames or copies a branch unasked while `git branch`,
+  `git branch -a`, `git branch --show-current` and `git branch --merged` stay
+  allowed. The delete letters are substrings, which also catches a combined
+  `-rD`; the rename, copy and force flags need a boundary, so a combined `-rM`
+  or `-rc` is the one spelling no rule holds;
 - an MCP server the session is given, whose tools an `allowMcp` list does not
   name at all, is denied by `MCPTool(<server>__*)` below `full`, where the
   profile would ask.

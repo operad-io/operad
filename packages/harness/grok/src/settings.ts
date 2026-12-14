@@ -226,13 +226,21 @@ export async function grokDenyRules(
  * `mkdir`, `touch` and `git branch` among its read-only commands.
  */
 /**
- * The `git branch` forms that write, as rules that name the flag right after
- * `git branch ` so a listing (`git branch`, `-a`, `--show-current`) stays
- * allowed, and only these flags; `git branch <name>` (a new branch) is not one.
+ * The `git branch` rules that refuse the forms that write, wherever the flag
+ * sits among the others (`git branch -r -d origin/old`, `-q -D topic`,
+ * `--quiet --delete t`) while a listing (`git branch`, `-a`, `--show-current`,
+ * `--merged`) stays allowed. The delete letters are found as substrings, which
+ * also catches a combined `-rD`; the rename, copy and force flags need a
+ * boundary so a long flag holding the same letter (`--merged`) is left alone,
+ * and a combined `-rM` or `-rc` therefore has no rule. `git branch <name>`
+ * (a new branch) is not one of these.
  */
 const GIT_BRANCH_WRITES: readonly string[] = [
-  ...["d", "D", "m", "M", "c", "C", "f"].map((flag) => `git *branch -${flag}*`),
-  ...["delete", "move", "copy", "force"].map((flag) => `git *branch --${flag}*`),
+  "git *branch*-d*",
+  "git *branch*-D*",
+  "git *branch *-*D*",
+  ...["m", "M", "c", "C", "f"].flatMap((flag) => [`git *branch*-${flag} *`, `git *branch*-${flag}`]),
+  ...["delete", "move", "copy", "force"].map((flag) => `git *branch*--${flag}*`),
 ];
 
 const UNPROMPTED_WRITES: readonly (readonly [string, readonly string[]])[] = [
