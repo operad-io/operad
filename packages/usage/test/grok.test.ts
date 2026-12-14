@@ -105,6 +105,18 @@ test("text that is not an allowance, and a status other than ok, give no numbers
   expect(failures.every((snapshot) => snapshot.windows.length === 0)).toBe(true);
 });
 
+test("a reply that read only part of the plan gives its reason and no numbers", () => {
+  const partial = (failure: string): Snapshot =>
+    parseGrokUsage(
+      `{"status":"ok","plan":"Premium","period":"weekly","usedPercent":3,"partialFailure":${failure}}`,
+    );
+  const reason = "grok gave only part of the plan's usage";
+  expect(partial(`"the plan read timed out"`)).toEqual({ windows: [], error: reason });
+  expect(partial(`{"why":"no answer"}`)).toEqual({ windows: [], error: reason });
+  // The reading a whole answer gives is untouched by the field, present and null.
+  expect(partial("null").windows).toHaveLength(1);
+});
+
 test("a grok that never answers is stopped and the reading says so", async () => {
   const started = Date.now();
   const snapshot = await grok.read(envWith({ grokCommand: join(fakes, "grok-stuck"), timeoutMs: 300 }));
