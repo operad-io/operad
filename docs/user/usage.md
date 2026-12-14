@@ -11,11 +11,13 @@ shows a table of its windows.
 
 ```
 Antigravity   ok   Gemini Models 7d 99% left · Gemini Models 5h 97% left · …
+Claude max    ok   5h 95% left · 7d 43% left · Fable 7d 51% left
 Codex         ok   5h 100% left · 7d 67% left
 OpenCode Go   ok   5h 92% left · 7d 53% left · 30d 30% left
 ```
 
-A row ends with what is left in each window. Its state is `ok`, `limited` when a
+A row ends with what is left in each window. A Claude row's name also carries
+the plan its answer gives (such as `Claude max`). Its state is `ok`, `limited` when a
 window is used up, or `unknown` when there is no reading yet or the provider
 could not be read; in `unknown` the row also says why. Opening a subscription
 gives the plan, when its provider names one, and a table with the used share,
@@ -29,6 +31,7 @@ and what is left in its windows:
 
 ```
 Antigravity: ok · Gemini Models 7d 99% left · Gemini Models 5h 97% left
+Claude max: ok · 5h 95% left · 7d 43% left · Fable 7d 51% left
 Codex: ok · 5h 100% left · 7d 67% left
 OpenCode Go: ok · 5h 92% left · 7d 53% left · 30d 30% left
 ```
@@ -58,13 +61,22 @@ if it does not reload by itself.
 | Subscription | Read from | Shown when |
 |---|---|---|
 | Antigravity (Google) | `agy usage` | `agy` is on `PATH` |
+| Claude | a Claude Agent SDK session, the usage request `get_usage` (experimental) | `claude` is on `PATH` |
 | Codex (ChatGPT plan) | `codex app-server`, the request `account/rateLimits/read` | `codex` is on `PATH` |
 | OpenCode Go | `GET https://opencode.ai/zen/go/v1/usage` with the key pi holds for its `opencode-go` provider | `~/.pi/agent/auth.json` has that key |
 
-No model is called. The login of `agy` and `codex` stays their own. The OpenCode
-Go key is read from pi's file for each request, sent only to opencode.ai, and
-never stored, logged or put in an error message. A subscription that is not set
-up on this machine has no row.
+No model is called and no prompt is sent. The login of `agy` and `codex` stays
+their own, and a Claude reading uses Claude Code's own login: operad reads no
+Claude credential, Keychain entry or `~/.claude/.credentials.json`. A Claude
+reading starts one short session, asks it for the plan and its windows, and
+closes it, stopping a `claude` that outlives that close, so no `claude` is left
+running. It uses the Agent SDK the `claude`
+plugin installs; a home without that install says so in the row. That usage
+request is experimental, so when its answer changes the row is `unknown` with
+one line saying so instead of the numbers. An API-key login has no plan limits,
+and its row says they do not apply. The OpenCode Go key is read from pi's file
+for each request, sent only to opencode.ai, and never stored, logged or put in
+an error message. A subscription that is not set up on this machine has no row.
 
 ## When it reads
 
@@ -88,4 +100,5 @@ The settings are on [`config.json`](config.md#usage):
 | `usage.refreshMinutes` | `15` | How often the list is brought up to date while `operad serve` runs. `0` reads only when a subscription's page is opened. |
 | `usage.agyCommand` | `agy` | The `agy` to run. |
 | `usage.codexCommand` | `codex` | The `codex` to run. |
+| `usage.claudeCommand` | `claude` | The `claude` to start the reading's session with. |
 | `usage.piAuthFile` | `~/.pi/agent/auth.json` | Where pi keeps its provider keys. |

@@ -11,6 +11,7 @@ with `operad plugin enable usage`.
 
 ```
 Antigravity   ok   Gemini Models 7d 99% left · Gemini Models 5h 97% left · …
+Claude max    ok   5h 95% left · 7d 43% left · Fable 7d 51% left
 Codex         ok   5h 100% left · 7d 67% left
 OpenCode Go   ok   5h 92% left · 7d 53% left · 30d 30% left
 ```
@@ -20,13 +21,22 @@ OpenCode Go   ok   5h 92% left · 7d 53% left · 30d 30% left
 | Subscription | Read from | Shown when |
 |---|---|---|
 | Antigravity (Google) | `agy usage` | `agy` is on `PATH` |
+| Claude | a Claude Agent SDK session, the usage request `get_usage` (experimental) | `claude` is on `PATH` |
 | Codex (ChatGPT plan) | `codex app-server`, the request `account/rateLimits/read` | `codex` is on `PATH` |
 | OpenCode Go | `GET https://opencode.ai/zen/go/v1/usage` with the key pi holds for its `opencode-go` provider | `~/.pi/agent/auth.json` has that key |
 
-No model is called. The login of `agy` and `codex` stays their own. The OpenCode
-Go key is read from pi's file for each request, sent only to opencode.ai, and
-never stored, logged or put in an error message. A subscription that cannot be
-read keeps its row, in the state `unknown`, with one line saying why.
+No model is called and no prompt is sent. The login of `agy` and `codex` stays
+their own, and a Claude reading uses Claude Code's own login: operad reads no
+Claude credential, Keychain entry or `~/.claude/.credentials.json`. A Claude
+reading starts one short session, asks it for the plan and its windows, and
+closes it, stopping a `claude` that outlives that close, so no `claude` is left
+running. That usage request is experimental,
+so when its answer changes the row is `unknown` with one line saying so. An
+API-key login has no plan limits, and its row says they do not apply. The
+OpenCode Go key is read from pi's file for each request, sent only to
+opencode.ai, and never stored, logged or put in an error message. A subscription
+that cannot be read keeps its row, in the state `unknown`, with one line saying
+why.
 
 ## Documentation
 

@@ -202,6 +202,9 @@ function logoutAction(
         },
         "tailscale/action",
       );
+      // No source will perform a request left by an earlier attempt, and the
+      // node it named is gone: it must not log out a later node.
+      clearControl(ctx.home);
       return "Tailscale forgot this node.";
     },
   };

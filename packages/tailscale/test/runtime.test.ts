@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cleanup, cleanupTempRoots, makeHome, memoryStore } from "@operad-io/engine/testing";
@@ -7,6 +7,8 @@ import type { ActionContext, SourceContext, StandingContext, TickContext } from 
 import { createTailscalePlugin, runtimeFor } from "../src/index.ts";
 import type { TailscaleBinding } from "../src/binding.ts";
 import {
+  CONTROL_TIMEOUT_MS,
+  controlReplyPath,
   controlRequestPath,
   runtimeIsLive,
   runtimeMarkerPath,
@@ -45,6 +47,21 @@ function settings(overrides: Partial<TailscaleSettings> = {}): TailscaleSettings
   };
 }
 
+/** Writes the `tailscale` section the way a person editing config.json would. */
+function writeTailscaleConfig(home: string, values: Partial<TailscaleSettings>): void {
+  writeFileSync(
+    join(home, "config.json"),
+    `${JSON.stringify({ plugins: { tailscale: { settings: values } } })}\n`,
+  );
+}
+
+/** Reads an open file from its start, as another process holding it open would. */
+function readAt(handle: number): string {
+  const buffer = Buffer.alloc(4096);
+  const read = readSync(handle, buffer, 0, buffer.length, 0);
+  return buffer.subarray(0, read).toString("utf8");
+}
+
 interface Rig {
   readonly home: string;
   readonly runtime: TailscaleRuntime;
@@ -62,6 +79,8 @@ function rig(
     readonly authKey?: string | undefined;
     readonly store?: ReturnType<typeof memoryStore> | undefined;
     readonly beforeMarkerRename?: RuntimeOptions["beforeMarkerRename"] | undefined;
+    readonly clock?: (() => number) | undefined;
+    readonly beforeStart?: ((home: string) => void) | undefined;
   } = {},
 ): { readonly rig: Rig; readonly started: Promise<void> } {
   const home = scratch();
@@ -79,7 +98,7 @@ function rig(
         },
       },
       binding,
-      clock: () => 1_000,
+      clock: options.clock ?? (() => 1_000),
       target: options.target ?? (async () => ({ target: { host: "127.0.0.1", port: 8765 } })),
       readAuthKey: async () => options.authKey,
       onLog: (line) => logs.push(line),
@@ -89,6 +108,7 @@ function rig(
     },
     settings(options.values),
   );
+  if (options.beforeStart !== undefined) options.beforeStart(home);
   return {
     rig: { home, runtime, binding, store, logs, node: binding.node },
     started: runtime.start(),
@@ -427,6 +447,8 @@ test("turning the node on by its setting cancels a pending logout", async () => 
   const { rig: r, started } = rig({ values: { enabled: false } });
   await started;
   writeControlRequest(r.home, "logout");
+  // The person edited the setting in config.json, and the tick read it.
+  writeTailscaleConfig(r.home, { enabled: true });
   await r.runtime.sync(
     settings({ enabled: true, hostname: "operad-new", allowUsers: ["other@example.com"] }),
   );
@@ -452,6 +474,172 @@ test("a failed logout keeps the node and leaves a request for a later pass", asy
   expect(r.node.logoutCount).toBe(2);
   expect(existsSync(controlRequestPath(r.home))).toBe(false);
   expect(nodeDataOf((await r.store.get(NODE_TYPE, NODE_ID))?.data).state).toBe("stopped");
+  await r.runtime.stop();
+});
+
+test("a logout that keeps failing waits longer before each new try", async () => {
+  const now = { value: 1_000 };
+  const { rig: r, started } = rig({ clock: () => now.value });
+  await started;
+  mkdirSync(join(r.home, "tailscale"), { recursive: true });
+  writeFileSync(join(r.home, "tailscale", "tailscaled.state"), "node");
+  r.node.logoutFailures = 5;
+  const refusals = () =>
+    r.logs.filter((line) => line.startsWith("tailscale: could not log the node out:") && !line.endsWith("\n"))
+      .length;
+  writeControlRequest(r.home, "logout");
+  await r.runtime.sync(settings({ enabled: false }));
+  expect(r.node.logoutCount).toBe(1);
+  expect(refusals()).toBe(1);
+  // The next tick is a second later, after the first wait of one second.
+  now.value += 1_000;
+  await r.runtime.sync(settings({ enabled: false }));
+  expect(r.node.logoutCount).toBe(2);
+  expect(refusals()).toBe(2);
+  // The third tick falls inside the two seconds the second failure waits for.
+  now.value += 1_000;
+  await r.runtime.sync(settings({ enabled: false }));
+  expect(r.node.logoutCount).toBe(2);
+  expect(refusals()).toBe(2);
+  expect(existsSync(controlRequestPath(r.home))).toBe(true);
+  // That wait ends, so the pass tries again.
+  now.value += 1_000;
+  await r.runtime.sync(settings({ enabled: false }));
+  expect(r.node.logoutCount).toBe(3);
+  r.node.logoutFailures = 0;
+  now.value += 4_000;
+  await r.runtime.sync(settings({ enabled: false }));
+  expect(r.node.logoutCount).toBe(4);
+  expect(existsSync(controlRequestPath(r.home))).toBe(false);
+  await r.runtime.stop();
+});
+
+test("an answer that no action waited for is removed after the wait", async () => {
+  const now = { value: 1_000 };
+  const { rig: r, started } = rig({ clock: () => now.value });
+  await started;
+  mkdirSync(join(r.home, "tailscale"), { recursive: true });
+  writeFileSync(join(r.home, "tailscale", "tailscaled.state"), "node");
+  writeControlRequest(r.home, "logout");
+  await r.runtime.sync(settings({ enabled: false }));
+  expect(existsSync(controlRequestPath(r.home))).toBe(false);
+  // The action that asked is gone; its answer waits for nothing now.
+  expect(existsSync(controlReplyPath(r.home))).toBe(true);
+  now.value += CONTROL_TIMEOUT_MS - 1_000;
+  await r.runtime.sync(settings({ enabled: false }));
+  expect(existsSync(controlReplyPath(r.home))).toBe(true);
+  now.value += 1_000;
+  await r.runtime.sync(settings({ enabled: false }));
+  expect(existsSync(controlReplyPath(r.home))).toBe(false);
+  await r.runtime.stop();
+});
+
+test("a pending logout is cancelled while the setting stays on", async () => {
+  const { rig: r, started } = rig();
+  // The source started with the setting on, so no edit turns it on later.
+  await started;
+  writeTailscaleConfig(r.home, { enabled: true });
+  writeControlRequest(r.home, "logout");
+  await r.runtime.sync(settings({ enabled: true }));
+  expect(existsSync(controlRequestPath(r.home))).toBe(false);
+  expect(r.node.logoutCount).toBe(0);
+  await r.runtime.stop();
+});
+
+test("a source that starts with the node on cancels a leftover logout request", async () => {
+  const { rig: r, started } = rig({
+    beforeStart: (home) => {
+      writeTailscaleConfig(home, { enabled: true });
+      // A request an earlier source left for a pass that never came.
+      writeControlRequest(home, "logout");
+    },
+  });
+  await started;
+  expect(existsSync(controlRequestPath(r.home))).toBe(false);
+  expect(r.node.logoutCount).toBe(0);
+  expect(nodeDataOf((await r.store.get(NODE_TYPE, NODE_ID))?.data).state).toBe("running");
+  await r.runtime.stop();
+});
+
+test("a new logout request is not held back by the earlier wait", async () => {
+  const now = { value: 1_000 };
+  const { rig: r, started } = rig({ clock: () => now.value });
+  await started;
+  mkdirSync(join(r.home, "tailscale"), { recursive: true });
+  writeFileSync(join(r.home, "tailscale", "tailscaled.state"), "node");
+  r.node.logoutFailures = 2;
+  writeControlRequest(r.home, "logout");
+  await r.runtime.sync(settings({ enabled: false }));
+  expect(r.node.logoutCount).toBe(1);
+  now.value += 1_000;
+  await r.runtime.sync(settings({ enabled: false }));
+  expect(r.node.logoutCount).toBe(2);
+  // The second failure waits two seconds, but a person asks again now.
+  writeControlRequest(r.home, "logout");
+  await r.runtime.sync(settings({ enabled: false }));
+  expect(r.node.logoutCount).toBe(3);
+  expect(existsSync(controlRequestPath(r.home))).toBe(false);
+  expect(existsSync(controlReplyPath(r.home))).toBe(true);
+  await r.runtime.stop();
+});
+
+test("a person's off retries a logout the earlier wait held back", async () => {
+  const now = { value: 1_000 };
+  const { rig: r, started } = rig({ clock: () => now.value });
+  await started;
+  mkdirSync(join(r.home, "tailscale"), { recursive: true });
+  writeFileSync(join(r.home, "tailscale", "tailscaled.state"), "node");
+  r.node.logoutFailures = 1;
+  writeControlRequest(r.home, "logout");
+  await r.runtime.sync(settings({ enabled: false }));
+  expect(r.node.logoutCount).toBe(1);
+  // The `off` action asks again in the same tick, and is not held back by the
+  // second the failure waits for.
+  await r.runtime.sync(settings({ enabled: false }), { retry: true });
+  expect(r.node.logoutCount).toBe(2);
+  expect(existsSync(controlRequestPath(r.home))).toBe(false);
+  await r.runtime.stop();
+});
+
+test("a control file is replaced whole, so a reader keeps the old one", async () => {
+  const now = { value: 1_000 };
+  const { rig: r, started } = rig({ clock: () => now.value });
+  await started;
+  mkdirSync(join(r.home, "tailscale"), { recursive: true });
+  writeFileSync(join(r.home, "tailscale", "tailscaled.state"), "node");
+  r.node.logoutFailures = 2;
+  writeControlRequest(r.home, "logout");
+  // A second ask replaces the request, and a reader holding the old file open
+  // still reads the old one whole.
+  const request = openSync(controlRequestPath(r.home), "r");
+  const asked = readAt(request);
+  writeControlRequest(r.home, "logout");
+  expect(readAt(request)).toBe(asked);
+  closeSync(request);
+  // The answer is replaced the same way when a later try answers again.
+  await r.runtime.sync(settings({ enabled: false }));
+  const reply = openSync(controlReplyPath(r.home), "r");
+  const answered = readAt(reply);
+  now.value += 1_000;
+  await r.runtime.sync(settings({ enabled: false }));
+  expect(readAt(reply)).toBe(answered);
+  expect(readAt(reply)).not.toBe("");
+  closeSync(reply);
+  await r.runtime.stop();
+});
+
+test("settings that still say on do not cancel a logout request", async () => {
+  const { rig: r, started } = rig();
+  await started;
+  // The logout wrote `enabled: false` into config.json ...
+  writeTailscaleConfig(r.home, { enabled: false });
+  writeControlRequest(r.home, "logout");
+  // ... and these settings were read before it did, so they are not a person
+  // turning the node back on.
+  await r.runtime.sync(settings({ enabled: true }));
+  expect(existsSync(controlRequestPath(r.home))).toBe(true);
+  expect(r.node.logoutCount).toBe(0);
+  expect(nodeDataOf((await r.store.get(NODE_TYPE, NODE_ID))?.data).state).toBe("running");
   await r.runtime.stop();
 });
 
