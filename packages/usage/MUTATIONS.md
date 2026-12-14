@@ -96,3 +96,17 @@ the row fields.
 | T-1003-M4 | packages/usage/src/render.ts | a group's windows kept the source's order instead of the shortest first | `one block puts a group's windows on one line, shortest first, and a low window says when it resets` |
 | T-1003-M5 | packages/usage/src/render.ts | a window with little or nothing left did not show when it resets | `one block puts a group's windows on one line, shortest first, and a low window says when it resets` |
 | T-1003-M6 | packages/usage/src/render.ts | a subscription that could not be read said it had no reading instead of giving its reason | `/usage shows one failed source as unknown with its reason and keeps the others` |
+
+## T-1004 — follow-ups of the Claude and reply-format reviews
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-1004-M1 | packages/usage/src/index.ts | the reading in flight was not shared, so two views started two readings and two claude sessions | `a list and a page opened together share one reading` |
+| T-1004-M2 | packages/usage/src/sources/claude.ts | a `model_scoped` window was added again though its named key already gave the model | `a model's window is not repeated when its named key gave it too` |
+| T-1004-M3 | packages/usage/src/sources/claude-sdk.ts | the ask no longer waited for the session's claude to come up, so a failed launch read as an unread answer | `a claude that fails to start is a start failure, not an unread answer` |
+| T-1004-M4 | packages/usage/src/sources/claude-sdk.ts | the session gave no `started` from the SDK's first-connect answer, so a claude that never came up was no start failure | `a session whose claude never came up fails as a start, not as an unread answer` |
+| T-1004-M5 | packages/usage/src/sources/claude-sdk.ts | the Windows session's close no longer ended the job its claude was started in | `on Windows the reading starts claude in a job and its close ends that job` |
+| T-1004-M6 | packages/usage/src/render.ts | a window the provider called exhausted read its used share instead of nothing left | `one block puts a group's windows on one line, shortest first, and a low window says when it resets` |
+| T-1004-M7 | packages/usage/src/render.ts | a subscription with no snapshot said something other than "No reading yet." | `a subscription with no reading says so, and one that could not be read says why` |
+| T-1004-M8 | packages/usage/src/render.ts | a reading with no windows said something other than "No reading yet." | `a subscription with no reading says so, and one that could not be read says why` |
+| T-1004-M9 | packages/usage/src/render.ts | windows were sorted by their label's text, so 30d came before 5h and 7d | `one block puts a group's windows on one line, shortest first, and a low window says when it resets` |

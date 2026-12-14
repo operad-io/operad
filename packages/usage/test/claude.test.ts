@@ -8,10 +8,10 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
-import { findProgram, listEnvCarriers } from "@operad-io/engine/platform";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { findProgram, listEnvCarriers, type JobHandle, type JobKernel } from "@operad-io/engine/platform";
 import { isRecord } from "@operad-io/engine";
-import { alive, cleanup, memoryStore, waitForGone } from "@operad-io/engine/testing";
+import { alive, cleanup, memoryStore, waitForGone, waitForPid } from "@operad-io/engine/testing";
 import {
   CLAUDE_SESSION_MARKER,
   ClaudeAskError,
@@ -24,6 +24,7 @@ import {
   createClaudeSource,
   createUsagePlugin,
   parseClaudeUsage,
+  startClaudeSession,
   stopClaudeSession,
   USAGE_HEADER,
   usageBlock,
@@ -39,6 +40,11 @@ const scratch = mkdtempSync(join(tmpdir(), "usage-claude-test-"));
 const fakeClaude = join(scratch, "claude");
 writeFileSync(fakeClaude, "#!/bin/sh\nexit 0\n");
 chmodSync(fakeClaude, 0o755);
+
+/** The launcher from the engine's fixtures, for a Windows test on another system. */
+const FAKE_LAUNCHER = fileURLToPath(
+  new URL("../../engine/test/fixtures/windows-launcher-fake.ts", import.meta.url),
+);
 
 afterAll(async () => {
   rmSync(scratch, { recursive: true, force: true });
@@ -127,6 +133,28 @@ describe("the answer becomes the plan and its windows", () => {
       },
     });
     expect(usageBlock("Claude max", snapshot, 0)).toBe("**Claude max**\n5h 95% · 7d 43%\nOpus · 7d 0%");
+  });
+
+  test("a model's window is not repeated when its named key gave it too", () => {
+    const snapshot = parseClaudeUsage({
+      subscription_type: "max",
+      rate_limits_available: true,
+      rate_limits: {
+        seven_day_opus: { utilization: 12 },
+        seven_day_sonnet: { utilization: 20 },
+        model_scoped: [
+          { display_name: "Opus", utilization: 12 },
+          { display_name: "opus", utilization: 12 },
+          { display_name: "Sonnet", utilization: 20 },
+          { display_name: "Fable", utilization: 49 },
+        ],
+      },
+    });
+    expect(snapshot.windows).toEqual([
+      { label: "7d", group: "Opus", usedPercent: 12 },
+      { label: "7d", group: "Sonnet", usedPercent: 20 },
+      { label: "7d", group: "Fable", usedPercent: 49 },
+    ]);
   });
 
   test("a null or malformed window is left out, not guessed at", () => {
@@ -251,6 +279,37 @@ describe("the session is started once and closed", () => {
     expect(counts.closes).toBe(1);
   });
 
+  test("a claude that fails to start is a start failure, not an unread answer", async () => {
+    const counts = { asks: 0, closes: 0 };
+    const ask = createClaudeAsk(() =>
+      Promise.resolve({
+        ...fakeSession(() => Promise.resolve(ANSWER), counts),
+        started: () => Promise.reject(new Error("spawn claude ENOENT")),
+      }),
+    );
+    const error = await ask(fakeClaude, 1_000, undefined).catch((failure: unknown) => failure);
+    expect(error).toBeInstanceOf(ClaudeAskError);
+    expect((error as ClaudeAskError).kind).toBe("start");
+    expect(counts).toEqual({ asks: 0, closes: 1 });
+    expect(
+      await createClaudeSource(() => Promise.reject(new ClaudeAskError("start", "missing"))).read(envWith()),
+    ).toEqual({ windows: [], error: "claude could not be started" });
+  });
+
+  test("a claude that does not start in time is a timeout, and is closed", async () => {
+    const counts = { asks: 0, closes: 0 };
+    const ask = createClaudeAsk(() =>
+      Promise.resolve({
+        ...fakeSession(() => Promise.resolve(ANSWER), counts),
+        started: () => new Promise<never>(() => undefined),
+      }),
+    );
+    const error = await ask(fakeClaude, 5, undefined).catch((failure: unknown) => failure);
+    expect(error).toBeInstanceOf(ClaudeAskError);
+    expect((error as ClaudeAskError).kind).toBe("timeout");
+    expect(counts).toEqual({ asks: 0, closes: 1 });
+  });
+
   test("a command that is not on the machine is not a subscription", async () => {
     expect(await claude.available(envWith({ claudeCommand: join(scratch, "missing") }))).toBe(false);
     expect(await claude.available(envWith())).toBe(true);
@@ -263,7 +322,8 @@ describe("the session is started once and closed", () => {
     expect(starts).toBe(0);
   });
 
-  test("a tick starts one session at most, and none before its interval", async () => {    const store = memoryStore();
+  test("a tick starts one session at most, and none before its interval", async () => {
+    const store = memoryStore();
     const counts = { starts: 0, asks: 0, closes: 0 };
     const source = createClaudeSource(
       createClaudeAsk(async () => {
@@ -442,6 +502,138 @@ describe("the session is started once and closed", () => {
     await action.run({ store, home, settings: {} } as never, {});
     expect(seen).toEqual([home, home, home, home]);
   });
+});
+
+/** A job kernel that records what was asked of it, for a Windows test on another system. */
+class FakeKernel implements JobKernel {
+  readonly jobs = new Map<string, { readonly members: Set<number>; terminated: boolean; closed: boolean }>();
+
+  create(name: string): JobHandle {
+    this.jobs.set(name, { members: new Set(), terminated: false, closed: false });
+    return { name };
+  }
+
+  open(name: string): JobHandle | undefined {
+    return this.jobs.has(name) ? { name } : undefined;
+  }
+
+  assign(job: JobHandle, pid: number): void {
+    this.jobs.get(job.name)?.members.add(pid);
+  }
+
+  terminate(job: JobHandle): boolean {
+    const found = this.jobs.get(job.name);
+    if (found !== undefined) found.terminated = true;
+    return found !== undefined;
+  }
+
+  members(job: JobHandle): readonly { readonly pid: number; readonly image: string | undefined }[] {
+    return [...(this.jobs.get(job.name)?.members ?? [])].map((pid) => ({ pid, image: undefined }));
+  }
+
+  close(job: JobHandle): void {
+    const found = this.jobs.get(job.name);
+    if (found !== undefined) found.closed = true;
+  }
+
+  isProcessLive(pid: number): boolean {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  taskkillTree(pid: number): boolean {
+    try {
+      process.kill(pid, "SIGKILL");
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+test("on Windows the reading starts claude in a job and its close ends that job", async () => {
+  const script = join(scratch, "windows-claude.js");
+  const pidFile = join(scratch, "windows-claude.pid");
+  writeFileSync(
+    script,
+    `require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));\n` +
+      "setInterval(() => undefined, 1000);\n",
+  );
+  // A fake SDK that starts claude with the spawn it was handed, records which
+  // one that was, and answers one usage request.
+  const sdkEntry = join(scratch, "fake-sdk-windows.mjs");
+  writeFileSync(
+    sdkEntry,
+    [
+      "export const calls = [];",
+      "export function query(params) {",
+      "  calls.push({ spawn: typeof params.options.spawnClaudeCodeProcess });",
+      "  const child = params.options.spawnClaudeCodeProcess?.({",
+      `    command: ${JSON.stringify(process.execPath)},`,
+      `    args: [${JSON.stringify(script)}],`,
+      "    cwd: process.cwd(),",
+      "    env: { ...process.env },",
+      "    signal: new AbortController().signal,",
+      "  });",
+      "  return {",
+      "    initializationResult: async () => ({}),",
+      "    usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: async () => ({",
+      '      subscription_type: "max",',
+      "      rate_limits_available: true,",
+      "      rate_limits: { five_hour: { utilization: 5 } },",
+      "    }),",
+      "    close: () => child?.stdin?.end(),",
+      "  };",
+      "}",
+    ].join("\n"),
+  );
+  const kernel = new FakeKernel();
+  const session = await startClaudeSession(
+    { sdkEntry, executable: "claude" },
+    { platform: "win32", jobKernel: kernel, launcherPath: FAKE_LAUNCHER, warn: () => undefined },
+  );
+  const pid = await waitForPid(pidFile);
+  expect(parseClaudeUsage(await session.askUsage())).toEqual({
+    plan: "max",
+    windows: [{ label: "5h", usedPercent: 5 }],
+  });
+  try {
+    await session.close();
+    // The job is the handle: the close ended it rather than looking up a marker.
+    expect([...kernel.jobs.values()].map(({ terminated, closed }) => ({ terminated, closed }))).toEqual([
+      { terminated: true, closed: true },
+    ]);
+  } finally {
+    // The fake kernel ends no real process; the test's own child leaves here.
+    if (alive(pid)) process.kill(pid, "SIGKILL");
+    await waitForGone(pid, 5_000);
+  }
+});
+
+test("a session whose claude never came up fails as a start, not as an unread answer", async () => {
+  // A fake SDK whose claude exits before its first-connect answer.
+  const sdkEntry = join(scratch, "fake-sdk-no-start.mjs");
+  writeFileSync(
+    sdkEntry,
+    [
+      "export function query() {",
+      "  return {",
+      '    initializationResult: async () => { throw new Error("the claude exited"); },',
+      "    usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: async () => ({}),",
+      "    close: () => undefined,",
+      "  };",
+      "}",
+    ].join("\n"),
+  );
+  const session = await startClaudeSession({ sdkEntry, executable: "claude" }, { platform: "darwin" });
+  const ask = createClaudeAsk(() => Promise.resolve(session));
+  const error = await ask(fakeClaude, 1_000, undefined).catch((failure: unknown) => failure);
+  expect(error).toBeInstanceOf(ClaudeAskError);
+  expect((error as ClaudeAskError).kind).toBe("start");
 });
 
 // ── the real claude ───────────────────────────────────────────────────────

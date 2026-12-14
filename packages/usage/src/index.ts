@@ -112,9 +112,16 @@ function sayingOf(data: Readonly<Record<string, unknown>>): string {
 /** When each subscription was last read by this process, and what it said. */
 const lastRead = new Map<string, { readonly at: number; readonly snapshot: Snapshot }>();
 
+/**
+ * The readings this process started and has not finished. A list and a page
+ * opened together share one reading, so they start one claude session, not two.
+ */
+const inFlight = new Map<string, Promise<Snapshot>>();
+
 /** Forgets what this process read; a test starts from nothing. */
 export function forgetReadings(): void {
   lastRead.clear();
+  inFlight.clear();
 }
 
 /**
@@ -136,14 +143,24 @@ export async function refreshSource(
   const storedAt = typeof stored?.data.checkedAt === "number" ? stored.data.checkedAt : undefined;
   const storedSnapshot = stored === undefined ? undefined : snapshotOf(stored);
   if (storedSnapshot !== undefined && storedAt !== undefined && now - storedAt < maxAgeMs) return storedSnapshot;
-  const snapshot = await source.read(env);
-  lastRead.set(source.id, { at: now, snapshot });
-  const data = dataOf(source, snapshot, now);
-  const stale = storedAt === undefined || now - storedAt >= Math.max(maxAgeMs, TOUCH_MS);
-  if (stored === undefined || stale || sayingOf(stored.data) !== sayingOf(data)) {
-    await store.put(SUBSCRIPTION_TYPE, source.id, data, "usage/read");
+  const running = inFlight.get(source.id);
+  if (running !== undefined) return running;
+  const started = (async (): Promise<Snapshot> => {
+    const snapshot = await source.read(env);
+    lastRead.set(source.id, { at: now, snapshot });
+    const data = dataOf(source, snapshot, now);
+    const stale = storedAt === undefined || now - storedAt >= Math.max(maxAgeMs, TOUCH_MS);
+    if (stored === undefined || stale || sayingOf(stored.data) !== sayingOf(data)) {
+      await store.put(SUBSCRIPTION_TYPE, source.id, data, "usage/read");
+    }
+    return snapshot;
+  })();
+  inFlight.set(source.id, started);
+  try {
+    return await started;
+  } finally {
+    inFlight.delete(source.id);
   }
-  return snapshot;
 }
 
 /**
@@ -327,6 +344,6 @@ export * from "./model.ts";
 export * from "./render.ts";
 export { parseAgyUsage } from "./sources/agy.ts";
 export { createClaudeSource, parseClaudeUsage } from "./sources/claude.ts";
-export { ClaudeAskError, CLAUDE_SDK_PACKAGE, CLAUDE_SESSION_MARKER, askClaudeUsage, claudeSdkEntry, createClaudeAsk, stopClaudeSession, type ClaudeAskFailure, type ClaudeQuery, type ClaudeSession, type ClaudeStart, type ClaudeUsageAsk } from "./sources/claude-sdk.ts";
+export { ClaudeAskError, CLAUDE_SDK_PACKAGE, CLAUDE_SESSION_MARKER, askClaudeUsage, claudeSdkEntry, createClaudeAsk, spawnClaudeInJob, startClaudeSession, stopClaudeSession, type ClaudeAskFailure, type ClaudeQuery, type ClaudeSession, type ClaudeSpawned, type ClaudeSpawnEnvironment, type ClaudeStart, type ClaudeUsageAsk } from "./sources/claude-sdk.ts";
 export { parseCodexRateLimits } from "./sources/codex.ts";
 export { opencodeGoKey, parseOpencodeGoUsage } from "./sources/opencode-go.ts";

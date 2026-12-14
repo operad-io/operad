@@ -61,7 +61,9 @@ no second claude. Z.AI is not read by this plugin.
 While `operad serve` runs, a tick brings the subscriptions up to date every
 `refreshMinutes`, 15 by default; `0` turns the tick off. A tick starts a reading
 and does not wait for the provider. A reading starts at most one claude session,
-so a tick can start at most one. A list is at most one interval old even when
+so a tick can start at most one; a list and a page that ask at the same time
+share the reading in flight, so they start one session and not two. A list is at
+most one interval old even when
 no `serve` runs: the first view of the subscriptions in a command reads what is
 older, and a list of another type reads nothing. A reading less than a minute
 old is reused. A reading that says the same as the stored one
@@ -89,5 +91,7 @@ Windows it stops the process by its own pid. The plugin starts no process of its
 own and signals only what it started. A Claude reading's session is started and
 stopped by the Agent SDK through the one call this plugin makes; the reading
 closes that session before it ends and stops a claude that outlives the close,
-so it leaves no claude behind. The marker it gives that claude is internal and
-is on no user page.
+so it leaves no claude behind. On Windows, where the marker lookup has no `ps`,
+that one call is given the platform's launcher as its spawn: the claude joins a
+job of its own and the session's close ends that job. The marker it gives that
+claude is internal and is on no user page.

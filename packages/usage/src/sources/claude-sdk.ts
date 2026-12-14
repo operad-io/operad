@@ -20,16 +20,20 @@ import { isRecord } from "@operad-io/engine";
 import {
   findProgram,
   KILL_GRACE_MS,
+  killWindowsTree,
   listEnvCarriers,
   readProcessTable,
+  realJobKernel,
   signalRows,
+  startWindowsProgram,
   systemClock,
+  type JobKernel,
 } from "@operad-io/engine/platform";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { SDKUserMessage, SpawnOptions, SpawnedProcess } from "@anthropic-ai/claude-agent-sdk";
 
 /** The package whose usage request this plugin reads. */
 export const CLAUDE_SDK_PACKAGE = "@anthropic-ai/claude-agent-sdk";
@@ -52,6 +56,11 @@ export class ClaudeAskError extends Error {
 export interface ClaudeSession {
   /** The experimental usage request, `skipBehaviors` set. */
   askUsage(): Promise<unknown>;
+  /**
+   * Resolves once the claude behind the session has started; a rejection is a
+   * start failure, not an answer that could not be read. Absent on a fake.
+   */
+  started?(): Promise<unknown>;
   /** Ends the session, and ends what it left behind. */
   close(): Promise<void>;
 }
@@ -73,6 +82,8 @@ interface ClaudeSdk {
 /** The part of the SDK's session this file calls. */
 interface ClaudeSdkSession {
   usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET(opts: { skipBehaviors: boolean }): Promise<unknown>;
+  /** The first-connect answer, which a claude that failed to launch never gives. */
+  initializationResult?(): Promise<unknown>;
   close(): void;
 }
 
@@ -193,13 +204,19 @@ export function createClaudeAsk(start: ClaudeQuery): ClaudeUsageAsk {
       throw new ClaudeAskError("start", "claude could not be started");
     }
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const ended = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new ClaudeAskError("timeout", "claude did not answer in time")), timeoutMs);
+    });
     try {
-      return await Promise.race([
-        session.askUsage(),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new ClaudeAskError("timeout", "claude did not answer in time")), timeoutMs);
-        }),
-      ]);
+      try {
+        // The SDK returns its session before the claude it holds is up. Waiting
+        // for it tells a launch that failed from an answer that was unreadable.
+        await Promise.race([session.started?.() ?? Promise.resolve(), ended]);
+      } catch (error) {
+        if (error instanceof ClaudeAskError) throw error;
+        throw new ClaudeAskError("start", "claude could not be started");
+      }
+      return await Promise.race([session.askUsage(), ended]);
     } catch (error) {
       if (error instanceof ClaudeAskError) throw error;
       throw new ClaudeAskError("answer", "claude's usage answer could not be read");
@@ -246,13 +263,57 @@ export async function stopClaudeSession(marker: string): Promise<void> {
   }
 }
 
+/** What a test injects to run the Windows start on another system. */
+export interface ClaudeSpawnEnvironment {
+  readonly platform?: NodeJS.Platform | undefined;
+  readonly jobKernel?: JobKernel | undefined;
+  readonly launcherPath?: string | undefined;
+  readonly warn?: ((message: string) => void) | undefined;
+}
+
+/** What the Windows spawn hands back: the process the SDK drives, and its job's launcher pid. */
+export interface ClaudeSpawned {
+  readonly process: SpawnedProcess;
+  /** The launcher whose job holds the claude; undefined when it did not start. */
+  readonly pid: number | undefined;
+}
+
+/**
+ * The spawn a Windows session starts claude with: the platform's launcher puts
+ * it in a job of its own, so the reading ends the whole tree by that job. The
+ * marker lookup `stopClaudeSession` uses reads `ps`, which Windows has not.
+ */
+export function spawnClaudeInJob(
+  options: SpawnOptions,
+  environment: ClaudeSpawnEnvironment = {},
+): ClaudeSpawned {
+  const tree = startWindowsProgram({
+    program: options.command,
+    args: options.args,
+    cwd: options.cwd ?? process.cwd(),
+    env: options.env,
+    kernel: environment.jobKernel,
+    launcherPath: environment.launcherPath,
+    warn: environment.warn,
+  });
+  // The launcher is started with all three stdio pipes, so the child is what
+  // the SDK's transport expects of a spawned claude.
+  return { process: tree.child as SpawnedProcess, pid: tree.child.pid };
+}
+
 /** Starts one real session through the Agent SDK's entry file. */
-async function startSdkSession({ sdkEntry, executable }: ClaudeStart): Promise<ClaudeSession> {
+export async function startClaudeSession(
+  { sdkEntry, executable }: ClaudeStart,
+  environment: ClaudeSpawnEnvironment = {},
+): Promise<ClaudeSession> {
   const module: unknown = await import(pathToFileURL(sdkEntry).href);
   if (!isRecord(module) || typeof module.query !== "function") {
     throw new Error(`${sdkEntry} exports no query`);
   }
   const marker = randomUUID();
+  const platform = environment.platform ?? process.platform;
+  // The pid of the launcher whose job holds the claude, set by the spawn below.
+  let launcher: number | undefined;
   const query = module.query as ClaudeSdk["query"];
   const session = query({
     prompt: NO_PROMPT,
@@ -263,16 +324,31 @@ async function startSdkSession({ sdkEntry, executable }: ClaudeStart): Promise<C
       tools: [],
       strictMcpConfig: true,
       env: { ...process.env, ...ISOLATION_ENV, [CLAUDE_SESSION_MARKER]: marker },
+      ...(platform === "win32"
+        ? {
+            spawnClaudeCodeProcess: (options: SpawnOptions): SpawnedProcess => {
+              const spawned = spawnClaudeInJob(options, environment);
+              launcher = spawned.pid;
+              return spawned.process;
+            },
+          }
+        : {}),
     },
   });
   return {
+    started: async () => session.initializationResult?.(),
     askUsage: () => session.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }),
     close: async () => {
       session.close();
-      await stopClaudeSession(marker);
+      if (platform !== "win32") {
+        await stopClaudeSession(marker);
+        return;
+      }
+      // The job is the handle: ending it ends the claude and what it started.
+      if (launcher !== undefined) killWindowsTree(environment.jobKernel ?? realJobKernel(), launcher, "SIGKILL");
     },
   };
 }
 
 /** The real ask, through the user's own Claude Code. */
-export const askClaudeUsage: ClaudeUsageAsk = createClaudeAsk(startSdkSession);
+export const askClaudeUsage: ClaudeUsageAsk = createClaudeAsk(startClaudeSession);

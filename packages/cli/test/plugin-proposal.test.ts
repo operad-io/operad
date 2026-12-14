@@ -7,6 +7,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { OPTIONAL_PLUGINS_ENV, PLUGIN_NEEDS_ENV, readHttpToken, type PluginAdmin } from "@operad-io/engine";
+import { killProcessGroup, stopAllKeptWorkers } from "@operad-io/engine/platform";
 import { operad } from "@operad-io/test-support";
 import { cleanupTempRoots, tempRoot } from "../../engine/test/plugin/support.ts";
 import { serverCommand } from "../../harness/process/src/operad-tools.ts";
@@ -18,10 +19,12 @@ import { testEnv } from "./env.ts";
 
 const before = [OPTIONAL_PLUGINS_ENV, PLUGIN_NEEDS_ENV].map((name) => [name, process.env[name]] as const);
 const started: Bun.Subprocess[] = [];
+const homes: string[] = [];
 
 afterEach(async () => {
   for (const serve of started.splice(0)) {
-    serve.kill("SIGKILL");
+    // A serve that reloaded has ended, but what it started may not have.
+    if (serve.pid !== undefined) killProcessGroup(serve.pid, "SIGKILL");
     await serve.exited;
   }
   for (const [name, value] of before) {
@@ -29,7 +32,12 @@ afterEach(async () => {
     else process.env[name] = value;
   }
 });
-afterAll(cleanupTempRoots);
+// A serve this file started keeps workers of its own, and they write into the
+// home after it ends: end them before the roots go, or a late write leaves one.
+afterAll(async () => {
+  for (const home of homes) await stopAllKeptWorkers({ home });
+  await cleanupTempRoots();
+});
 
 const CLI = fileURLToPath(new URL("../bin/operad.ts", import.meta.url));
 
@@ -42,6 +50,7 @@ interface Entry {
 async function setup() {
   const root = await tempRoot();
   const home = join(root, "home");
+  homes.push(home);
   mkdirSync(home, { recursive: true });
   const missing = join(root, "no-such-pi");
   writeFileSync(
@@ -84,19 +93,25 @@ async function agentProposes(home: string, chat: string, args: readonly string[]
 
 /** A supervised `serve`, so a reload ends the process with its code and starts no other. */
 async function serving(root: string, home: string) {
-  const serve = Bun.spawn({
-    cmd: [process.execPath, CLI, "serve"],
-    env: testEnv({
-      HOME: root,
-      OPERAD_HOME: home,
-      [SUPERVISED_ENV]: "1",
-      OPERAD_RELOAD_QUIET_MS: "50",
-      OPERAD_RELOAD_POLL_MS: "100",
-    }),
-    stdin: "ignore",
-    stdout: "pipe",
-    stderr: "ignore",
-  });
+  const serve = Bun.spawn(
+    Object.assign(
+      {
+        cmd: [process.execPath, CLI, "serve"],
+        env: testEnv({
+          HOME: root,
+          OPERAD_HOME: home,
+          [SUPERVISED_ENV]: "1",
+          OPERAD_RELOAD_QUIET_MS: "50",
+          OPERAD_RELOAD_POLL_MS: "100",
+        }),
+        stdin: "ignore" as const,
+        stdout: "pipe" as const,
+        stderr: "ignore" as const,
+      },
+      // A group of its own, so ending it ends what serve started too.
+      { detached: true },
+    ),
+  );
   started.push(serve);
   const reader = serve.stdout.getReader();
   const decoder = new TextDecoder();

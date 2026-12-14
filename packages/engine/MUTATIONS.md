@@ -2175,3 +2175,10 @@ The T-0909-M5 row above is part of this file at the check base; rows are append-
 |---|---|---|---|
 | T-0993-M8 | packages/engine/src/views/presentation.ts | a typed list ran every type's `prepare`, so reading another type read the usage providers | `a list of one type runs only that type's prepare, and a shared one once` (`packages/engine/test/views/prepare.test.ts`) |
 | T-0993-M13 | packages/engine/src/views/presentation.ts | a typed get ran every type's `prepare`, so opening a typed object read the usage providers | `a typed get runs only that type's prepare` (`packages/engine/test/views/prepare.test.ts`) |
+
+## T-1004 — a temporary root a file forgets
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-1004-M10 | packages/engine/src/testing/fs.ts | `cleanupTempRoots` removed only the roots a test tracked, so a root its caller asked to clean itself outlived the file | `the testing helpers' temporary directories > cleanupTempRoots removes a root its caller did not track` (`packages/engine/test/testing-temp-roots.test.ts`) |
+| T-1004-M11 | packages/engine/src/testing/fs.ts | `cleanupTempRoots` no longer removed a root a late child write recreated, so the root outlived the file | `the testing helpers' temporary directories > cleanupTempRoots removes a root a late write recreates` (`packages/engine/test/testing-temp-roots.test.ts`) |
