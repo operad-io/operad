@@ -569,7 +569,7 @@ They differ in these ways:
 - `claude`: runs your own `claude` through the Claude Agent SDK, with the login `claude` already has. A step is one foreground turn.
 - `pi`: uses the pi library you installed, found from the `pi` on `PATH`, or the pinned copy operad installs in the home when there is none, and loads it in a child process. It needs a pi of version 1.5.0 or newer.
 - `codex`: starts your `codex app-server` and speaks Codex's own JSON-RPC, with your Codex login. A new home has it on; one made earlier needs `operad plugin enable codex`. Codex's own sandbox stays on and limits writes to the worktree, and Codex is set to ask operad about what leaves it; the access profile answers those command and file-change requests. A subscription login gives no cost, so `costMicros` is `null`.
-- `grok`: speaks the Agent Client Protocol to your own `grok agent stdio` and uses your Grok Build login. A new home leaves it off; turn it on with `operad plugin enable grok`. A chat uses it only when a person names it, as `agy` is. It carries every access level: Grok asks before a write and before a command that is not read-only, and the profile answers each request, while every deny the profile has reaches Grok as its own deny rule, which beats a person's own allow rule in `~/.claude` or `~/.grok`. A run turns Grok's memory, subagents and telemetry off. A subscription login gives no cost, so `costMicros` is `null`.
+- `grok`: speaks the Agent Client Protocol to your own `grok agent stdio` and uses your Grok Build login. A new home leaves it off; turn it on with `operad plugin enable grok`. A chat uses it only when a person names it, as `agy` is, and only at the `full` access level: Grok runs some calls without asking, so a chat below full does not offer it, and `/access full` before `/agent grok` is how a chat moves to it. At full, every deny the profile has reaches Grok as its own deny rule, which beats a person's own allow rule in `~/.claude` or `~/.grok`, and a read-only working directory is a deny rule too. A run turns Grok's memory, subagents and telemetry off. A subscription login gives no cost, so `costMicros` is `null`.
 
 The time limits and the per-model limit are in the sections that follow.
 
@@ -717,19 +717,18 @@ variable. Grok's hooks stay on: a hook can deny a call before any other check
 but cannot allow one past the profile.
 
 Grok asks before a write and before a command that is not one of its read-only
-ones, and the access profile answers each request; but it also reads your own
-`allow` rules from `~/.claude` and `~/.grok` (and the grants its own interface
-saved) before it asks, and a run cannot turn those off. Every access level is therefore carried, and what Grok runs without asking is
-held back by the rules the step gives it as `--deny`: a `denyPaths` entry becomes `Read`, `Edit` and `Grep` denies of that
-path and below it, Grok applies a `Read` or `Edit` deny to the paths a shell
-command touches, a `.git/config` or `.git/hooks` entry also denies
-`**/.git/config` and `**/.git/hooks` at any depth, a `denyCommands` entry that
-names one of Grok's read-only commands becomes a `Bash` deny, and a `readPaths`
-entry lifts the read deny of its own subtree while a write there still asks.
-`askCommands` and `askPaths` need no rule: the profile answers the requests
-Grok makes. What no rule expresses is an `askCommands` entry that names a
-command Grok treats as read-only, which then runs without a question; a deny of
-the same command is covered.
+ones, but it also reads your own `allow` rules from `~/.claude` and `~/.grok`
+(and the grants its own interface saved) before it asks, and a run cannot turn
+those off. It therefore carries only the `full` access level, and a profile with
+`readOnly` or a lower level is refused at the step's start. At full, every deny
+the profile has is a rule of the step's own, so your own allow rule cannot lift
+it: a `denyPaths` entry becomes `Read`, `Edit` and `Grep` denies of that path
+and below it, Grok applies a `Read` or `Edit` deny to the paths a shell command
+touches, a `.git/config` or `.git/hooks` entry also denies `**/.git/config` and
+`**/.git/hooks` at any depth, every `denyCommands` entry becomes a `Bash` deny,
+and a `readOnly` working directory denies `Edit` of it and its contents. A
+`readPaths` entry lifts the read deny of its own subtree while a write there
+still asks, which the profile answers at the request.
 
 Grok's web search and fetch, and its built-in X tools (`x_search`,
 `x_keyword_search`, `x_semantic_search`, `x_user_search`, `x_thread_fetch`), are
