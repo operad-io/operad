@@ -496,7 +496,7 @@ describe("grok/agent over ACP", () => {
     "web_search",
     "web_fetch",
   ])(
-    "the read-only network tool %s is allowed at readOnly",
+    "the read-only network tool %s is allowed at full",
     async (tool) => {
       const env = await setup("x-read", { vars: { FAKE_GROK_X_TOOL: tool } });
       let asked = 0;
@@ -547,7 +547,7 @@ describe("grok/agent over ACP", () => {
     expect(result.result).toBe("failed");
   });
 
-  test("Grok's own X connector reads are allowed, a write tool of it is judged", async () => {
+  test("an X connector read is allowed at full, and its write tool is judged like any MCP tool", async () => {
     const env = await setup("mcp-permission", {
       vars: { FAKE_GROK_MCP_SERVER: "X", FAKE_GROK_MCP_TOOL: "search_posts_all" },
     });
