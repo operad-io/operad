@@ -59,6 +59,15 @@ characters, so a shorter term (such as `记忆`) is found by a scoped `instr`
 substring scan over the same chunks. `unicode61` treats a whole run of Chinese
 characters as one token, so a word inside a sentence misses.
 
+After the full-text hits, `SqliteSearchBackend` adds fuzzy matches on a note's
+title and path (`src/search/fuzzy.ts`, ADR 0038 D11): a query word within two
+edits of a title or path word, or the query's letters in order with gaps, finds
+the note, and Chinese titles match by characters in order. A one-character Latin
+query does not use the fallback. Fuzzy hits come after all full-text hits, skip
+documents already found, honour the same scope, owner and field filters, and are
+ordered by score then document id. A fuzzy hit points at line 1 with a snippet
+naming the title and path; chats are not fuzzy matched.
+
 A search is limited to the scopes the caller asks for. The wiki is shared; a
 bot's `memory` and `chats` are only the documents whose owner is that bot's
 working directory, which the command reads from the object its caller names. A

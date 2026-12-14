@@ -162,6 +162,12 @@ substring fallback because trigram needs three characters. `unicode61`, the FTS5
 default, treats a whole run of Chinese characters as one word. On the repository
 fixture `unicode61` found 3 of 9 relevant documents and `trigram` found 9 of 9.
 
+After the full-text hits, a search also finds notes by title and path: a
+misspelled title or path word with one or two edits, or the title's letters in
+order with gaps, finds the note, and Chinese titles match by characters in order.
+Full-text hits stay first, fuzzy hits fill in after them without repeating a
+note, and a single Latin letter does not match by this fallback.
+
 A note a person edits in their own editor is found on the next search. A
 long-running `serve` also watches the wiki and memory directories and the store,
 so its index follows along between searches.
