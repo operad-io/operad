@@ -44,10 +44,10 @@ describe("the real grok", () => {
         },
         {
           runId: "run-1",
-          // A read-only profile: the run's own `--deny Edit(<cwd>/**)` rule holds
-          // the write, so Grok refuses it whatever the person's own allow rules
-          // say (ADR 0022 D17).
-          access: { readOnly: true } as never,
+          // A denied path: the run's own `--deny Edit(<path>)` rule holds the
+          // write, so Grok refuses it whatever the person's own allow rules say
+          // (ADR 0022 D17). A read-only profile is refused at the start instead.
+          access: { level: "full", denyPaths: [join(root, "hello.txt")] } as never,
           asker: {
             ask: () => Promise.resolve({ kind: "answered", answer: { choice: "reject_once" } }),
           } as never,

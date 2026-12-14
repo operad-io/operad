@@ -720,15 +720,15 @@ Grok asks before a write and before a command that is not one of its read-only
 ones, but it also reads your own `allow` rules from `~/.claude` and `~/.grok`
 (and the grants its own interface saved) before it asks, and a run cannot turn
 those off. It therefore carries only the `full` access level, and a profile with
-`readOnly` or a lower level is refused at the step's start. At full, every deny
+`readOnly` or a lower level is refused at the step's start: a read-only working
+directory asks about shell writes Grok runs without asking. At full, every deny
 the profile has is a rule of the step's own, so your own allow rule cannot lift
 it: a `denyPaths` entry becomes `Read`, `Edit` and `Grep` denies of that path
 and below it, Grok applies a `Read` or `Edit` deny to the paths a shell command
 touches, a `.git/config` or `.git/hooks` entry also denies `**/.git/config` and
-`**/.git/hooks` at any depth, every `denyCommands` entry becomes a `Bash` deny,
-and a `readOnly` working directory denies `Edit` of it and its contents. A
-`readPaths` entry lifts the read deny of its own subtree while a write there
-still asks, which the profile answers at the request.
+`**/.git/hooks` at any depth, and every `denyCommands` entry becomes a `Bash`
+deny. A `readPaths` entry lifts the read deny of its own subtree while a write
+there still asks, which the profile answers at the request.
 
 Grok's web search and fetch, and its built-in X tools (`x_search`,
 `x_keyword_search`, `x_semantic_search`, `x_user_search`, `x_thread_fetch`), are

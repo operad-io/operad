@@ -202,15 +202,6 @@ describe("grok's per-run deny rules", () => {
     expect(group(rules, "Bash")).toEqual([]);
   });
 
-  test("a read-only working directory denies a write there by rule", async () => {
-    const root = await tempRoot();
-    const rules = await grokDenyRules({ readOnly: true }, root);
-    expect(rules).toContain(`Edit(${root})`);
-    expect(rules).toContain(`Edit(${root}/**)`);
-    // A profile that is not read-only denies nothing there.
-    expect(await grokDenyRules({ level: "full" }, root)).not.toContain(`Edit(${root}/**)`);
-  });
-
   test("an MCP server the profile does not allow is denied by rule where it can be named", async () => {
     const root = await tempRoot();
     const rules = await grokDenyRules({ allowMcp: [] }, root, { mcpServers: ["notes", "operad"] });

@@ -160,7 +160,9 @@ reach it as Grok's own `--deny` rules, made for each run:
 ### What the rules hold, and what they cannot
 
 The harness carries only the **`full`** access level, and a profile with
-`readOnly` or any other level is refused at its start (ADR 0022 D17): Grok runs
+`readOnly` or any other level is refused at its start (ADR 0022 D17), because a
+read-only working directory asks about shell writes Grok runs without asking;
+Grok runs
 some calls without asking (its own read-only commands, and whatever the person's
 `allow` rules in `~/.claude` or `~/.grok` let through), so the asks of a lower
 level cannot all be answered. A chat reaches grok with `/access full` and then
@@ -181,8 +183,6 @@ docs put above every allow rule whatever the source:
   (`Bash(git *push*--force*)`, which catches `git push origin main --force`).
   The bare prefix is a character prefix, so a two-letter program that starts
   another common one is written with its arguments alone;
-- a `readOnly` working directory denies `Edit(<cwd>)` and `Edit(<cwd>/**)`, so a
-  read-only run refuses a write there even against a person's own allow rule;
 - a given MCP server whose tools the profile does not allow is denied by
   `MCPTool(<server>__*)` where Grok's rule text can name it. At `full` an
   unlisted MCP tool is allowed, so no rule is written then.

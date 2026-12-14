@@ -338,12 +338,19 @@ export function createGrokHarnessPlugin(options: GrokHarnessOptions = {}) {
           const { runAccess, allowAlways, secrets } = access;
           const read = readProfile(runAccess ?? {});
           const profile: AccessProfile = read.ok ? read.profile : {};
-          // A level below `full` asks about calls Grok may run without asking,
-          // so it is refused at the start as `agy`'s is (ADR 0022 D17).
+          // A level below `full`, and a read-only working directory, ask about
+          // calls Grok may run without asking, so both are refused at the start
+          // as `agy`'s are (ADR 0022 D17).
           if (profile.level !== undefined && profile.level !== "full") {
             return await values.refuse(
               "access",
               "grok carries only the full access level: it runs some calls without asking, so a lower level cannot be enforced",
+            );
+          }
+          if (profile.readOnly === true) {
+            return await values.refuse(
+              "access",
+              "a read-only working directory cannot be enforced for grok: it runs some calls without asking, so a write there could pass",
             );
           }
 

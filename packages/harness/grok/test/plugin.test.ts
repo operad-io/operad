@@ -411,14 +411,14 @@ describe("grok/agent over ACP", () => {
     expect(decisions(env)).toEqual(["reject-once"]);
   });
 
-  test("an X search is a read-only network tool: no person is asked, read-only included", async () => {
+  test("an X search is a read-only network tool: no person is asked", async () => {
     const env = await setup("x-read");
     let asked = 0;
     const result = await runAgent(
       env,
       { prompt: "what is new on X about bun?", cwd: env.root },
       {
-        access: { readOnly: true },
+        access: { level: "full" },
         asker: {
           ask: () => {
             asked += 1;
@@ -503,7 +503,7 @@ describe("grok/agent over ACP", () => {
         env,
         { prompt: "what is new on X about bun?", cwd: env.root },
         {
-          access: { readOnly: true },
+          access: { level: "full" },
           asker: {
             ask: () => {
               asked += 1;
@@ -531,7 +531,7 @@ describe("grok/agent over ACP", () => {
         mcpServers: { X: { command: "/bin/x-server", args: [] } },
       },
       {
-        access: { readOnly: true, allowMcp: [] },
+        access: { allowMcp: [] },
         asker: {
           ask: () => {
             asked += 1;
@@ -540,8 +540,8 @@ describe("grok/agent over ACP", () => {
         },
       },
     );
-    // A read-only run has no `allowMcp` pass, so the tool is judged as MCP: the
-    // profile asks, and a rejection ends the turn.
+    // No `allowMcp` pass, so the tool is judged as MCP: the profile asks, and a
+    // rejection ends the turn.
     expect(asked).toBe(1);
     expect(result.result).toBe("failed");
   });
@@ -555,7 +555,7 @@ describe("grok/agent over ACP", () => {
       env,
       { prompt: "what is new on X about bun?", cwd: env.root },
       {
-        access: { readOnly: true },
+        access: { level: "full" },
         asker: {
           // A read tool must not need a person: a rejection would cancel the turn.
           ask: () => {
@@ -693,25 +693,20 @@ describe("grok/agent over ACP", () => {
     expect(alive(pid)).toBe(false);
   });
 
-  test("a level below full is refused at the start, and read-only rides a rule", async () => {
+  test("a level below full, and a read-only working directory, are refused at the start", async () => {
     const env = await setup("done");
-    for (const access of [{ level: "plan" }, { level: "ask" }, { level: "edits" }]) {
+    for (const access of [{ level: "plan" }, { level: "ask" }, { level: "edits" }, { readOnly: true }]) {
       const result = await runAgent(env, { prompt: "hello", cwd: env.root }, { access });
       expect({ access, result: result.result, reason: dataOf(result).reason }).toEqual({
         access,
         result: "failed",
         reason: "access",
       });
-      expect(String(dataOf(result).message)).toContain("carries only the full access level");
     }
-    // A read-only working directory at `full` is a deny rule of its own.
+    // A read-only working directory is refused for its own reason, since Grok
+    // runs some writes without asking (ADR 0022 D17).
     const readOnly = await runAgent(env, { prompt: "hello", cwd: env.root }, { access: { readOnly: true } });
-    expect(readOnly.result).toBe("done");
-    const start = sent(env).find((line) => line["type"] === "start");
-    const rules = (start?.["argv"] as string[]).flatMap((word, at) =>
-      (start?.["argv"] as string[])[at - 1] === "--deny" ? [word] : [],
-    );
-    expect(rules).toContain(`Edit(${env.root}/**)`);
+    expect(String(dataOf(readOnly).message)).toContain("read-only working directory");
   });
 
   test("full access adds no ask, so the profile's own askCommands do not apply", async () => {

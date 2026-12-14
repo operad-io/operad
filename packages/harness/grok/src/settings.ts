@@ -186,15 +186,6 @@ export async function grokDenyRules(
   for (const written of profile.denyCommands ?? []) {
     for (const pattern of bashDenyPatterns(written)) rules.add(`Bash(${pattern})`);
   }
-  // A read-only working directory is a directory whose writes are refused, and
-  // a person's own allow rule cannot lift a deny rule (ADR 0025 D8, D17).
-  if (profile.readOnly === true) {
-    const kept = rulePath(resolve(cwd));
-    if (kept !== undefined) {
-      rules.add(`Edit(${kept})`);
-      rules.add(`Edit(${kept}/**)`);
-    }
-  }
   // A given MCP server whose tools the profile does not allow is refused by a
   // rule, where Grok's rule text can name it; at `full` an unlisted tool is
   // allowed, so no rule is written.
