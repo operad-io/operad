@@ -150,7 +150,7 @@ describe("fuzzy title and path search", () => {
 
   test("a full-text document cut by the chunk cap stays a full-text hit", async () => {
     const r = rig();
-    const body = Array.from({ length: 300 }, (_, index) => `operad line ${index}`).join("\n");
+    const body = Array.from({ length: 300 }, () => "operad").join("\n");
     file(join(r.home, "wiki", "long-a.md"), note("Plain", body));
     file(join(r.home, "wiki", "long-b.md"), note("Operad", body));
     file(join(r.home, "wiki", "short-c.md"), note("Operad", "unrelated words"));
