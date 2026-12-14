@@ -422,3 +422,7 @@ Fails in `packages/harness/codex/test/plugin.test.ts`.
 |---|---|---|---|
 | T-0980-M20 | packages/harness/process/src/acp-harness.ts | a `pending` or `in_progress` tool update was logged as the end of the call | `agy/agent over ACP > a permission request the profile denies is refused` (`packages/harness/agy/test/plugin.test.ts`) |
 | T-0980-M21 | packages/harness/process/src/acp-harness.ts | every `tool_call_update` counted as `tool-end` for the stall timer | `an ACP tool update for the stall timer > pending and in_progress updates keep it open` (`packages/harness/process/test/acp-harness.test.ts`) |
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-0998-M1 | packages/harness/process/src/process.ts | the run's own variables were left out of the child's environment, so a harness could not turn telemetry off for its agent | `the environment a run's program gets > a variable named for the run wins over this process's own` (`packages/harness/process/test/run-env.test.ts`) |

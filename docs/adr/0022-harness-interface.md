@@ -124,3 +124,155 @@ The agent's file tools obey Antigravity's own `permissions` settings even when t
 Antigravity did not load skill directories a client gives it, and ACP gave no way to hand it a message inside a running turn: a second `session/prompt` sent during a turn was answered as a following turn. The harness therefore declares neither `loadsSkills` nor `takesMessagesMidRun`; the step lists skills in the prompt (D9).
 
 The harness declares `agentMissing` for an `agy` that is not on `PATH` (D14). Its check reads `agy --version`, refuses a version below the floor 1.5.30 (the oldest verified), and asks `agy models` about the login: a zero exit is signed in, and Antigravity's own request to sign in (`Please sign in to view available models`, or `Authentication required` from a session) is not set up. A version or sign-in answer that cannot be read is a failed check. Its `signedIn` answer is the same `agy models` answer, kept briefly; a caller that asks afresh, as one does when a person may have just signed in, takes a new answer. A session Antigravity refuses because the person is signed out is a failed step that names `agy login`, Antigravity's own command, as its `signInCommand` (ADR 0027 D7).
+
+### D16: Which harnesses a fallback never chooses
+
+Two harnesses are used only when a person names one: `agy` (D15) and `grok`
+(D17). A rule that picks an agent for a chat (ADR 0030 D20), a worker
+(`DEFAULT_HARNESS_ORDER` in `dev`) or a routine never chooses either, and a
+refusal that says nothing chose an agent names the loaded ones of them and says
+a person has to name one. The reason: both are wanted for what their own agent
+is good at — Antigravity's account and Grok's search of X — not as the account a
+person's first chat runs on, and a fallback that picked one would answer a
+person's message with an agent they never chose.
+
+### D17: The `grok` harness
+
+The plugin is `grok`, the package `@operad-io/harness-grok`, the step
+`grok/agent` and the flow `grok:prompt`. It speaks ACP to the user's own Grok
+Build CLI. The default command is the `grok` of `PATH`, started as
+`grok --permission-mode default --no-memory --no-subagents [--deny <rule>]
+agent --no-leader stdio` with `DISABLE_TELEMETRY=1` in its environment; the
+setting `command` is a list that changes the program and its arguments. The
+harness never passes `--always-approve`, never sends the `/always-approve`
+command and never sets the ACP `_meta.yoloMode`. Credentials and installation
+belong to the user's own Grok (D6); operad installs nothing and makes no login.
+A new home leaves it off, and a chat uses it only when a person names it (D16).
+
+`--permission-mode default` is Grok's ask mode and beats a person's own
+`[ui] permission_mode`, so a run never starts in always-approve. `--no-memory`
+keeps the run from writing Grok's own memory notes (`/memory`, `/flush` and
+`/dream` are not reachable from a prompt either), `--no-subagents` keeps it
+from starting a child agent whose calls would not reach the profile, and
+`DISABLE_TELEMETRY=1` turns telemetry off, there being no flag for it.
+`--no-leader` keeps the run in its own agent, where the deny rules apply.
+Grok's hooks stay on for a run: there is no per-run switch for its own hooks,
+and a hook may deny a call or rewrite its input but cannot allow one past the
+profile, so no hook bypasses the engine's answer. Those three switches and that
+variable are the whole of what a run turns off; memory and subagents are not
+touched anywhere else. `GROK_CONFIG` cannot carry any of it: its allowlist drops
+`[memory]`, `[subagents]` and `[permission]`.
+
+The session is opened with `session/new` or continued with `session/load`, and
+its MCP servers (operad's own tools and a bot's servers) are given as stdio
+servers. The model and reasoning effort are sent with
+`session/set_config_option` as `model` and `reasoning_effort`: Grok's
+`--reasoning-effort` flag has no effect on its background service (it warns so
+and leaves the session at its own default), while the ACP option does. A model
+that does not advertise `supportsReasoningEffort` carries no such option, and a
+level sent to it fails the step as `invalid_args` naming the setting. The model
+list is read from a session's own config options without a prompt, with each
+model's name, context window and reasoning support from the `_meta` of
+`models.availableModels` (D10, D11). Cancel sends `session/cancel`.
+
+The `session/update` stream becomes the shared log lines as for `agy`, and
+Grok's prompt response writes its token counts and its usage in `_meta`, not in
+the response itself, so the step reads both shapes. The context is the
+`totalTokens` Grok reports for the session, with the model's window when it
+listed one. A subscription login has no money cost, so the cost is unknown.
+
+A `session/request_permission` is answered by the run's access profile through
+the shared ACP bridge, or put to a person; Grok offers `allow-once`,
+`always-allow` and `reject-once`, and the step selects the once-option or the
+refusal, so a call is never allowed for good. On grok 2.0.21 a write (`write`),
+an edit (`search_replace`), a shell command that writes or is not on Grok's
+read-only list (`run_terminal_command`) and an MCP tool (`use_tool` with the
+qualified tool in `rawInput`) ask; a read, a listing, a grep, a web search, a
+web fetch and a tool discovery do not. Rejecting a request cancels Grok's turn
+(`cancellationCategory: "PermissionRejected"`), so a refused call ends the step
+`failed` with the reason `refused` and a message naming the call, and the log
+keeps the refusal: a reply that stopped because a call was refused says so,
+instead of the bare cancel a person's own stop gives.
+
+Grok's tool names are mapped to the names the profile judges, and its path keys
+(`file_path`, `target_file`, `path`) are read; a path tool that names no path is
+refused, as is a name that maps to neither. An MCP tool is judged by its server
+and tool, and a server the session was given is never taken for Grok's own.
+The read-only network tools are an exact allowlist of names, matched by name and
+never by a verb: Grok's `web_search` and `web_fetch`, and its built-in X read
+tools `x_search`, `x_keyword_search`, `x_semantic_search`, `x_user_search` and
+`x_thread_fetch` (the `x_*` set Grok's own tool list shows). A name that is not
+on that list is judged by the profile, so Grok's own file and edit tools
+(`search_replace`, `read_file`, `list_dir`) are a write or a read as they are
+for any agent, and so is every MCP tool, the tools of an MCP server called `X`
+(`X__search_posts_all`, `X__create_posts`) included: Grok's connector also
+exposes such tools, and the profile judges them by their server and tool like
+any other, so one that writes asks below `full` and is refused by a profile
+that denies it. No verb matching is done anywhere, which is what keeps an edit
+tool from being taken for a search. The profile has no field for the network
+(ADR 0025 D14), so nothing in a profile refuses a read while the run keeps
+Grok's web tools on.
+
+Because a person's own Grok and Claude settings carry `allow` rules and saved
+grants that Grok reads before it asks, and Grok's own docs say `deny` beats
+`allow` whatever the source, the profile's denies reach the run as Grok's own
+`--deny` rules rather than as questions:
+
+- Every `denyPaths` entry denies `Read`, `Edit` and `Grep` of that path and its
+  subtree, which Grok also applies to the paths a shell command touches. A git
+  config or git hooks entry also denies the `**` form of it at any depth. A
+  `readPaths` entry lifts the read deny of its own subtree while a write there
+  still asks.
+- Every `denyCommands` entry becomes a `Bash` deny, not only the ones Grok
+  would run without asking, so a person's allow rule cannot run a denied
+  command: the default profile denies `sudo`, `git push --force`, `launchctl`
+  and `pkill` by rule. Grok's `Bash` rule is a character-for-character prefix
+  when it holds no `*` and a whole-command glob when it does, and a prefix has
+  no word boundary (`Bash(su)` matches `supabase`), so a program is written
+  with a wildcard and a space (`Bash(su *)`), a one-word rule also as the bare
+  prefix so the program on its own is refused (`Bash(reboot)`), and a rule's
+  other words as globs that may sit anywhere after it
+  (`Bash(git *push*--force*)`, which catches `git push origin main --force`).
+  The bare prefix is a character prefix, so a two-letter program that starts
+  other common ones (`su` of `sum`, `dd` of `ddrescue`) is written with its
+  arguments alone. A rule the text cannot express is left out
+  and named in `REFERENCE.md`: a pipeline (`curl … | sh`), a word that must
+  equal a whole path (`rm -rf /`, `rm -rf ~`), and a paren, brace, `$`, backtick
+  or `|`.
+- An MCP server the run is given whose tools the profile denies or asks about
+  is denied by `MCPTool(<server>__*)` where Grok's rule text can name it. A
+  server whose list names some of its tools cannot be expressed: Grok's rules
+  have no "all but these", so those other tools can still be let through by a
+  person's own allow rule, and that is the gap stated next.
+
+The harness carries only the **`full`** access level, and a profile with any
+other level or with `readOnly` is refused at its start, as `agy`'s is: Grok runs some calls without
+asking (its own read-only commands, and whatever the person's allow rules in
+`~/.claude` or `~/.grok` let through), so a level that asks cannot be answered
+for every call. At `full` every profile deny is a `--deny` rule, which Grok's
+own docs put above any allow rule whatever the source. A profile with
+`readOnly` is refused at its start, as `agy`'s is, because a read-only working
+directory asks about shell writes Grok runs without asking. A chat at `full`
+reaches grok, and a chat below it does not offer the agent. Two gaps are left,
+both stated in `REFERENCE.md`. A person's own `allow` rules in their `~/.claude`
+or `~/.grok` settings, and the grants Grok's own interface saved, can let through
+a call the profile allows but never lifts a `--deny` rule operad wrote. And a
+deny Grok's rule text cannot spell — a pipeline, or a word that must equal a
+whole path — is not enforced by a rule.
+
+Grok did not load skill directories a client gives it, and the ACP client has
+no message into a running turn for it, so the harness declares neither
+`loadsSkills` nor `takesMessagesMidRun`; the step lists skills in the prompt
+(D9).
+
+The harness declares `agentMissing` for a `grok` that is not on `PATH` (D14).
+Its check reads `grok --version`, refuses a version below the floor 2.0.21 (the
+only one verified), and asks `grok whoami` about the login, which operad reads
+as words and never as a credential: `Logged in as …` is signed in, `Not logged
+in` is not. A signed-out Grok answers with a zero exit, so the exit code tells
+nothing, and a session it refuses says `Authentication required`. A version or
+sign-in answer that cannot be read is a failed check, and the sign-out is
+reported as not set up. Its `signedIn` answer is the same `whoami` answer, kept
+briefly; a caller that asks afresh takes a new answer. A session Grok refuses
+because the person is signed out is a failed step that names `grok login`,
+Grok's own command, as its `signInCommand` (ADR 0027 D7).

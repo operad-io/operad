@@ -52,7 +52,7 @@ describe("the distribution's defaults", () => {
   // Every shipped plugin a new home names; `claude` joins only a home whose
   // machine has it, and `agy`, `usage` and `tailscale` are offered off for a person to turn on.
   const shipped = [...new Set([...OPTIONAL_PLUGINS, "chat"])].filter(
-    (name) => name !== "claude" && name !== "agy" && name !== "usage" && name !== "tailscale",
+    (name) => name !== "claude" && name !== "agy" && name !== "grok" && name !== "usage" && name !== "tailscale",
   );
   const fixed = ["chat", "bot", "memory", "cron", "shell", "pool", "dev", "telegram", "terminal"];
 
@@ -82,6 +82,12 @@ describe("the distribution's defaults", () => {
     expect(defaultPluginsFor([])).not.toContain("agy");
     expect(distributionConfig("/h").plugins.map((entry) => entry.name)).not.toContain("agy");
     expect(pluginOffer("/h").optional["agy"]).toBe("@operad-io/harness-agy");
+  });
+
+  test("a new home leaves grok off, and plugin enable offers it", () => {
+    expect(defaultPluginsFor([])).not.toContain("grok");
+    expect(distributionConfig("/h").plugins.map((entry) => entry.name)).not.toContain("grok");
+    expect(pluginOffer("/h").optional["grok"]).toBe("@operad-io/harness-grok");
   });
 
   test("a new home leaves usage off, and plugin enable offers it", () => {

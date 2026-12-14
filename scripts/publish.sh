@@ -40,6 +40,7 @@ packages=(
   access-match
   harness/process
   harness/agy
+  harness/grok
   shell
   source-cron
   terminal

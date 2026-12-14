@@ -119,7 +119,7 @@ refused with the field path in front, such as `workers.claude.fallback: ...`.
 A worker that names neither `wallTimeSecs` nor `stallSecs` uses its harness's
 own limit. Every shipped harness has the same defaults: `3600` seconds of wall
 time and `600` seconds of stall time, so the same `dev.json` gives a `pi`,
-`claude`, `codex`, `agy` or `radian` worker the same limits. A worker's
+`claude`, `codex`, `agy`, `grok` or `radian` worker the same limits. A worker's
 `reworkWaitSecs` is `300` seconds unless the file sets another value: that is
 how long a rework waits for that worker before another worker of the pool may
 take the work. `operad settings` and `operad doctor` show every worker with its
@@ -134,10 +134,11 @@ the first harness enabled in the home's `config.json`, in the order `claude`,
 `pi`, then `codex`, whose agent is on the machine (its command on `PATH`
 or set in its settings, or operad's own pi in the home; a `command` of `claude`
 or `pi` that is only the agent's own name does not count); with none there, the
-first enabled one. `agy` is never chosen this way, as a bot's agent never is: a
-worker or a reviewer uses `agy` only when a person names it in `worker.use`,
-`workers` or `reviewer.use`. A file that leaves out `reviewer.use` uses the same
-harness. With no enabled harness both are `pi/agent`.
+first enabled one. `agy` and `grok` are never chosen this way, as a bot's agent
+never is: a worker or a reviewer uses either only when a person names it in
+`worker.use`, `workers` or `reviewer.use`. A file that leaves out
+`reviewer.use` uses the same harness. With no enabled harness both are
+`pi/agent`.
 
 ### The repository and its workers
 
@@ -545,11 +546,11 @@ reports with it. A reviewer that finishes without writing a report is shown as
 `could not write the report` with its last message; a file that fails the check
 is shown as `wrote an invalid report`.
 
-## The harness plugins: claude, codex, pi and agy
+## The harness plugins: claude, codex, pi, agy and grok
 
 ### Why they exist
 
-operad does not bring its own agents. It drives the ones you have installed: your `claude`, `codex`, `pi` and `agy`. The login, the updates and the quota of each stay with your installation: operad signs in to none, and the only agent it downloads is pi, when you have no `pi` of your own. A harness plugin lets a flow start any of them the same way, with a step named `<plugin>/agent`, and read one kind of result, whichever agent ran. Which agent a task gets is not the harness's choice; the flow's workers and pools make it.
+operad does not bring its own agents. It drives the ones you have installed: your `claude`, `codex`, `pi`, `agy` and `grok`. The login, the updates and the quota of each stay with your installation: operad signs in to none, and the only agent it downloads is pi, when you have no `pi` of your own. A harness plugin lets a flow start any of them the same way, with a step named `<plugin>/agent`, and read one kind of result, whichever agent ran. Which agent a task gets is not the harness's choice; the flow's workers and pools make it.
 
 ### How they work
 
@@ -568,14 +569,14 @@ They differ in these ways:
 - `claude`: runs your own `claude` through the Claude Agent SDK, with the login `claude` already has. A step is one foreground turn.
 - `pi`: uses the pi library you installed, found from the `pi` on `PATH`, or the pinned copy operad installs in the home when there is none, and loads it in a child process. It needs a pi of version 1.5.0 or newer.
 - `codex`: starts your `codex app-server` and speaks Codex's own JSON-RPC, with your Codex login. A new home has it on; one made earlier needs `operad plugin enable codex`. Codex's own sandbox stays on and limits writes to the worktree, and Codex is set to ask operad about what leaves it; the access profile answers those command and file-change requests. A subscription login gives no cost, so `costMicros` is `null`.
-- `agy`: speaks the Agent Client Protocol to your own `agy acp --disable-telemetry` and uses your Google Antigravity login. A new home leaves it off; turn it on with `operad plugin enable agy`. It carries only the `full` access level, because Antigravity's own file tools do not ask the client first; a `readOnly` profile or a lower level is refused at the step's start. A subscription login gives no cost, so `costMicros` is `null`.
+- `grok`: speaks the Agent Client Protocol to your own `grok agent stdio` and uses your Grok Build login. A new home leaves it off; turn it on with `operad plugin enable grok`. A chat uses it only when a person names it, as `agy` is, and only at the `full` access level: Grok runs some calls without asking, so a chat below full does not offer it, and `/access full` before `/agent grok` is how a chat moves to it. At full, every deny the profile has reaches Grok as its own deny rule, which beats a person's own allow rule in `~/.claude` or `~/.grok`; a profile with `readOnly` is refused at the step's start. A run turns Grok's memory, subagents and telemetry off. A subscription login gives no cost, so `costMicros` is `null`.
 
 The time limits and the per-model limit are in the sections that follow.
 
 ## Limiting runs of one model
 
 A provider may answer HTTP 429 when several runs use one model at once. The
-`pi`, `claude`, `codex` and `agy` plugins can limit that. Set `concurrency` in
+`pi`, `claude`, `codex`, `agy` and `grok` plugins can limit that. Set `concurrency` in
 the plugin's `settings`:
 
 ```json
@@ -605,6 +606,7 @@ The limit is on a key, and the plugin builds it from the step's `args`:
 | `claude` | `claude:<model>` | the `--model` argument, else the plugin's `model` setting; with neither, the step is not limited |
 | `codex` | `codex:<model>` | the `--model` argument, else the plugin's `model` setting; with neither, the step is not limited |
 | `agy` | `agy:<model>` | the `--model` argument, else the plugin's `model` setting; with neither, the step is not limited |
+| `grok` | `grok:<model>` | the `--model` argument, else the plugin's `model` setting; with neither, the step is not limited |
 
 The model is read from the step's own `args`, in either `--model value` or
 `--model=value` form; when a flag is repeated the last one counts. A model that
@@ -680,6 +682,69 @@ stay in those settings and their allow rules do not, so a call they pre-approved
 still reaches the profile. Because a lower level cannot be enforced through
 those settings, `agy` carries only `full`. Its `command` is a list, as codex's
 is, so the program and its arguments can be replaced without changing `PATH`.
+
+### The `grok` settings
+
+`grok` runs the user's own Grok Build CLI (`grok`) over the Agent Client
+Protocol. A new home leaves it off; turn it on with `operad plugin enable grok`.
+operad brings no Grok of its own: put `grok` on `PATH` (the client was read from
+`2.0.21`) and run `grok login` once; operad uses your own Grok login. The check
+`operad init` runs reads `grok --version` and `grok whoami` and reports the
+version and login. A Grok that is too old or not signed in is not set up:
+`operad doctor` says what to do, with the setup guide `grok` ships. A version or
+sign-in answer that cannot be read is a failed check. Its settings are in the
+`grok` section of `config.json`:
+
+| Setting | Type | Default | What it does |
+|---|---|---|---|
+| `grok.model` | string | Grok's own | The model; the step's `--model` wins. A chat may pick from the models Grok lists. |
+| `grok.effort` | `low`, `medium`, `high`, `xhigh` | Grok's own for the model | The reasoning effort; the step's `--effort` wins. A model that does not support one refuses the setting, and the step fails naming it. |
+| `grok.command` | array of strings | `["grok"]` | The program and arguments that start grok. |
+| `grok.wallTimeSecs` | number, 1 to 28500 | `3600` | The longest one run may take. |
+| `grok.stallSecs` | number, 1 or more | `600` | How long a run may be silent while no tool call is open. |
+| `grok.concurrency` | object, model name to integer | `{}` | The limit described above. |
+| `grok.concurrency.<name>` | integer, 1 or more | none | How many runs of the model `<name>` may go at once. |
+
+The step starts `grok --permission-mode default --no-memory --no-subagents
+[--deny <rule>] agent --no-leader stdio` with `DISABLE_TELEMETRY=1` in its
+environment, and never passes `--always-approve`, never sends `/always-approve`
+and never sets the ACP `yoloMode`. `--permission-mode default` is Grok's ask
+mode, and it keeps a person's own `[ui] permission_mode` from turning
+always-approve on for the run. `--no-memory` and `--no-subagents` keep the run
+from writing Grok's own memory notes or starting a child agent whose calls
+would not reach the profile; telemetry has no flag and is turned off by its own
+variable. Grok's hooks stay on: a hook can deny a call before any other check
+but cannot allow one past the profile.
+
+Grok asks before a write and before a command that is not one of its read-only
+ones, but it also reads your own `allow` rules from `~/.claude` and `~/.grok`
+(and the grants its own interface saved) before it asks, and a run cannot turn
+those off. It therefore carries only the `full` access level, and a profile with
+`readOnly` or a lower level is refused at the step's start: a read-only working
+directory asks about shell writes Grok runs without asking. At full, every deny
+the profile has is a rule of the step's own, so your own allow rule cannot lift
+it: a `denyPaths` entry becomes `Read`, `Edit` and `Grep` denies of that path
+and below it, Grok applies a `Read` or `Edit` deny to the paths a shell command
+touches, a `.git/config` or `.git/hooks` entry also denies `**/.git/config` and
+`**/.git/hooks` at any depth, and every `denyCommands` entry becomes a `Bash`
+deny. A `readPaths` entry lifts the read deny of its own subtree while a write
+there still asks, which the profile answers at the request.
+
+Grok's web search and fetch, and its built-in X tools (`x_search`,
+`x_keyword_search`, `x_semantic_search`, `x_user_search`, `x_thread_fetch`), are
+read-only network tools: they are allowed because they name no path and
+searching X is what the owner uses Grok for. Only those built-in names are: an
+MCP tool is judged like any other, a person's own server called `X` included, so
+one that writes (`X__create_posts`) asks below `full`. Operad's own MCP tools run
+without a question, as in every harness. The access
+profile has no network field, so no profile refuses one while the run keeps
+Grok's web tools on.
+
+Grok cancels its turn when a call is refused (`PermissionRejected`), so the
+step ends `failed` with the reason `refused` and a message naming the call, and
+the log carries the refusal: a reply that stopped because a call was refused
+says so. Its `command` is a list, as codex's is, so the program and its
+arguments can be replaced without changing `PATH`.
 
 ### The `pi` settings
 
@@ -1267,7 +1332,7 @@ A step ends with one of these results:
 The end results apply to plugins of the `harness` kind: they run an agent, and
 a flow reads any agent the same way. `operad plugin check` refuses a harness
 step that declares another name and names it. The agent steps of
-`pi`, `claude`, `codex` and `agy` declare `done`, `failed`, `interrupted`
+`pi`, `claude`, `codex`, `agy` and `grok` declare `done`, `failed`, `interrupted`
 and, when the harness can resume a question, `waiting`.
 Plugins of other kinds name their own results. `shell` is a `stage`, not a
 harness: its steps run a command or a check and give a verdict, so they end in

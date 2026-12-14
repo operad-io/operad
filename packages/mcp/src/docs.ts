@@ -33,6 +33,7 @@ const PLUGIN_PAGES: Readonly<Record<string, string>> = {
   claude: "dev.md#the-claude-settings",
   codex: "dev.md#the-codex-settings",
   dev: "dev.md",
+  grok: "dev.md#the-grok-settings",
   memory: "memory.md",
   pi: "dev.md#the-pi-settings",
   pool: "dev.md#sharing-agents-between-flows-the-pool-plugin",

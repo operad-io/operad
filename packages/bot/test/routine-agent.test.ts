@@ -109,6 +109,21 @@ describe("a run that could not start (ADR 0030 D10)", () => {
     }
   });
 
+  test("a routine of a bot whose harness is grok starts its run on grok", async () => {
+    const r = await rig({ default: { harness: "grok" } }, ["grok"]);
+    await ownerAdd(r);
+    const f = await firing(r);
+    try {
+      await f.next();
+      const runId = (await only(r)).last?.runId;
+      if (runId === undefined) throw new Error("no run");
+      const chat = await r.store.get(CHAT_TYPE, runId);
+      expect(chat?.data?.["harness"]).toBe("grok");
+    } finally {
+      f.views.close();
+    }
+  });
+
   test("a routine whose agent is not loaded fails, saying which", async () => {
     const r = await rig(PI_BOT);
     await addRoutine(r.store, "default", { name: "Morning", schedule: "* * * * *", prompt: "Collect.", agent: "grok" });

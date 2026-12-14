@@ -102,6 +102,7 @@ const SIGN_IN: Readonly<Record<string, string>> = {
   agy: "agy login",
   claude: "claude auth login",
   codex: "codex login",
+  grok: "grok login",
   pi: "pi auth login <provider>",
 };
 

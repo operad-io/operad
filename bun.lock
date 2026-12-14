@@ -10,6 +10,7 @@
         "@operad-io/harness-agy": "workspace:*",
         "@operad-io/harness-claude": "workspace:*",
         "@operad-io/harness-codex": "workspace:*",
+        "@operad-io/harness-grok": "workspace:*",
         "@operad-io/harness-pi": "workspace:*",
         "@operad-io/harness-radian": "workspace:*",
         "@operad-io/memory": "workspace:*",
@@ -47,6 +48,9 @@
         "@operad-io/engine": "workspace:*",
         "@operad-io/memory": "workspace:*",
       },
+      "devDependencies": {
+        "@operad-io/harness-grok": "workspace:*",
+      },
     },
     "packages/chat": {
       "name": "@operad-io/chat",
@@ -74,6 +78,7 @@
         "@operad-io/engine": "workspace:*",
         "@operad-io/harness-agy": "workspace:*",
         "@operad-io/harness-codex": "workspace:*",
+        "@operad-io/harness-grok": "workspace:*",
         "@operad-io/harness-pi": "workspace:*",
         "@operad-io/mcp": "workspace:*",
         "@operad-io/memory": "workspace:*",
@@ -128,6 +133,15 @@
     },
     "packages/harness/codex": {
       "name": "@operad-io/harness-codex",
+      "version": "0.6.2",
+      "dependencies": {
+        "@operad-io/access-match": "workspace:*",
+        "@operad-io/engine": "workspace:*",
+        "@operad-io/harness-process": "workspace:*",
+      },
+    },
+    "packages/harness/grok": {
+      "name": "@operad-io/harness-grok",
       "version": "0.6.2",
       "dependencies": {
         "@operad-io/access-match": "workspace:*",
@@ -430,6 +444,8 @@
     "@operad-io/harness-claude": ["@operad-io/harness-claude@workspace:packages/harness/claude"],
 
     "@operad-io/harness-codex": ["@operad-io/harness-codex@workspace:packages/harness/codex"],
+
+    "@operad-io/harness-grok": ["@operad-io/harness-grok@workspace:packages/harness/grok"],
 
     "@operad-io/harness-pi": ["@operad-io/harness-pi@workspace:packages/harness/pi"],
 

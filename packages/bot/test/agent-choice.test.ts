@@ -122,7 +122,11 @@ describe("a bot that names no agent", () => {
     { harnesses: ["agy", "claude"], agent: "claude" },
     { harnesses: ["agy", "pi"], agent: "pi" },
     { harnesses: ["agy", "codex"], agent: "codex" },
-  ])("never chooses agy ahead of $agent", async ({ harnesses, agent }) => {
+    { harnesses: ["grok", "claude"], agent: "claude" },
+    { harnesses: ["grok", "pi"], agent: "pi" },
+    { harnesses: ["grok", "codex"], agent: "codex" },
+    { harnesses: ["agy", "grok", "codex"], agent: "codex" },
+  ])("never chooses a named-only agent ahead of $agent", async ({ harnesses, agent }) => {
     const choice = await newChatAgent({
       harnesses,
       level: "edits",
@@ -217,6 +221,43 @@ describe("a bot that names no agent", () => {
       signedIn: () => true,
     });
     expect(choice).toBeUndefined();
+  });
+
+  test("has no default agent when grok is the only one loaded", async () => {
+    const choice = await newChatAgent({
+      harnesses: ["grok"],
+      level: "edits",
+      capabilities: () => ({ accessLevels: LEVELS }),
+      models: modelsOf,
+      efforts: effortsOf,
+      signedIn: () => true,
+    });
+    expect(choice).toBeUndefined();
+  });
+
+  test("does not fall back to grok for a model only grok lists", async () => {
+    const choice = await newChatAgent({
+      harnesses: ["claude", "pi", "grok"],
+      level: "edits",
+      capabilities: only({ claude: LEVELS, pi: LEVELS, grok: LEVELS }),
+      models: (name) => ({ list: name === "grok" ? ["grok/model"] : [`${name}/model`], default: null }),
+      efforts: effortsOf,
+      signedIn: () => true,
+      model: "grok/model",
+    });
+    expect(choice).toBe("claude");
+  });
+
+  test("a person naming grok takes it over the fallback", async () => {
+    const choice = await newChatAgent({
+      harnesses: ["claude", "grok"],
+      level: "edits",
+      capabilities: () => ({ accessLevels: LEVELS }),
+      models: modelsOf,
+      efforts: effortsOf,
+      signedIn: () => true,
+    });
+    expect(choice).toBe("claude");
   });
 
   test.each([

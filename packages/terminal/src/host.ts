@@ -18,7 +18,7 @@ export const MAX_SIZE = 1000;
 export const MAX_GROUP_NAME = 100;
 
 /** The agents offered as command lines when their harness is loaded. */
-const PRESET_AGENTS: readonly string[] = ["claude", "codex", "pi", "agy"];
+const PRESET_AGENTS: readonly string[] = ["claude", "codex", "pi", "agy", "grok"];
 
 /** How often a running terminal's folder is looked at. */
 const FOLDER_CHECK_MS = 1_000;

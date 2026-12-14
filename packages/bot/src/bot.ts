@@ -9,6 +9,7 @@ import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readSync, readdi
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { MCP_REPORT_DIR } from "./mcp-constants.ts";
+import { NAMED_ONLY_AGENTS } from "./no-agent.ts";
 import { added, hasSkill, isDirectory, skillsInside } from "@operad-io/chat";
 import { defaultAccess as builtInAccess } from "@operad-io/access-match";
 import { readKeptWorkers, withLockFile, writeFileAtomicSync } from "@operad-io/engine/platform";
@@ -1003,9 +1004,10 @@ export interface NewChatChoice {
  */
 export async function newChatAgent(choice: NewChatChoice): Promise<string | undefined> {
   const { level, model, effort, capabilities } = choice;
-  // agy is used only when a person names it, so no fallback here may choose it
-  // (ADR 0030 D20, ADR 0022 D15).
-  const harnesses = choice.harnesses.filter((name) => name !== "agy");
+  // A harness a person has to name is never chosen by a fallback: `agy` is
+  // Antigravity's (ADR 0022 D15) and `grok` is Grok's (ADR 0022 D17), so no
+  // rule here may pick either (ADR 0030 D20).
+  const harnesses = choice.harnesses.filter((name) => !NAMED_ONLY_AGENTS.includes(name));
   const carries = (name: string): boolean =>
     capabilities === undefined || (capabilities(name)?.accessLevels ?? []).includes(level);
   const first = harnesses.find(carries) ?? harnesses[0];

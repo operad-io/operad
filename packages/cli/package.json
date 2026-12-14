@@ -20,6 +20,7 @@
     "@operad-io/dev": "workspace:*",
     "@operad-io/harness-codex": "workspace:*",
     "@operad-io/harness-agy": "workspace:*",
+    "@operad-io/harness-grok": "workspace:*",
     "@operad-io/harness-pi": "workspace:*",
     "@operad-io/pool": "workspace:*",
     "@operad-io/bot": "workspace:*",

@@ -12,6 +12,9 @@
     "@operad-io/access-match": "workspace:*",
     "@operad-io/memory": "workspace:*"
   },
+  "devDependencies": {
+    "@operad-io/harness-grok": "workspace:*"
+  },
   "description": "bots with their own memory, skills and routines that you chat with",
   "repository": {
     "type": "git",

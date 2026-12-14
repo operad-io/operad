@@ -104,9 +104,10 @@ nothing in this manual prints a secret.
 plugins on: `chat`, `bot`, `memory`, `cron`, `shell`, `pool`, `dev`,
 `telegram`, `terminal`, then the harnesses. Those of `claude` and `pi` whose
 command is on `PATH` come first, followed by the rest of `pi` and `codex`;
-`claude` is written only when it is found. `agy` and `usage` are not written:
-they are offered off, and a person turns one on with
-`operad plugin enable agy` or `operad plugin enable usage`. When no `pi` is on
+`claude` is written only when it is found. `agy`, `grok` and `usage` are not
+written: they are offered off, and a person turns one on with
+`operad plugin enable agy`, `operad plugin enable grok` or
+`operad plugin enable usage`. When no `pi` is on
 `PATH`, operad installs its own pinned pi in the home (this needs the network
 once): `operad init` at once when no `claude` is found either, and otherwise
 `operad serve` once it is serving. A download that fails is tried again at the
@@ -167,7 +168,7 @@ paired again (the iOS app, the desktop remote).
 |---|---|---|---|---|---|
 | `plugins` | object or array | `[]` in a file with no `plugins` section | plugin name to a module or an options object; an array entry is a module name | When plugins load | Refused: `plugins: must be an object of plugin options or an array of module names` |
 | `plugins.<name>` | string or object | none | a non-empty module name or path, or an object with the keys below | When plugins load | Refused: `plugins.<name>: must be a module name or an object of options` |
-| `plugins.<name>.module` | string | the key `<name>` itself | a module name, a path relative to the home, or a `file:` URL; the shipped packages are `@operad-io/<name>`, or `@operad-io/harness-<name>` for `claude`, `codex`, `pi` and `agy` | When plugins load | Refused: `plugins.<name>.module: must be a non-empty string` |
+| `plugins.<name>.module` | string | the key `<name>` itself | a module name, a path relative to the home, or a `file:` URL; the shipped packages are `@operad-io/<name>`, or `@operad-io/harness-<name>` for `claude`, `codex`, `pi`, `agy` and `grok` | When plugins load | Refused: `plugins.<name>.module: must be a non-empty string` |
 | `plugins.<name>.enabled` | boolean | `true` | `true` or `false` | When plugins load; a disabled plugin's stored objects stay | Refused: `plugins.<name>.enabled: must be a boolean` |
 | `plugins.<name>.settings` | object | `{}` | the section that plugin's own settings schema accepts; see below | When plugins load | The plugin is refused, with one line `plugin "<name>": ...` naming the field; a plugin that needs it is refused too |
 
@@ -178,8 +179,8 @@ still loads, and `serve` and `operad plugin check` print the line that says why.
 `operad plugin check` are on [the CLI page](cli.md).
 
 `operad init` turns the shipped plugins on in a new home, with the exceptions
-named here. `agy` and `usage` are offered off, so a new home does not write
-them. `claude` is on only when its command is found as the home is created; the
+named here. `agy`, `grok` and `usage` are offered off, so a new home does not
+write them. `claude` is on only when its command is found as the home is created; the
 home then also gets `@operad-io/harness-claude` and its Agent SDK in
 `~/.operad/plugins`. When `claude` is installed later and `config.json` does not
 name it, a running `operad serve` installs the plugin, turns it on and reloads.
@@ -280,7 +281,7 @@ A bot is read again at every reply, so an edit applies to the next reply. See
 | `bot.bots` | object | `{ "default": {} }` | bot name to a bot object | Next reply | Refused by the schema; a bad name refuses that bot |
 | `bot.bots.<name>` | object | `{}` | the keys below | Next reply | Refused: `bot "<name>": ...` or the schema's field message |
 | `bot.bots.<name>.cwd` | string | `~/.operad/bot/<name>`, so `~/.operad/bot/default` for `default` | a directory inside `~/.operad/bot`, or outside the operad home entirely; no bot's directory may hold another's or be the same | Next reply and the next chat start | Refused: `bot "<name>": the working directory <path> is inside the operad home but outside <bot dir>`, `... is the operad home or holds it`, or `bot "<name>": its working directory <path> and the working directory <path> of bot "<other>" are the same or one holds the other; give each bot its own directory with the cwd setting` (both bots are refused) |
-| `bot.bots.<name>.harness` | string | `claude` while it is signed in, else the first loaded agent a chat offers, never `agy` unless it is named; a first `claude` that is signed out gives way to a signed-in agent (see [Chats and bots](chats-and-bots.md)) | a loaded agent plugin name, such as `claude` or `pi` | When a new chat starts | A name that is not an agent is refused when the chat starts |
+| `bot.bots.<name>.harness` | string | `claude` while it is signed in, else the first loaded agent a chat offers, never `agy` or `grok` unless one is named; a first `claude` that is signed out gives way to a signed-in agent (see [Chats and bots](chats-and-bots.md)) | a loaded agent plugin name, such as `claude` or `pi` | When a new chat starts | A name that is not an agent is refused when the chat starts |
 | `bot.bots.<name>.useOwnSettings` | boolean | `false` | `true` makes the bot's `claude` or `pi` read your own configuration of that agent; `codex` reads its own whether it is on or off. The bot's access profile still refuses what it refuses; see [Chats and bots](chats-and-bots.md#using-your-own-agent-settings) | Next reply | Refused by the schema |
 | `bot.bots.<name>.skills` | array of strings | `[]` | a directory that holds a `SKILL.md`, a directory whose direct subdirectories each hold one, or a `.agents` directory whose `skills` directory is read that way; a relative path is under the working directory | Next reply | Refused: `skill "<path>": there is no SKILL.md in <path>` |
 | `bot.bots.<name>.model` | string | the agent's default | a model the chat's agent lists | When a new chat starts | Refused at chat start when the agent does not list it |
@@ -437,6 +438,23 @@ with `operad plugin enable agy`. How to set it up and the settings are on
 | `agy.stallSecs` | number | `600` | `1` or more seconds | When an agent step starts | Refused by the schema |
 | `agy.concurrency` | object | `{}` | model name to a count of `1` or more | With the next agent step that starts, at most the count for that model | Refused by the schema; the count's key is named |
 | `agy.concurrency.<name>` | integer | no limit for that model | `1` or more | With the next agent step for that model | Refused by the schema |
+
+### `grok`
+
+The `grok` plugin runs the user's own Grok Build CLI over the Agent Client
+Protocol. Its step is `grok/agent`. A new home leaves it off; turn it on with
+`operad plugin enable grok`. How to set it up and the settings are on
+[the dev page](dev.md#the-grok-settings).
+
+| Key | Type | Default | Allowed values | When it takes effect | Wrong value |
+|---|---|---|---|---|---|
+| `grok.model` | string | Grok's default | a model id Grok offers | When an agent step or a new chat starts | Refused by the schema |
+| `grok.effort` | string | Grok's default for the model | `low`, `medium`, `high`, `xhigh` | When an agent step or a new chat starts | Refused by the schema; a model that supports no effort refuses it, and the step fails naming the setting |
+| `grok.command` | array of strings | `["grok"]` | the program and its arguments | When an agent step starts | Refused by the schema; a command that cannot start fails the plugin check |
+| `grok.wallTimeSecs` | number | `3600` | `1` to `28500` seconds | When an agent step starts | Refused by the schema; a larger value also fails the step with `must be at most 28500` |
+| `grok.stallSecs` | number | `600` | `1` or more seconds | When an agent step starts | Refused by the schema |
+| `grok.concurrency` | object | `{}` | model name to a count of `1` or more | With the next agent step that starts, at most the count for that model | Refused by the schema; the count's key is named |
+| `grok.concurrency.<name>` | integer | no limit for that model | `1` or more | With the next agent step for that model | Refused by the schema |
 
 ### `pi`
 

@@ -243,6 +243,15 @@ describe("operad doctor", () => {
     );
   });
 
+  test("grok's own sign-in command is named for an agent its check does not mark as not ready", async () => {
+    const report = await runDoctor(
+      healthy({ agents: async () => [{ name: "grok", version: "2.0.21", signedIn: false }] }),
+    );
+    expect(formatDoctor(report)).toContain(
+      "problem  agent grok 2.0.21 is not signed in -> grok login",
+    );
+  });
+
   test("an agent with a command line of its own signs in with it", async () => {
     const report = await runDoctor(
       healthy({ agents: async () => [{ name: "pi", signedIn: false, command: "/opt/bun /home/pi/cli.js" }] }),

@@ -347,3 +347,5 @@ passing after it.
 | T-0999-M24 | scripts/publish.sh | the recorded glibc floor was not checked, so an unchecked or too-new Linux library was published | `--publish refuses a Linux library with no recorded glibc floor` |
 
 - [tailscale-linux-x64](packages/tailscale-linux-x64/MUTATIONS.md)
+
+- [harness/grok](packages/harness/grok/MUTATIONS.md)

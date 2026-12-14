@@ -1,10 +1,10 @@
 ---
-description: Harness plugins (claude, codex, pi, agy) and pool workers: the step contract, end results, params, resumable questions, models and efforts.
+description: Harness plugins (claude, codex, pi, agy, grok) and pool workers: the step contract, end results, params, resumable questions, models and efforts.
 ---
 
 # Harness plugins and pool workers
 
-A **harness plugin** runs a coding agent. Four ship with operad: `claude`, `codex`, `pi` and `agy` (modules `@operad-io/harness-<name>`). Each is a `definePlugin` with `kind: "harness"` and one step type, `agent`, so a flow written against one works with the next. The kernel never runs an agent itself. `agy` connects Google Antigravity over ACP (`agy acp --disable-telemetry`); a new home leaves it off, and a person turns it on with `operad plugin enable agy`.
+A **harness plugin** runs a coding agent. Five ship with operad: `claude`, `codex`, `pi`, `agy` and `grok` (modules `@operad-io/harness-<name>`). Each is a `definePlugin` with `kind: "harness"` and one step type, `agent`, so a flow written against one works with the next. The kernel never runs an agent itself. `agy` connects Google Antigravity over ACP (`agy acp --disable-telemetry`) and `grok` connects Grok Build over ACP (`grok agent stdio`); a new home leaves both off, and a person turns one on with `operad plugin enable agy` or `operad plugin enable grok`. A chat uses `agy` or `grok` only when a person names one.
 A **pool** (`pool`, kind `stage`) is a plugin whose one step, `pool/agent`, picks a worker, waits for room and runs that worker's harness step.
 The keys a person sets for each plugin are in [config.json](../user/config.md#plugin-settings); this page is for the author of a harness or of a flow that calls one.
 
@@ -18,14 +18,14 @@ A harness step may end only in the standard end results. A harness plugin that d
 | `nothing` | In the list for a harness whose run changes nothing; no shipped harness ends with it |
 | `failed` | It did not finish; `data.reason` and `data.message` say why |
 | `needs_decision` | In the list for a harness that stops for a person's decision; no shipped harness ends with it |
-| `waiting` | A question was not answered within its grace; see [Asking](asking.md). Only a harness that asks declares it (`claude`, `codex`, `pi` and `agy` do) |
+| `waiting` | A question was not answered within its grace; see [Asking](asking.md). Only a harness that asks declares it (`claude`, `codex`, `pi`, `agy` and `grok` do) |
 | `interrupted` | A crash, a timeout or a cancel stopped it |
 
 `isEndResult(value)` tests a name. The shipped harnesses declare `["done", "failed", "interrupted", "waiting"]`.
 
 ## The step
 
-| Field | `claude`, `codex`, `pi`, `agy` | Why |
+| Field | `claude`, `codex`, `pi`, `agy`, `grok` | Why |
 |---|---|---|
 | `name` | `agent` | A flow calls `<harness>/agent` |
 | `resumable` | `true` | A question's answer comes back as `resumeSession` and `askAnswer` in the params |
@@ -58,7 +58,7 @@ Every line of the step's log carries `receivedAt`, the epoch milliseconds when t
 
 ## The `<harness>:prompt` flow
 
-Each harness ships one flow, `<harness>:prompt` (`claude:prompt`, ...): the `agent` step with `replay: "unsafe"` (a crash takes the `interrupted` edge, which ends `cancelled`), and, for `claude`, `codex`, `pi` and `agy` (the ones that ask), a `person` wait whose choices are `allow_once` and `reject_once` with `allow_always` as a late choice, leading back to `agent`. A flow of your own follows the same shape: give the `agent` step a `waiting` edge to a `wait_person` step.
+Each harness ships one flow, `<harness>:prompt` (`claude:prompt`, ...): the `agent` step with `replay: "unsafe"` (a crash takes the `interrupted` edge, which ends `cancelled`), and, for `claude`, `codex`, `pi`, `agy` and `grok` (the ones that ask), a `person` wait whose choices are `allow_once` and `reject_once` with `allow_always` as a late choice, leading back to `agent`. A flow of your own follows the same shape: give the `agent` step a `waiting` edge to a `wait_person` step.
 
 ## Models and efforts
 
@@ -72,15 +72,15 @@ A harness plugin declares what a chat may pick:
 
 Actions read them from `ctx.models[<plugin>]` and `ctx.efforts[<plugin>]`; `argsFor` uses them to build the [per-agent `if`/`then` choices](actions.md#per-agent-choices-with-if-and-then). A non-harness plugin that declares `models` is refused: `models: only a harness plugin declares models`.
 
-A model's `capabilities` is a list of `vision` (accepts images), `reasoning`, `tools` and `web` (has its own web search). A harness declares only what it truly knows; a field or capability it cannot tell is absent, never guessed. `claude` declares anthropic models with vision, reasoning and tools; `pi` takes the provider, name, vision and reasoning from its registry; `codex` passes on what its app-server reports. `agy` reads the ids and names from an ACP session's model config option and leaves the window and capabilities out.
+A model's `capabilities` is a list of `vision` (accepts images), `reasoning`, `tools` and `web` (has its own web search). A harness declares only what it truly knows; a field or capability it cannot tell is absent, never guessed. `claude` declares anthropic models with vision, reasoning and tools; `pi` takes the provider, name, vision and reasoning from its registry; `codex` passes on what its app-server reports. `agy` reads the ids and names from an ACP session's model config option and leaves the window and capabilities out; `grok` reads them from its session's model option and the window and reasoning support from the `_meta` of its model list.
 
-A chat reads `capabilities.takesMessagesMidRun` through `ctx.harnessCapabilities`; a step reads the inbox the chat passes in its params with `inboxOf(params)` from `@operad-io/harness-process`. The listener answers false when the run can no longer take a message, so the host does not count it as taken; it may answer after it waits for the agent's own answer. `claude`, `pi` and `codex` declare it, and `radian` declares it when the radian it starts advertises `_radian/steer`. `agy` does not declare it: ACP has no message into a running turn, and a second `session/prompt` sent during a turn was answered as a later turn.
+A chat reads `capabilities.takesMessagesMidRun` through `ctx.harnessCapabilities`; a step reads the inbox the chat passes in its params with `inboxOf(params)` from `@operad-io/harness-process`. The listener answers false when the run can no longer take a message, so the host does not count it as taken; it may answer after it waits for the agent's own answer. `claude`, `pi` and `codex` declare it, and `radian` declares it when the radian it starts advertises `_radian/steer`. `agy` and `grok` do not declare it: ACP has no message into a running turn, and a second `session/prompt` sent during a turn was answered as a later turn.
 
 An action, a `standing` hook and a source may ask `signedIn(<plugin>)`; a `standing` hook and a source also read `harnessCapabilities`, `harnessModels` and `harnessEfforts` by plugin name. The `bot` plugin chooses a new chat's agent with them. An action may ask `signedIn(<plugin>, { fresh: true })` after a person says they have signed in: the harness's `signedIn(settings, ask)` gets `ask.fresh`, and one that keeps its answer asks its agent again.
 
-A source reads `capabilities.backgroundModel` through `ctx.harnessCapabilities`, beside `ctx.harnesses`; a bot's memory tidy uses it when the bot sets no `backgroundModel` of its own. `claude` declares `haiku`; `pi`, `codex` and `agy` leave it unset.
+A source reads `capabilities.backgroundModel` through `ctx.harnessCapabilities`, beside `ctx.harnesses`; a bot's memory tidy uses it when the bot sets no `backgroundModel` of its own. `claude` declares `haiku`; `pi`, `codex`, `agy` and `grok` leave it unset.
 
-A chat reads `capabilities.accessLevels` the same way. `claude` and `pi` list `plan`, `ask`, `edits` and `full`; `codex` lists none, so a chat at any level refuses the reply at its start with a message naming the level. `agy` lists only `full`: its file tools and subagent do not ask the ACP client, so path denies and asks reach the agent through its own settings while `readOnly`, `readPaths` and lower levels are refused at the start; its `REFERENCE.md` names the limit.
+A chat reads `capabilities.accessLevels` the same way. `claude` and `pi` list `plan`, `ask`, `edits` and `full`; `codex` lists none, so a chat at any level refuses the reply at its start with a message naming the level. `agy` lists only `full`: its file tools and subagent do not ask the ACP client, so path denies and asks reach the agent through its own settings while `readOnly`, `readPaths` and lower levels are refused at the start; its `REFERENCE.md` names the limit. `grok` lists only `full`: Grok runs some calls without asking, so a lower level or `readOnly` cannot be answered for every call and is refused at the start; at full every deny the profile has becomes one of its own `--deny` rules, which beat a person's own allow rules, and its `REFERENCE.md` names what a rule cannot express.
 
 ## When the agent is missing
 

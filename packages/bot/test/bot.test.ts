@@ -17,6 +17,7 @@ import {
   syncBots,
 } from "../src/index.ts";
 import { noAgent, noAgentChosen } from "../src/no-agent.ts";
+import { createGrokHarnessPlugin } from "@operad-io/harness-grok";
 import { cleanupRoots, rig, writeBotConfig } from "./support.ts";
 
 afterAll(cleanupRoots);
@@ -948,5 +949,61 @@ describe("a bot's accessLevel setting", () => {
   test("a value that is not a level is refused by the schema", () => {
     const r = { home: "/nonexistent" };
     expect(() => readBots(r.home, { bots: { big: { accessLevel: "root" } } })).toThrow();
+  });
+});
+
+describe("a harness a person has to name", () => {
+  test("a loaded grok nobody named is not reported as no agent loaded", () => {
+    expect(noAgentChosen(["grok"], {}, "no agent is loaded; load one")).toBe(
+      "grok is loaded, and a chat uses it only when a person names it: set the bot's harness, or name the agent",
+    );
+    expect(noAgentChosen(["agy", "grok"], {}, "no agent is loaded")).toBe(
+      "agy and grok are loaded, and a chat uses them only when a person names them: set the bot's harness, or name the agent",
+    );
+    expect(noAgentChosen(["grok", "pi"], { pi: "pi is not on PATH" }, "no agent is loaded")).toBe(
+      "no agent is set up; pi: pi is not on PATH; grok is loaded too, and a chat uses grok only when a person names it",
+    );
+    expect(noAgentChosen(["grok"], { grok: "grok is not on PATH" }, "no agent is loaded")).toBe(
+      "no agent is set up; grok: grok is not on PATH",
+    );
+  });
+
+  test("with only grok loaded, a chat says a person has to name it", async () => {
+    const r = await rig({}, ["grok"]);
+    await syncBots(r.store, r.home, {});
+    const views = new Views({ registry: r.registry, store: r.store, onLog: () => undefined });
+    await expect(views.act("bot:chat", "bot:default", { surface: "cli", actor: { via: "cli", id: "me" } })).rejects.toThrow(
+      "grok is loaded, and a chat uses it only when a person names it",
+    );
+  });
+
+  test("a chat whose bot names grok uses it", async () => {
+    const r = await rig({ named: { harness: "grok" } }, ["claude", "grok"]);
+    const id = await r.open("named");
+    const chat = await r.store.get("chat", id);
+    expect(JSON.stringify(chat?.data ?? {})).toContain('"harness":"grok"');
+  });
+
+  test("a chat at full opens on grok with the plugin's real capabilities", async () => {
+    // The plugin's own declaration, not a stand-in: `full` is the only level it
+    // carries (ADR 0022 D17).
+    const grok = createGrokHarnessPlugin({ command: [process.execPath] });
+    expect(grok.capabilities?.accessLevels).toEqual(["full"]);
+    const r = await rig({ named: { harness: "grok", accessLevel: "full" } }, [], undefined, [grok]);
+    const id = await r.open("named");
+    const chat = await r.store.get("chat", id);
+    expect(chat?.data?.["harness"]).toBe("grok");
+    expect(chat?.data?.["accessLevel"]).toBe("full");
+    // The same call a routine makes, naming the agent explicitly.
+    const explicit = await r.open("named", { agent: "grok" });
+    const named = await r.store.get("chat", explicit);
+    expect(named?.data?.["harness"]).toBe("grok");
+  });
+
+  test("a chat below full does not open on grok", async () => {
+    const grok = createGrokHarnessPlugin({ command: [process.execPath] });
+    // A bot chat starts at `edits` unless it sets another level.
+    const r = await rig({ named: { harness: "grok" } }, [], undefined, [grok]);
+    await expect(r.open("named")).rejects.toThrow('cannot carry the access level "edits"');
   });
 });

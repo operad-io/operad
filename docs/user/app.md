@@ -159,7 +159,7 @@ and leaving without a message leaves no empty chat. The app calls the parent's
 creating action (`dev:chat` for a repository, `bot:chat` for a bot) with those
 arguments and the first message in one step, then opens the returned chat.
 
-- **Agent**: `claude`, `codex`, `pi` or `agy` when loaded. A repository chat offers
+- **Agent**: `claude`, `codex`, `pi`, `agy` or `grok` when loaded. A repository chat offers
   only `claude` and `pi`: they can stop a tool call before it starts, and the
   chat is read-only by default. The agent can be changed later with `/agent`;
   the next reply starts a new session of the new agent.

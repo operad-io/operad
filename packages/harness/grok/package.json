@@ -1,0 +1,26 @@
+{
+  "name": "@operad-io/harness-grok",
+  "version": "0.6.2",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@operad-io/access-match": "workspace:*",
+    "@operad-io/engine": "workspace:*",
+    "@operad-io/harness-process": "workspace:*"
+  },
+  "description": "chats and tasks run by Grok Build CLI",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/operad-io/operad.git",
+    "directory": "packages/harness/grok"
+  },
+  "license": "MIT",
+  "files": [
+    "src",
+    "skills",
+    "README.md",
+    "LICENSE"
+  ]
+}

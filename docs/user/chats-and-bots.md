@@ -52,8 +52,9 @@ the bot's `harness`. A bot that names none uses `claude` while it is installed
 and signed in, else the first loaded agent that can take the chat's access
 level. When that first agent is `claude` and it says it is signed out, another
 agent that is signed in and can take the chat is used instead, `pi` before the
-others. `agy` is never chosen by this default: a person names it as the bot's
-`harness` or as a chat's agent when they want a chat on Antigravity. A model `claude` does not list is taken by an agent that lists it, `pi`
+others. `agy` and `grok` are never chosen by this default: a person names one as the
+bot's `harness` or as a chat's agent when they want a chat on Antigravity or on
+Grok. A model `claude` does not list is taken by an agent that lists it, `pi`
 first; when no agent lists it, the chat stays on `claude`. A chat keeps its agent until a person changes it. `chat:agent` changes it to another loaded agent at the next reply, and a reply being written is not interrupted.
 
 A chat has these actions:
@@ -155,13 +156,13 @@ forward, in place of the agent's own text:
 The reply failed: bot "default" is not signed in to a model. Log in with `operad bot:login default`.
 ```
 
-For an agent operad cannot log in to (`claude`, `codex`, `agy`), the line names the
+For an agent operad cannot log in to (`claude`, `codex`, `agy`, `grok`), the line names the
 agent's own command instead, such as ``Sign in with `claude auth login`.`` A
 chat with no bot names the agent (`the agent "pi"`) in place of the bot. After
 signing in, `chat:retry` answers the message again. A client reads the same from
 the transcript's data and can offer a Log in button (see
 [A chat's failed replies](http.md#a-chats-failed-replies)). `claude`, `codex`,
-`pi` and `agy` are recognised; with `radian` (which operad does not ship), or when pi cannot say whether an expired
+`pi`, `agy` and `grok` are recognised; with `radian` (which operad does not ship), or when pi cannot say whether an expired
 credential or the network was at fault, the line carries the agent's text.
 
 While a bot's agent can be logged in to through operad and is signed out,

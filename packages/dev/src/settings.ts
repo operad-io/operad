@@ -57,13 +57,13 @@ export const DEFAULT_SKILLS: readonly string[] = [".agents/skills"];
 export const DEFAULT_WORKER_USE = "pi/agent";
 
 /**
- * The harness order a repository with no worker settings chooses from. `agy` is
- * not one of them: like a bot's default agent, a worker uses `agy` only when a
- * person names it (ADR 0030 D20).
+ * The harness order a repository with no worker settings chooses from. `agy`
+ * and `grok` are not among them: like a bot's default agent, a worker uses
+ * either only when a person names it (ADR 0030 D20).
  */
 export const DEFAULT_HARNESS_ORDER: readonly string[] = ["claude", "pi", "codex"];
 
-/** Every harness plugin a `config.json` entry can name, `agy` included. */
+/** Every harness plugin a `config.json` entry can name, `agy` included; `grok` is no worker's either. */
 const HARNESS_NAMES: readonly string[] = [...DEFAULT_HARNESS_ORDER, "agy"];
 
 /** The harness a plugin entry names, whether by its key or by its package. */
@@ -102,8 +102,9 @@ function agentPresent(harness: string, entry: unknown, home: string): boolean {
 /**
  * The first enabled harness in the home's `config.json`, in
  * `DEFAULT_HARNESS_ORDER`, whose agent is on this machine; with none there, the
- * first enabled one. An enabled `agy` is never chosen: it is used only when a
- * person names it. A missing or unreadable file gives `DEFAULT_WORKER_USE`.
+ * first enabled one. An enabled `agy` or `grok` is never chosen: it is used
+ * only when a person names it. A missing or unreadable file gives
+ * `DEFAULT_WORKER_USE`.
  */
 export function defaultAgentUse(home: string = defaultOperadHome()): string {
   let raw: unknown;
