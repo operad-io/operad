@@ -14,6 +14,8 @@ interface FieldIndex {
 const WORD = /\p{Script=Han}+|(?:(?!\p{Script=Han})[\p{L}\p{N}])+/gu;
 const QUERY_WORD = /[\p{L}\p{N}]+/gu;
 const LONE_LATIN = /^\p{Script=Latin}$/u;
+const LATIN = /\p{Script=Latin}/u;
+const LATIN_WORD = /^[\p{Script=Latin}\p{N}]+$/u;
 const HAN = /\p{Script=Han}/u;
 const MARKDOWN_EXTENSION = /\.(?:md|markdown)$/iu;
 
@@ -31,11 +33,18 @@ function fieldIndexOf(text: string): FieldIndex {
   return { words, compact, compactCharacters: [...compact] };
 }
 
+function isLatinWord(text: string): boolean {
+  return LATIN.test(text) && LATIN_WORD.test(text);
+}
+
 function queryWords(text: string): readonly string[] {
   const found: string[] = [];
   for (const word of normalise(text).match(QUERY_WORD) ?? []) {
-    if ([...word].length === 1 && LONE_LATIN.test(word)) continue;
     if (!found.includes(word)) found.push(word);
+  }
+  if (found.length === 1) {
+    const only = found[0] ?? "";
+    if ([...only].length === 1 && LONE_LATIN.test(only)) return [];
   }
   return found;
 }
@@ -116,7 +125,7 @@ function quickOpenScore(term: string, words: readonly string[]): number | undefi
   if (query.length === 0) return undefined;
   let states = new Map<number, number>([[0, 0]]);
   for (const word of words) {
-    if (HAN.test(word)) continue;
+    if (!isLatinWord(word)) continue;
     const wordCharacters = [...word];
     if (wordCharacters.length === 0) continue;
     const next = new Map(states);
@@ -156,12 +165,12 @@ function termScore(term: string, field: FieldIndex): number {
     if (subsequence !== undefined) best = Math.max(best, subsequence);
     return best;
   }
+  if (!isLatinWord(term)) return best;
   const quickOpen = quickOpenScore(term, field.words);
   if (quickOpen !== undefined) best = Math.max(best, quickOpen);
   for (const word of field.words) {
-    if (HAN.test(word)) continue;
+    if (!isLatinWord(word)) continue;
     const wordCharacters = [...word];
-    if (wordCharacters.length === 0) continue;
     if (characters.length >= 2 && word.startsWith(term)) best = Math.max(best, 90);
     const limit = editLimit(characters.length, wordCharacters.length);
     if (limit > 0) {

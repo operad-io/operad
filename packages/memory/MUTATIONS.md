@@ -329,3 +329,18 @@ line stays as history.
 | T-1008-M17 | packages/memory/src/search/fuzzy.ts | quick-open let letters match across title words again, so short queries matched unrelated notes | `fuzzy title and path search > short Latin queries must not match unrelated titles or paths` |
 | T-1008-M18 | packages/memory/src/search/fuzzy.ts | Han words were allowed into the edit-distance loop, so a one-character difference matched a wrong Chinese title | `fuzzy title and path search > Han words do not match by edit distance` |
 | T-1008-M19 | packages/memory/src/search/fuzzy.ts | query tokenization split Latin letters and digits away from Han, so the lone-Latin filter dropped them from mixed queries | `fuzzy title and path search > mixed Latin, digit and Han query tokens keep every character in order` |
+
+## T-1009 — wiki fuzzy search follow-ups
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-1009-M1 | packages/memory/src/search/fuzzy.ts | the one-character Latin guard dropped a single-letter word from a multi-word query too | `fuzzy title and path search > a one-character Latin word in a multi-word query still takes part` |
+| T-1009-M2 | packages/memory/src/search/fuzzy.ts | the Latin-word guard was relaxed, so quick-open and edit distance matched digit and Cyrillic words | `fuzzy title and path search > quick-open and edit distance match Latin words only` |
+
+## Corrections
+
+A row is appended and never edited, so a row that reads wrong is corrected here instead.
+
+- T-1008-M2 described the Latin in-order subsequence score, which word-prefix quick-open replaced; the subsequence score now serves Han matching alone, so its named Latin test still passes without it. Removing the Han subsequence still fails `fuzzy title and path search > Chinese titles match by characters in order`.
+- T-1008-M14 names the old test `short Latin queries do not match across word or path boundaries`; after the quick-open rework its current name is `fuzzy title and path search > short Latin queries must not match unrelated titles or paths`, and the cross-word quick-open behaviour is recorded by T-1008-M17.
+- T-1008-M4 holds again: the named test now also runs a backend whose fuzzy hits score above the full-text hits, so removing the service's fuzzy-last sort fails it.
