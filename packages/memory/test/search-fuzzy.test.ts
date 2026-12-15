@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemorySearch, searchDatabasePath } from "../src/search/service.ts";
-import { SearchError } from "../src/search/types.ts";
+import { SearchError, type SearchBackend } from "../src/search/types.ts";
 
 const roots: string[] = [];
 
@@ -218,7 +218,30 @@ describe("fuzzy title and path search", () => {
     expect(new Set(found.hits.map((hit) => hit.id)).size).toBe(3);
     expect(found.hits.at(-1)?.id).toBe("wiki:fuzzy.md");
     expect(found.hits.slice(0, 2).map((hit) => hit.id).sort()).toEqual(["wiki:both.md", "wiki:full.md"]);
-    r.search.close();
+
+    const inner = r.search.backend;
+    const backend: SearchBackend = {
+      tokenizer: inner.tokenizer,
+      put: (document) => inner.put(document),
+      remove: (id) => inner.remove(id),
+      get: (id) => inner.get(id),
+      keys: () => inner.keys(),
+      search: (query) =>
+        inner.search(query).map((hit) => ({ ...hit, score: hit.fuzzy === true ? 10_000 : 1 })),
+      about: (scope, owner, directory) => inner.about(scope, owner, directory),
+      allLinks: () => inner.allLinks(),
+      linksTo: (targetId) => inner.linksTo(targetId),
+      setLinkTargets: (updates) => inner.setLinkTargets(updates),
+      close: () => inner.close(),
+    };
+    const service = new MemorySearch(r.home, {}, { backend });
+    const checked = service.search({ text: "operad", owner: r.botA, scopes: ["wiki"] });
+    expect(checked.hits.at(-1)?.id).toBe("wiki:fuzzy.md");
+    expect(checked.hits.slice(0, 2).map((hit) => hit.id).sort()).toEqual([
+      "wiki:both.md",
+      "wiki:full.md",
+    ]);
+    service.close();
   });
 
   test("a full-text document cut by the chunk cap stays a full-text hit", async () => {
@@ -325,6 +348,64 @@ describe("fuzzy title and path search", () => {
 
     expect(() => r.search.search({ text: "   ", owner: r.botA, scopes: ["wiki"] })).toThrow(SearchError);
     expect(r.search.search({ text: "a", owner: r.botA, scopes: ["wiki"] }).hits).toEqual([]);
+    r.search.close();
+  });
+
+  test("a one-character Latin word in a multi-word query still takes part", async () => {
+    const r = rig();
+    file(join(r.home, "wiki", "notes", "alpha-cat.md"), note("Alpha Cat", "zzz"));
+    file(join(r.home, "wiki", "notes", "alpha-dog.md"), note("Alpha Dog", "zzz"));
+    file(join(r.home, "wiki", "notes", "beta-cat.md"), note("Beta Cat", "zzz"));
+    file(join(r.home, "wiki", "notes", "operad.md"), note("Operad", "zzz"));
+    await r.search.refresh();
+
+    expect(
+      r.search.search({ text: "a cat", owner: r.botA, scopes: ["wiki"] }).hits.map((hit) => hit.id),
+    ).toEqual(["wiki:notes/alpha-cat.md"]);
+    expect(r.search.search({ text: "x operad", owner: r.botA, scopes: ["wiki"] }).hits).toEqual([]);
+    r.search.close();
+  });
+
+  test("edit distance matches Latin words only", async () => {
+    const r = rig();
+    file(join(r.home, "wiki", "notes", "digits.md"), note("1234", "zzz"));
+    file(join(r.home, "wiki", "notes", "cyrillic.md"), note("Привет", "zzz"));
+    file(join(r.home, "wiki", "notes", "operad.md"), note("Operad", "zzz"));
+    await r.search.refresh();
+
+    for (const query of ["1235", "привег"]) {
+      expect(r.search.search({ text: query, owner: r.botA, scopes: ["wiki"] }).hits).toEqual([]);
+    }
+    expect(
+      r.search.search({ text: "1234", owner: r.botA, scopes: ["wiki"] }).hits.map((hit) => hit.id),
+    ).toEqual(["wiki:notes/digits.md"]);
+    expect(
+      r.search.search({ text: "opread", owner: r.botA, scopes: ["wiki"] }).hits.map((hit) => hit.id),
+    ).toEqual(["wiki:notes/operad.md"]);
+    r.search.close();
+  });
+
+  test("quick-open matches title and path word prefixes with digits and non-Latin letters", async () => {
+    const r = rig();
+    file(join(r.home, "wiki", "notes", "adr.md"), note("ADR 0038", "zzz"));
+    file(join(r.home, "wiki", "notes", "task.md"), note("T-1009 follow-ups", "zzz"));
+    file(join(r.home, "wiki", "notes", "release.md"), note("Release 2026", "zzz"));
+    file(join(r.home, "wiki", "notes", "20261214.md"), note("Daily", "zzz"));
+    file(join(r.home, "wiki", "notes", "digits.md"), note("1234", "zzz"));
+    file(join(r.home, "wiki", "notes", "cyrillic.md"), note("Привет", "zzz"));
+    await r.search.refresh();
+
+    for (const [query, id] of [
+      ["adr0038", "wiki:notes/adr.md"],
+      ["t1009", "wiki:notes/task.md"],
+      ["release2026", "wiki:notes/release.md"],
+      ["202612", "wiki:notes/20261214.md"],
+      ["123", "wiki:notes/digits.md"],
+      ["приве", "wiki:notes/cyrillic.md"],
+    ] as const) {
+      const found = r.search.search({ text: query, owner: r.botA, scopes: ["wiki"] });
+      expect(found.hits.map((hit) => hit.id)).toEqual([id]);
+    }
     r.search.close();
   });
 

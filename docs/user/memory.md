@@ -173,8 +173,9 @@ a space still matches as a Latin word. Chinese titles and mixed Chinese queries
 match by every character in order, with gaps allowed and no edits; a Latin
 letter or digit beside Chinese in a query stays part of that match. Full-text
 hits stay first, fuzzy hits fill in after them without repeating a note, their
-scores stay no higher than the full-text scores before them, and a lone Latin
-letter standing by itself does not match by this fallback.
+scores stay no higher than the full-text scores before them, and a query that is a lone Latin
+letter standing by itself does not match by this fallback; a one-letter word
+inside a multi-word query still takes part.
 
 A note a person edits in their own editor is found on the next search. A
 long-running `serve` also watches the wiki and memory directories and the store,

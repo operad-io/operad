@@ -70,8 +70,9 @@ candidate token is split into its Latin and Han words, so a Latin word written
 against Chinese without a space still matches by typo. A query term containing
 Han matches when every character, including a Latin letter or digit written
 against the Han, is present in the title or path in order with gaps allowed; no
-edit distance is used. The one-character filter skips only a query word that is
-a lone Latin character by itself. The text search raises its chunk-row cap until
+edit distance is used. The one-character filter skips only a query that is a lone
+Latin character by itself, so a one-character Latin word inside a multi-word
+query still takes part. The text search raises its chunk-row cap until
 it has `limit` distinct documents or no more rows, so a full-text match is not
 left to the fallback or replaced by it. Fuzzy hits come after all full-text
 hits, skip documents already found, honour the same scope, owner and field
