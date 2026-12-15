@@ -366,14 +366,14 @@ describe("fuzzy title and path search", () => {
     r.search.close();
   });
 
-  test("quick-open and edit distance match Latin words only", async () => {
+  test("edit distance matches Latin words only", async () => {
     const r = rig();
     file(join(r.home, "wiki", "notes", "digits.md"), note("1234", "zzz"));
     file(join(r.home, "wiki", "notes", "cyrillic.md"), note("Привет", "zzz"));
     file(join(r.home, "wiki", "notes", "operad.md"), note("Operad", "zzz"));
     await r.search.refresh();
 
-    for (const query of ["1235", "123", "привег", "приве"]) {
+    for (const query of ["1235", "привег"]) {
       expect(r.search.search({ text: query, owner: r.botA, scopes: ["wiki"] }).hits).toEqual([]);
     }
     expect(
@@ -382,6 +382,30 @@ describe("fuzzy title and path search", () => {
     expect(
       r.search.search({ text: "opread", owner: r.botA, scopes: ["wiki"] }).hits.map((hit) => hit.id),
     ).toEqual(["wiki:notes/operad.md"]);
+    r.search.close();
+  });
+
+  test("quick-open matches title and path word prefixes with digits and non-Latin letters", async () => {
+    const r = rig();
+    file(join(r.home, "wiki", "notes", "adr.md"), note("ADR 0038", "zzz"));
+    file(join(r.home, "wiki", "notes", "task.md"), note("T-1009 follow-ups", "zzz"));
+    file(join(r.home, "wiki", "notes", "release.md"), note("Release 2026", "zzz"));
+    file(join(r.home, "wiki", "notes", "20261214.md"), note("Daily", "zzz"));
+    file(join(r.home, "wiki", "notes", "digits.md"), note("1234", "zzz"));
+    file(join(r.home, "wiki", "notes", "cyrillic.md"), note("Привет", "zzz"));
+    await r.search.refresh();
+
+    for (const [query, id] of [
+      ["adr0038", "wiki:notes/adr.md"],
+      ["t1009", "wiki:notes/task.md"],
+      ["release2026", "wiki:notes/release.md"],
+      ["202612", "wiki:notes/20261214.md"],
+      ["123", "wiki:notes/digits.md"],
+      ["приве", "wiki:notes/cyrillic.md"],
+    ] as const) {
+      const found = r.search.search({ text: query, owner: r.botA, scopes: ["wiki"] });
+      expect(found.hits.map((hit) => hit.id)).toEqual([id]);
+    }
     r.search.close();
   });
 

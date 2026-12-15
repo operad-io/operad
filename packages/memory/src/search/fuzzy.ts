@@ -125,7 +125,7 @@ function quickOpenScore(term: string, words: readonly string[]): number | undefi
   if (query.length === 0) return undefined;
   let states = new Map<number, number>([[0, 0]]);
   for (const word of words) {
-    if (!isLatinWord(word)) continue;
+    if (HAN.test(word)) continue;
     const wordCharacters = [...word];
     if (wordCharacters.length === 0) continue;
     const next = new Map(states);
@@ -165,13 +165,14 @@ function termScore(term: string, field: FieldIndex): number {
     if (subsequence !== undefined) best = Math.max(best, subsequence);
     return best;
   }
-  if (!isLatinWord(term)) return best;
   const quickOpen = quickOpenScore(term, field.words);
   if (quickOpen !== undefined) best = Math.max(best, quickOpen);
   for (const word of field.words) {
-    if (!isLatinWord(word)) continue;
+    if (HAN.test(word)) continue;
     const wordCharacters = [...word];
+    if (wordCharacters.length === 0) continue;
     if (characters.length >= 2 && word.startsWith(term)) best = Math.max(best, 90);
+    if (!isLatinWord(term) || !isLatinWord(word)) continue;
     const limit = editLimit(characters.length, wordCharacters.length);
     if (limit > 0) {
       const distance = editDistanceWithin(term, word, limit);

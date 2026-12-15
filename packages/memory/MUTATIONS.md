@@ -344,3 +344,11 @@ A row is appended and never edited, so a row that reads wrong is corrected here 
 - T-1008-M2 described the Latin in-order subsequence score, which word-prefix quick-open replaced; the subsequence score now serves Han matching alone, so its named Latin test still passes without it. Removing the Han subsequence still fails `fuzzy title and path search > Chinese titles match by characters in order`.
 - T-1008-M14 names the old test `short Latin queries do not match across word or path boundaries`; after the quick-open rework its current name is `fuzzy title and path search > short Latin queries must not match unrelated titles or paths`, and the cross-word quick-open behaviour is recorded by T-1008-M17.
 - T-1008-M4 holds again: the named test now also runs a backend whose fuzzy hits score above the full-text hits, so removing the service's fuzzy-last sort fails it.
+
+## T-1009 — fuzzy search rework correction
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-1009-M3 | packages/memory/src/search/fuzzy.ts | quick-open skipped words with no Latin letter again, so digit words and letter-plus-number chunks stopped matching | `fuzzy title and path search > quick-open matches title and path word prefixes with digits and non-Latin letters` |
+
+T-1009-M2 now names the test `fuzzy title and path search > edit distance matches Latin words only`; its mutation is the edit-distance Latin guard alone, since quick-open and prefix matching cover non-Han words including digits.
