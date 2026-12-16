@@ -104,8 +104,6 @@ export function mutationProblems(repository: string, base: string): string[] {
   for (const file of files) {
     const baseText = fromBase.includes(file) ? git(repository, "show", `${base}:${file}`) : "";
     if (!existsSync(join(repository, file))) {
-      const directory = dirname(file);
-      if (directory !== "." && !existsSync(join(repository, directory))) continue;
       const first = lines(baseText)[0];
       problems.push(`${file}: the file is missing; its first line was ${JSON.stringify(first ?? "")}`);
       continue;
@@ -243,19 +241,5 @@ describe("MUTATIONS.md files are append-only", () => {
     const { root: path, base } = repository();
     write(join(path, "packages", "b", "MUTATIONS.md"), "| T-0002-M1 | b.ts | new | `test > new` |\n");
     expect(mutationProblems(path, base)).toEqual([]);
-  });
-
-  test("a deleted package MUTATIONS.md fails while its package stays", () => {
-    const { root: path, base: commit } = repository();
-    rmSync(join(path, "packages", "a", "MUTATIONS.md"));
-    expect(mutationProblems(path, commit)).toEqual([
-      'packages/a/MUTATIONS.md: the file is missing; its first line was "# Mutation records"',
-    ]);
-  });
-
-  test("a whole package directory that moved out of the repository is allowed to go", () => {
-    const { root: path, base: commit } = repository();
-    rmSync(join(path, "packages", "a"), { recursive: true, force: true });
-    expect(mutationProblems(path, commit)).toEqual([]);
   });
 });

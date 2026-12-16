@@ -369,3 +369,5 @@ passing after it.
 | id | file | mutation | failing test |
 |---|---|---|---|
 | T-1016-M1 | scripts/test/mutations-append-only.test.ts | refused a missing MUTATIONS.md even when its whole directory was gone | `MUTATIONS.md files are append-only > a whole package directory that moved out of the repository is allowed to go` |
+
+Correction: T-1016-M1 was withdrawn in review. The moved-directory exemption was not needed after the `core` handling was removed, and it weakened the guard for every package; the test is back as it was before T-1010.
