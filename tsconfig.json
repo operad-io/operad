@@ -1,6 +1,7 @@
 {
   "files": [],
   "references": [
+    { "path": "core" },
     { "path": "packages/engine" },
     { "path": "packages/test-support" },
     { "path": "packages/mcp" },

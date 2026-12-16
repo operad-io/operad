@@ -349,3 +349,7 @@ passing after it.
 - [tailscale-linux-x64](packages/tailscale-linux-x64/MUTATIONS.md)
 
 - [harness/grok](packages/harness/grok/MUTATIONS.md)
+
+## core
+
+- [core](core/MUTATIONS.md)

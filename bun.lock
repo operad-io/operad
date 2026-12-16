@@ -31,6 +31,10 @@
         "typescript": "5.9.3",
       },
     },
+    "core": {
+      "name": "@operad-io/core",
+      "version": "0.1.0",
+    },
     "packages/access-match": {
       "name": "@operad-io/access-match",
       "version": "0.6.2",
@@ -434,6 +438,8 @@
     "@operad-io/chat": ["@operad-io/chat@workspace:packages/chat"],
 
     "@operad-io/cli": ["@operad-io/cli@workspace:packages/cli"],
+
+    "@operad-io/core": ["@operad-io/core@workspace:core"],
 
     "@operad-io/dev": ["@operad-io/dev@workspace:packages/dev"],
 

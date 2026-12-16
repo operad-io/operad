@@ -57,6 +57,7 @@ if [ $# -eq 0 ]; then
     dir=${manifest%/package.json}
     names+=("${dir#packages/}")
   done
+  if [ -f core/package.json ]; then names+=(core); fi
   extra=("./scripts/")
 else
   names=()
@@ -86,7 +87,11 @@ together=()
 alone=()
 heavy=()
 for name in "${names[@]+"${names[@]}"}"; do
-  dir="./packages/${name}"
+  if [ "$name" = core ]; then
+    dir="./core"
+  else
+    dir="./packages/${name}"
+  fi
   if [ "$name" = tui ]; then
     # The opentui native library cannot load under --parallel, so the whole tui
     # package keeps its own serial step, heavy files included.
