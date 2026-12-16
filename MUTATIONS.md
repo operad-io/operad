@@ -353,3 +353,11 @@ passing after it.
 ## core
 
 - [core](core/MUTATIONS.md)
+
+## T-1010 — core package and platform move
+
+| id | file | mutation | failing test |
+|---|---|---|---|
+| T-1010-M2 | scripts/run-tests.sh | omitted core from the full run's package list | `run-tests.sh > a full run includes core and a named core runs its tests` |
+| T-1010-M3 | scripts/run-tests.sh | removed the `core` mapping to `./core`, so a named or full run looked for that package under `./packages/core` | `run-tests.sh > a full run includes core and a named core runs its tests` |
+| T-1010-M4 | scripts/test/mutations-append-only.test.ts | stopped treating `core/MUTATIONS.md` as a mutation file, so deleting it passed | `MUTATIONS.md files are append-only > a deleted core/MUTATIONS.md fails as well` |
