@@ -17,7 +17,7 @@ A new small core is built beside the current packages, and the parts worth keepi
 3. store, platform and agents move first (they change least).
 4. chats, then bots (a bot is a chat with a memory).
 5. projects: task as a chat, the fixed pipeline, the check rule, `after`, the merge switch, the tools of a project's chat.
-6. connection: fixed HTTP resources.
+6. connection: fixed HTTP resources and MCP over HTTP with per-session tokens.
 7. Desktop, then iOS: one chat page, the fixed pages.
 8. Move the home's data, switch over, delete the old packages and their ADRs.
 
@@ -35,7 +35,7 @@ A new small core is built beside the current packages, and the parts worth keepi
 | `bot`, `memory` | bots (routines become tasks with a start time) |
 | `source-cron` | deleted; the tasks module starts a task at its time |
 | `dev`, `shell`, `mcp`, `review-grading` | projects (git, check, merge queue, flaky handling kept; plan, project flows, auto levels, rework and reject states dropped) |
-| `cli` | kept, far fewer commands |
+| `cli` | only `serve`, `doctor`, `pair` and the `mcp` bridge (ADR 0002 D11, owner 2026-12-16); daily work moves to the apps, MCP tools and skills |
 | `tui` | deleted |
 | `telegram` | connection: a way to chat with a bot and to get pending items |
 | `usage` | agents: built in, shown with each agent's settings |

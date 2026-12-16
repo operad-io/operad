@@ -18,7 +18,7 @@ The server is small because it does only the four things of ADR 0001, not becaus
 | bots | a bot's memory, knowledge base and search |
 | projects | worktrees, the check, the merge queue |
 | tasks | a task's rules and steps, for a project or a bot: order, start time, queue, ending; the task tools an agent leads with |
-| connection | the HTTP interface, pairing a phone, the tailnet node, Telegram |
+| connection | the HTTP interface, MCP over HTTP, pairing a phone, the tailnet node, Telegram |
 
 The platform layer (process groups, file locks, directory watches, pseudo terminals, sqlite open settings) is under all of them. A module calls another module's functions directly. Nothing is registered or loaded at run time.
 
@@ -84,3 +84,16 @@ A project's settings file holds what a task gets when it names nothing else: the
 ### D10: Clients have fixed pages
 
 The HTTP interface has fixed resources for bots, projects, chats, tasks and pending. A client has a page for each and one chat page shared by bots, projects and tasks. The server describes no layout.
+
+### D11: No command line for daily work
+
+A person works through the desktop and phone apps; an agent works through MCP tools and the skills that say how to use them. There are no commands for tasks, chats, bots or settings.
+
+The command `operad` keeps only what must work when no server answers or no app is there:
+
+- `serve`: start and stop the server, and install it as a service of the machine (a headless machine has no app to start it);
+- `doctor`: say why the server does not start or answer;
+- `pair`: show the pairing code in a terminal, for a machine with no desktop app;
+- `mcp`: a stdio bridge to the server's MCP, for an agent that cannot reach MCP over HTTP.
+
+The server offers MCP over HTTP. An agent reaches it with a token of its own: one per session, limited to what that session may do (for example one project's task tools), and revocable from the apps.

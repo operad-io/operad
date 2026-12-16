@@ -27,7 +27,7 @@ The server is a fixed set of modules that call each other directly (ADR 0002). T
 
 ### D4: The product is operad: TypeScript on Bun
 
-- The CLI command is `operad`. The npm package `@operad-io/cli` installs it; the npm org and the GitHub org are `operad-io`, the repository is `operad-io/operad`, public, licensed MIT. The domain is `operad.io`.
+- The command `operad` only starts and looks after the server (ADR 0002 D11); a person works through the apps, and an agent through MCP tools and skills. The npm package `@operad-io/cli` installs the command; the npm org and the GitHub org are `operad-io`, the repository is `operad-io/operad`, public, licensed MIT. The domain is `operad.io`.
 - The runtime is Bun and the language is TypeScript, for the server and for the desktop app.
 
 ### D5: An agent is the person's own
