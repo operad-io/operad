@@ -87,7 +87,7 @@ Not modelled: the main-branch check covering several tasks at once, reviews, age
 
 ## From Wanda Bot (robbin/wanda, read 2026-12-16)
 
-For step 4 (bots):
+The first two points are decided and in ADR 0002 (D12, and D5's prepare step); the last two are for step 4 (bots):
 
 - Memory loads in layers: a fixed snapshot at the start of each session (the person's profile, the bot's own text, its main memory, each with a size cap), a small index of topic files (first lines only), a topic's body only when the message names it or the agent asks for it, and history only on search.
 - A scheduled bot task may have a preparing command that says there is nothing to do; the task then ends without starting the agent (for example: no new mail).

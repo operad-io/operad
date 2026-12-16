@@ -57,7 +57,7 @@ The server enforces what is written: a task does not start before the tasks it c
 - A new task may name only tasks that already exist as the tasks it comes after, so opening tasks cannot make a cycle. A later change of what a task comes after is refused when it would make a cycle, and the refusal names the cycle (a → b → a).
 - When a task it comes after is closed, the waiting task becomes pending with that reason. A reply from the person means "go on without it": the task goes back to its queue and starts when it has a place.
 
-The server knows a fixed set of steps: prepare (commands before the work), work, check (commands), wait for a person, and merge (with the check of the merged main branch, which may cover several tasks at once). A task's rules choose among these steps and set their parameters; they add no new kind of step. There is no flow a person writes and no general flow engine.
+The server knows a fixed set of steps: prepare (commands before the work; a prepare command may answer that there is nothing to do, and the task is then done without starting its agent, with that answer as its last line), work, check (commands), wait for a person, and merge (with the check of the merged main branch, which may cover several tasks at once). A task's rules choose among these steps and set their parameters; they add no new kind of step. There is no flow a person writes and no general flow engine.
 
 ### D6: A review is a task
 
@@ -97,3 +97,7 @@ The command `operad` keeps only what must work when no server answers or no app 
 - `mcp`: a stdio bridge to the server's MCP, for an agent that cannot reach MCP over HTTP.
 
 The server offers MCP over HTTP. An agent reaches it with a token of its own: one per session, limited to what that session may do (for example one project's task tools), and revocable from the apps.
+
+### D12: A bot's memory loads in layers
+
+A bot's memory is plain Markdown files in its folder. A new session gets, as one snapshot taken at its start: the person's profile, the bot's own text and its main memory, each with a size cap; and an index of the bot's topic files, one line each. A topic's whole text is read only when the message names the topic or the agent asks for it. Past chats are read only through search, never loaded by themselves. The bot changes its memory and skills only through a proposal the person accepts (ADR 0001 D6).
