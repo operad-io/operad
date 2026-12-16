@@ -71,11 +71,7 @@ export function firstMovedLine(base: string, current: string): MovedLine | undef
 }
 
 function isMutationFile(path: string): boolean {
-  return (
-    path === "MUTATIONS.md" ||
-    path === "core/MUTATIONS.md" ||
-    (path.startsWith("packages/") && path.endsWith("/MUTATIONS.md"))
-  );
+  return path === "MUTATIONS.md" || (path.startsWith("packages/") && path.endsWith("/MUTATIONS.md"));
 }
 
 function packageMutationFiles(dir: string, prefix: string, found: string[]): void {
@@ -89,11 +85,10 @@ function packageMutationFiles(dir: string, prefix: string, found: string[]): voi
   }
 }
 
-/** The MUTATIONS.md paths in the worktree: the root one, core's and every one under packages/. */
+/** The MUTATIONS.md paths in the worktree: the root one and every one under packages/. */
 export function currentMutationFiles(repository: string): string[] {
   const found: string[] = [];
   if (existsSync(join(repository, "MUTATIONS.md"))) found.push("MUTATIONS.md");
-  if (existsSync(join(repository, "core", "MUTATIONS.md"))) found.push("core/MUTATIONS.md");
   packageMutationFiles(join(repository, "packages"), "packages", found);
   return found.sort();
 }
@@ -109,6 +104,8 @@ export function mutationProblems(repository: string, base: string): string[] {
   for (const file of files) {
     const baseText = fromBase.includes(file) ? git(repository, "show", `${base}:${file}`) : "";
     if (!existsSync(join(repository, file))) {
+      const directory = dirname(file);
+      if (directory !== "." && !existsSync(join(repository, directory))) continue;
       const first = lines(baseText)[0];
       problems.push(`${file}: the file is missing; its first line was ${JSON.stringify(first ?? "")}`);
       continue;
@@ -248,15 +245,17 @@ describe("MUTATIONS.md files are append-only", () => {
     expect(mutationProblems(path, base)).toEqual([]);
   });
 
-  test("a deleted core/MUTATIONS.md fails as well", () => {
-    const { root: path } = repository();
-    write(join(path, "core", "MUTATIONS.md"), BASE);
-    git(path, "add", ".");
-    git(path, "commit", "-q", "-m", "core mutations");
-    const coreBase = git(path, "rev-parse", "HEAD").trim();
-    rmSync(join(path, "core", "MUTATIONS.md"));
-    expect(mutationProblems(path, coreBase)).toEqual([
-      'core/MUTATIONS.md: the file is missing; its first line was "# Mutation records"',
+  test("a deleted package MUTATIONS.md fails while its package stays", () => {
+    const { root: path, base: commit } = repository();
+    rmSync(join(path, "packages", "a", "MUTATIONS.md"));
+    expect(mutationProblems(path, commit)).toEqual([
+      'packages/a/MUTATIONS.md: the file is missing; its first line was "# Mutation records"',
     ]);
+  });
+
+  test("a whole package directory that moved out of the repository is allowed to go", () => {
+    const { root: path, base: commit } = repository();
+    rmSync(join(path, "packages", "a"), { recursive: true, force: true });
+    expect(mutationProblems(path, commit)).toEqual([]);
   });
 });

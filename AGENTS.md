@@ -17,16 +17,8 @@ docs-only commit merged with the code; an ADR is a snapshot of the decisions in
 force. When an item lands, its backlog file is deleted and its decisions are
 written into ADRs.
 
-## The new core (`core/`)
-
-operad is being rewritten around chats (`docs/backlog/operad-rewrite/`). The
-new core is built in `core/` beside the current packages, which keep running
-until the switch. Code in `core/` follows the two ADR texts in that folder
-(`adr-0001-direction.md`, `adr-0002-core-boundary.md`) instead of ADR 0001 and
-0002 and the plugin rules below: no plugin interface, no registry, modules call
-each other directly. `core/` imports nothing from `packages/` (a test enforces
-it); code worth keeping is copied in with its tests and the old copy is deleted
-at the switch. Every other rule in this file applies to `core/` too.
+The rewrite is in hisea/operad (~/Code/operad-next). The code here is the old
+system, which keeps running until the switch.
 
 ## The kernel stays small
 
