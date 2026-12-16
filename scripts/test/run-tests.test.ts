@@ -266,6 +266,22 @@ test("stays open until released", async () => {
     expect(out).not.toContain("b is heavy and fails");
   });
 
+  test("a full run includes core and a named core runs its tests", () => {
+    const { root, times } = repository();
+    write(root, "core/package.json", JSON.stringify({ name: "@operad-io/core" }));
+    write(
+      root,
+      "core/test/core.test.ts",
+      'import { test } from "bun:test";\ntest("core probe", () => {});\n',
+    );
+    const full = run(root, times, []);
+    expect(full.code, full.out).toBe(0);
+    expect(full.out).toContain("core probe");
+    const named = run(root, times, ["core"]);
+    expect(named.code, named.out).toBe(0);
+    expect(named.out).toContain("core probe");
+  });
+
   test("a failing heavy test fails the run and records the failure", () => {
     const { root, times } = repository();
     heavyTest(root, true);

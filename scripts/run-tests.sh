@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # run-tests.sh [package...]: runs the test suite, or the tests of the named
-# packages (directory names under packages/, such as tui or harness/claude). An
-# argument that starts with ./ or / is a test directory outside packages/. With
-# no argument it runs every package and scripts/.
+# packages (directory names under packages/, such as tui or harness/claude, or
+# core). An argument that starts with ./ or / is a test directory outside
+# packages/. With no argument it runs every package, core and scripts/.
 #
 # Light and heavy tests run as separate steps. A heavy test starts a real
 # process, builds a real git repository, opens a port, or holds a lot of memory;

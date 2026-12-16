@@ -71,7 +71,11 @@ export function firstMovedLine(base: string, current: string): MovedLine | undef
 }
 
 function isMutationFile(path: string): boolean {
-  return path === "MUTATIONS.md" || (path.startsWith("packages/") && path.endsWith("/MUTATIONS.md"));
+  return (
+    path === "MUTATIONS.md" ||
+    path === "core/MUTATIONS.md" ||
+    (path.startsWith("packages/") && path.endsWith("/MUTATIONS.md"))
+  );
 }
 
 function packageMutationFiles(dir: string, prefix: string, found: string[]): void {
@@ -85,10 +89,11 @@ function packageMutationFiles(dir: string, prefix: string, found: string[]): voi
   }
 }
 
-/** The MUTATIONS.md paths in the worktree: the root one and every one under packages/. */
+/** The MUTATIONS.md paths in the worktree: the root one, core's and every one under packages/. */
 export function currentMutationFiles(repository: string): string[] {
   const found: string[] = [];
   if (existsSync(join(repository, "MUTATIONS.md"))) found.push("MUTATIONS.md");
+  if (existsSync(join(repository, "core", "MUTATIONS.md"))) found.push("core/MUTATIONS.md");
   packageMutationFiles(join(repository, "packages"), "packages", found);
   return found.sort();
 }
@@ -241,5 +246,17 @@ describe("MUTATIONS.md files are append-only", () => {
     const { root: path, base } = repository();
     write(join(path, "packages", "b", "MUTATIONS.md"), "| T-0002-M1 | b.ts | new | `test > new` |\n");
     expect(mutationProblems(path, base)).toEqual([]);
+  });
+
+  test("a deleted core/MUTATIONS.md fails as well", () => {
+    const { root: path } = repository();
+    write(join(path, "core", "MUTATIONS.md"), BASE);
+    git(path, "add", ".");
+    git(path, "commit", "-q", "-m", "core mutations");
+    const coreBase = git(path, "rev-parse", "HEAD").trim();
+    rmSync(join(path, "core", "MUTATIONS.md"));
+    expect(mutationProblems(path, coreBase)).toEqual([
+      'core/MUTATIONS.md: the file is missing; its first line was "# Mutation records"',
+    ]);
   });
 });
