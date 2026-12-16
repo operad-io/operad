@@ -1,5 +1,7 @@
 # operad rewrite
 
+> Moved on 2026-12-16: the rewrite lives in its own repository, hisea/operad (local `~/Code/operad-next`), where these texts are `docs/adr/0001`, `0002` and `docs/backlog/rewrite.md`. This folder is kept until the switch only as a pointer and is not updated.
+
 Touches: ADR 0001 and 0002 (replaced by `adr-0001-direction.md` and `adr-0002-core-boundary.md` beside this file, which the owner agreed on 2026-12-16), and every ADR listed under "ADRs" below.
 
 The two ADR texts stay here until the new core starts: until then the old ADRs still describe the code that runs. `tla/` holds a TLA+ model of the task rules of ADR 0002 (see "Checked with TLA+" below).
