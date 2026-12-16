@@ -4,12 +4,11 @@
   "type": "module",
   "workspaces": [
     "packages/*",
-    "packages/harness/*",
-    "core"
+    "packages/harness/*"
   ],
   "scripts": {
     "typecheck": "tsc -b",
-    "lint": "oxlint packages scripts core",
+    "lint": "oxlint packages scripts",
     "test": "bun test",
     "verify": "bash scripts/verify.sh"
   },
