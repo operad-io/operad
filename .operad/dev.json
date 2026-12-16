@@ -23,8 +23,7 @@
   },
   "pools": {
     "default": [
-      "pi",
-      "radian"
+      "pi"
     ]
   },
   "reviewer": {

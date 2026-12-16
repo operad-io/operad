@@ -13,8 +13,8 @@ A new small core is built beside the current packages, and the parts worth keepi
 ## Order
 
 1. Done 2026-12-16: the owner reviewed the two ADR texts and answered the open questions below.
-2. When step 3 starts, the lead moves the two texts into `docs/adr/` in a docs-only commit, marks the ADRs they replace, and rewrites the rules in `CLAUDE.md` that describe the kernel, plugins and the user words flow, pending and history.
-3. store, platform and agents move first (they change least).
+2. Done 2026-12-16: `CLAUDE.md` says that `core/` follows the two texts here. They move into `docs/adr/` at the switch (step 8), when the ADRs they replace stop describing running code; the lead then rewrites the rules in `CLAUDE.md` about the kernel, plugins and the words flow, pending and history.
+3. store, platform and agents move first (they change least), into the package `core/` (`@operad-io/core`), one folder per module under `core/src/`.
 4. chats, then bots (a bot is a chat with a memory).
 5. projects: task as a chat, the fixed pipeline, the check rule, `after`, the merge switch, the tools of a project's chat.
 6. connection: fixed HTTP resources and MCP over HTTP with per-session tokens.
@@ -84,3 +84,12 @@ The first draft broke four of these; each fix is now in ADR 0002:
 Decided by the owner the same day, from the same pass: a pending task does not hold a queue place (D8); a failed check of the merged main branch is narrowed to the task that fails alone (D9); a cycle in "after" is refused (D5); a repeating task skips a time while its previous run is still going (D7).
 
 Not modelled: the main-branch check covering several tasks at once, reviews, agents and their limits.
+
+## From Wanda Bot (robbin/wanda, read 2026-12-16)
+
+For step 4 (bots):
+
+- Memory loads in layers: a fixed snapshot at the start of each session (the person's profile, the bot's own text, its main memory, each with a size cap), a small index of topic files (first lines only), a topic's body only when the message names it or the agent asks for it, and history only on search.
+- A scheduled bot task may have a preparing command that says there is nothing to do; the task then ends without starting the agent (for example: no new mail).
+- A bot's reply can carry a mark that means "nothing to tell"; the person is not notified.
+- A new repeating task runs only after the person confirms it once.
